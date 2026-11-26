@@ -1,0 +1,232 @@
+# checkout-routing Specification
+
+## Purpose
+Defines which Git checkouts can be routed through the broker and what a user must grant before a route is enabled.
+
+## Requirements
+
+### Requirement: Bitbucket Cloud remotes are recognized in every form
+The broker SHALL recognize a Bitbucket Cloud remote given as `git@bitbucket.org:WORKSPACE/REPO`, `ssh://git@bitbucket.org/WORKSPACE/REPO`, the same two forms with the host `ssh.bitbucket.org`, or `https://bitbucket.org/WORKSPACE/REPO` with or without a user name, each with or without `.git`. A routed shell SHALL fetch and push such a remote at `https://bitbucket.org/WORKSPACE/REPO.git`, even when the user's Git configuration rewrites that address to SSH.
+
+#### Scenario: A remote on ssh.bitbucket.org
+- **WHEN** the `origin` of a checkout is `git@ssh.bitbucket.org:WORKSPACE/REPO.git` and `bitbucketGit.repositories` grants `WORKSPACE/REPO`
+- **THEN** in a new OpenCode shell there, `git remote get-url --push origin` prints `https://bitbucket.org/WORKSPACE/REPO.git`
+
+#### Scenario: The user's configuration rewrites HTTPS to SSH
+- **WHEN** the user's global Git configuration rewrites `https://bitbucket.org/` to `ssh://git@ssh.bitbucket.org/`, and a checkout's `origin` is granted as `WORKSPACE/REPO`
+- **THEN** a new OpenCode shell there pushes `origin` to `https://bitbucket.org/WORKSPACE/REPO.git` through the broker's credential helper
+
+### Requirement: Several remotes route together
+The broker SHALL route every granted remote of a checkout together. A route SHALL NOT change which remote `git push` without a remote name selects.
+
+#### Scenario: A checkout with a GitHub and a Bitbucket remote
+- **WHEN** a checkout has `origin` on a granted Bitbucket repository and `github` on a granted organization repository, both with the same signer
+- **THEN** a new OpenCode shell there fetches both remotes over HTTPS through the broker's credential helper
+- **AND** `git push` without a remote pushes to the same remote as in the checkout's own configuration
+
+### Requirement: A checkout has exactly one signer
+The broker SHALL resolve the signer of each granted remote from the route that grants it: `gitSigningCredential` with `gitSigningKey` for `githubIdentity` when `gitSigningCredential` is set, the route's `signingCredential` with `signingKey` for a named identity or `bitbucketGit` when `signingCredential` is set, and no signer otherwise. A checkout whose granted remotes resolve to more than one signer, counting no signer as one, SHALL be refused.
+
+#### Scenario: Two work remotes with the same signer
+- **WHEN** a checkout has `origin` granted by `bitbucketGit` and `github` granted by `githubIdentities.work`, and both name `signingCredential` `work.signing` and the same `signingKey`
+- **THEN** a commit in a new OpenCode shell there is signed with the work key
+
+#### Scenario: A personal and a work remote
+- **WHEN** `gitSigningCredential` is set, and a checkout has `origin` granted by `githubIdentity` and `work` granted by `bitbucketGit` with `signingCredential` `work.signing`
+- **THEN** the checkout is refused
+
+#### Scenario: A signing and a non-signing work remote
+- **WHEN** a checkout has `origin` granted by `bitbucketGit` with a `signingCredential` and `github` granted by a named identity without one
+- **THEN** the checkout is refused
+
+### Requirement: Agent shells route granted remotes by default
+In an agent shell, the broker SHALL route each remote of a Git checkout at any path whose fetch and push URLs are all granted, with no per-checkout command. One GitHub identity's `gitCredentialRepositories` grants a `github.com` remote, and `bitbucketGit.repositories` grants a Bitbucket Cloud remote, each by an exact or a wildcard entry. Every other remote SHALL keep the checkout's own configuration.
+
+#### Scenario: A granted checkout outside the home directory
+- **WHEN** `/Volumes/code/project` is a Git checkout whose `origin` points to `YOUR_LOGIN/REPO`, `gitCredentialRepositories` lists `YOUR_LOGIN/REPO`, and an agent runs `git push` in a new OpenCode shell there
+- **THEN** Git pushes to `https://github.com/YOUR_LOGIN/REPO.git` through the broker's credential helper
+- **AND** nobody ran a command for that checkout first
+
+#### Scenario: A remote that another account owns
+- **WHEN** the `origin` of a checkout points to `OTHER_OWNER/REPO` and no GitHub identity grants it
+- **THEN** a new OpenCode shell in that checkout uses the checkout's own Git configuration
+
+#### Scenario: A repository that is not granted
+- **WHEN** the `origin` of a checkout points to `YOUR_LOGIN/OTHER_REPO` and no identity grants it in `gitCredentialRepositories`
+- **THEN** a new OpenCode shell in that checkout uses the checkout's own Git configuration
+
+#### Scenario: An organization's repository
+- **WHEN** the `origin` of a checkout is `git@github.com:EXAMPLE-ORG/REPO.git` and `githubIdentities.work.gitCredentialRepositories` lists `EXAMPLE-ORG/*`
+- **THEN** a new OpenCode shell in that checkout pushes to `https://github.com/EXAMPLE-ORG/REPO.git` through the broker's credential helper
+
+#### Scenario: A wildcard routes every matching checkout
+- **WHEN** `bitbucketGit.repositories` is `["WORKSPACE/*"]`, and one checkout's `origin` points to `WORKSPACE/REPO` and another's to `WORKSPACE/OTHER_REPO`
+- **THEN** a new OpenCode shell in either checkout fetches `origin` over HTTPS through the broker's credential helper
+
+#### Scenario: One of two remotes is not granted
+- **WHEN** a checkout has `origin` on a granted repository and `upstream` on a repository that no route grants
+- **THEN** a new OpenCode shell there fetches `origin` through the broker's credential helper
+- **AND** `upstream` keeps the checkout's own URL and credentials
+
+### Requirement: Routing applies only in agent shells
+The broker SHALL route only in agent shells: OpenCode shells of a session served by OpenChamber with the extension installed. Routing SHALL NOT edit user, system, or repository Git configuration. A terminal, an editor, or any other program SHALL use the checkout's own configuration.
+
+#### Scenario: The owner's terminal in a granted checkout
+- **WHEN** a checkout's `origin` is granted and the owner runs `git push` there from a terminal
+- **THEN** Git uses the checkout's own URL, credentials, and signer
+
+#### Scenario: A directory that is not a checkout
+- **WHEN** an agent shell starts in a directory that is not inside a Git checkout
+- **THEN** the shell's environment is unchanged
+
+### Requirement: A route follows its inputs
+A checkout's route SHALL reflect the current grants in `config.json` and the checkout's current remotes at each new agent shell there. A linked worktree SHALL get the route of its original repository, wherever the worktree lives.
+
+#### Scenario: A grant is added
+- **WHEN** a checkout's `origin` points to `YOUR_LOGIN/REPO`, an agent shell there used the checkout's own configuration, and the owner adds `YOUR_LOGIN/REPO` to `gitCredentialRepositories`
+- **THEN** the next agent shell there pushes `origin` through the broker's credential helper
+
+#### Scenario: A remote is changed
+- **WHEN** a routed checkout's `origin` is changed to a repository that no route grants
+- **THEN** the next agent shell there uses the checkout's own configuration for `origin`
+
+#### Scenario: A linked worktree
+- **WHEN** a granted checkout has a linked worktree in another directory
+- **THEN** an agent shell in the worktree gets the same route as the checkout
+
+### Requirement: A checkout can be excluded
+The installed `node PREFIX/current/bin/checkout-route.mjs exclude CHECKOUT` SHALL stop routing for that checkout and its linked worktrees in every later agent shell, and `include CHECKOUT` SHALL reverse it. Both SHALL exit with code 0 when `CHECKOUT` is a Git checkout and with a non-zero code otherwise. An exclusion SHALL survive changes to `config.json` and to the checkout's remotes.
+
+#### Scenario: Exclude a granted checkout
+- **WHEN** a checkout's `origin` is granted and the owner runs the installed `exclude CHECKOUT`
+- **THEN** a new OpenCode shell there uses the checkout's own configuration
+
+#### Scenario: Include it again
+- **WHEN** the owner excluded a granted checkout and then runs the installed `include CHECKOUT`
+- **THEN** a new OpenCode shell there is routed again
+
+#### Scenario: A path that is not a checkout
+- **WHEN** the owner runs the installed `exclude /tmp/EXAMPLE` and that directory is not inside a Git checkout
+- **THEN** the command exits with a non-zero code
+
+### Requirement: show reports a checkout's route
+The installed `node PREFIX/current/bin/checkout-route.mjs show CHECKOUT` SHALL print, without contacting a provider or changing any route, one of: each routed remote with its HTTPS URL and signer, `excluded`, `refused` with the conflicting remotes, or `not routed` with the reason. It SHALL print no credential value.
+
+#### Scenario: A routed checkout
+- **WHEN** a checkout's `origin` is granted by `bitbucketGit` and the owner runs `show CHECKOUT`
+- **THEN** the output names `origin`, `https://bitbucket.org/WORKSPACE/REPO.git`, and the route's signer
+
+#### Scenario: A checkout with no granted remote
+- **WHEN** no remote of a checkout is granted and the owner runs `show CHECKOUT`
+- **THEN** the output says `not routed` and that no remote is granted
+
+### Requirement: A refused checkout stops instead of using other credentials
+In an agent shell in a refused checkout, the broker SHALL make fetch and push of every granted remote, and every commit, fail with a message that names the remotes that need different signers and the `exclude` command. Git SHALL NOT reach the owner's own credentials or signer for those operations. An excluded checkout SHALL NOT be refused.
+
+#### Scenario: A push in a refused checkout
+- **WHEN** a checkout has `origin` granted by `githubIdentity` with the personal signer and `work` granted by `bitbucketGit` with a work signer, and an agent runs `git push origin` in a new OpenCode shell there
+- **THEN** the push fails with a message that names `origin`, `work`, and `exclude`
+- **AND** no SSH connection is made, and no credential helper of the owner is asked
+
+#### Scenario: A commit in a refused checkout
+- **WHEN** an agent runs `git commit` in a new OpenCode shell in a refused checkout
+- **THEN** `git commit` fails, creates no commit, and runs neither the broker's signers nor the checkout's own signer
+
+#### Scenario: The owner excludes a refused checkout
+- **WHEN** the owner runs `exclude CHECKOUT` for a refused checkout
+- **THEN** a new OpenCode shell there uses the checkout's own configuration
+
+### Requirement: An App-routed remote commits unsigned as the App
+In an agent shell, a `github.com` remote whose repository `githubApps` grants SHALL route through the broker's credential helper to that App route. Commits and tags there SHALL be unsigned, with the route's `commitIdentity` as author and committer, whatever the user, system, or checkout Git configuration sets for signing and identity. For "A checkout has exactly one signer", such a remote SHALL count as its own signer, distinct from every key and from no signer.
+
+#### Scenario: The owner's global configuration signs
+- **WHEN** the owner's global Git configuration sets `commit.gpgSign` and `tag.gpgSign` to `true` with a signing key and sets the owner's `user.name` and `user.email`, a checkout's `origin` is `EXAMPLE-ORG/REPO`, `githubApps.bot` grants it, and an agent runs `git commit -m 'Message'` and `git tag -a v0.0.0 -m 'Tag'` in a new OpenCode shell there
+- **THEN** the commit and the tag are unsigned
+- **AND** the commit's author and committer and the tag's tagger are the route's `commitIdentity`
+- **AND** no broker signer, no signer of the owner, and no signer of the checkout runs
+
+#### Scenario: A checkout that signs with a work key
+- **WHEN** a checkout's own configuration sets `commit.gpgSign` with a work signing key, its `origin` is granted by `githubApps.bot`, and an agent runs `git commit -m 'Message'` in a new OpenCode shell there
+- **THEN** the commit is unsigned and its author is the route's `commitIdentity`
+
+#### Scenario: An App remote beside a work remote
+- **WHEN** a checkout has `origin` granted by `githubApps.bot` and `work` granted by `bitbucketGit` with or without a `signingCredential`
+- **THEN** the checkout is refused
+
+#### Scenario: show names the bot
+- **WHEN** the owner runs the installed `show CHECKOUT` for a checkout whose `origin` `githubApps.bot` grants
+- **THEN** the output names `origin`, `https://github.com/EXAMPLE-ORG/REPO.git`, `githubApps.bot`, and that commits are unsigned as the route's `commitIdentity`
+
+### Requirement: Routed Git ignores inherited authorization headers
+In an agent shell, a fetch or push to a granted remote SHALL use only the broker's credential, or fail if it cannot use that credential. Git SHALL ignore HTTP authorization headers inherited from user or checkout configuration for the routed HTTPS URL. Git configuration for other URLs SHALL remain in effect.
+
+#### Scenario: Inherited headers and a locked isle
+- **WHEN** the global Git configuration sets `http.extraHeader`, the checkout sets a matching `http.<url>.extraHeader`, both supply authorization, and the selected isle is locked
+- **THEN** Git sends neither header, and an HTTPS server that requires authentication rejects the operation
+
+#### Scenario: The selected isle is unlocked
+- **WHEN** the same configuration is present and the selected isle is unlocked
+- **THEN** Git can authenticate with the broker's credential and sends no inherited authorization header
+
+#### Scenario: An earlier route cannot be rebuilt
+- **WHEN** a new agent shell has a route from an earlier build and current configuration is invalid
+- **THEN** shell creation fails with a fixed diagnostic instead of reusing the earlier route or falling back to desktop credentials
+
+### Requirement: Routed Git does not use netrc credentials
+Fetch and push for a routed HTTPS URL SHALL use the broker credential without using credentials from a netrc file, including a default entry. When the helper refuses or cannot supply the credential, Git SHALL not authenticate with another source. Unrelated routes SHALL retain their own Git settings.
+
+#### Scenario: A locked route has another valid credential in netrc
+- **WHEN** the home directory has a matching machine or default entry and the isle is locked
+- **THEN** Git stops without sending the netrc credential
+
+#### Scenario: An unlocked route has another valid credential in netrc
+- **WHEN** the same netrc is present and the isle is unlocked
+- **THEN** the server receives only the broker credential
+
+### Requirement: Routed Git uses the verified transport configuration
+At shell setup, a checkout route SHALL verify compatibility and credential-free effective URLs with the Git selected on `PATH`. A change to that executable SHALL invalidate the cached check. In supported POSIX shells, startup that selects a different Git SHALL stop before the command runs. Plain Git and unrelated checkouts SHALL retain their normal executable.
+
+#### Scenario: Older Git is first on PATH
+- **WHEN** an agent runs Git in a routed checkout and PATH offers an incompatible Git
+- **THEN** the route refuses to start with a fixed diagnostic that explains how to select supported Git
+
+#### Scenario: The selected URL contains an embedded credential
+- **WHEN** a granted remote URL or its rewrite supplies a password
+- **THEN** Git does not authenticate with that password, and the broker does not print the URL
+
+### Requirement: Routing preserves ordinary Git capabilities
+Routing SHALL preserve Git aliases, submodules, recursive transport, lazy fetching, tracing, and Git LFS. Routing SHALL NOT refuse transport merely because a cookie file, client certificate, or authenticated forwarding proxy is configured.
+
+#### Scenario: A partial clone needs an omitted blob
+- **WHEN** Git in a routed checkout needs an object omitted by a partial clone
+- **THEN** Git can fetch the object through the granted remote using the broker credential
+
+#### Scenario: An LFS operation uses the Git helper
+- **WHEN** Git LFS requests a credential through Git's helper for a granted routed URL
+- **THEN** it receives the selected broker credential
+
+### Requirement: Equivalent repository targets use the same grant
+A repository grant SHALL match supported HTTPS remote spellings with or without a trailing slash or `.git`, and the supported SSH spellings. Matching SHALL respect provider case rules and treat percent-encoded unreserved characters as their decoded values. A percent-encoded separator in a URL SHALL NOT create a repository path boundary. The HTTPS credential helper SHALL recognize the repository in a Git LFS endpoint path.
+
+#### Scenario: A granted HTTPS remote ends in a slash
+- **WHEN** a checkout uses an equivalent HTTPS spelling of a granted repository
+- **THEN** the named remote receives the same credential-free route
+
+#### Scenario: Git LFS asks for its endpoint credential
+- **WHEN** Git asks for a credential for `OWNER/REPO.git/info/lfs`
+- **THEN** the helper applies the grant for `OWNER/REPO`
+
+#### Scenario: A granted repository name has an escaped hyphen
+- **WHEN** a checkout's remote is `https://github.com/OWNER/my%2Drepo.git` and the grant lists `OWNER/my-repo`
+- **THEN** checkout routing, direct App Git, and Git credential lookup recognize the same grant
+
+#### Scenario: A remote URL has an escaped slash
+- **WHEN** a checkout's remote uses `OWNER%2FREPO.git` as a single path segment
+- **THEN** checkout routing does not match that URL to the `OWNER/REPO` grant
+
+### Requirement: Checkout Git enforces the mixed-signer refusal
+Checkout routing SHALL require Git with support for configuration-defined hooks, in addition to the transport settings it applies.
+
+#### Scenario: Git supports proactive auth but not configured hooks
+- **WHEN** the selected Git supports proactive authentication but cannot run configuration-defined hooks
+- **THEN** the routed shell stops and explains how to select supported Git

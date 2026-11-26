@@ -1,0 +1,61 @@
+schema: spec-driven
+
+context: |
+  Consumers: one person's Mac that runs OpenChamber, and people who clone the
+  repository and configure their own providers. Accounts, repositories, and
+  Keeper field labels belong in the user's config.json. Every provider stays
+  optional.
+  This project brokers credentials. A proposal names the credential that each
+  new operation uses, who can trigger the operation, and what a denial or a
+  failure does. docs/design.md records the current decisions and AGENTS.md
+  lists the invariants. A change that weakens one of them says so in the
+  proposal and asks the user.
+  Verification uses fixtures and stub providers. A live check with the owner's
+  credentials is its own task. Batch live checks with any daemon restart: a
+  restart ends the owner's lease and costs an unlock.
+  Changing the extension ID requires a new permission grant. Changing the
+  state directory requires stopping the daemon and moving state.
+  Change artifacts are the project's public history. An archived change is
+  committed, and a following commit deletes it from the tree. Write every
+  artifact for a stranger who reads it in that history: what the change does
+  and why. An artifact never describes one person's machine, accounts,
+  organization, or other tools, and it never records work done: no check
+  results, no rollout or live-check notes, no sessions or reviewers. Report
+  those in the conversation and keep them out of the repository.
+  Before settling on an approach, check whether a simpler design meets the
+  requirements.
+  Write planning artifacts with the writing-for-agents skill.
+
+rules:
+  specs:
+    - |
+      Use placeholder accounts, repositories, and field labels. Pin the values
+      that are behavior: exit codes, lease length, accepted token scopes.
+    - |
+      State the behavior that a requirement provides, such as "a checkout at
+      any path can be routed". A requirement describes what the broker does
+      for its user, never which code or path the source must stop mentioning.
+    - |
+      Write specs through changes, for the behavior that a change adds or
+      alters. Leave existing behavior without a spec until a change touches
+      it.
+  proposal:
+    - |
+      Give the reason for the change as a need any user could have. Leave out
+      who asked and what their setup is.
+  design:
+    - |
+      State each decision, the alternatives weighed, and the reason, in
+      general terms. Where a reason was observed on one machine, state the
+      general condition, such as "a user's global Git configuration can turn
+      signing on", or leave it out. Give the source for a fact about an
+      external system.
+  tasks:
+    - |
+      A task states the work and how to verify it, with placeholders. It
+      records no result. A live check names what to check, never whose
+      machine it ran on or what it printed.
+    - |
+      A task that changes a config.json key, a command, an exit code, a
+      user-visible message, or a user step also updates docs/reference.md,
+      docs/usage.md, docs/setup.md, or docs/troubleshooting.md.
