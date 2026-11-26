@@ -41,8 +41,7 @@ export async function checkProviderGit(bin, routeShell = sourceRoute, { bundle =
       mkdirSync(join(temp, 'versions/fixture'), { recursive: true });
       symlinkSync('versions/fixture', join(temp, 'current'));
     }
-    mkdirSync(join(fixtureBin, 'gh-git'), { recursive: true });
-    copyFileSync(join(bin, 'gh-git/git'), join(fixtureBin, 'gh-git/git'));
+    mkdirSync(fixtureBin, { recursive: true });
     symlinkSync(join(bin, 'checkout-route.mjs'), join(fixtureBin, 'checkout-route.mjs'));
     for (const { tool } of targets) {
       const link = readlinkSync(join(bin, tool));
@@ -71,7 +70,7 @@ export async function checkProviderGit(bin, routeShell = sourceRoute, { bundle =
     const system = join(temp, 'gitconfig');
     // Clear Apple Git's bundled helper too, including if the route regresses.
     writeFileSync(system, '[credential]\n\thelper =\n');
-    const env = { HOME: home, PATH: '/usr/bin:/bin', GIT_CONFIG_SYSTEM: system, GIT_TERMINAL_PROMPT: '0' };
+    const env = { HOME: home, PATH: '/usr/bin:/bin', GIT_CONFIG_SYSTEM: system, GIT_TERMINAL_PROMPT: '0', GIT_SSH_COMMAND: '/usr/bin/false' };
     execFileSync('/usr/bin/openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1',
       '-config', openssl, '-extensions', 'tls', '-subj', '/CN=github.com', '-keyout', key, '-out', ca], { env, stdio: 'pipe' });
     const requests = [], credentials = [];
@@ -117,7 +116,10 @@ export async function checkProviderGit(bin, routeShell = sourceRoute, { bundle =
       git('remote', 'add', 'origin', `https://${host}/${repo}.git`);
       git('config', 'http.proxy', `http://127.0.0.1:${proxy.address().port}`);
       git('config', 'http.sslCAInfo', ca);
+      // The gh stub answers its own helper with GH_TOKEN, as the GitHub CLI does.
       writeFileSync(stub, `#!/bin/sh
+if [ "$1/$2/$3" = auth/git-credential/get ]; then printf 'username=x-access-token\\npassword=%s\\n' "$GH_TOKEN"; exit 0; fi
+if [ "$1/$2" = auth/git-credential ]; then exit 0; fi
 if [ "$1" != pr ] || [ "$2" != checkout ]; then exit 98; fi
 exec git ${tool === 'gh' ? `-c credential.helper= -c "credential.helper=!\\"$0\\" auth git-credential" ` : ''}-c protocol.version=0 fetch origin
 `, { mode: 0o700 });
@@ -126,9 +128,11 @@ exec git ${tool === 'gh' ? `-c credential.helper= -c "credential.helper=!\\"$0\\
       assert.ok(event.env.GIT_CONFIG_COUNT, 'fixture checkout must be routed');
       try {
         await run(join(fixtureBin, tool), ['pr', 'checkout', '7'], { cwd, env: event.env, timeout: 8000 });
-        assert.deepEqual(requests, [[tool, host, repo], ['credential', host, repo]]);
+        // gh's Git child uses gh's helper with the API token; bkt's uses the broker helper.
+        const gh = tool === 'gh';
+        assert.deepEqual(requests, gh ? [[tool, host, repo]] : [[tool, host, repo], ['credential', host, repo]]);
         assert.deepEqual(credentials, [[host, `/${repo}.git/info/refs?service=git-upload-pack`,
-          'Basic ' + Buffer.from(`${user}:fixture-${tool}-git`).toString('base64')]]);
+          'Basic ' + Buffer.from(`${user}:fixture-${tool}-${gh ? 'api' : 'git'}`).toString('base64')]]);
       } catch (error) {
         failures.push(error);
       } finally {

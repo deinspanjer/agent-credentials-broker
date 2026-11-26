@@ -11,8 +11,6 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
-	"strconv"
-	"strings"
 	"syscall"
 	"time"
 )
@@ -171,71 +169,30 @@ func appCommandError(out appCommandReply) (int, string) {
 }
 
 func appCommandGitEnv(exe, name, set string, out appCommandReply) ([]string, bool) {
-	count := 0
-	if raw, ok := os.LookupEnv("GIT_CONFIG_COUNT"); ok {
-		n, err := strconv.Atoi(raw)
-		if err != nil || n < 0 || n > 8192 {
-			return nil, false
-		}
-		count = n
-	}
-	env := []string{}
-	for _, line := range os.Environ() {
-		key, _, _ := strings.Cut(line, "=")
-		for _, prefix := range []string{"GIT_CONFIG_KEY_", "GIT_CONFIG_VALUE_"} {
-			if index, ok := strings.CutPrefix(key, prefix); ok {
-				if n, err := strconv.Atoi(index); err != nil || n < 0 || n >= count {
-					key = "GIT_CONFIG_COUNT" // discard inactive indexed entries
-				}
-				break
-			}
-		}
-		switch key {
-		case "GIT_CONFIG", "GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS", "GIT_ASKPASS", "SSH_ASKPASS", "GIT_TERMINAL_PROMPT",
-			"GIT_ALLOW_PROTOCOL", "GIT_SSL_NO_VERIFY", "GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL",
-			appGitTokenEnv, appGitReposEnv, "GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN":
-			continue
-		}
-		env = append(env, line)
-	}
-	add := func(k, v string) {
-		i := strconv.Itoa(count)
-		env = append(env, "GIT_CONFIG_KEY_"+i+"="+k, "GIT_CONFIG_VALUE_"+i+"="+v)
-		count++
-	}
-	helper := appGitHelper(exe, name, set)
+	// The bot identity comes from configuration, not from the caller.
+	env := withoutEnv(os.Environ(), "GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL")
 	if set != appDefault {
 		repos, _ := json.Marshal(out.Repositories)
-		env = append(env, appGitTokenEnv+"="+out.Token, appGitReposEnv+"="+string(repos))
+		env = append(withoutEnv(env, appGitTokenEnv, appGitReposEnv), appGitTokenEnv+"="+out.Token, appGitReposEnv+"="+string(repos))
 	}
-	add("protocol.ssh.allow", "never")
-	add("credential.helper", "")
-	add("credential.helper", helper)
-	add("credential.https://github.com.useHttpPath", "true")
-	add("http.extraHeader", "")
-	add("http.https://github.com/.extraHeader", "")
-	add("http.proactiveAuth", "basic")
-	add("http.followRedirects", "false")
-	add("http.emptyAuth", "false")
-	add("commit.gpgSign", "false")
-	add("tag.gpgSign", "false")
-	add("user.name", out.Commit.Name)
-	add("user.email", out.Commit.Email)
+	settings := []string{
+		"protocol.ssh.allow", "never",
+		"credential.helper", "",
+		"credential.helper", appGitHelper(exe, name, set),
+		"credential.https://github.com.useHttpPath", "true",
+		"http.proactiveAuth", "basic",
+		"commit.gpgSign", "false",
+		"tag.gpgSign", "false",
+		"user.name", out.Commit.Name,
+		"user.email", out.Commit.Email,
+	}
 	for _, repo := range out.Repositories {
-		base := "https://github.com/" + repo
-		url := base + ".git"
-		for _, target := range []string{base, url} {
-			add("http."+target+".extraHeader", "")
-			add("http."+target+".proactiveAuth", "basic")
-			add("http."+target+".followRedirects", "false")
-		}
+		url := "https://github.com/" + repo + ".git"
 		for _, p := range []string{"git@github.com:", "ssh://git@github.com/"} {
-			add("url."+url+".insteadOf", p+repo+".git")
-			add("url."+url+".insteadOf", p+repo)
+			settings = append(settings, "url."+url+".insteadOf", p+repo+".git", "url."+url+".insteadOf", p+repo)
 		}
 	}
-	return append(env, "GIT_CONFIG_COUNT="+strconv.Itoa(count), "GIT_TERMINAL_PROMPT=0",
-		"GIT_ASKPASS=/usr/bin/false", "SSH_ASKPASS=/usr/bin/false"), true
+	return setGitEnv(env, settings...)
 }
 
 func appGitHelper(exe, name, set string) string {
@@ -253,18 +210,12 @@ func runAppGitCommandHelper(action string) int {
 		}
 		return 64
 	}
-	for _, f := range []*os.File{os.Stdin, os.Stdout} {
-		info, err := f.Stat()
-		if err != nil || info.Mode()&os.ModeNamedPipe == 0 {
-			return 64
-		}
-	}
 	data, err := io.ReadAll(io.LimitReader(os.Stdin, 32769))
 	defer clear(data)
 	token := os.Getenv(appGitTokenEnv)
 	var a appRoute
-	host, repo, user := gitTarget(string(data))
-	if err != nil || len(data) > 32768 || host != "github.com" || user != "" && user != githubGitUser ||
+	host, repo := gitTarget(string(data))
+	if err != nil || len(data) > 32768 || host != "github.com" ||
 		!validAppToken(token) || json.Unmarshal([]byte(os.Getenv(appGitReposEnv)), &a.Repositories) != nil || !a.permits(repo) {
 		fmt.Fprint(os.Stdout, "quit=true\n\n")
 		return 0
@@ -338,8 +289,6 @@ func runAppCLI(dir string, argv []string) int {
 	if !ok {
 		return fail(64, appGitConfigInvalid)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
 	if tool == "gh" {
 		if !filepath.IsAbs(path) || !validAppToken(out.Token) || !validTarget(out.Repository) {
 			return fail(69, cliInvalidResponse)
@@ -348,20 +297,11 @@ func runAppCLI(dir string, argv []string) int {
 		if msg != "" {
 			return fail(69, msg)
 		}
+		// Git children of gh use the helper that gh adds, which answers with this token.
 		env = providerCLIEnvironment(env, tool, out.Repository, configDir, cliCredentialReply{Token: out.Token})
-		env = appHTTPEnv(ctx, gitPath, env, nil)
-		env, ok = ghGitEnvironment(env, gitPath, appGitHelper(exe, name, set))
-		if !ok {
-			return fail(69, appChildFailed)
-		}
 	} else {
 		path = gitPath
-		env, ok = checkedAppGitEnv(ctx, gitPath, env, args, out.Repositories)
-		if !ok {
-			return fail(64, gitAuthRefused)
-		}
 	}
-	cancel()
 	if set == appDefault {
 		_ = body.Close()
 		_ = syscall.Exec(path, append([]string{path}, args...), env)

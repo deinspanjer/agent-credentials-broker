@@ -21,7 +21,7 @@ The broker steers agents. It is not a sandbox against hostile code that runs as 
 - Git, `gh`, and `bkt` receive the token for a granted repository. A process that holds the token can copy it, and the token's own scopes are then the only limit. Scope each such token to agent work.
 - A lock clears the daemon's copy but does not revoke tokens at the provider. The exception is GitHub App installation tokens, which the broker asks GitHub to revoke.
 
-[Known limits](docs/design.md#known-limits) lists the operational limits, and [About the design](docs/design.md) gives the reasons behind each decision.
+[Non-goals](docs/non-goals.md) lists the Git and CLI behavior that the broker leaves alone. [Known limits](docs/design.md#known-limits) lists the operational limits, and [About the design](docs/design.md) gives the reasons behind each decision.
 
 ## What it supports
 
@@ -52,6 +52,7 @@ Version 0.0.1, the first release. The broker was built for one person's Mac and 
 | [Troubleshooting](docs/troubleshooting.md) | Find what a message or exit code means and what to do about it. |
 | [Reference](docs/reference.md) | Look up `config.json` keys, commands, exit codes, files, and Work Status labels. |
 | [About the design](docs/design.md) | Understand the trust model, the decisions behind it, and its limits. |
+| [Non-goals](docs/non-goals.md) | See what the broker deliberately leaves to Git and the provider CLIs. |
 | [AGENTS.md](AGENTS.md) | Build, test, and change the code. |
 
 ## License

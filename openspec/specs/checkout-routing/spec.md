@@ -121,7 +121,7 @@ The installed `node PREFIX/current/bin/checkout-route.mjs show CHECKOUT` SHALL p
 - **THEN** the output says `not routed` and that no remote is granted
 
 ### Requirement: A refused checkout stops instead of using other credentials
-In an agent shell in a refused checkout, the broker SHALL make fetch and push of every granted remote, and every commit, fail with a message that names the remotes that need different signers and the `exclude` command. Git SHALL NOT reach the owner's own credentials or signer for those operations. An excluded checkout SHALL NOT be refused.
+In an agent shell in a refused checkout, the broker SHALL make fetch and push of every granted remote, and every signed commit, fail with a message that names the remotes that need different signers and the `exclude` command. Git SHALL NOT reach the owner's own credentials or signer for those operations. An excluded checkout SHALL NOT be refused.
 
 #### Scenario: A push in a refused checkout
 - **WHEN** a checkout has `origin` granted by `githubIdentity` with the personal signer and `work` granted by `bitbucketGit` with a work signer, and an agent runs `git push origin` in a new OpenCode shell there
@@ -130,7 +130,7 @@ In an agent shell in a refused checkout, the broker SHALL make fetch and push of
 
 #### Scenario: A commit in a refused checkout
 - **WHEN** an agent runs `git commit` in a new OpenCode shell in a refused checkout
-- **THEN** `git commit` fails, creates no commit, and runs neither the broker's signers nor the checkout's own signer
+- **THEN** `git commit` fails with the refusal message, creates no commit, and runs no signer of the owner or of the checkout
 
 #### Scenario: The owner excludes a refused checkout
 - **WHEN** the owner runs `exclude CHECKOUT` for a refused checkout
@@ -157,21 +157,6 @@ In an agent shell, a `github.com` remote whose repository `githubApps` grants SH
 - **WHEN** the owner runs the installed `show CHECKOUT` for a checkout whose `origin` `githubApps.bot` grants
 - **THEN** the output names `origin`, `https://github.com/EXAMPLE-ORG/REPO.git`, `githubApps.bot`, and that commits are unsigned as the route's `commitIdentity`
 
-### Requirement: Routed Git ignores inherited authorization headers
-In an agent shell, a fetch or push to a granted remote SHALL use only the broker's credential, or fail if it cannot use that credential. Git SHALL ignore HTTP authorization headers inherited from user or checkout configuration for the routed HTTPS URL. Git configuration for other URLs SHALL remain in effect.
-
-#### Scenario: Inherited headers and a locked isle
-- **WHEN** the global Git configuration sets `http.extraHeader`, the checkout sets a matching `http.<url>.extraHeader`, both supply authorization, and the selected isle is locked
-- **THEN** Git sends neither header, and an HTTPS server that requires authentication rejects the operation
-
-#### Scenario: The selected isle is unlocked
-- **WHEN** the same configuration is present and the selected isle is unlocked
-- **THEN** Git can authenticate with the broker's credential and sends no inherited authorization header
-
-#### Scenario: An earlier route cannot be rebuilt
-- **WHEN** a new agent shell has a route from an earlier build and current configuration is invalid
-- **THEN** shell creation fails with a fixed diagnostic instead of reusing the earlier route or falling back to desktop credentials
-
 ### Requirement: Routed Git does not use netrc credentials
 Fetch and push for a routed HTTPS URL SHALL use the broker credential without using credentials from a netrc file, including a default entry. When the helper refuses or cannot supply the credential, Git SHALL not authenticate with another source. Unrelated routes SHALL retain their own Git settings.
 
@@ -184,7 +169,7 @@ Fetch and push for a routed HTTPS URL SHALL use the broker credential without us
 - **THEN** the server receives only the broker credential
 
 ### Requirement: Routed Git uses the verified transport configuration
-At shell setup, a checkout route SHALL verify compatibility and credential-free effective URLs with the Git selected on `PATH`. A change to that executable SHALL invalidate the cached check. In supported POSIX shells, startup that selects a different Git SHALL stop before the command runs. Plain Git and unrelated checkouts SHALL retain their normal executable.
+At shell setup, a checkout route SHALL verify that the Git selected on `PATH` supports proactive authentication, which Git 2.46 and later do. A change to that executable SHALL invalidate the cached check. In supported POSIX shells, startup that selects a different Git SHALL stop before the command runs. Plain Git and unrelated checkouts SHALL retain their normal executable.
 
 #### Scenario: Older Git is first on PATH
 - **WHEN** an agent runs Git in a routed checkout and PATH offers an incompatible Git
@@ -195,7 +180,7 @@ At shell setup, a checkout route SHALL verify compatibility and credential-free 
 - **THEN** Git does not authenticate with that password, and the broker does not print the URL
 
 ### Requirement: Routing preserves ordinary Git capabilities
-Routing SHALL preserve Git aliases, submodules, recursive transport, lazy fetching, tracing, and Git LFS. Routing SHALL NOT refuse transport merely because a cookie file, client certificate, or authenticated forwarding proxy is configured.
+Routing SHALL preserve Git aliases, submodules, recursive transport, lazy fetching, tracing, Git LFS, and Git's default redirect handling. Routing SHALL NOT refuse transport merely because a cookie file, client certificate, or authenticated forwarding proxy is configured.
 
 #### Scenario: A partial clone needs an omitted blob
 - **WHEN** Git in a routed checkout needs an object omitted by a partial clone
@@ -205,8 +190,12 @@ Routing SHALL preserve Git aliases, submodules, recursive transport, lazy fetchi
 - **WHEN** Git LFS requests a credential through Git's helper for a granted routed URL
 - **THEN** it receives the selected broker credential
 
+#### Scenario: A renamed repository redirects
+- **WHEN** the server answers the first request of a routed fetch with a redirect to another repository path on the same host
+- **THEN** Git follows the redirect and the fetch completes with the broker credential
+
 ### Requirement: Equivalent repository targets use the same grant
-A repository grant SHALL match supported HTTPS remote spellings with or without a trailing slash or `.git`, and the supported SSH spellings. Matching SHALL respect provider case rules and treat percent-encoded unreserved characters as their decoded values. A percent-encoded separator in a URL SHALL NOT create a repository path boundary. The HTTPS credential helper SHALL recognize the repository in a Git LFS endpoint path.
+A repository grant SHALL match supported HTTPS remote spellings with or without a trailing slash or `.git`, and the supported SSH spellings. Matching SHALL respect provider case rules. A remote URL whose repository path contains a percent escape SHALL NOT match a grant. The HTTPS credential helper SHALL recognize the repository in a Git LFS endpoint path.
 
 #### Scenario: A granted HTTPS remote ends in a slash
 - **WHEN** a checkout uses an equivalent HTTPS spelling of a granted repository
@@ -218,15 +207,15 @@ A repository grant SHALL match supported HTTPS remote spellings with or without 
 
 #### Scenario: A granted repository name has an escaped hyphen
 - **WHEN** a checkout's remote is `https://github.com/OWNER/my%2Drepo.git` and the grant lists `OWNER/my-repo`
-- **THEN** checkout routing, direct App Git, and Git credential lookup recognize the same grant
+- **THEN** checkout routing leaves that remote with the checkout's own configuration
 
 #### Scenario: A remote URL has an escaped slash
 - **WHEN** a checkout's remote uses `OWNER%2FREPO.git` as a single path segment
 - **THEN** checkout routing does not match that URL to the `OWNER/REPO` grant
 
-### Requirement: Checkout Git enforces the mixed-signer refusal
-Checkout routing SHALL require Git with support for configuration-defined hooks, in addition to the transport settings it applies.
+### Requirement: An invalid configuration keeps the saved route
+When `config.json` is invalid, a new agent shell SHALL keep using a checkout's saved complete route, whichever build generated it, until the file validates. A checkout with no saved route SHALL keep its own configuration.
 
-#### Scenario: Git supports proactive auth but not configured hooks
-- **WHEN** the selected Git supports proactive authentication but cannot run configuration-defined hooks
-- **THEN** the routed shell stops and explains how to select supported Git
+#### Scenario: A typo after an upgrade
+- **WHEN** a checkout has a saved route from an earlier build, the owner installs a new build, and `config.json` then fails validation
+- **THEN** a new agent shell in that checkout uses the saved route

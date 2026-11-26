@@ -197,23 +197,11 @@ In an agent shell, Git through the broker's helper and plain `gh` SHALL use the 
 - **WHEN** the owner runs `node tools/checkout-route.mjs show CHECKOUT` for that checkout
 - **THEN** the output names `githubApps.bot` and says that it overrides `githubIdentities.work`
 
-### Requirement: An App command does not display its token through gh auth status
-`github-app run NAME SET -- gh auth status` SHALL accept ordinary status checks and apply the same token-display refusal as routed `gh`, before it asks the daemon for a token.
-
-#### Scenario: The status command asks to show the App token
-- **WHEN** an agent runs `github-app run bot workflows -- gh auth status --show-token`
-- **THEN** the command exits 64 with the same diagnostic as routed `gh`
-- **AND** no mint is requested and `gh` does not start
-
-### Requirement: Explicit App Git authentication excludes inherited credentials
-For a granted HTTPS repository, with or without `.git`, `github-app run NAME SET -- git` SHALL authenticate with the selected App installation token or stop. Inherited Git authorization headers and netrc credentials SHALL NOT authenticate the request.
-
-#### Scenario: The checkout configures authorization for the exact repository
-- **WHEN** an App command accesses a granted repository with a matching inherited `http.<url>.extraHeader`
-- **THEN** the server receives only the App credential
+### Requirement: Explicit App Git does not use netrc credentials
+For a granted HTTPS repository, with or without `.git`, `github-app run NAME SET -- git` SHALL authenticate with the selected App installation token or stop. Netrc credentials SHALL NOT authenticate the request. The broker SHALL check that the Git on `PATH` supports proactive authentication before it requests a token.
 
 #### Scenario: The user's netrc also grants access
-- **WHEN** the same repository has a matching machine or default netrc entry
+- **WHEN** a granted repository has a matching machine or default netrc entry and an agent runs `github-app run bot default -- git fetch origin`
 - **THEN** the server receives only the App credential
 
 #### Scenario: Git cannot isolate netrc authentication
@@ -221,67 +209,21 @@ For a granted HTTPS repository, with or without `.git`, `github-app run NAME SET
 - **THEN** the command exits 64 with `GitHub App Git commands require Git with http.proactiveAuth support.`
 - **AND** no token is requested and the requested Git subcommand does not run
 
-### Requirement: Explicit App Git invocations share the same transport guard
-For explicit App Git and Git started by the App's `gh`, the broker SHALL check Git compatibility before requesting the token and use the App's authentication settings. Git children SHALL use only the selected App and permission set for HTTPS credentials, also outside the routed Git directory. Direct App Git SHALL check the URLs Git resolves at launch in the context of the requested invocation, regardless of subcommand.
+### Requirement: Explicit App commands give Git only the App's credential
+Direct App Git SHALL use only the selected App and permission set for HTTPS credentials, also outside the routed Git directory, and SHALL run the requested subcommand once with its original arguments. Git that the App's `gh` starts to fetch, pull, push, or clone SHALL authenticate with the App token that `gh` received. Neither SHALL consult a system or desktop credential helper.
 
 #### Scenario: App gh starts Git
-- **WHEN** `github-app run NAME SET -- gh` starts Git to fetch a repository
-- **THEN** Git honors the App's URL-scoped helper even if `gh` provided its own helper arguments
+- **WHEN** `github-app run NAME SET -- gh pr checkout 7` starts Git to fetch a repository
+- **THEN** Git authenticates with the App token through the helper that `gh` adds
 
-#### Scenario: App gh starts Git outside the checkout route
+#### Scenario: App Git starts outside the checkout route
 - **WHEN** an explicit App command starts a clone or fetch and the system Git config defines a helper
-- **THEN** Git receives the selected App credential for a granted URL, or stops for an ungranted URL without consulting the system helper
-
-#### Scenario: Direct App Git selects several fetch targets
-- **WHEN** a fetch or remote update selects several remotes, directly or through a Git remote group, and a granted effective URL contains a password
-- **THEN** the command stops without connecting or printing the URL
-
-#### Scenario: Direct App Git runs a local command
-- **WHEN** a checkout has a password-bearing effective fetch or push URL for a granted repository
-- **THEN** `github-app run NAME SET -- git status` stops before running Git status and does not print the URL
+- **THEN** Git receives the selected App credential for a granted URL, or stops for an ungranted URL, without consulting the system helper
 
 #### Scenario: Git runs in another checkout
 - **WHEN** Git's global options or environment select a checkout other than the caller's
-- **THEN** the check uses Git's effective checkout and the requested subcommand runs with the original arguments
+- **THEN** the requested subcommand runs with the original arguments in Git's effective checkout
 
-#### Scenario: Git resolves a legacy remote or a rewritten argument
-- **WHEN** Git resolves a configured or legacy remote to a password-bearing HTTP URL for a granted repository, or resolves a URL argument to a password-bearing HTTP URL for any repository
-- **THEN** the broker exits 64 with `agent-credentials-broker: cannot isolate Git authentication.` and starts no requested subcommand
-- **AND** neither the URL nor the raw probe output appears in the diagnostic
-
-#### Scenario: The launch check cannot complete
-- **WHEN** the broker encounters an unknown global option before the subcommand, an offline probe fails, or a probe returns data that the broker cannot interpret
-- **THEN** the broker exits 64 with `agent-credentials-broker: cannot isolate Git authentication.` and starts no requested subcommand
-
-### Requirement: Direct App Git checks implicit destinations before launch
-Direct App Git SHALL check the current fetch default and the fetch and push destination candidates in Git's effective configuration for every branch. It SHALL refuse with exit 64 and a fixed diagnostic if Git resolves one to a password-bearing HTTP URL for a granted repository, without printing the URL.
-
-#### Scenario: Git stores the upstream as a URL
-- **WHEN** a branch's upstream destination is a URL that resolves to a granted repository and carries a password
-- **THEN** direct App Git refuses before executing the requested subcommand, even when there is no named remote or URL argument
-
-#### Scenario: A different branch names a push destination
-- **WHEN** a configured branch other than the current branch names a push destination that resolves to a password-bearing URL for a granted repository
-- **THEN** direct App Git refuses before the requested subcommand can switch branches
-
-### Requirement: Direct App Git refuses provider passwords in effective configuration
-Direct App Git SHALL refuse with exit 64 if any key or value in Git's effective configuration contains a password-bearing HTTP URL for the App's provider host. The refusal SHALL apply even to ungranted repositories and local subcommands, and SHALL print no URL.
-
-#### Scenario: An unrelated configuration key contains a URL
-- **WHEN** a custom or submodule setting contains a password-bearing URL for an ungranted repository on the App's provider host
-- **THEN** direct App Git refuses before running the requested subcommand
-
-#### Scenario: The configuration names a different host
-- **WHEN** effective configuration contains a password-bearing URL only for a different host
-- **THEN** the configuration scan does not refuse the command
-
-### Requirement: Direct App Git checks original arguments and attached option values
-The Direct App Git launch check SHALL cover the URL Git resolves for a complete destination argument, including one containing `=`. When the broker also checks a value extracted from an argument, both forms SHALL be covered. A password-bearing HTTP URL in either form SHALL cause exit 64 without displaying the URL.
-
-#### Scenario: A positional shortcut contains an equals sign
-- **WHEN** the complete `project=group/repo` argument rewrites to a password-bearing HTTP URL but `group/repo` does not
-- **THEN** the command is refused before Git runs the requested subcommand
-
-#### Scenario: An option carries its value in the same argument
-- **WHEN** a Git option's attached value is a password-bearing HTTP URL or rewrites to one
-- **THEN** the command is refused before Git runs the requested subcommand
+#### Scenario: Direct App Git with a global option
+- **WHEN** an agent runs `github-app run bot default -- git --no-pager log -1` or `github-app run bot default -- git --version`
+- **THEN** Git runs the requested command once

@@ -139,10 +139,7 @@ export async function generate(cwd, { root = state, binaries = bin, env = cleanG
     add('insteadOf', alias(url));
     for (const target of [url, url.slice(0, -4)]) {
       section('http', target);
-      add('extraHeader', ''); // Clear inherited HTTP authorization before Git tries a helper.
       add('proactiveAuth', 'basic'); // A helper credential takes precedence over libcurl netrc.
-      add('followRedirects', 'false');
-      add('emptyAuth', 'false');
       section('credential', target);
       add('useHttpPath', 'true');
       add('helper', '');
@@ -162,26 +159,13 @@ export async function generate(cwd, { root = state, binaries = bin, env = cleanG
     section('gpg', 'ssh'); add('program', join(binaries, 'broker-ssh-keygen'));
     section('user'); add('signingKey', key);
   }
-  if (refused) {
-    // Unlike the signing hook alone, this also stops explicit unsigned commits.
-    section('hook', 'agent-credentials-broker-refused');
-    add('event', 'prepare-commit-msg');
-    add('command', shellQuote(join(binaries, 'git-remote-agent-credentials-broker-refused')) + ' --commit');
-  }
   const content = lines.join('\n') + '\n';
   writeFileSync(out, content, { mode: 0o600 });
-  const check = (...args) => runGit(selected.path, cwd, env, ...args);
+  // Git 2.46 added both http.proactiveAuth and the empty-value reset of a
+  // remote's URL list, so this one key proves both.
   try {
-    const confirmed = await Promise.all([
-      check('help', '--config').then(keys => ['http.proactiveAuth', 'hook.<friendly-name>.event', 'hook.<friendly-name>.command']
-        .every(key => keys.includes(`\n${key}\n`))),
-      ...remotes.map(async remote => {
-        const get = async (...flags) => (await check('-c', `include.path=${out}`, 'remote', 'get-url', ...flags, '--all', '--', remote.name)).slice(0, -1);
-        const [fetch, push] = await Promise.all([get(), get('--push')]);
-        return fetch === chosenURLs(remote, remote.fetch).join('\n') && push === chosenURLs(remote, remote.push).join('\n');
-      }),
-    ]);
-    if (confirmed.includes(false)) return { kind: 'unsupported-git' };
+    const keys = await runGit(selected.path, cwd, env, 'help', '--config');
+    if (!keys.includes('\nhttp.proactiveAuth\n')) return { kind: 'unsupported-git' };
   } catch {
     return { kind: 'unsupported-git' };
   }
@@ -207,21 +191,11 @@ export async function buildRoute(cwd, root, expected, buildID, binaries, env, pa
   const out = join(temp, 'route');
   try {
     const { content, invalid, ...result } = await generate(cwd, { root, binaries, env, common, out, selected });
-    if (invalid) {
-      const prior = readResult(paths.result);
-      if (prior) {
-        // An invalid edit can keep a complete route, but an earlier build
-        // may have generated it without today's credential isolation.
-        if (['routed', 'refused'].includes(prior.kind) && (prior.inputs?.[0] !== buildID || !existsSync(paths.route)))
-          throw Error('Cannot reuse an older or incomplete checkout route with invalid configuration');
-        return;
-      }
-    }
+    // Keep any saved route while config.json is being fixed.
+    if (invalid && readResult(paths.result)) return;
     if (existsSync(paths.exclude)) return;
-    if (JSON.stringify(inputs(root, common, buildID, resolveGit(cwd, path))) !== JSON.stringify(before))
-      throw Error('Route inputs changed during the build');
     const staged = join(temp, 'result');
-    writeFileSync(staged, JSON.stringify({ version: format, inputs: before, git: selected, ...result }), { mode: 0o600 });
+    writeFileSync(staged, JSON.stringify({ version: format, inputs: before, ...result }), { mode: 0o600 });
     if (content !== undefined) renameSync(out, paths.route);
     renameSync(staged, paths.result);
   } finally { rmSync(temp, { recursive: true, force: true }); }

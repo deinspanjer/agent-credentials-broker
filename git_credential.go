@@ -30,12 +30,6 @@ func runGitHelperAt(dir, action, app, set string) int {
 	default:
 		return 64
 	}
-	for _, f := range []*os.File{os.Stdin, os.Stdout} {
-		info, err := f.Stat()
-		if err != nil || info.Mode()&os.ModeNamedPipe == 0 {
-			return 64
-		}
-	}
 	deny := func() int { fmt.Fprint(os.Stdout, "quit=true\n\n"); return 0 }
 	body, err := io.ReadAll(io.LimitReader(os.Stdin, gitCredentialLimit+1))
 	defer clear(body)
@@ -108,7 +102,7 @@ func runGitHelperAt(dir, action, app, set string) int {
 	return 0
 }
 
-func gitTarget(input string) (host, repo, user string) {
+func gitTarget(input string) (host, repo string) {
 	attributes := map[string]string{}
 	for _, line := range strings.Split(input, "\n") {
 		if line == "" {
@@ -116,51 +110,22 @@ func gitTarget(input string) (host, repo, user string) {
 		}
 		key, value, ok := strings.Cut(line, "=")
 		if !ok {
-			return "", "", ""
+			return "", ""
 		}
 		switch key {
-		case "host", "protocol", "path", "username":
+		case "host", "protocol", "path":
 			if _, dup := attributes[key]; dup {
-				return "", "", ""
+				return "", ""
 			}
 			attributes[key] = value
 		}
 	}
 	if attributes["protocol"] != "https" {
-		return "", "", ""
+		return "", ""
 	}
 	host = strings.TrimSuffix(strings.ToLower(attributes["host"]), ":443")
 	path := strings.TrimRight(attributes["path"], "/")
-	return host, repositoryPath(host, strings.TrimSuffix(path, "/info/lfs")), attributes["username"]
-}
-
-// Decode only unreserved characters at a URL boundary. Git has already
-// decoded the credential protocol's path, so it goes straight to repositoryPath.
-func escapedRepositoryPath(host, path string) string {
-	if strings.Contains(path, "%") {
-		var decoded strings.Builder
-		for i := 0; i < len(path); i++ {
-			c := path[i]
-			if c == '%' {
-				if i+2 >= len(path) {
-					return ""
-				}
-				part, err := url.PathUnescape(path[i : i+3])
-				if err != nil {
-					return ""
-				}
-				c = part[0]
-				if !(c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' || c >= '0' && c <= '9' ||
-					strings.ContainsRune("-._~", rune(c))) {
-					return "" // An encoded separator must not become a boundary.
-				}
-				i += 2
-			}
-			decoded.WriteByte(c)
-		}
-		path = decoded.String()
-	}
-	return repositoryPath(host, path)
+	return host, repositoryPath(host, strings.TrimSuffix(path, "/info/lfs"))
 }
 
 // Keep case for callers that display the target. Provider grants compare folded.
@@ -188,7 +153,7 @@ func (b *broker) serveGitCredential(w http.ResponseWriter, h *http.Request) {
 		w.WriteHeader(400)
 		return
 	}
-	host, repo, user := gitTarget(string(data))
+	host, repo := gitTarget(string(data))
 	b.mu.Lock()
 	b.expire()
 	cfg := b.operationRoutes()
@@ -205,7 +170,7 @@ func (b *broker) serveGitCredential(w http.ResponseWriter, h *http.Request) {
 	if app != "" || erase {
 		defer b.mu.Unlock()
 		r := cfg.GitHubApps[app]
-		allowed := r != nil && host == "github.com" && r.permits(repo) && (user == "" || user == githubGitUser)
+		allowed := r != nil && host == "github.com" && r.permits(repo)
 		if erase {
 			if s := b.apps[app]; allowed && s != nil && s.cached != nil && gitPassword(string(data)) == s.cached.value {
 				s.cached = nil // retain the issued token for revocation at isle end
@@ -241,12 +206,11 @@ func (b *broker) serveGitCredential(w http.ResponseWriter, h *http.Request) {
 	var bb *bitbucketGitRoute
 	switch host {
 	case "github.com":
-		name, login := cfg.gitIdentity(repo, gitCredential)
-		if user == "" || user == githubGitUser || strings.EqualFold(user, login) {
+		if name, _ := cfg.gitIdentity(repo, gitCredential); name != "" {
 			credential, username = name, githubGitUser
 		}
 	case "bitbucket.org":
-		if r := cfg.BitbucketGit; r != nil && r.permits(repo) && (user == "" || user == bitbucketGitUser) {
+		if r := cfg.BitbucketGit; r != nil && r.permits(repo) {
 			bb, credential, username = r, r.Credential, bitbucketGitUser
 		}
 	}

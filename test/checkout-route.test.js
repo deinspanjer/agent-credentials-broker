@@ -60,7 +60,6 @@ test('equivalent GitHub and Bitbucket remote spellings route to HTTPS', async t 
       `https://${host.toUpperCase()}/${repo}/`, `https://${host}/${repo}.git///`,
       `https://${host}:443/${repo}.GIT/`,
       `git@${ssh}:${repo}.git`, `ssh://git@${ssh}:22/${repo}/`,
-      `https://${host}/${repo.replace(/e/g, '%65')}%2Egit/`,
     ]) {
       await t.test(remote, async () => {
         f.git(f.normal, 'config', 'remote.origin.url', remote);
@@ -70,8 +69,11 @@ test('equivalent GitHub and Bitbucket remote spellings route to HTTPS', async t 
       });
     }
   }
-  f.git(f.normal, 'config', 'remote.origin.url', 'https://github.com/owner%2Frepo.git');
-  assert.match(f.command('show'), /^not routed: no remote is granted/);
+  // No ordinary remote percent-encodes its path, so an escape is never matched.
+  for (const remote of ['https://github.com/owner%2Frepo.git', 'https://github.com/owner/r%65po.git']) {
+    f.git(f.normal, 'config', 'remote.origin.url', remote);
+    assert.match(f.command('show'), /^not routed: no remote is granted/);
+  }
 });
 
 test('route checks Git on PATH and rebuilds after a Git upgrade or PATH change', async t => {
@@ -82,28 +84,16 @@ test('route checks Git on PATH and rebuilds after a Git upgrade or PATH change',
   const git = join(alternate, 'git');
   const path = alternate + ':/usr/bin:/bin';
   const shell = () => f.shell(f.cwd, { ...f.normal, PATH: path });
-  const refused = /cannot select supported Git.*Put Git 2\.54 or newer on PATH/;
+  const refused = /cannot select supported Git.*Put Git 2\.46 or newer on PATH/;
   await f.shell();
   writeFileSync(git, '#!/bin/sh\nprintf "fixture older Git\\n"\n', { mode: 0o700 });
   await assert.rejects(shell, refused);
-  writeFileSync(git, `#!/bin/sh
-if [ "$*" = 'help --config' ]; then /usr/bin/git "$@" | /usr/bin/grep -v '^hook\\.'; exit; fi
-exec /usr/bin/git "$@"
-`);
-  await assert.rejects(shell, /cannot select supported Git/);
   const unrelated = f.make('unrelated', 'git@github.com:other/repo.git');
   assert.equal((await f.shell(unrelated, { ...f.normal, PATH: path })).PATH, path);
-  writeFileSync(git, `#!/bin/sh
-case "$*" in *'remote get-url --push'*) printf '%s\\n' 'https://fixture-user:fixture-password@github.com/owner/repo.git'; exit ;; esac
-exec /usr/bin/git "$@"
-`);
-  await assert.rejects(shell, err => refused.test(err.message) && !err.message.includes('fixture-password'));
   writeFileSync(git, `#!/bin/sh\nprintf '%s\\n' "$*" >> '${marker}'\nexec /usr/bin/git "$@"\n`);
   const env = await shell();
   const checks = readFileSync(marker, 'utf8');
-  assert.match(checks, /^help --config$/m);
-  assert.match(checks, /remote get-url --all -- origin/);
-  assert.match(checks, /remote get-url --push --all -- origin/);
+  assert.equal(checks, 'help --config\n');
   await shell();
   assert.equal(readFileSync(marker, 'utf8'), checks);
   assert.equal(env.PATH.split(':')[1], alternate);
@@ -112,25 +102,6 @@ exec /usr/bin/git "$@"
     'https://github.com/owner/repo.git');
 });
 
-test('private gh shim replaces only the injected helper pair', t => {
-  const f = fixture(t);
-  const target = join(f.temp, 'git probe');
-  writeFileSync(target, `#!${process.execPath}
-console.log(JSON.stringify({args: process.argv.slice(2), path: process.env.PATH, data: process.env.FIXTURE_DATA}));
-`, { mode: 0o700 });
-  const helper = '!"fixture path/broker" credential';
-  const env = { ...f.normal, AGENT_CREDENTIALS_BROKER_GH_GIT: target, AGENT_CREDENTIALS_BROKER_GIT_HELPER: helper, FIXTURE_DATA: 'spaces\\n*' };
-  const run = args => JSON.parse(childProcess.execFileSync(join(scratch, 'gh-git/git'), args, { cwd: f.cwd, env, encoding: 'utf8' }));
-  const rest = ['-C', '.', '-c', 'protocol.version=0', 'fetch', '--', 'spaces and *', ''];
-  const added = ['-c', 'credential.helper=', '-c', 'credential.helper=' + helper, '-c', 'credential.useHttpPath=true'];
-  for (const key of ['credential.helper', 'credential.https://github.com.helper']) {
-    const reset = key + '=';
-    const pair = ['-c', reset, '-c', reset + '!"fixture path/gh" auth git-credential'];
-    assert.deepEqual(run([...pair, ...rest]), { args: [...added, ...rest], path: env.PATH, data: env.FIXTURE_DATA });
-  }
-  const unrelated = ['-c', 'credential.helper=', '-c', 'credential.helper=!owner-helper', ...rest];
-  assert.deepEqual(run(unrelated).args, [...added, ...unrelated]);
-});
 
 test('ordinary routed Git preserves aliases and local submodule update', async t => {
   const f = fixture(t);
@@ -163,7 +134,6 @@ test('real Git sends only the broker credential to routed HTTPS URLs', async t =
   const url = 'https://github.com/owner/repo.git';
   const forkURL = 'https://github.com/EXAMPLE-ORG/fork.git';
   const unrelated = 'https://github.com/other/repo.git';
-  const global = 'Bearer fixture-global', local = 'Bearer fixture-local';
   const broker = 'Basic ' + Buffer.from('x-access-token:fixture-broker').toString('base64');
   const seen = [], proxyAuth = [];
   let serveObjects = false;
@@ -173,9 +143,15 @@ test('real Git sends only the broker credential to routed HTTPS URLs', async t =
   writeFileSync(sslConfig, '[req]\ndistinguished_name = dn\n[dn]\n[tls]\nsubjectAltName = DNS:github.com,DNS:bitbucket.org\n');
   childProcess.execFileSync('/usr/bin/openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1',
     '-config', sslConfig, '-extensions', 'tls', '-subj', '/CN=github.com', '-keyout', key, '-out', cert], { env: f.normal, stdio: 'pipe' });
+  const redirected = [];
   const endpoint = createHTTPSServer({ key: readFileSync(key), cert: readFileSync(cert) }, (req, res) => {
     const headers = req.headersDistinct.authorization ?? [];
     seen.push(headers);
+    // A renamed repository answers at its old path with a redirect.
+    if (req.url.startsWith('/EXAMPLE-ORG/old-name.git/')) {
+      redirected.push(req.url);
+      return res.writeHead(301, { Location: req.url.replace('/old-name.git/', '/new-name.git/') }).end();
+    }
     if (!headers.length) {
       res.writeHead(401, { 'WWW-Authenticate': 'Basic realm="fixture"' }).end();
       return;
@@ -248,6 +224,8 @@ test('real Git sends only the broker credential to routed HTTPS URLs', async t =
   git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.org', 'commit', '-qm', 'fixture', '--allow-empty');
   git('config', '--global', 'http.proxy', `http://127.0.0.1:${proxy.address().port}`);
   git('config', '--global', 'http.sslCAInfo', cert);
+  // A fixture request that bypassed the proxy would reach loopback, never a provider.
+  for (const host of ['github.com', 'bitbucket.org']) git('config', '--global', '--add', 'http.curloptResolve', `${host}:443:127.0.0.1`);
   git('config', '--global', 'credential.helper', '!printf "username=unexpected\\npassword=fixture-fallback\\n"');
   const binaries = join(f.temp, 'bin');
   mkdirSync(binaries);
@@ -256,10 +234,14 @@ test('real Git sends only the broker credential to routed HTTPS URLs', async t =
 case "$1" in shell-grants|normalize-shell-remotes) exec '${scratch}/agent-credentials-broker' "$@" ;; esac
  if [ "$2" != get ]; then exit 0; fi
  if [ ! -f '${f.temp}/unlocked' ]; then printf 'quit=true\\n\\n'; exit 0; fi
+ user=x-access-token
  while IFS= read -r line; do
-   case "$line" in path=EXAMPLE-ORG/fork.git) printf 'username=x-access-token\\npassword=fixture-fork\\n\\n'; exit 0 ;; esac
+   case "$line" in
+     host=bitbucket.org) user=x-bitbucket-api-token-auth ;;
+     path=EXAMPLE-ORG/fork.git) printf 'username=x-access-token\\npassword=fixture-fork\\n\\n'; exit 0 ;;
+   esac
  done
- printf 'username=x-access-token\\npassword=fixture-broker\\n\\n'
+ printf 'username=%s\\npassword=fixture-broker\\n\\n' "$user"
 `, { mode: 0o700 });
 
   const run = (file, env, ...args) => new Promise((resolve, reject) => {
@@ -301,39 +283,40 @@ case "$1" in shell-grants|normalize-shell-remotes) exec '${scratch}/agent-creden
       git('remote', 'set-url', 'unrelated', unrelated);
     }
   });
-  for (const [name, scoped, args] of [
-    ['fetch with global only', false, ['fetch', 'origin']],
-    ['fetch with global and checkout', true, ['fetch', 'origin']],
-    ['push with global and checkout', true, ['push', '--dry-run', 'origin', 'HEAD']],
-  ]) {
-    await t.test(name, async () => {
-      git('config', '--global', '--replace-all', 'http.extraHeader', `Authorization: ${global}`);
-      if (scoped) git('config', '--local', `http.${url}.extraHeader`, `Authorization: ${local}`);
-      const env = await f.shell(f.cwd, { ...f.normal }, binaries);
+  await t.test('a URL with an account name authenticates with the broker username', async () => {
+    const cwd = f.make('account-name', 'git@bitbucket.org:WORKSPACE/repo.git');
+    writeFileSync(join(f.temp, 'unlocked'), '');
+    try {
+      const env = await f.shell(cwd, { ...f.normal }, binaries);
       seen.length = 0;
-      const locked = await operation(env, ...args);
-      assert.deepEqual(seen, [], `unexpected authorization while locked (Git exit ${locked.code})`);
-      assert.notEqual(locked.code, 0);
-      writeFileSync(join(f.temp, 'unlocked'), '');
-      try {
-        seen.length = 0;
-        const unlocked = await operation(env, ...args);
-        assert.equal(unlocked.code, 0, unlocked.stderr);
-        assert.deepEqual(seen, [[broker]]);
-        seen.length = 0;
-        const other = await operation(env, 'fetch', 'unrelated');
-        assert.equal(other.code, 0, other.stderr);
-        assert.deepEqual(seen, [[global]]);
-      } finally { rmSync(join(f.temp, 'unlocked')); }
-    });
-  }
-  git('config', '--global', '--unset-all', 'http.extraHeader');
-  git('config', '--local', '--unset-all', `http.${url}.extraHeader`);
+      const result = await new Promise(resolve => childProcess.execFile(originalGit,
+        ['-c', 'protocol.version=0', 'ls-remote', 'https://USER@bitbucket.org/WORKSPACE/repo.git'], { cwd, env, timeout: 5000 },
+        (err, stdout, stderr) => resolve({ code: err?.code ?? 0, stderr })));
+      assert.equal(result.code, 0, result.stderr);
+      assert.deepEqual(seen, [['Basic ' + Buffer.from('x-bitbucket-api-token-auth:fixture-broker').toString('base64')]]);
+    } finally { rmSync(join(f.temp, 'unlocked')); }
+  });
+  await t.test('a renamed repository redirect is followed with the broker credential', async () => {
+    git('remote', 'set-url', 'origin', 'https://github.com/EXAMPLE-ORG/old-name.git');
+    writeFileSync(join(f.temp, 'unlocked'), '');
+    try {
+      const env = await f.shell(f.cwd, { ...f.normal }, binaries);
+      seen.length = redirected.length = 0;
+      const result = await operation(env, 'fetch', 'origin');
+      assert.equal(result.code, 0, result.stderr);
+      assert.match(result.stderr, /redirecting to https:\/\/github\.com\/EXAMPLE-ORG\/new-name\.git/);
+      assert.equal(redirected.length, 1);
+      assert.ok(seen.length >= 2);
+      for (const headers of seen) assert.deepEqual(headers, [broker]);
+    } finally {
+      rmSync(join(f.temp, 'unlocked'));
+      git('remote', 'set-url', 'origin', personal);
+    }
+  });
   const appDir = join(f.temp, 'app-bin');
   mkdirSync(appDir);
   const app = join(appDir, 'app-fixture');
   childProcess.execFileSync('go', ['test', '-c', '-o', app, '.'], { stdio: 'pipe' });
-  symlinkSync(join(scratch, 'gh-git'), join(appDir, 'gh-git'));
   const gh = join(f.temp, 'fixture-gh');
   const ghHelperRan = join(f.temp, 'gh-helper-ran');
   writeFileSync(gh, `#!/bin/sh
@@ -389,198 +372,16 @@ case "$1" in shell-grants|normalize-shell-remotes) exec '${scratch}/agent-creden
   const appGitWithEnv = (env, ...args) => run(app, { ...f.normal, OC_FIXTURE_APP_SOCKET: socketDir, ...env },
     'github-app', 'run', 'bot', 'workflows', '--', 'git', '-c', 'protocol.version=0', ...args);
   const appGit = (...args) => appGitWithEnv({}, ...args);
-  await t.test('direct App Git refuses a URL saved as the implicit fetch destination', async () => {
-    const cwd = join(f.temp, 'implicit-remote');
-    git('init', '-qb', 'main', cwd);
-    const local = (...args) => git('-C', cwd, ...args);
-    const passwordURL = 'https://fixture-user:fixture-password@github.com/owner/repo.git';
-    local('config', 'branch.main.remote', passwordURL);
-    local('config', 'branch.main.merge', 'refs/heads/main');
-    assert.equal(local('remote'), '');
-    assert.equal(local('ls-remote', '--get-url'), passwordURL);
-    const result = await appGit('-C', cwd, 'ls-remote', '--get-url');
-    assert.equal(result.code, 64);
-    assert.equal(result.stdout, '');
-    assert.equal(result.stderr, 'agent-credentials-broker: cannot isolate Git authentication.\n');
-  });
-  await t.test('direct App Git resolves implicit destination rewrites for every branch', async group => {
-    const cwd = join(f.temp, 'implicit-rewrites');
-    git('init', '-qb', 'main', cwd);
-    const local = (...args) => git('-C', cwd, ...args);
-    local('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.org', 'commit', '-qm', 'fixture', '--allow-empty');
-    local('branch', 'other.topic');
-    // Neither the rewrite key nor the destination contains a complete URL
-    // with a provider password. Only Git's rewrite joins the two.
-    const dirty = 'https://fixture-user:fixture-password@github.com/owner/repo.git';
-    const candidate = 'fixture:github.com/owner/repo.git';
-    for (const [destination, rewrite] of [
-      ['branch.main.remote', 'insteadOf'],
-      ['branch.main.pushRemote', 'pushInsteadOf'],
-      ['remote.pushDefault', 'pushInsteadOf'],
-      ['branch.other.topic.remote', 'insteadOf'],
-      ['branch.other.topic.pushRemote', 'pushInsteadOf'],
-    ]) await group.test(destination, async () => {
-      const rule = `url.https://fixture-user:fixture-password@.${rewrite}`;
-      local('config', rule, 'fixture:');
-      local('config', destination, candidate);
-      try {
-        if (destination === 'branch.main.remote') assert.equal(local('ls-remote', '--get-url'), dirty);
-        if (rewrite === 'pushInsteadOf') {
-          const ref = destination.includes('other.topic') ? 'other.topic' : 'main';
-          assert.equal(local('for-each-ref', '--format=%(push:remotename)', `refs/heads/${ref}`), candidate);
-        }
-        assert.equal(local('remote'), '');
-        const result = await appGit('-C', cwd, 'status');
-        assert.equal(result.code, 64, result.stderr);
-        assert.equal(result.stdout, '');
-        assert.equal(result.stderr, 'agent-credentials-broker: cannot isolate Git authentication.\n');
-      } finally {
-        local('config', '--unset-all', destination);
-        local('config', '--unset-all', rule);
-      }
-    });
-    local('config', 'branch.other.topic.pushRemote', 'https://github.com/owner/repo.git');
-    const clean = await appGit('-C', cwd, 'status');
-    assert.equal(clean.code, 0, clean.stderr);
-  });
-  await t.test('direct App Git scans configuration keys and values for provider passwords', async group => {
-    const ungranted = 'https://fixture-user:fixture-password@GITHUB.COM:443/other/repo.git';
-    for (const [name, key, value, code] of [
-      ['an ungranted submodule URL', 'submodule.fixture.url', ungranted, 64],
-      ['a URL inside an arbitrary value', 'fixture.note', `See https://example.org first\nThen "${ungranted}"`, 64],
-      ['a URL before trailing prose punctuation', 'fixture.note', '(https://fixture-user:fixture-password@github.com)', 64],
-      ['a URL in a setting key without a path', 'fixture.https://fixture-user:fixture-password@github.com.note', 'enabled', 64],
-      ['a URL for another host', 'submodule.fixture.url', ungranted.replace('GITHUB.COM', 'github.com.example.org'), 0],
-      ['a username without a password', 'fixture.note', 'https://fixture-user@github.com/other/repo.git', 0],
-      ['an unrelated host with the provider in its path', 'fixture.note', 'https://fixture-user:fixture-password@example.org/github.com/repo.git', 0],
-    ]) await group.test(name, async () => {
-      git('config', key, value);
-      try {
-        const result = await appGit('status');
-        assert.equal(result.code, code, result.stderr);
-        if (code === 64) {
-          assert.equal(result.stdout, '');
-          assert.equal(result.stderr, 'agent-credentials-broker: cannot isolate Git authentication.\n');
-        }
-      } finally { git('config', '--unset-all', key); }
-    });
-  });
-  await t.test('direct App Git checks the selected checkout and normalizes escaped URLs', async group => {
-    const other = join(f.temp, 'other-checkout');
-    git('init', '-q', other);
-    const passwordURL = 'https://fixture-user:fixture-password@github.com/owner/repo.git';
-    const refusal = 'agent-credentials-broker: cannot isolate Git authentication.\n';
-    const refused = async (result) => {
-      assert.equal(result.code, 64);
-      assert.equal(result.stderr, refusal);
-      assert.equal(result.stdout, '');
-    };
-    await group.test('--no-advice before -C selects the password-bearing checkout', async () => {
-      git('-C', other, 'remote', 'add', 'origin', passwordURL);
-      try { await refused(await appGit('--no-advice', '-C', other, 'status')); }
-      finally { git('-C', other, 'remote', 'remove', 'origin'); }
-    });
-    await group.test('--no-advice before -C selects the clean checkout', async () => {
-      git('remote', 'set-url', 'origin', passwordURL);
-      try { assert.equal((await appGit('--no-advice', '-C', other, 'status')).code, 0); }
-      finally { git('remote', 'set-url', 'origin', personal); }
-    });
-    await group.test('escaped hyphen in a granted remote does not hide its password', async () => {
-      git('remote', 'set-url', 'origin', 'https://fixture-user:fixture-password@GITHUB.COM:443/OWNER/my%2Drepo%2EGIT///');
-      try { await refused(await appGit('status')); }
-      finally { git('remote', 'set-url', 'origin', personal); }
-    });
-    await group.test('encoded separator in a password-bearing provider URL is ambiguous', async () => {
-      git('remote', 'set-url', 'origin', passwordURL.replace('/owner/repo', '/owner%2Frepo'));
-      try { await refused(await appGit('status')); }
-      finally { git('remote', 'set-url', 'origin', personal); }
-    });
-    await group.test('explicit git-dir, work-tree, environment and bare contexts', async () => {
-      const bare = join(f.temp, 'bare');
-      const gitDir = join(other, '.git');
-      git('init', '--bare', '-q', bare);
-      git('-C', other, 'remote', 'add', 'origin', passwordURL);
-      git('-C', bare, 'remote', 'add', 'origin', passwordURL);
-      for (const args of [
-        ['--no-pager', '--work-tree', other, '--no-advice', '--git-dir', gitDir],
-        [`--git-dir=${gitDir}`, '-C', f.temp, `--work-tree=${other}`],
-        ['--no-optional-locks', '-C', f.temp, '--bare', '-C', 'bare'],
-      ]) await refused(await appGit(...args, 'rev-parse', '--absolute-git-dir'));
-      await refused(await appGitWithEnv({ GIT_DIR: gitDir }, 'rev-parse', '--absolute-git-dir'));
-      git('-C', other, 'remote', 'remove', 'origin');
-      const clean = await appGit(`--git-dir=${gitDir}`, `--work-tree=${other}`, 'rev-parse', '--absolute-git-dir');
-      assert.equal(clean.code, 0, clean.stderr);
-      assert.equal(clean.stdout.trim(), gitDir);
-      await refused(await appGitWithEnv({ FIXTURE_REMOTE_URL: passwordURL },
-        '--config-env=remote.origin.url=FIXTURE_REMOTE_URL', 'status'));
-      await refused(await appGitWithEnv({ LC_ALL: passwordURL },
-        '--config-env=remote.origin.url=LC_ALL', 'status'));
-    });
-    await group.test('unknown option and invalid checkout stop the command', async () => {
-      await refused(await appGit('--fixture-unknown=ignored', '-C', other, 'status'));
-      await refused(await appGit('--git-dir=' + join(other, 'absent'), 'rev-parse', '--absolute-git-dir'));
-      const outside = await appGit('-C', f.temp, 'version');
-      assert.equal(outside.code, 0, outside.stderr);
-      assert.match(outside.stdout, /^git version /);
-    });
-    await group.test('a multiline Git argument can mention a URL without being one', async () => {
-      const result = await appGit('log', '-1', '--format=format:Fixture\nSee https://example.org/docs');
-      assert.equal(result.code, 0, result.stderr);
-      assert.match(result.stdout, /See https:\/\/example\.org\/docs/);
-    });
-    await group.test('offline query failures and malformed output are redacted', async () => {
-      const bin = join(f.temp, 'fixture-probe-git');
-      mkdirSync(bin);
-      const fake = join(bin, 'git');
-      for (const script of [
-        `printf 'fixture-secret\\n' >&2; exit 79`,
-        `printf 'fixture-secret'`,
-      ]) {
-        writeFileSync(fake, `#!/bin/sh\nif [ "$3" = remote ]; then ${script}; else exec /usr/bin/git "$@"; fi\n`, { mode: 0o700 });
-        await refused(await appGitWithEnv({ PATH: bin + ':/usr/bin:/bin' }, 'status'));
-      }
-    });
-    for (const [directory, contents] of [
-      ['remotes', `URL: ${passwordURL}\n`],
-      ['branches', `${passwordURL}#main\n`],
-    ]) await group.test(`legacy ${directory} remote is resolved by Git`, async () => {
-      const dir = git('rev-parse', '--path-format=absolute', '--git-path', directory);
-      mkdirSync(dir, { recursive: true });
-      const legacy = join(dir, 'legacy-fixture');
-      writeFileSync(legacy, contents);
-      try {
-        assert.doesNotMatch(git('remote'), /legacy-fixture/);
-        assert.equal(git('remote', 'get-url', 'legacy-fixture'), passwordURL);
-        await refused(await appGit('ls-remote', '--get-url', 'legacy-fixture'));
-        await refused(await appGit('status'));
-      } finally { rmSync(legacy); }
-    });
-    await group.test('Git resolves empty fetch and push resets before the check', async () => {
-      const rule = 'url.https://fixture-user:fixture-password@.insteadOf';
-      git('config', rule, 'fixture-reset:');
-      for (const key of ['remote.origin.url', 'remote.origin.pushurl']) {
-        git('config', '--replace-all', key, 'fixture-reset:github.com/owner/repo.git');
-        for (const value of ['', url]) git('config', '--add', key, value);
-      }
-      try { assert.equal((await appGit('status')).code, 0); }
-      finally {
-        git('config', '--unset-all', rule);
-        git('config', '--unset-all', 'remote.origin.pushurl');
-        git('config', '--unset-all', 'remote.origin.url');
-        git('config', 'remote.origin.url', personal);
-      }
-    });
-  });
-  await t.test('App gh uses its broker Git helper and clears the checkout authorization header', async () => {
+  await t.test('App gh Git children use the helper that gh adds, with the App token', async () => {
     const old = join(f.temp, 'old-git');
     mkdirSync(old);
     writeFileSync(join(old, 'git'), '#!/bin/sh\nprintf "unexpected Git\\n" >&2\nexit 98\n', { mode: 0o700 });
     git('remote', 'set-url', 'origin', url);
     git('config', '--local', 'http.proxy', `http://127.0.0.1:${proxy.address().port}`);
     git('config', '--local', 'http.sslCAInfo', cert);
-    git('config', '--local', `http.${url}.extraHeader`, `Authorization: ${local}`);
     try {
       seen.length = 0;
+      rmSync(ghHelperRan, { force: true });
       const env = { ...f.normal, OC_FIXTURE_APP_SOCKET: socketDir, FIXTURE_REMOTE: 'origin' };
       const before = calls;
       const refused = await run(app, { ...env, PATH: old + ':/usr/bin:/bin' },
@@ -591,9 +392,8 @@ case "$1" in shell-grants|normalize-shell-remotes) exec '${scratch}/agent-creden
         'github-app', 'run', 'bot', 'workflows', '--', 'gh', 'pr', 'checkout', '7');
       assert.equal(result.code, 0, result.stderr);
       assert.deepEqual(seen, [[broker]]);
-      assert.equal(existsSync(ghHelperRan), false);
+      assert.equal(existsSync(ghHelperRan), true);
     } finally {
-      git('config', '--local', '--unset-all', `http.${url}.extraHeader`);
       git('config', '--local', '--unset-all', 'http.proxy');
       git('config', '--local', '--unset-all', 'http.sslCAInfo');
       git('remote', 'set-url', 'origin', personal);
@@ -611,7 +411,7 @@ fi
 `, { mode: 0o700 });
     // Apple Git can read its bundled helper before GIT_CONFIG_SYSTEM. Clear
     // that entry in the test file, then install only the fake system helper.
-    writeFileSync(system, `[credential]\n\thelper =\n\thelper = ${keychain}\n[credential "https://bitbucket.org"]\n\thelper = ${keychain}\n[http]\n\tproxy = http://127.0.0.1:${proxy.address().port}\n\tsslCAInfo = ${cert}\n\tproactiveAuth = basic\n`);
+    writeFileSync(system, `[credential]\n\thelper =\n\thelper = ${keychain}\n[credential "https://bitbucket.org"]\n\thelper = ${keychain}\n[http]\n\tproxy = http://127.0.0.1:${proxy.address().port}\n\tsslCAInfo = ${cert}\n\tproactiveAuth = basic\n\tcurloptResolve = bitbucket.org:443:127.0.0.1\n\tcurloptResolve = github.com:443:127.0.0.1\n`);
     git('remote', 'add', 'foreign-fork', unrelated.replace('/other/repo.git', '/outside/fork.git'));
     git('remote', 'add', 'bb-foreign-fork', 'https://bitbucket.org/outside/fork.git');
     try {
@@ -630,7 +430,8 @@ fi
         const bb = mode === 'routed bkt', isApp = mode === 'App gh';
         const host = bb ? 'bitbucket.org' : 'github.com';
         const path = bb ? 'workspace/new.git' : 'owner/new-app.git';
-        const token = bb ? 'fixture-bitbucket' : isApp ? 'fixture-broker' : 'fixture-default-app';
+        // gh's own helper answers with the token gh received; bkt asks the broker.
+        const token = bb ? 'fixture-bitbucket' : isApp ? 'fixture-broker' : 'fixture-base-cli';
         for (const operation of ['granted clone', 'ungranted clone', 'ungranted fork fetch']) {
           await group.test(`${mode}: ${operation}`, async () => {
             rmSync(keychainCalls, { force: true });
@@ -651,16 +452,16 @@ fi
               assert.equal(existsSync(keychainCalls), false, 'Git used the system credential helper');
             });
             const auth = 'Basic ' + Buffer.from(`${bb ? 'x-bitbucket-api-token-auth' : 'x-access-token'}:${token}`).toString('base64');
-            if (granted) {
+            if (granted || !bb) {
               assert.equal(result.code, 0, result.stderr);
-              assert.ok(existsSync(join(fixtureEnv.FIXTURE_DEST, '.git')));
+              if (clone) assert.ok(existsSync(join(fixtureEnv.FIXTURE_DEST, '.git')));
               assert.deepEqual(seen.filter(headers => headers.length), [[auth]]);
             } else {
               assert.notEqual(result.code, 0);
               assert.match(result.stderr, /credential helper .* told us to quit/);
               assert.deepEqual(seen.filter(headers => headers.length), []);
             }
-            assert.deepEqual(helperRequests, isApp ? [] : [[host, target, null]]);
+            assert.deepEqual(helperRequests, bb ? [[host, target, null]] : []);
           });
         }
       }
@@ -673,7 +474,6 @@ fi
     git('remote', 'add', 'fork', forkURL);
     git('config', '--local', 'http.proxy', `http://127.0.0.1:${proxy.address().port}`);
     git('config', '--local', 'http.sslCAInfo', cert);
-    git('config', '--local', `http.${url}.extraHeader`, `Authorization: ${local}`);
     writeFileSync(join(f.temp, 'unlocked'), '');
     try {
       await f.shell(f.cwd, { ...f.normal }, binaries);
@@ -685,24 +485,19 @@ fi
       for (const args of [['gh', 'pr', 'checkout', '7', '--repo', 'owner/repo'], ['bkt', 'pr', 'list', '--workspace', 'workspace', '--repo', 'repo']]) {
         await group.test(args[0], async () => {
           seen.length = 0;
+          rmSync(ghHelperRan, { force: true });
           const env = { ...f.normal, FIXTURE_BROKER: socketDir, FIXTURE_REMOTE: 'fork' };
-          const before = calls;
-          const refused = await run(app, { ...env, PATH: join(f.temp, 'old-git') + ':/usr/bin:/bin' },
-            '-test.run=^TestProviderCLIProcess$', '--', ...args);
-          assert.equal(refused.code, 64, refused.stderr);
-          assert.equal(calls, before);
           const result = await run(app, env,
             '-test.run=^TestProviderCLIProcess$', '--', ...args);
           assert.equal(result.code, 0, result.stderr);
-          const fork = 'Basic ' + Buffer.from('x-access-token:fixture-fork').toString('base64');
-          assert.deepEqual(seen, [[args[0] === 'gh' ? fork : broker]]);
-          assert.equal(existsSync(ghHelperRan), false);
+          const cli = 'Basic ' + Buffer.from('x-access-token:fixture-base-cli').toString('base64');
+          assert.deepEqual(seen, [[args[0] === 'gh' ? cli : broker]]);
+          assert.equal(existsSync(ghHelperRan), args[0] === 'gh');
         });
       }
     } finally {
       rmSync(join(f.temp, 'unlocked'));
       git('remote', 'remove', 'fork');
-      git('config', '--local', '--unset-all', `http.${url}.extraHeader`);
       git('config', '--local', '--unset-all', 'http.proxy');
       git('config', '--local', '--unset-all', 'http.sslCAInfo');
     }
@@ -786,170 +581,19 @@ printf 'protocol=https\\nhost=github.com\\npath=owner/repo.git/info/lfs\\n\\n' |
       assert.match(result.stdout, /password=fixture-broker/);
     } finally { rmSync(join(f.temp, 'unlocked')); }
   });
-  await t.test('direct App Git checks all selected fetch and remote-update targets', async group => {
-    const passwordURL = 'https://fixture-user:fixture-password@github.com/owner/repo.git/';
-    git('remote', 'add', 'second', passwordURL);
-    git('remote', 'set-url', 'origin', 'https://github.com/owner/repo.git');
-    git('config', '--add', 'remotes.bundle', 'origin');
-    git('config', '--add', 'remotes.bundle', 'second');
-    git('config', 'remotes.default', 'origin second');
-    try {
-      for (const args of [['fetch', '--multiple', 'origin', 'second'], ['fetch', 'bundle'],
-        ['fetch', '--multiple', 'bundle'], ['remote', 'update', 'origin', 'second'],
-        ['remote', '-v', 'update', 'bundle'], ['remote', 'update']]) {
-        await group.test(args.join(' '), async () => {
-          seen.length = 0;
-          const result = await appGit(...args);
-          assert.equal(result.code, 64, result.stderr);
-          assert.match(result.stderr, /cannot isolate Git authentication/);
-          assert.doesNotMatch(result.stderr, /fixture-password/);
-          assert.deepEqual(seen, []);
-        });
-      }
-    } finally {
-      git('remote', 'remove', 'second');
-      git('remote', 'set-url', 'origin', personal);
-      git('config', '--unset-all', 'remotes.bundle');
-      git('config', '--unset-all', 'remotes.default');
-    }
+  await t.test('direct App Git runs global options and another checkout as given', async () => {
+    const version = await appGit('--version');
+    assert.equal(version.code, 0, version.stderr);
+    assert.match(version.stdout, /^git version /);
+    const log = await appGit('--no-pager', 'log', '-1', '--format=%s');
+    assert.equal(log.code, 0, log.stderr);
+    assert.equal(log.stdout, 'fixture\n');
+    const other = f.make('app-other', url);
+    seen.length = 0;
+    const fetch = await appGit('-C', other, 'fetch', 'origin');
+    assert.equal(fetch.code, 0, fetch.stderr);
+    assert.deepEqual(seen, [[broker]]);
   });
-  await t.test('explicit App refuses an embedded HTTP password', async () => {
-    git('remote', 'set-url', 'origin', 'https://fixture-user:fixture-password@github.com/owner/repo.git');
-    try {
-      seen.length = 0;
-      const result = await appGit('fetch', 'origin');
-      assert.equal(result.code, 64);
-      assert.match(result.stderr, /cannot isolate Git authentication/);
-      assert.doesNotMatch(result.stderr, /fixture-password/);
-      assert.deepEqual(seen, []);
-    } finally { git('remote', 'set-url', 'origin', personal); }
-  });
-  await t.test('direct App Git refuses password-bearing URLs regardless of subcommand', async group => {
-    const passwordURL = 'https://fixture-user:fixture-password@github.com/owner/repo.git/';
-    const rewrite = `url.${passwordURL}.pushInsteadOf`;
-    const refused = async (...args) => {
-      seen.length = 0;
-      const result = await appGit(...args);
-      assert.equal(result.code, 64, result.stderr);
-      assert.match(result.stderr, /cannot isolate Git authentication/);
-      assert.doesNotMatch(result.stdout + result.stderr, /fixture-password/);
-      assert.deepEqual(seen, []);
-    };
-    git('remote', 'set-url', 'origin', passwordURL);
-    try {
-      for (const args of [['remote', 'prune', '--dry-run', 'origin'], ['ls-remote', 'origin'],
-        ['remote', 'show', 'origin'], ['remote', 'set-head', 'origin', '--auto'], ['pull', 'origin', 'main'],
-        ['push', '--dry-run', 'origin', 'HEAD'], ['status']]) {
-        await group.test(args.join(' '), () => refused(...args));
-      }
-    } finally { git('remote', 'set-url', 'origin', personal); }
-
-    await group.test('a rewritten push URL also blocks a local query', async () => {
-      git('config', rewrite, url);
-      git('remote', 'set-url', 'origin', url);
-      try { await refused('status'); }
-      finally {
-        git('config', '--unset-all', rewrite);
-        git('remote', 'set-url', 'origin', personal);
-      }
-    });
-    await group.test('a literal password-bearing argument is refused even on a local command', () =>
-      refused('status', '--', passwordURL));
-    await group.test('a positional rewrite shortcut with an equals sign keeps its full spelling', async () => {
-      const rhs = 'github.com/owner/repo.git';
-      const shortcut = `project=${rhs}`;
-      const dirty = 'url.https://fixture-user:fixture-password@.insteadOf';
-      const clean = 'url.https://example.org/clean.git.insteadOf';
-      git('config', dirty, 'project=');
-      git('config', clean, rhs);
-      try {
-        assert.equal(git('ls-remote', '--get-url', '--', shortcut), passwordURL.slice(0, -1));
-        assert.equal(git('ls-remote', '--get-url', '--', rhs), 'https://example.org/clean.git');
-        await refused('ls-remote', '--get-url', '--', shortcut);
-      } finally {
-        git('config', '--unset-all', dirty);
-        git('config', '--unset-all', clean);
-      }
-    });
-    await group.test('an upload-pack option still checks its attached rewrite shortcut', async () => {
-      const rewrite = 'url.https://fixture-user:fixture-password@.insteadOf';
-      git('config', rewrite, 'project=');
-      try {
-        await refused('ls-remote', '--get-url', '--upload-pack=project=github.com/owner/repo.git', 'origin');
-        const clean = await appGit('ls-remote', '--get-url', '--upload-pack=git-upload-pack', 'origin');
-        assert.equal(clean.code, 0, clean.stderr);
-        assert.equal(clean.stdout.trim(), url);
-      } finally { git('config', '--unset-all', rewrite); }
-    });
-    await group.test('a repo option still checks its attached literal URL', async () => {
-      await refused('push', '--dry-run', `--repo=${passwordURL}`, 'HEAD');
-    });
-    await group.test('an empty positional argument is not dropped when a rewrite can match it', async () => {
-      const target = 'https://fixture-user:fixture-password@example.org/repo.git';
-      const dirty = `url.${target}.insteadOf`;
-      const clean = 'url.https://example.org/clean/.insteadOf';
-      git('config', dirty, '');
-      // All nonempty arguments match a longer, clean rule.
-      for (const prefix of ['-', 'protocol.version', '0', 'ls-remote']) git('config', '--add', clean, prefix);
-      try {
-        assert.equal(git('ls-remote', '--get-url', '--', ''), target);
-        await refused('ls-remote', '--get-url', '--', '');
-      } finally {
-        git('config', '--unset-all', dirty);
-        git('config', '--unset-all', clean);
-      }
-    });
-    await group.test('an argument rewritten only for push is refused', async () => {
-      git('config', '--global', rewrite, 'fixture-push-url');
-      const conditional = join(f.temp, 'rewrite-include');
-      const include = 'includeIf.hasconfig:remote.*.url:fixture-push-url.path';
-      writeFileSync(conditional, `[url "${url}"]\n\tpushInsteadOf = fixture-push-url\n`);
-      git('config', include, conditional);
-      try {
-        await refused('push', '--dry-run', 'fixture-push-url', 'HEAD');
-        await refused('-C', f.temp, 'push', '--dry-run', 'fixture-push-url', 'HEAD');
-      } finally {
-        git('config', '--global', '--unset-all', rewrite);
-        git('config', '--unset-all', include);
-      }
-    });
-    await group.test('a later fetch URL in a global-only remote is refused', async () => {
-      const key = 'remote.global-only.url';
-      git('config', '--global', '--add', key, url);
-      git('config', '--global', '--add', key, passwordURL);
-      try { await refused('status'); }
-      finally { git('config', '--global', '--unset-all', key); }
-    });
-    await group.test('an ungranted configured URL on the provider host blocks a local command', async () => {
-      git('remote', 'set-url', 'unrelated', passwordURL.replace('/owner/', '/other/'));
-      try { await refused('status'); }
-      finally { git('remote', 'set-url', 'unrelated', unrelated); }
-    });
-  });
-  await t.test('explicit App refuses a direct target rewritten to a credential URL', async () => {
-    const setting = 'url.https://fixture-user:fixture-password@github.com/owner/repo.git.insteadOf';
-    git('config', '--local', setting, 'shortcut');
-    try {
-      seen.length = 0;
-      const result = await appGit('fetch', 'shortcut');
-      assert.equal(result.code, 64);
-      assert.match(result.stderr, /cannot isolate Git authentication/);
-      assert.doesNotMatch(result.stderr, /fixture-password/);
-      assert.deepEqual(seen, []);
-    } finally { git('config', '--local', '--unset-all', setting); }
-  });
-  for (const target of [url, url.slice(0, -4), 'https://github.com/Owner/REPO.git', 'https://github.com/owner/r%65po.git']) {
-    await t.test(`explicit App resets repository header for ${target}`, async () => {
-      git('remote', 'set-url', 'origin', target);
-      git('config', '--local', `http.${target}.extraHeader`, `Authorization: ${local}`);
-      try {
-        seen.length = 0;
-        const appResult = await appGit('fetch', 'origin');
-        assert.equal(appResult.code, 0, appResult.stderr);
-        assert.deepEqual(seen.filter(headers => headers.length), [[broker]]);
-      } finally { git('config', '--local', '--unset-all', `http.${target}.extraHeader`); }
-    });
-  }
   git('remote', 'set-url', 'origin', personal);
   const netrc = join(f.home, '.netrc');
   for (const entry of ['machine github.com', 'default']) {
@@ -998,7 +642,8 @@ function fixture(t, edit = () => {}) {
   const temp = mkdtempSync(join(base, 'repo-')), home = join(temp, 'home');
   const root = join(home, '.local/state/agent-credentials-broker');
   mkdirSync(root, { recursive: true, mode: 0o700 });
-  const normal = { HOME: home, PATH: '/usr/bin:/bin', GIT_CONFIG_NOSYSTEM: '1', GIT_TERMINAL_PROMPT: '0' };
+  // No fixture Git may reach a provider over SSH, even if a route regresses.
+  const normal = { HOME: home, PATH: '/usr/bin:/bin', GIT_CONFIG_NOSYSTEM: '1', GIT_TERMINAL_PROMPT: '0', GIT_SSH_COMMAND: '/usr/bin/false' };
   const cfg = JSON.parse(readFileSync(configURL));
   edit(cfg);
   const configPath = join(root, 'config.json');
@@ -1314,7 +959,7 @@ test('a different build location refreshes cached executable paths', async t => 
     join(binaries, 'broker-ssh-keygen'));
 });
 
-test('an invalid config does not restore a route from an earlier build', async t => {
+test('an invalid config keeps a route from an earlier build', async t => {
   const f = fixture(t);
   f.git(f.normal, 'remote', 'add', 'origin', personal);
   assert.equal(f.git(await f.shell(), 'remote', 'get-url', 'origin'), 'https://github.com/owner/repo.git');
@@ -1324,8 +969,8 @@ test('an invalid config does not restore a route from an earlier build', async t
     symlinkSync(join(scratch, name), join(replacement, name));
   }
   writeFileSync(f.configPath, '{');
-  await assert.rejects(f.shell(f.cwd, { ...f.normal }, replacement),
-    { message: 'agent-credentials-broker: could not build the checkout route.' });
+  assert.equal(f.git(await f.shell(f.cwd, { ...f.normal }, replacement), 'remote', 'get-url', 'origin'),
+    'https://github.com/owner/repo.git');
   f.save();
   assert.equal(f.git(await f.shell(f.cwd, { ...f.normal }, replacement), 'remote', 'get-url', 'origin'),
     'https://github.com/owner/repo.git');
@@ -1387,7 +1032,7 @@ test('shell route check exercises GitHub and Bitbucket on disposable checkouts',
   }
 });
 
-test('refused fetch, push, and signed or unsigned commit run no owner credential path', async t => {
+test('refused fetch, push, and signed commit run no owner credential path; an unsigned commit stays local', async t => {
   const f = fixture(t);
   // A hard protocol allowlist guards the fixture even if refusal URLs break.
   f.git(f.normal, 'remote', 'add', 'origin', personal);
@@ -1419,23 +1064,30 @@ test('refused fetch, push, and signed or unsigned commit run no owner credential
   // Leave the marker as independent evidence if a blocking Git invocation
   // keeps the fixture listener from accepting until the assertion yields.
   writeFileSync(owner, `#!/bin/sh\nprintf 'called\\n' >> '${record}'\n'${process.execPath}' '${contact}'\nexit 1\n`, { mode: 0o700 });
-  // Never run the installed signer: if refusal is broken this guard records the call.
+  // The installed signer reads the owner's real state directory, so a stub
+  // records the key instead. signing_test.go proves the signer refuses that key.
   const binaries = join(f.temp, 'bin');
   mkdirSync(binaries);
   for (const name of ['checkout-route.mjs', 'agent-credentials-broker', 'git-remote-agent-credentials-broker-refused']) {
     symlinkSync(join(scratch, name), join(binaries, name));
   }
-  symlinkSync(owner, join(binaries, 'broker-ssh-keygen'));
+  const signed = join(f.temp, 'signer-keys');
+  writeFileSync(join(binaries, 'broker-ssh-keygen'), `#!/bin/sh\nprintf '%s\\n' "$@" >> '${signed}'\nexit 77\n`, { mode: 0o700 });
   const env = await f.shell(cwd, { ...f.normal, GIT_ALLOW_PROTOCOL: 'agent-credentials-broker-refused', GIT_SSH_COMMAND: owner }, binaries);
-  for (const args of [['fetch', 'origin'], ['push', 'work', 'HEAD:refs/heads/main'],
-    ['commit', '--allow-empty', '--no-gpg-sign', '-m', 'fixture'], ['commit', '--allow-empty', '-m', 'fixture']]) {
+  for (const args of [['fetch', 'origin'], ['push', 'work', 'HEAD:refs/heads/main']]) {
     const out = await new Promise(resolve => {
       childProcess.execFile(originalGit, args, { cwd, env, timeout: 5000 }, (err, stdout, stderr) => resolve({ err, stdout, stderr }));
     });
     assert.ok(out.err?.code > 0, `${args.join(' ')} unexpectedly succeeded`);
     assert.match(out.stderr, /checkout refused;.*"origin".*githubIdentity.*"work".*bitbucketGit.*exclude CHECKOUT/s);
   }
+  const commit = childProcess.spawnSync(originalGit, ['commit', '--allow-empty', '-m', 'fixture'], { cwd, env, encoding: 'utf8' });
+  assert.notEqual(commit.status, 0, 'a signed commit succeeded');
+  assert.match(readFileSync(signed, 'utf8'), new RegExp(`^${join(f.root, 'routes/default/refused.pub').replace(/[.]/g, '\\.')}$`, 'm'));
   assert.equal(f.git(env, 'rev-parse', '--verify', 'HEAD'), head);
+  // An unsigned commit reaches no credential, so it is not refused.
+  f.git(env, 'commit', '--allow-empty', '--no-gpg-sign', '-qm', 'local only');
+  assert.notEqual(f.git(env, 'rev-parse', '--verify', 'HEAD'), head);
   assert.ok(!existsSync(record), 'a credential path was reached');
   assert.equal(calls, 0, 'the daemon received a request');
   const helper = childProcess.spawnSync(join(binaries, 'git-remote-agent-credentials-broker-refused'),

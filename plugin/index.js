@@ -10,7 +10,7 @@ export const exec = (file, args, options) => new Promise((resolve, reject) =>
 const git = '/usr/bin/git';
 const entry = fileURLToPath(import.meta.url);
 export const format = 2;
-export const unsupportedGit = 'agent-credentials-broker: cannot select supported Git. Put Git 2.54 or newer on PATH and start a new shell.';
+export const unsupportedGit = 'agent-credentials-broker: cannot select supported Git. Put Git 2.46 or newer on PATH and start a new shell.';
 const hash = value => createHash('sha256').update(value).digest('hex');
 const configEnv = ['GIT_CONFIG_GLOBAL', 'GIT_CONFIG_SYSTEM', 'GIT_CONFIG_NOSYSTEM', 'XDG_CONFIG_HOME'];
 const checkoutEnv = ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_COMMON_DIR'];

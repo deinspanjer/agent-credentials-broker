@@ -4,9 +4,7 @@ import (
 	"bytes"
 	"context"
 	"net/url"
-	"os"
 	"os/exec"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -14,69 +12,14 @@ import (
 
 const (
 	gitAuthRefused       = "agent-credentials-broker: cannot isolate Git authentication."
-	gitExecutableRefused = "agent-credentials-broker: cannot select supported Git. Put Git 2.54 or newer on PATH and start a new shell."
+	gitExecutableRefused = "agent-credentials-broker: cannot select supported Git. Put Git 2.46 or newer on PATH and start a new shell."
 )
-
-// Find the boundary only; Git interprets the unchanged prefix. A nil command
-// means we cannot tell which repository or configuration Git will use.
-func splitGitArgs(args []string) (prefix, command []string) {
-	i := 0
-	for i < len(args) {
-		a := args[i]
-		switch {
-		case a == "-C" || a == "-c" || a == "--git-dir" || a == "--work-tree" || a == "--namespace" || a == "--config-env":
-			if i+1 >= len(args) {
-				return nil, nil
-			}
-			if a == "--config-env" && !probeConfigEnv(args[i+1]) {
-				return nil, nil
-			}
-			i += 2
-		case strings.HasPrefix(a, "--config-env="):
-			if !probeConfigEnv(strings.TrimPrefix(a, "--config-env=")) {
-				return nil, nil
-			}
-			i++
-		case strings.HasPrefix(a, "--git-dir=") || strings.HasPrefix(a, "--work-tree=") ||
-			strings.HasPrefix(a, "--namespace=") || strings.HasPrefix(a, "--exec-path=") ||
-			strings.HasPrefix(a, "--attr-source=") ||
-			slices.Contains([]string{"--bare", "--no-pager", "-P", "--paginate", "-p", "--no-optional-locks", "--literal-pathspecs",
-				"--glob-pathspecs", "--noglob-pathspecs", "--icase-pathspecs", "--no-replace-objects", "--no-lazy-fetch", "--no-advice"}, a):
-			i++
-		case a == "" || strings.HasPrefix(a, "-"):
-			return nil, nil
-		default:
-			return args[:i], args[i:]
-		}
-	}
-	return nil, nil
-}
-
-func probeConfigEnv(option string) bool {
-	_, key, ok := strings.Cut(option, "=")
-	return ok && key != "" && !gitProbeEnvKey(key)
-}
-
-func gitProbeEnvKey(key string) bool {
-	return strings.HasPrefix(key, "GIT_TRACE") || key == "GIT_PAGER" || key == "LC_ALL"
-}
 
 func withoutEnv(env []string, names ...string) []string {
 	return slices.DeleteFunc(slices.Clone(env), func(line string) bool {
 		key, _, _ := strings.Cut(line, "=")
 		return slices.Contains(names, key)
 	})
-}
-
-func readGit(ctx context.Context, path string, env, prefix []string, args ...string) (string, error) {
-	cmd := exec.CommandContext(ctx, path, append(slices.Clone(prefix), args...)...)
-	cmd.Env = slices.DeleteFunc(slices.Clone(env), func(line string) bool {
-		key, _, _ := strings.Cut(line, "=")
-		return gitProbeEnvKey(key)
-	})
-	cmd.Env = append(cmd.Env, "LC_ALL=C", "GIT_PAGER=cat")
-	raw, err := cmd.Output()
-	return string(raw), err
 }
 
 func gitSupportsProactiveAuth(ctx context.Context, path string) bool {
@@ -150,7 +93,11 @@ func providerRemote(raw string) (host, repo string) {
 	if host == "ssh.bitbucket.org" && u.Scheme == "ssh" {
 		host = "bitbucket.org"
 	}
-	return host, escapedRepositoryPath(host, strings.TrimPrefix(u.EscapedPath(), "/"))
+	path := strings.TrimPrefix(u.EscapedPath(), "/")
+	if strings.Contains(path, "%") {
+		return "", "" // No ordinary remote percent-encodes its repository path.
+	}
+	return host, repositoryPath(host, path)
 }
 
 func githubCLITarget(raw string) string {
@@ -163,40 +110,6 @@ func githubCLITarget(raw string) string {
 	return repositoryPath("github.com", raw)
 }
 
-func appHTTPEnv(ctx context.Context, path string, env, prefix []string) []string {
-	raw, _ := readGit(ctx, path, env, prefix, "config", "--null", "--list")
-	if next, ok := appHTTPSettings(env, raw); ok {
-		return next
-	}
-	return env
-}
-
-func appHTTPSettings(env []string, raw string) ([]string, bool) {
-	var settings []string
-	seen := map[string]bool{}
-	for entry := range strings.SplitSeq(raw, "\x00") {
-		key, _, _ := strings.Cut(entry, "\n")
-		last := strings.LastIndexByte(key, '.')
-		if !strings.HasPrefix(key, "http.") || last < len("http.") || seen[key] {
-			continue
-		}
-		scope, err := url.Parse(key[len("http."):last])
-		if err != nil || !strings.EqualFold(scope.Hostname(), "github.com") {
-			continue
-		}
-		seen[key] = true
-		switch key[last+1:] {
-		case "extraheader":
-			settings = append(settings, key, "")
-		case "proactiveauth":
-			settings = append(settings, key, "basic")
-		case "followredirects", "emptyauth":
-			settings = append(settings, key, "false")
-		}
-	}
-	return setGitEnv(env, settings...)
-}
-
 func gitHelperCommand(exe string, args ...string) string {
 	command := "!" + quoteGitHelperArg(exe) + " credential"
 	for _, arg := range args {
@@ -207,28 +120,4 @@ func gitHelperCommand(exe string, args ...string) string {
 
 func quoteGitHelperArg(arg string) string {
 	return "'" + strings.ReplaceAll(arg, "'", "'\\''") + "'"
-}
-
-func ghGitEnvironment(env []string, git, helper string) ([]string, bool) {
-	exe, err := os.Executable()
-	if err != nil {
-		return nil, false
-	}
-	dir := filepath.Dir(exe)
-	for {
-		shim := filepath.Join(dir, "gh-git", "git")
-		if info, err := os.Stat(shim); err == nil && info.Mode().IsRegular() && info.Mode().Perm()&0111 != 0 {
-			dir = filepath.Dir(shim)
-			break
-		}
-		parent := filepath.Dir(dir)
-		if parent == dir {
-			return nil, false
-		}
-		dir = parent
-	}
-	const target = "AGENT_CREDENTIALS_BROKER_GH_GIT"
-	const helperKey = "AGENT_CREDENTIALS_BROKER_GIT_HELPER"
-	return append(withoutEnv(env, "PATH", target, helperKey), target+"="+git, helperKey+"="+helper,
-		"PATH="+dir+":"+os.Getenv("PATH")), true
 }

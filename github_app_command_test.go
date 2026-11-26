@@ -38,17 +38,6 @@ func fixtureGitGuard(t *testing.T) string {
 	if err := os.Link(exe, bin); err != nil {
 		t.Fatal(err)
 	}
-	shim := filepath.Join(root, "gh-git")
-	if err := os.Mkdir(shim, 0700); err != nil {
-		t.Fatal(err)
-	}
-	source, err := filepath.Abs("tools/gh-git.sh")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(source, filepath.Join(shim, "git")); err != nil {
-		t.Fatal(err)
-	}
 	return bin
 }
 
@@ -101,9 +90,7 @@ func TestGitHubAppRunGitPinsURLIdentityAndHelper(t *testing.T) {
 	expectAppExit(t, git("config", "credential.https://github.com.helper", "!echo owner-helper-ran >&2"), 0, "")
 	expectAppExit(t, run("remote", "get-url", "origin"), 0, "https://github.com/"+appFixtureRepo+".git")
 	expectAppExit(t, run("config", "protocol.ssh.allow"), 0, "never")
-	blockedSSH := run("ls-remote", "ssh://git@invalid.example/owner/repo")
-	blockedSSH.Env = append(blockedSSH.Env, "GIT_ALLOW_PROTOCOL=ssh", "GIT_SSH_COMMAND=/usr/bin/false")
-	expectAppExit(t, blockedSSH, 128, "transport 'ssh' not allowed")
+	expectAppExit(t, run("ls-remote", "ssh://git@invalid.example/owner/repo"), 128, "transport 'ssh' not allowed")
 	expectAppExit(t, run("commit", "--allow-empty", "-m", "unsigned bot"), 0, "unsigned bot")
 	want := c.GitHubApps["bot"].Commit
 	expectAppExit(t, git("log", "-1", "--format=%an <%ae>|%cn <%ce>|%G?"), 0,

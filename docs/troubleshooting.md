@@ -111,8 +111,8 @@ Work Status and [`config-check`](reference.md#agent-credentials-broker) show the
 | `config.json grants no credential for this repository.` | No route grants the repository. | Check the grant and the remote URL. Start the shell in a routed checkout. For Bitbucket, also check `bitbucketGit.email`. |
 | `config.json grants no credential for this repository. For a public repository of another owner, use gh-agent upstream.` | The GitHub repository is not granted, and your login does not own it. | To contribute, follow [Post to another owner's public repository](usage.md#post-to-another-owners-public-repository). |
 | `checkout refused; granted remotes need different signers` | The checkout's granted remotes select different signers, or only some select one. | Run the installed [`checkout-route.mjs show`](reference.md#checkout-routemjs) command to see the conflict. Make the routes agree, or exclude the checkout. |
-| `could not build the checkout route.` | The shell hook could not build or safely reuse a route. | Run [`config-check`](reference.md#agent-credentials-broker). If it passes, check that Node.js is on the OpenCode server's `PATH` or in `/opt/homebrew/bin` or `/usr/local/bin` and that the extension build is complete. Run [`checkout-route.mjs show`](reference.md#checkout-routemjs) for the checkout. |
-| `GitHub App Git commands require Git with http.proactiveAuth support.` | The `git` on `PATH` does not advertise the setting that prevents netrc fallback. | Put a supported Git, such as Apple Git 2.54, first on `PATH`. |
+| `could not build the checkout route.` | The shell hook could not build a route. | Run [`config-check`](reference.md#agent-credentials-broker). If it passes, check that Node.js is on the OpenCode server's `PATH` or in `/opt/homebrew/bin` or `/usr/local/bin` and that the extension build is complete. Run [`checkout-route.mjs show`](reference.md#checkout-routemjs) for the checkout. |
+| `GitHub App Git commands require Git with http.proactiveAuth support.` | The `git` on `PATH` does not advertise the setting that prevents netrc fallback. | Put Git 2.46 or later first on `PATH`. |
 | `cannot validate broker config.json` | `show` cannot read a valid `config.json`. | Run [`config-check`](reference.md#agent-credentials-broker) to see the rule that failed. |
 | `could not select the broker CLI wrappers.` | A shell startup file still shadows `gh` or `bkt`. | Remove or guard the definition. See [Install the provider CLIs](setup.md#install-the-provider-clis). |
 
@@ -122,7 +122,6 @@ Work Status and [`config-check`](reference.md#agent-credentials-broker) show the
 | --- | --- | --- |
 | `several repositories are routed on this host; add --repo.` | The checkout does not identify one target. | Name the target with `--repo`. For `bkt`, also pass `--workspace`. |
 | `only auth status is available in a routed shell.` | The broker supplies the login. The CLI cannot change it. | Unlock or renew in Work Status. Manage your own CLI login in your terminal. |
-| `gh auth status cannot display the token.` | The command requested the token in its output. | Run `gh auth status` without the [token-display flags](reference.md#gh-and-bkt). |
 | `could not prepare isolated CLI configuration.` | The broker could not create or open its private CLI directory. | Check the owner and the mode `0700` of the [CLI state directory](reference.md#files). |
 | `invalid CLI credential response.` or `invalid CLI credential request` | The wrapper and the daemon do not agree. | Check that the running daemon and the installed build match. |
 | `GitHub CLI not found; set tools.gh.` | `gh` is not in the configured or the standard locations. | Set [`tools.gh`](reference.md#tools) to its absolute path and renew the isle. |

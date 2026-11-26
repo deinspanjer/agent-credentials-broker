@@ -58,6 +58,10 @@ During a lease, the credential helper SHALL return, for an HTTPS `bitbucket.org`
 - **WHEN** `bitbucketGit.format` is `openchamber-basic` and the stored value encodes an email other than `bitbucketGit.email`
 - **THEN** the helper prints `quit=true` and returns no token
 
+#### Scenario: A URL carries an account name
+- **WHEN** `bitbucketGit.repositories` lists `WORKSPACE/REPO`, its isle is unlocked, and Git fetches `https://USER@bitbucket.org/WORKSPACE/REPO.git`, the form that Bitbucket's web interface gives
+- **THEN** Git authenticates with the username `x-bitbucket-api-token-auth` and the configured API token
+
 ### Requirement: A locked Bitbucket credential stops Git
 When the isle that maps `bitbucketGit.credential` is locked or expired, the helper SHALL print `quit=true` and return no token. Git SHALL then fail without asking another helper, the user's SSH agent, or a terminal prompt.
 

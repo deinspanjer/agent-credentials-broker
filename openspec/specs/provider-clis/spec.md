@@ -107,6 +107,10 @@ In a routed agent shell, `gh` and `bkt` SHALL use a configuration directory that
 - **WHEN** an agent in a routed checkout runs `gh config set editor vim` or `bkt context create EXAMPLE --host bitbucket.org`
 - **THEN** a later `gh config get editor` or `bkt context list` in the owner's terminal shows the owner's earlier value
 
+#### Scenario: A status check that shows the token
+- **WHEN** an agent in a routed checkout with an unlocked isle runs `gh auth status --show-token`
+- **THEN** the real CLI runs with the selected route's token
+
 ### Requirement: The Bitbucket CLI authenticates with the account email
 `bkt` SHALL authenticate to Bitbucket Cloud with the Atlassian account email and the API token. The email SHALL be the one in `bitbucketGit.email`; with `openchamber-basic`, it SHALL equal the stored email. When `bitbucketGit` has no `email`, `bkt` SHALL exit with code 77 and name `bitbucketGit.email`, and Git SHALL keep working.
 
@@ -123,40 +127,29 @@ In a routed agent shell, `gh` and `bkt` SHALL use a configuration directory that
 - **THEN** the command exits with the GitHub CLI's non-zero exit code
 - **AND** no second attempt is made, with this or any other credential
 
-### Requirement: Routed gh auth status does not display its token
-Routed `gh auth status` SHALL continue to run without an option to display the token. If the command uses `--show-token` or `-t` in any form accepted by `gh`, it SHALL exit 64 and print `agent-credentials-broker: gh auth status cannot display the token.` before requesting a credential or starting `gh`.
-
-#### Scenario: A clustered shorthand requests the token
-- **WHEN** an agent runs `gh auth status -at` in a routed shell
-- **THEN** the wrapper refuses with the fixed diagnostic and no credential is requested
-
-#### Scenario: An ordinary status check
-- **WHEN** an agent runs `gh auth status --hostname github.com` in a routed checkout with an unlocked isle
-- **THEN** the wrapper runs the real CLI with the selected route's token without asking it to show the token
-
 ### Requirement: Routed provider CLI Git children keep the route
-Git started normally by routed `gh` or `bkt` SHALL use the checked executable and apply the checkout's broker transport settings. For HTTPS credentials, the broker SHALL be the only helper even outside the routed Git directory. It SHALL select the credential by URL, use the matching App route if one grants the repository, and stop on a denial without consulting another helper. Checkout-local non-transport commands SHALL still work.
+Git started by routed `gh` or `bkt` SHALL apply the broker transport settings of the checkout that the CLI resolved. Git that `gh` starts SHALL authenticate through the helper that `gh` adds, with the token selected for that command. For Git started by `bkt`, the broker SHALL be the only HTTPS helper, even outside the routed Git directory, and SHALL stop on a denial. Neither SHALL reach a system or desktop credential helper. Checkout-local non-transport commands SHALL still work.
 
 #### Scenario: A checkout command starts Git
 - **WHEN** a routed provider CLI runs a Git child to fetch a branch
-- **THEN** the Git child uses the routed checkout's selected broker credential or stops without falling back
+- **THEN** the Git child uses the credential selected for that command or stops without falling back
 
 #### Scenario: GitHub CLI checks out a pull request from a routed fork
-- **WHEN** `gh` adds its own Git helper and the fork remote has a different broker grant from the API target
-- **THEN** Git selects the fork remote's broker credential, not the API target's token
+- **WHEN** an agent runs `gh pr checkout 7` in a routed checkout and the pull request's head is in a fork
+- **THEN** Git fetches the fork with the token selected for the `gh` command
 
 #### Scenario: A clone starts outside the route include
-- **WHEN** a routed provider CLI clones a granted HTTPS repository and Git has a system credential helper
-- **THEN** only the broker's credential for the clone URL can answer Git
+- **WHEN** a routed provider CLI clones an HTTPS repository and Git has a system credential helper
+- **THEN** the system credential helper is not asked
 
 #### Scenario: A fetch selects an ungranted fork
-- **WHEN** a routed provider CLI starts a Git fetch of an ungranted HTTPS fork
+- **WHEN** routed `bkt` starts a Git fetch of an ungranted HTTPS repository
 - **THEN** the broker declines the credential request without invoking a desktop helper
 
 ### Requirement: Packaged provider commands can obtain Git credentials
-When invoked by their installed command names, `gh` and `bkt` SHALL let Git obtain the selected credential from the broker. The same behavior SHALL hold when the broker executable is inside a signed app bundle.
+When invoked by their installed command names, `gh` and `bkt` SHALL let their Git children obtain the selected credential: `bkt` children from the broker, and `gh` children from the helper that `gh` adds. The same behavior SHALL hold when the broker executable is inside a signed app bundle.
 
 #### Scenario: A packaged provider command fetches an HTTPS repository
 - **WHEN** the packaged `gh` or `bkt` command starts Git to fetch a granted repository
-- **THEN** Git obtains the credential for the HTTPS repository from the broker
+- **THEN** Git obtains the selected credential for the HTTPS repository
 - **AND** the provider CLI runs only once

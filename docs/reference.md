@@ -16,7 +16,7 @@ This document describes the broker's files, configuration, commands, exit codes,
 | `~/.ssh/agent_credentials_broker_signing`, `~/.ssh/agent_credentials_broker_signing.pub` | Default personal signing key pair. |
 | `PREFIX/versions/VERSION-BUILD/` | Immutable package. The manifest ID is `agent-credentials-broker`. |
 | `PREFIX/current` | Symbolic link to the latest installed package. |
-| `BROKER_BIN/` | Installed `agent-credentials-broker`, `gh`, `bkt`, `gh-agent`, `broker-ssh-keygen`, `git-remote-agent-credentials-broker-refused`, `keeper-recipient`, and `checkout-route.mjs`. `gh-git/git` is private to `gh` subprocesses. A signed build adds `AgentCredentialsBroker.app`. |
+| `BROKER_BIN/` | Installed `agent-credentials-broker`, `gh`, `bkt`, `gh-agent`, `broker-ssh-keygen`, `git-remote-agent-credentials-broker-refused`, `keeper-recipient`, and `checkout-route.mjs`. A signed build adds `AgentCredentialsBroker.app`. |
 
 ## Build
 
@@ -248,9 +248,9 @@ The commands in the next table send one request to the daemon and print one JSON
 
 ### credential
 
-Git runs `credential` as its helper in a routed checkout. Standard input and standard output must be pipes.
+Git runs `credential` as its helper in a routed checkout.
 
-- `credential get` reads Git's request. For an HTTPS GitHub repository that `gitCredentialRepositories` or a `githubApps` route grants, it returns `x-access-token` and the token. For an HTTPS Bitbucket repository that `bitbucketGit.repositories` grants, it returns `x-bitbucket-api-token-auth` and the API token. On refusal, it prints `quit=true` so that Git stops, and a line on standard error that says why: a locked isle, an unreachable daemon, or an ungranted repository.
+- `credential get` reads Git's request. For an HTTPS GitHub repository that `gitCredentialRepositories` or a `githubApps` route grants, it returns `x-access-token` and the token. For an HTTPS Bitbucket repository that `bitbucketGit.repositories` grants, it returns `x-bitbucket-api-token-auth` and the API token. It returns its own user name whatever user name the request names, so a URL such as `https://USER@bitbucket.org/WORKSPACE/REPO.git` authenticates with the broker's credential. On refusal, it prints `quit=true` so that Git stops, and a line on standard error that says why: a locked isle, an unreachable daemon, or an ungranted repository.
 - A Git LFS credential path such as `OWNER/REPO.git/info/lfs` uses the grant for `OWNER/REPO`. This applies when LFS asks Git's helper, not when LFS uses its own netrc entry.
 - `credential erase` tells the daemon to drop a cached App token that Git rejected.
 - `credential store` accepts and discards Git's input.
@@ -275,9 +275,8 @@ They exit `0` on success, `64` for invalid usage or input, including no terminal
 
 `github-app run NAME SET -- git|gh ARGS...` runs one command with a token from the permission set `SET`. It needs no routed checkout.
 
-- Git, found on `PATH`, must support `http.proactiveAuth`. SSH is turned off, granted GitHub SSH URLs are rewritten to HTTPS, the helper chain is reset to the broker, signing is turned off, and the route's `commitIdentity` is the author. The granted HTTPS URLs use the same [authentication settings as checkout routes](#checkout-routes). The helper supplies no token for an ungranted URL.
-- Direct App Git checks the selected checkout's effective Git configuration and the URLs Git resolves at launch from remotes, branch and push defaults, and command arguments. It refuses whenever a configuration key or value holds a password-bearing HTTP URL for `github.com`, even for an ungranted repository or an unrelated setting. A password on a resolved URL for a granted repository, a password in a URL argument or its rewrite, or a check that cannot complete also stops the command. The fixed diagnostic is **cannot isolate Git authentication.** It contains no URL and applies even to `git status`. See [the authentication inventory](design.md#ambient-authentication-sources) for the limits.
-- `gh` runs with the [routed `gh` environment](#gh-and-bkt) and the App lease's `tools.gh`. Its target is `--repo`, `-R`, `GH_REPO`, or the route's only repository. Before requesting a token, the broker checks the Git on `PATH` for `http.proactiveAuth`. The private `gh` shim selects only the helper for that App and permission set, including for clones outside the checkout route.
+- Git, found on `PATH`, must support `http.proactiveAuth`. SSH is turned off, granted GitHub SSH URLs are rewritten to HTTPS, the helper chain is reset to the broker, `http.proactiveAuth` is `basic`, signing is turned off, and the route's `commitIdentity` is the author. Inherited `GIT_AUTHOR_*` and `GIT_COMMITTER_*` variables are removed. The helper supplies no token for an ungranted URL. Git runs once with the original arguments.
+- `gh` runs with the [routed `gh` environment](#gh-and-bkt) and the App lease's `tools.gh`. Its target is `--repo`, `-R`, `GH_REPO`, or the route's only repository. Before requesting a token, the broker checks the Git on `PATH` for `http.proactiveAuth`. Git children of `gh` use the helper that `gh` adds, which answers with the App token.
 
 `run` exits `64` for invalid usage, an ambiguous `gh` target, a refused [`gh auth` command](#gh-and-bkt), unsupported Git, or an invalid inherited `GIT_CONFIG_COUNT`, `69` if the daemon or the CLI is unavailable or GitHub refuses the mint, `75` while the App's isle is locked, and `77` for an unknown route or set, an ungranted target, or a token broader than requested. Once the command starts, `run` returns its exit code, or 128 plus the signal number.
 
@@ -290,7 +289,8 @@ In a [routed agent shell](#checkout-routes), `gh` and `bkt` are the broker's wra
 - `gh` takes its target from `--repo` or `-R`, then from `GH_REPO`. It may name any repository that a GitHub identity grants.
 - `bkt` takes `--workspace` and `--repo`. If only one is given, it takes the other part from the routed repository.
 - Without a named target, the checkout must have exactly one routed repository on the CLI's host.
-- The wrapper does not read flags after `--`. The arguments, standard streams, working directory, and `HOME` pass to the real CLI unchanged. The wrapper checks Git against the route. Git children of both CLIs use only the broker helper, even for a clone outside the checkout route. Only `gh` gets a private shim on `PATH` to replace the helper arguments it adds. Other Git arguments and the child environment pass through the shim.
+- The wrapper does not read flags after `--`. The arguments, standard streams, working directory, and `HOME` pass to the real CLI unchanged.
+- Git children of `gh` use the helper that `gh` adds for fetch, pull, push, and clone, which answers with the selected token. Git children of `bkt` use only the broker helper, even for a clone outside the checkout route.
 
 The wrapper replaces inherited GitHub authentication and routing variables and every `BKT_*` variable. Each CLI gets a private directory under `STATE/cli/`. `GIT_CONFIG_GLOBAL` points to that directory's `gitconfig`, and the XDG configuration, data, and cache paths point into it. The checkout's own Git configuration stays available for commands such as `gh repo set-default`.
 
@@ -299,7 +299,7 @@ The wrapper replaces inherited GitHub authentication and routing variables and e
 | `gh` | `GH_TOKEN`, `GH_HOST=github.com`, `GH_REPO`, `GH_CONFIG_DIR`, `GH_PROMPT_DISABLED=1`, `GH_NO_UPDATE_NOTIFIER=1`, `GH_NO_EXTENSION_UPDATE_NOTIFIER=1` |
 | `bkt` | `BKT_TOKEN`, `BKT_USERNAME` (the account email), `BKT_AUTH_METHOD=basic`, `BKT_HOST=https://bitbucket.org`, `BKT_WORKSPACE`, `BKT_REPO`, `BKT_CONFIG_DIR` |
 
-Under `auth`, only `auth status` runs. Both routed `gh` and `github-app run … -- gh` refuse `--show-token` and `-t` on `auth status`, including short flag clusters and explicit boolean values. The refusal happens before either command asks for a token.
+Under `auth`, only `auth status` runs, with any flags that the CLI accepts. Every other `auth` subcommand exits `64` before the wrapper asks for a token.
 
 Before the real CLI starts, a wrapper exits `64` for an ambiguous target or a refused `auth` command, `69` if the daemon, the CLI, or the private configuration is unavailable, `75` while the isle is locked, and `77` outside a routed checkout, in a refused checkout, or for an ungranted target. Once the CLI starts, it owns the exit code. The broker does not retry.
 
@@ -378,9 +378,7 @@ At each new agent shell in a checkout, the plugin builds or reuses an include fi
 | --- | --- |
 | `remote.NAME.url`, `remote.NAME.pushurl` | Reset, then aliases of the granted HTTPS URLs. |
 | `url.URL.insteadOf` | Rewrites each alias to its HTTPS URL, so that broader user rewrite rules do not apply. |
-| `http.URL.extraHeader` | Clears the inherited HTTP header list for each routed URL, including any `Authorization` header. |
 | `http.URL.proactiveAuth` | `basic`. Git obtains the broker username and password before connecting, so libcurl does not use netrc. |
-| `http.URL.followRedirects` | `false`. Git does not renegotiate authentication at a redirected URL. |
 | `credential.URL.helper` | Reset, then the broker's `credential` command. |
 | `credential.URL.useHttpPath` | `true` for each routed URL. |
 | `commit.gpgSign`, `gpg.format`, `user.signingKey`, `gpg.ssh.program` | SSH signing through `broker-ssh-keygen`, set only when the routes name a signer. |
@@ -389,15 +387,15 @@ The plugin adds the include through `GIT_CONFIG_COUNT` for the checkout and its 
 
 An App route instead sets `user.name` and `user.email` to its `commitIdentity` and turns off `commit.gpgSign` and `tag.gpgSign`.
 
-If the granted remotes need different signers, counting no signer and an App route each as a signer, the checkout is refused. The include replaces the granted remotes' URLs with `agent-credentials-broker-refused::NAME` URLs and adds a commit hook. Fetch, push, and commit then fail with a message that names the remotes and the `exclude` command.
+If the granted remotes need different signers, counting no signer and an App route each as a signer, the checkout is refused. The include replaces the granted remotes' URLs with `agent-credentials-broker-refused::NAME` URLs and sets a refused signing key. Fetch, push, and signed commits then fail with a message that names the remotes and the `exclude` command. An unsigned commit stays local.
 
 In `sh`, `bash`, `zsh`, `dash`, and `ksh`, a routed or refused shell removes startup functions named `gh` and `bkt`. It puts `bin/` back at the front of `PATH` if a startup file replaced it. It stops if the CLI wrappers do not resolve or if startup selects a different Git.
 
-Routed Git runs directly from `PATH` and must meet the [checkout routing requirements](setup.md#check-the-prerequisites). The broker checks the generated fetch and push URLs. Fully granted named remotes use credential-free HTTPS even if the original URL or its rewrite contains credentials. A password-bearing literal URL, or a rewrite introduced after route validation, can bypass the helper. For that and LFS's separate netrc lookup, see [ambient authentication sources](design.md#ambient-authentication-sources).
+Routed Git runs directly from `PATH` and must meet the [checkout routing requirements](setup.md#check-the-prerequisites): the broker checks that it supports `http.proactiveAuth`. Fully granted named remotes use credential-free HTTPS even if the original URL or its rewrite contains credentials. [Non-goals](non-goals.md) lists what the route leaves to Git.
 
-A plain `git clone` from an agent shell still uses normal Git helpers, even for a granted URL. The newly created Git directory does not receive a route until an agent shell starts inside it. A Git clone started by routed `gh`, `bkt`, or explicit App `gh` uses the broker helper instead.
+A plain `git clone` from an agent shell still uses normal Git helpers, even for a granted URL. The newly created Git directory does not receive a route until an agent shell starts inside it. A Git clone started by routed `bkt` uses the broker helper instead, and one started by routed or App `gh` uses the helper that `gh` adds.
 
-The plugin rebuilds the route when the selected Git path, its executable stamp, the installed build, `config.json`, or the Git common directory's `config` changes. Stamps use device, inode, size, and modification time. Edits to files that the Git `config` includes, or to `config.worktree`, do not trigger a rebuild on their own. An invalid `config.json` can retain a complete route from the same build and checked Git. If the shell cannot replace a route from an earlier build, it stops rather than reusing it.
+The plugin rebuilds the route when the selected Git path, its executable stamp, the installed build, `config.json`, or the Git common directory's `config` changes. Stamps use device, inode, size, and modification time. Edits to files that the Git `config` includes, or to `config.worktree`, do not trigger a rebuild on their own. An invalid `config.json` keeps the saved route, from any build, until the file validates.
 
 ## Tools
 

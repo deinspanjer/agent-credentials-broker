@@ -69,11 +69,9 @@ func TestProviderCLISelectsAndExecsOnce(t *testing.T) {
 		{"gh", "org/work", "", "0", []string{"pr", "comment", "7", "--repo=org/work", "-b", "text"}},
 		{"gh", "org/work", "", "0", []string{"pr", "review", "7", "-Rorg/work", "--approve"}},
 		{"gh", "org/work", "", "0", []string{"pr", "merge", "-Rowner/fork", "--repo", "org/work", "--squash"}},
-		{"gh", "org/work", "", "0", []string{"pr", "merge", "-dRorg/work"}},
 		{"gh", "org/work", "", "0", []string{"pr", "create", "-f", "-Rorg/work"}},
 		{"gh", "org/work", "", "0", []string{"pr", "merge", "-s", "-Rorg/work"}},
 		{"gh", "org/work", "org/work", "0", []string{"api", "-X", "PATCH", "repos/{owner}/{repo}", "-F", "archived=false"}},
-		{"gh", "owner/fork", "", "0", []string{"pr", "create", "--title", "--repo", "--body", "unchanged"}},
 		{"gh", "owner/fork", "", "0", []string{"pr", "list", "--", "--repo", "other/ungranted"}},
 		{"gh", "owner/fork", "", "0", []string{"auth", "status", "--hostname", "github.com"}},
 		{"gh", "owner/fork", "", "0", []string{"repo", "set-default", "owner/fork"}},
@@ -238,55 +236,29 @@ func TestProviderCLIStopsBeforeExecOrCredentialRequest(t *testing.T) {
 	}
 }
 
-func TestGHAuthStatusRefusesTokenDisplay(t *testing.T) {
-	const diagnostic = "agent-credentials-broker: gh auth status cannot display the token."
+func TestGHAuthStatusRunsWithAnyFlags(t *testing.T) {
 	f := newCLIFixture(t)
 	f.route(t, f.cwd, "routed", "https://github.com/owner/fork.git")
 	var appRequests atomic.Int32
 	appDir := fixtureSocket(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		appRequests.Add(1)
-		if r.URL.Path != "/github-app/command" {
-			t.Error("unexpected fixture endpoint")
-		}
 		_ = json.NewEncoder(w).Encode(appCommandReply{
 			Path: "/bin/echo", Token: "app-fixture-token", Repository: "owner/fork", Repositories: []string{"owner/fork"},
 		})
 	}))
-	app := func(args ...string) *exec.Cmd {
-		return appTestCommand(t, appDir, f.cwd, append([]string{"github-app", "run", "bot", "workflows", "--", "gh"}, args...)...)
-	}
-	for _, args := range [][]string{
-		{"auth", "status", "--show-token"}, {"auth", "status", "--show-token=true"}, {"auth", "status", "--show-token=false"},
-		{"auth", "status", "-t"}, {"auth", "status", "-t=1"}, {"auth", "status", "-t=false"},
-		{"auth", "status", "-at"}, {"auth", "status", "-ta"}, {"auth", "status", "-at=true"},
-		{"auth", "status", "-ahgithub.com", "-t"}, {"auth", "status", "--hostname=github.com", "--show-token"},
-		{"auth", "-t", "status"}, {"--show-token", "auth", "status"},
-		{"auth", "status", "--json", "hosts", "--show-token"},
-		{"auth", "status", "--hostname", "--", "-t"},
-	} {
-		t.Run(strings.Join(args, " "), func(t *testing.T) {
-			if code, out := f.run(t, f.cwd, f.state, "gh", "", "0", args...); code != 64 || out != diagnostic+"\n" {
-				t.Errorf("routed gh exit %d, output %q", code, out)
-			}
-			expectAppExit(t, app(args...), 64, diagnostic+"\n")
-		})
-	}
-	f.mu.Lock()
-	requests := len(f.requests)
-	f.mu.Unlock()
-	if requests != 0 || appRequests.Load() != 0 {
-		t.Errorf("refused forms requested a credential: routed=%d App=%d", requests, appRequests.Load())
-	}
-	for _, args := range [][]string{
-		{"auth", "status"}, {"auth", "status", "-a", "-h", "github.com"},
-		{"auth", "status", "-ahgithub.com"}, {"auth", "status", "--hostname", "-t"},
-		{"auth", "status", "--json", "hosts", "--jq", "--show-token"},
-		{"pr", "list", "--json", "title", "-t", "{{.}}"},
-	} {
-		if code, out := f.run(t, f.cwd, f.state, "gh", "", "0", args...); code != 0 || out != "fixture stdin\n" {
-			t.Errorf("routed gh did not start for %v: %d %q", args, code, out)
+	for _, args := range [][]string{{"auth", "status", "--show-token"}, {"auth", "status", "-t"}} {
+		if code, out := f.run(t, f.cwd, f.state, "gh", "", "0", args...); code != 0 || out != "fixture stdin\n" ||
+			string(f.read(t, "runs")) != "one\n" {
+			t.Errorf("routed gh %v: exit %d, output %q", args, code, out)
 		}
-		expectAppExit(t, app(args...), 0, strings.Join(args, " ")+"\n")
+		cmd := appTestCommand(t, appDir, f.cwd, append([]string{"github-app", "run", "bot", "workflows", "--", "gh"}, args...)...)
+		expectAppExit(t, cmd, 0, strings.Join(args, " ")+"\n")
+	}
+	if appRequests.Load() != 2 {
+		t.Errorf("App gh requested %d tokens, want 2", appRequests.Load())
+	}
+	if code, out := f.run(t, f.cwd, f.state, "gh", "", "0", "auth", "login"); code != 64 || out != cliAuthRefused+"\n" {
+		t.Errorf("gh auth login: exit %d, output %q", code, out)
 	}
 }
 
@@ -398,8 +370,7 @@ func (f *cliFixture) routeIn(t *testing.T, state, cwd, kind string, urls ...stri
 	for _, u := range urls {
 		targets = append(targets, map[string]string{"url": u})
 	}
-	data, err := json.Marshal(map[string]any{"version": 2, "kind": kind,
-		"git": gitExecutable{Path: "/usr/bin/git", Stamp: gitStamp("/usr/bin/git")}, "remotes": []map[string]any{{"targets": targets}}})
+	data, err := json.Marshal(map[string]any{"version": 2, "kind": kind, "remotes": []map[string]any{{"targets": targets}}})
 	if err != nil {
 		t.Fatal(err)
 	}

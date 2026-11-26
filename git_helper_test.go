@@ -190,11 +190,42 @@ func TestWorkGitCredentialHelpers(t *testing.T) {
 	get(gh, "EXAMPLE-ORG/another.git", "", "x-access-token", "work-token")
 	get(gh, "owner/repo.git", "owner", "x-access-token", "personal-token")
 	get(gh, "EXACT-ORG/other.git", "", "", "")
-	get(gh, "EXAMPLE-ORG/another.git", "owner", "", "")
+	get(gh, "EXAMPLE-ORG/another.git", "USER", "x-access-token", "work-token")
 	get(bb, "EXACT-WS/repo.git", "", "x-bitbucket-api-token-auth", "fixture:pass")
 	get(bb, "WORKSPACE/other", "x-bitbucket-api-token-auth", "x-bitbucket-api-token-auth", "fixture:pass")
 	get(bb, "OTHER-WS/repo.git", "", "", "")
-	get(bb, "WORKSPACE/other", "owner", "", "")
+	get(bb, "WORKSPACE/other", "USER", "x-bitbucket-api-token-auth", "fixture:pass")
+	// Git replaces the URL's account name with the one the helper returns.
+	for _, tc := range []struct{ url, user, value string }{
+		{"https://USER@bitbucket.org/WORKSPACE/repo.git", "x-bitbucket-api-token-auth", "fixture:pass"},
+		{"https://USER@github.com/EXAMPLE-ORG/another.git", "x-access-token", "work-token"},
+	} {
+		cmd := exec.CommandContext(t.Context(), "/usr/bin/git", "-c", "credential.helper=", "-c", "credential.useHttpPath=true",
+			"-c", `credential.helper=!"$OC_WORK_HELPER_TEST_EXE" -test.run=^TestWorkGitCredentialHelpers$ --`, "credential", "fill")
+		cmd.Dir = dir
+		cmd.Env = []string{"PATH=/usr/bin:/bin", "HOME=" + dir, "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null",
+			"GIT_TERMINAL_PROMPT=0", "OC_WORK_HELPER_TEST_DIR=" + dir, "OC_WORK_HELPER_TEST_EXE=" + exe, "GORACE=atexit_sleep_ms=0"}
+		cmd.Stdin = strings.NewReader("url=" + tc.url + "\n\n")
+		out, err := cmd.Output()
+		if err != nil || !strings.Contains(string(out), "\nusername="+tc.user+"\npassword="+tc.value+"\n") {
+			t.Fatalf("git credential fill for %s: %q, %v", tc.url, out, err)
+		}
+	}
+	// Standard input need not be a pipe.
+	input := filepath.Join(t.TempDir(), "request")
+	if err := os.WriteFile(input, []byte("protocol=https\nhost=github.com\npath=owner/repo.git\n\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	file, err := os.Open(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	fromFile := exec.CommandContext(t.Context(), exe, "-test.run=^TestWorkGitCredentialHelpers$")
+	fromFile.Env, fromFile.Stdin = []string{"OC_WORK_HELPER_TEST_DIR=" + dir, "GORACE=atexit_sleep_ms=0"}, file
+	if out, err := fromFile.Output(); err != nil || string(out) != "username=x-access-token\npassword=personal-token\n\n" {
+		t.Fatalf("helper with a file on standard input: %q, %v", out, err)
+	}
 	fields["work.bitbucket"] = "b3RoZXJAZXhhbXBsZS5vcmc6Zml4dHVyZQ==" // other@example.org:fixture
 	unlockFixture(t, b, workUnlock)
 	get(bb, "WORKSPACE/other.git", "", "", "")

@@ -10,13 +10,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
 )
 
 const cliAuthRefused = "agent-credentials-broker: only auth status is available in a routed shell."
-const cliAuthTokenRefused = "agent-credentials-broker: gh auth status cannot display the token."
 const cliAmbiguous = "agent-credentials-broker: several repositories are routed on this host; add --repo."
 const cliConfigUnavailable = "agent-credentials-broker: could not prepare isolated CLI configuration."
 const cliInvalidResponse = "agent-credentials-broker: invalid CLI credential response."
@@ -27,65 +27,36 @@ type cliArgs struct {
 	authError             string
 }
 
-// Inspect routing flags and the root command, not command bodies or anything
-// after --. The original argument vector always goes to the real CLI unchanged.
+// Read only the target flags and the root command, never anything after --.
+// The original argument vector always goes to the real CLI unchanged.
 func parseCLIArgs(tool string, args []string) cliArgs {
 	var out cliArgs
 	var command, subcommand string
-	var showToken bool
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
 		if arg == "--" {
 			break
 		}
 		key, value, hasValue := strings.Cut(arg, "=")
-		// These flags can precede the subcommand. In auth status, -a and
-		// -t are booleans, and -h takes a hostname for the rest of its
-		// cluster (or in the next argument).
-		authFlags := tool == "gh" && (command == "" || command == "auth" && (subcommand == "" || subcommand == "status"))
-		if authFlags && key == "--show-token" {
-			showToken = true
-		}
-		if tool == "gh" && len(arg) > 1 && arg[0] == '-' && arg[1] != '-' {
-			// pflag permits a string shorthand after boolean shorthands,
-			// for example `gh pr merge -dRowner/repo`.
-			for j := 1; j < len(arg); j++ {
-				shorthand := "-" + string(arg[j])
-				if authFlags && shorthand == "-t" {
-					showToken = true
-					continue
-				}
-				if authFlags && shorthand == "-a" {
-					continue
-				}
-				if shorthand == "-R" || authFlags && shorthand == "-h" || cliValueFlag(tool, command, subcommand, shorthand) {
-					key, value, hasValue = shorthand, strings.TrimPrefix(arg[j+1:], "="), len(arg) > j+1
-					if key == "-R" {
-						key = "--repo"
-					} else if key == "-h" {
-						key = "--hostname"
-					}
-					break
-				}
-				if arg[j] == '=' {
-					break
-				}
-			}
+		if tool == "gh" && strings.HasPrefix(arg, "-R") && arg != "-R" {
+			key, value, hasValue = "--repo", strings.TrimPrefix(arg[2:], "="), true
+		} else if tool == "gh" && arg == "-R" {
+			key = "--repo"
 		}
 		switch {
-		case key == "--repo",
-			tool == "bkt" && key == "--workspace",
-			// Known string flags can consume text that looks like --repo.
-			cliValueFlag(tool, command, subcommand, key):
-			if !hasValue && i+1 < len(args) && (args[i+1] != "--" || authFlags) {
+		case key == "--repo", tool == "bkt" && key == "--workspace":
+			if !hasValue && i+1 < len(args) {
 				i++
 				value = args[i]
 			}
 			if key == "--repo" {
 				out.repo, out.namedRepo = value, true
-			} else if key == "--workspace" {
+			} else {
 				out.workspace, out.namedSpace = value, true
 			}
+		case command == "" && strings.HasPrefix(arg, "-") && !hasValue && i+1 < len(args) &&
+			!slices.Contains([]string{"-h", "--help", "-v", "--version", "--json", "--yaml"}, arg):
+			i++ // A global flag before the command, such as bkt --context NAME, takes the next word.
 		case !strings.HasPrefix(arg, "-"):
 			if command == "" {
 				command = arg
@@ -94,40 +65,10 @@ func parseCLIArgs(tool string, args []string) cliArgs {
 			}
 		}
 	}
-	if command == "auth" && subcommand == "status" && showToken {
-		out.authError = cliAuthTokenRefused
-	} else if command == "auth" && subcommand != "status" {
+	if command == "auth" && subcommand != "status" {
 		out.authError = cliAuthRefused
 	}
 	return out
-}
-
-func cliValueFlag(tool, command, subcommand, flag string) bool {
-	switch flag {
-	case "--body", "--body-file", "--title", "--base", "--head", "--template", "--reviewer",
-		"--hostname", "--jq", "--json", "--header", "--field", "--raw-field", "--input", "--method",
-		"--label", "--assignee", "--milestone", "--project", "--search", "--state", "--limit",
-		"--host", "--context", "--output", "--source", "--target", "--description", "--cache", "--preview",
-		"--subject", "--author-email", "--match-head-commit", "--author", "--branch":
-		return true
-	}
-	if tool == "gh" {
-		switch flag {
-		case "-b", "-F", "-B", "-H", "-q", "-X", "-l", "-L", "-A", "-S", "-T", "-p":
-			return true
-		case "-t":
-			return command != "" && command != "auth"
-		case "-f":
-			return command == "api"
-		case "-a":
-			return command != "" && command != "auth" && (command != "pr" || subcommand != "review")
-		case "-m", "-s":
-			return command != "pr" || subcommand != "merge"
-		case "-r":
-			return command == "pr" && subcommand == "create"
-		}
-	}
-	return false
 }
 
 // Match the plugin's working tree and explicit Git-directory handling. This
@@ -163,32 +104,9 @@ func cliCommonDir() string {
 type cliRoute struct {
 	Version int
 	Kind    string
-	Git     gitExecutable
 	Remotes []struct {
 		Targets []struct{ URL, Route string }
 	}
-}
-
-type gitExecutable struct {
-	Path, Stamp string
-}
-
-func gitStamp(path string) string {
-	info, err := os.Stat(path)
-	if err != nil {
-		return ""
-	}
-	st, ok := info.Sys().(*syscall.Stat_t)
-	if !ok || !info.Mode().IsRegular() || info.Mode().Perm()&0111 == 0 {
-		return ""
-	}
-	return fmt.Sprintf("%d:%d:%d:%d", st.Dev, st.Ino, info.Size(), info.ModTime().UnixNano())
-}
-
-func (r cliRoute) checkedGit() (string, bool) {
-	path, err := exec.LookPath("git")
-	return path, err == nil && filepath.IsAbs(path) && r.Git.Stamp != "" &&
-		path == filepath.Clean(r.Git.Path) && gitStamp(path) == r.Git.Stamp
 }
 
 func (r cliRoute) appForRepo(repo string) string {
@@ -361,6 +279,8 @@ func providerCLIEnvironment(inherited []string, tool, repo, configDir string, re
 		}
 		env = append(env, entry)
 	}
+	// A private global Git configuration keeps a user's HTTPS-to-SSH rewrite
+	// from sending the CLI's clones and fetches to their own SSH key.
 	env = append(env, "GIT_CONFIG_GLOBAL="+filepath.Join(configDir, "gitconfig"),
 		"XDG_CONFIG_HOME="+configDir, "XDG_DATA_HOME="+configDir, "XDG_CACHE_HOME="+configDir)
 	if tool == "gh" {
@@ -389,10 +309,6 @@ func prepareProviderCLI(dir, tool, path string) (string, string) {
 	if privateDir(base) != nil || privateDir(configDir) != nil {
 		return "", cliConfigUnavailable
 	}
-	if st, err := os.Lstat(filepath.Join(configDir, "gitconfig")); !os.IsNotExist(err) &&
-		(err != nil || !st.Mode().IsRegular()) {
-		return "", cliConfigUnavailable
-	}
 	return configDir, ""
 }
 
@@ -417,10 +333,6 @@ func runProviderCLI(dir, tool string, argv []string, stderr io.Writer) int {
 		return fail(64, cliAmbiguous)
 	case 77:
 		return fail(77, denied)
-	}
-	git, ok := route.checkedGit()
-	if !ok {
-		return fail(64, gitExecutableRefused)
 	}
 	request := cliCredentialRequest{Host: host, Repository: repo, Tool: tool}
 	if tool == "gh" {
@@ -450,19 +362,14 @@ func runProviderCLI(dir, tool string, argv []string, stderr io.Writer) int {
 		return fail(69, cliConfigUnavailable)
 	}
 	helper := gitHelperCommand(exe)
-	if tool == "gh" {
-		env, ok = ghGitEnvironment(env, git, helper)
-		if !ok {
-			return fail(69, gitExecutableRefused)
-		}
-	}
 	base := filepath.Join(dir, "routes", "default", fmt.Sprintf("%x", sha256.Sum256([]byte(common)))) + ".gitconfig"
 	literal := strings.NewReplacer("*", "\\*", "?", "\\?", "[", "\\[", "\\", "\\\\").Replace(common)
 	env, ok = setGitEnv(env, "includeIf.gitdir:"+literal+".path", base,
 		"includeIf.gitdir:"+literal+"/worktrees/*.path", base)
 	if ok && tool == "bkt" {
-		// bkt uses ordinary Git arguments. Reset after the route include so
-		// a clone, a new remote, and a routed fetch have the same helper.
+		// bkt adds no helper of its own. Reset after the route include so a
+		// clone, a new remote, and a routed fetch have the same helper. gh's
+		// Git children use the helper that gh adds, with the selected token.
 		env, ok = setGitEnv(env, "credential.helper", "", "credential.helper", helper, "credential.useHttpPath", "true")
 	}
 	if !ok {

@@ -143,7 +143,6 @@ try {
   const gitQuery = await route('exec git remote get-url --push origin');
   assert.equal(run(gitQuery.shell, ['-c', gitQuery.command], gitQuery.env), 'https://github.com/owner/repo.git');
   assert.ok(!readdirSync(bin).some(name => name === 'git' || name === 'git-lfs'));
-  assert.match(readFileSync(join(bin, 'gh-git/git'), 'utf8'), /^#!\/bin\/sh\n/);
   assert.match(git(routed.env, 'config', '--get', 'url.https://github.com/owner/repo.git.insteadOf'), /^agent-credentials-broker-route:/);
   assert.ok(git(routed.env, 'config', '--get', 'credential.https://github.com/owner/repo.git.helper').includes(daemon));
   for (const tool of ['gh', 'bkt']) {

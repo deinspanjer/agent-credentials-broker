@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { chmod, copyFile, mkdir, mkdtemp, readFile, readlink, rename, rm, symlink, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readFile, readlink, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
@@ -100,9 +100,6 @@ async function build(output) {
     run(executable, ['shell-grants', join(root, 'testdata/work/config.json'), homedir()],
       { capture: true, env: { HOME: homedir(), PATH: '/usr/bin:/bin' } });
     for (const name of commandNames) await symlink(broker, join(stage, name));
-    await mkdir(join(stage, 'gh-git'));
-    await copyFile(join(root, 'tools/gh-git.sh'), join(stage, 'gh-git/git'));
-    await chmod(join(stage, 'gh-git/git'), 0o755);
     // Bun stages native copies in both its temp and output directories.
     // Keep those directories distinct, and discard both after compilation.
     const compiler = join(stage, 'compiler');
@@ -125,8 +122,6 @@ async function build(output) {
     for (const name of [broker, ...commandNames, 'keeper-recipient', 'checkout-route.mjs']) {
       await rename(join(stage, name), join(out, name));
     }
-    await mkdir(join(out, 'gh-git'), { recursive: true });
-    await rename(join(stage, 'gh-git/git'), join(out, 'gh-git/git'));
     // Remove the old shell-wide wrapper, but never remove a user-installed Git.
     const obsoleteGit = join(out, 'git');
     if (await readlink(obsoleteGit).catch(() => '') === broker) await rm(obsoleteGit);
