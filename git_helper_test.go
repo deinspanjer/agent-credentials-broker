@@ -1,0 +1,217 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+func fixtureSocket(t *testing.T, handler http.Handler) string {
+	t.Helper()
+	dir, err := os.MkdirTemp("", "acbsock")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	l, err := net.Listen("unix", filepath.Join(dir, "broker.sock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := &http.Server{Handler: handler}
+	done := make(chan struct{})
+	go func() { _ = server.Serve(l); close(done) }()
+	t.Cleanup(func() { _ = server.Close(); <-done })
+	return dir
+}
+
+func TestGitHelperStopsWithoutFallbackAndExplainsWhy(t *testing.T) {
+	if dir := os.Getenv("OC_HELPER_TEST_DIR"); dir != "" {
+		os.Exit(runGitHelper(dir, "get"))
+	}
+	stub := fixtureSocket(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/git-credential" {
+			w.WriteHeader(400)
+			return
+		}
+		body, _ := io.ReadAll(io.LimitReader(r.Body, 4096))
+		if strings.Contains(string(body), "ws/allowed") {
+			w.Header().Set("X-Broker-Isle", "keeper/work")
+			w.WriteHeader(423)
+		} else {
+			w.WriteHeader(403)
+		}
+		_, _ = w.Write([]byte("fixture-credential-value"))
+	}))
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ dir, repo, message string }{
+		{stub, "ws/allowed", "agent-credentials-broker: keeper/work is locked. Unlock it in Work Status, then run the command again."},
+		{stub, "ws/not-granted", "agent-credentials-broker: config.json grants no credential for this repository."},
+		{filepath.Join(t.TempDir(), "absent"), "ws/allowed", "agent-credentials-broker: the broker is not running."},
+	} {
+		marker := filepath.Join(t.TempDir(), "fallback")
+		env := []string{"PATH=/usr/bin:/bin", "HOME=" + t.TempDir(), "GIT_CONFIG_NOSYSTEM=1",
+			"GIT_CONFIG_GLOBAL=/dev/null", "OC_HELPER_TEST_DIR=" + tc.dir, "OC_HELPER_TEST_EXE=" + exe,
+			"OC_HELPER_MARKER=" + marker, "GORACE=atexit_sleep_ms=0"}
+		input := "protocol=https\nhost=bitbucket.org\npath=" + tc.repo + ".git\n\n"
+		cmd := exec.CommandContext(t.Context(), exe, "-test.run=^TestGitHelperStopsWithoutFallbackAndExplainsWhy$")
+		cmd.Env, cmd.Stdin = env, strings.NewReader(input)
+		var stderr bytes.Buffer
+		cmd.Stderr = &stderr
+		if out, err := cmd.Output(); err != nil || string(out) != "quit=true\n\n" || stderr.String() != tc.message+"\n" {
+			t.Fatalf("credential helper did not stop cleanly: %v %q %q", err, out, stderr.String())
+		}
+		cmd = exec.CommandContext(t.Context(), "/usr/bin/git",
+			"-c", "credential.useHttpPath=true",
+			"-c", `credential.helper=!"$OC_HELPER_TEST_EXE" -test.run=^TestGitHelperStopsWithoutFallbackAndExplainsWhy$ --`,
+			"-c", `credential.helper=!f() { touch "$OC_HELPER_MARKER"; }; f`, "credential", "fill")
+		cmd.Dir, cmd.Env, cmd.Stdin = t.TempDir(), env, strings.NewReader(input)
+		if out, err := cmd.CombinedOutput(); err == nil || !bytes.Contains(out, []byte(tc.message)) ||
+			!bytes.Contains(out, []byte("told us to quit")) || bytes.Contains(out, []byte("fixture-credential-value")) {
+			t.Fatalf("Git did not stop on credential denial: %v %q", err, out)
+		}
+		if _, err := os.Stat(marker); !os.IsNotExist(err) {
+			t.Fatal("Git asked the fallback helper")
+		}
+	}
+}
+
+// Exercise the Git/helper pipe contract, including Git's interpretation of
+// quit=true. Use only the fixture socket, never installed helpers or a remote.
+func TestGitCredentialFill(t *testing.T) {
+	if dir := os.Getenv("OC_HELPER_TEST_DIR"); dir != "" {
+		os.Exit(runGitHelper(dir, os.Args[len(os.Args)-1]))
+	}
+	dir, err := os.MkdirTemp("", "ocgit")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(dir)
+	l, err := net.Listen("unix", filepath.Join(dir, "broker.sock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := &identityRoute{Login: "owner", Credential: "daily", GitCredentialRepositories: []string{"owner/fork"}}
+	b := broker{now: time.Now, loadStores: fixtureStores(config{GitHubIdentity: r}, map[string]string{"daily": "fixture-only"})}
+	server := &http.Server{Handler: &b}
+	defer server.Close()
+	go server.Serve(l)
+	b.handle(t.Context(), stubUnlock)
+	defer b.handle(t.Context(), request{Action: "lock"})
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	fill := func(path string) ([]byte, error) {
+		cmd := exec.CommandContext(t.Context(), "/usr/bin/git",
+			"-c", "credential.useHttpPath=true", "-c", "credential.helper=",
+			"-c", `credential.helper=!"$OC_HELPER_TEST_EXE" -test.run=^TestGitCredentialFill$ --`,
+			"-c", `credential.helper=!f() { printf 'username=other\npassword=fixture-fallback\n'; }; f`,
+			"credential", "fill")
+		cmd.Dir = dir
+		cmd.Env = []string{"PATH=/usr/bin:/bin", "HOME=" + dir, "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null",
+			"GIT_TERMINAL_PROMPT=0", "OC_HELPER_TEST_DIR=" + dir, "OC_HELPER_TEST_EXE=" + exe}
+		cmd.Stdin = strings.NewReader("protocol=https\nhost=github.com\npath=" + path + "\n\n")
+		return cmd.Output()
+	}
+	if out, err := fill("owner/fork.git"); err != nil || !bytes.Contains(out, []byte("\npassword=fixture-only\n")) {
+		t.Fatal("Git did not receive the broker fixture credential", err)
+	}
+	if _, err := fill("work/other.git"); err == nil {
+		t.Fatal("Git used another credential for an unapproved target")
+	}
+	b.handle(t.Context(), request{Action: "lock"})
+	if _, err := fill("owner/fork.git"); err == nil {
+		t.Fatal("Git used another credential after lock")
+	}
+}
+
+func TestWorkGitCredentialHelpers(t *testing.T) {
+	if dir := os.Getenv("OC_WORK_HELPER_TEST_DIR"); dir != "" {
+		os.Exit(runGitHelper(dir, "get"))
+	}
+	dir, err := os.MkdirTemp("", "ocworkgit")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	l, err := net.Listen("unix", filepath.Join(dir, "broker.sock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := writeWorkConfig(t, func(cfg map[string]any) {
+		cfg["githubIdentities"].(map[string]any)["exact"] = map[string]any{
+			"credential": "work.github", "login": "work-user", "owner": "EXACT-ORG", "gitCredentialRepositories": []string{"EXACT-ORG/repo"},
+		}
+		cfg["bitbucketGit"].(map[string]any)["repositories"] = []string{"EXACT-WS/repo", "WORKSPACE/*"}
+	})
+	fields := map[string]string{
+		"work.github": "work-token", "work.bitbucket": "d29ya0BleGFtcGxlLm9yZzpmaXh0dXJlOnBhc3M=",
+		"work.signing": "work-pass", "github.daily": "personal-token", "git.signing": "personal-pass",
+	}
+	b := newWorkFixtureBroker(t, path, fields)
+	server := &http.Server{Handler: b}
+	t.Cleanup(func() { _ = server.Close() })
+	go server.Serve(l)
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	get := func(host, path, user, wantUser, wantValue string) {
+		t.Helper()
+		cmd := exec.CommandContext(t.Context(), exe, "-test.run=^TestWorkGitCredentialHelpers$")
+		cmd.Env = []string{"OC_WORK_HELPER_TEST_DIR=" + dir, "GORACE=atexit_sleep_ms=0"}
+		cmd.Stdin = strings.NewReader("protocol=https\nhost=" + host + "\npath=" + path + "\nusername=" + user + "\n\n")
+		out, err := cmd.Output()
+		want := "quit=true\n\n"
+		if wantUser != "" {
+			want = "username=" + wantUser + "\npassword=" + wantValue + "\n\n"
+		}
+		if err != nil || string(out) != want {
+			t.Fatalf("unexpected fixture helper result on %s/%s: %q, %v", host, path, out, err)
+		}
+	}
+	const gh, bb = "github.com", "bitbucket.org"
+	unlockFixture(t, b, personalUnlock)
+	get(gh, "EXAMPLE-ORG/repo.git", "", "", "")
+	get(bb, "WORKSPACE/repo.git", "", "", "")
+	unlockFixture(t, b, workUnlock)
+	get(gh, "EXACT-ORG/repo.git", "work-user", "x-access-token", "work-token")
+	get(gh, "EXAMPLE-ORG/another.git", "", "x-access-token", "work-token")
+	get(gh, "owner/repo.git", "owner", "x-access-token", "personal-token")
+	get(gh, "EXACT-ORG/other.git", "", "", "")
+	get(gh, "EXAMPLE-ORG/another.git", "owner", "", "")
+	get(bb, "EXACT-WS/repo.git", "", "x-bitbucket-api-token-auth", "fixture:pass")
+	get(bb, "WORKSPACE/other", "x-bitbucket-api-token-auth", "x-bitbucket-api-token-auth", "fixture:pass")
+	get(bb, "OTHER-WS/repo.git", "", "", "")
+	get(bb, "WORKSPACE/other", "owner", "", "")
+	fields["work.bitbucket"] = "b3RoZXJAZXhhbXBsZS5vcmc6Zml4dHVyZQ==" // other@example.org:fixture
+	unlockFixture(t, b, workUnlock)
+	get(bb, "WORKSPACE/other.git", "", "", "")
+
+	apiPath := writeWorkConfig(t, func(cfg map[string]any) {
+		route := cfg["bitbucketGit"].(map[string]any)
+		delete(route, "format")
+		route["repositories"] = []string{"EXACT-WS/repo", "WORKSPACE/*"}
+	})
+	b.loadStores = keeperFixture(apiPath, func(_ context.Context, in keeperInput) (map[string]string, error) {
+		return map[string]string{"work.github": "work-token", "work.bitbucket": "api-token", "work.signing": "work-pass"}, nil
+	})
+	unlockFixture(t, b, workUnlock)
+	get(bb, "EXACT-WS/repo.git", "", "x-bitbucket-api-token-auth", "api-token")
+	get(bb, "WORKSPACE/other.git", "", "x-bitbucket-api-token-auth", "api-token")
+	b.handle(t.Context(), request{Action: "lock", Isle: workUnlock.Isle})
+	get(bb, "EXACT-WS/repo.git", "", "", "")
+	get(gh, "EXACT-ORG/repo.git", "", "", "")
+	get(gh, "owner/repo.git", "", "x-access-token", "personal-token")
+}

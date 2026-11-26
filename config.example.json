@@ -1,0 +1,25 @@
+{
+  "stores": {
+    "keeper": {
+      "isles": {
+        "default": {
+          "record": "KEEPER_RECORD_UID",
+          "fields": {
+            "github.daily": "EXACT LABEL OF THE FINE-GRAINED TOKEN FIELD",
+            "github.upstream": "EXACT LABEL OF THE CLASSIC TOKEN FIELD",
+            "git.signing": "EXACT LABEL OF THE SIGNING PASSPHRASE FIELD"
+          }
+        }
+      }
+    }
+  },
+  "githubIdentity": {
+    "credential": "github.daily",
+    "login": "your-login",
+    "gitCredentialRepositories": ["your-login/repo"]
+  },
+  "githubUpstream": {
+    "credential": "github.upstream"
+  },
+  "gitSigningCredential": "git.signing"
+}

@@ -1,0 +1,46 @@
+{
+  "name": "agent-credentials-broker",
+  "version": "0.0.1",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "build": "bun tools/build.mjs",
+    "install-extension": "bun tools/install.mjs",
+    "test": "node --test test/*.test.js"
+  },
+  "devDependencies": {
+    "@keeper-security/secrets-manager-core": "17.6.0",
+    "@openchamber/sdk": "2.8.0"
+  },
+  "openchamber": {
+    "apiVersion": 1,
+    "engines": {
+      "openchamber": ">=2.7.2"
+    },
+    "id": "agent-credentials-broker",
+    "name": "Agent Credentials Broker",
+    "icon": "github",
+    "contributes": {
+      "opencodePlugin": "plugin",
+      "statusSection": {
+        "title": "Agent Credentials Broker",
+        "entry": "status/index.html",
+        "height": 68
+      },
+      "service": {
+        "entry": "service/main.js",
+        "runtime": "host",
+        "permissions": {
+          "sockets": [{
+            "id": "broker",
+            "candidates": {
+              "darwin": ["~/.local/state/agent-credentials-broker/broker.sock"]
+            }
+          }],
+          "exec": ["agent-credentials-broker"]
+        }
+      }
+    }
+  }
+}

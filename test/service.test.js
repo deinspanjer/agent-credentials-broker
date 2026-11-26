@@ -1,0 +1,290 @@
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import http from 'node:http';
+import { chmod, mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+import { brokerCommand, service, withStartup } from '../service/main.js';
+import { readFields, selectFields } from '../service/keeper-recipient.cjs';
+
+test('a slow desktop isle prompt does not block status or start a duplicate', async t => {
+  const { promise, resolve } = Promise.withResolvers();
+  let prompts = 0, unlocked = false;
+  const method = { isle: 'onepassword/personal', id: 'desktop', label: '1Password', input: false, prompt: '' };
+  const expires = '2030-01-01T09:00:00Z';
+  const isles = [{ isle: method.isle, expires }];
+  const server = service('fixture', async action => {
+    if (action === 'unlock') {
+      prompts++;
+      await promise;
+      unlocked = true;
+    }
+    if (action === 'lock') unlocked = false;
+    return unlocked ? { state: 'unlocked', expires, isles, methods: [method] } : { state: 'locked', methods: [method] };
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => { resolve(); server.closeAllConnections(); server.close(); });
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const call = (path, method = 'GET', body) => fetch(base + path, { method, headers: { authorization: 'Bearer fixture' }, body });
+  assert.equal((await fetch(base + '/unlock-mac', { method: 'POST' })).status, 401);
+  assert.equal((await call('/unlock-mac', 'POST')).status, 404);
+  const body = JSON.stringify({ isle: method.isle, method: method.id });
+  assert.equal((await call('/unlock', 'POST', body)).status, 202);
+  assert.equal((await call('/unlock', 'POST', body)).status, 409);
+  assert.equal(prompts, 1);
+  assert.equal((await (await call('/state')).json()).pending, true);
+  resolve();
+  assert.deepEqual(await (await call('/state')).json(), { state: 'unlocked', expires, isles, methods: [method], pending: false });
+  assert.equal((await (await call('/lock', 'POST')).json()).state, 'locked');
+});
+
+test('Keeper input rejects plaintext; an accepted envelope never appears in responses', async t => {
+  const envelope = Buffer.alloc(285, 1).toString('base64');
+  const largest = Buffer.alloc(4380, 2).toString('base64');
+  const calls = [];
+  const method = { isle: 'keeper/default', id: 'share', label: 'one-time-share', input: true, prompt: 'Share link' };
+  const server = service('fixture', async (action, args) => {
+    if (action === 'unlock') {
+      calls.push(args);
+      throw Error(envelope);
+    }
+    return { state: 'locked', methods: [method] };
+  }).listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const choice = sealed => ({ isle: method.isle, method: method.id, sealed });
+  const post = sealed => fetch(base + '/unlock', { method:'POST', headers:{authorization:'Bearer fixture'}, body: JSON.stringify(choice(sealed)) });
+  for (const rejected of ['https://keepersecurity.com/vault/share/#fixture', envelope.slice(1), largest + 'A',
+    'A'.repeat(376), 'A'.repeat(5844), 'A'.repeat(379) + '\n', Buffer.alloc(256).toString('base64')]) {
+    assert.equal((await post(rejected)).status, 400);
+  }
+  const oversized = JSON.stringify(choice(largest)).padEnd(8193, ' ');
+  assert.equal((await fetch(base + '/unlock', { method:'POST', headers:{authorization:'Bearer fixture'}, body: oversized })).status, 400);
+  assert.deepEqual(calls, []);
+  assert.equal((await post(envelope)).status, 202);
+  assert.equal((await post(largest)).status, 202);
+  assert.deepEqual(calls, [choice(envelope), choice(largest)]);
+  const state=await (await fetch(base+'/state',{headers:{authorization:'Bearer fixture'}})).json();
+  assert.equal(state.state,'locked');
+  assert.deepEqual(state.unlocks, [{ isle: method.isle, pending: false,
+    error: 'Could not unlock the isle. Check the configuration and try again.' }]);
+  assert.ok(!JSON.stringify(state).includes(envelope));
+});
+
+test('concurrent status checks cold-start once; an ambiguous unlock is never replayed', async () => {
+  let starts=0, running=false, attempts=0;
+  const command=withStartup('fixture', async()=>{starts++;running=true},async(_,action)=>{
+    if(action==='unlock') attempts++;
+    if(!running || action==='unlock')throw Object.assign(Error(),{code:'ECONNREFUSED'});
+    return {state:'locked'};
+  });
+  assert.deepEqual(await Promise.all([command('status'),command('status')]),[{state:'locked'},{state:'locked'}]);
+  await assert.rejects(command('unlock', { isle: 'keeper/default', method: 'share', sealed: 'sealed' }));
+  assert.equal(starts,1);assert.equal(attempts,1);
+});
+
+test('Work Status refuses an unsafe socket directory before dialing', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'acb-'));
+  const dir = join(root, 'real'), link = join(root, 'link'), file = join(root, 'file');
+  const uid = process.getuid();
+  const calls = [];
+  const method = { isle: 'keeper/default', id: 'share', label: 'Keeper', input: true, prompt: 'Share link' };
+  const publicKey = 'A'.repeat(392);
+  const socket = http.createServer(async (req, res) => {
+    const parts = [];
+    for await (const chunk of req) parts.push(chunk);
+    const { action } = JSON.parse(Buffer.concat(parts));
+    calls.push(action);
+    res.end(JSON.stringify(action === 'input-key' ? { publicKey } : { state: 'locked', methods: [method] }));
+  });
+  let path, starts = 0;
+  const server = service('fixture', (...args) => withStartup(path, async () => {
+    starts++;
+    await mkdir(dir, { mode: 0o700 });
+    socket.listen(path);
+    await once(socket, 'listening');
+  })(...args)).listen(0, '127.0.0.1');
+  t.after(async () => {
+    server.close();
+    if (socket.listening) await new Promise(r => socket.close(r));
+    await rm(root, { recursive: true, force: true });
+  });
+  await once(server, 'listening');
+  const call = (endpoint, args) => fetch(`http://127.0.0.1:${server.address().port}${endpoint}`, {
+    method: args ? 'POST' : 'GET', headers: { authorization: 'Bearer fixture' }, body: args && JSON.stringify(args),
+  });
+  path = join(dir, 'b.sock');
+  assert.equal((await call('/state')).status, 200, 'a missing state directory still allows a default cold start');
+  assert.deepEqual(await (await call('/input-key')).json(), { publicKey });
+  await symlink(dir, link, 'dir');
+  await writeFile(file, '');
+  const args = { isle: method.isle, method: method.id, sealed: 'A'.repeat(380) };
+  const diagnostic = 'The broker socket directory must be owned by this user with mode 0700 and must not be a symbolic link.';
+  calls.length = 0;
+  for (const condition of ['mode', 'symbolic link', 'regular file', 'wrong owner']) {
+    await t.test(condition, async t => {
+      path = join(condition === 'symbolic link' ? link : condition === 'regular file' ? file : dir, 'b.sock');
+      await chmod(dir, condition === 'mode' ? 0o755 : 0o700);
+      if (condition === 'wrong owner') t.mock.method(process, 'getuid', () => uid + 1);
+      for (const [endpoint, body] of [['/state'], ['/input-key'], ['/unlock', args]]) {
+        const response = await call(endpoint, body);
+        assert.equal(response.status, 503);
+        assert.deepEqual(await response.json(), { error: diagnostic });
+      }
+      assert.deepEqual(calls.splice(0), []);
+      assert.equal(starts, 1, 'an unsafe directory must not trigger startup');
+    });
+  }
+});
+
+test('a missing or ambiguous binding cannot substitute another credential', () => {
+  const classic = {label:'Upstream',value:['fixture-classic']};
+  const daily = {label:'Daily',value:['fixture-daily']};
+  const mapping = {daily:'Daily',upstream:'Upstream'};
+  for (const custom of [[classic], [classic,daily,daily], [classic,{...daily,label:'Daily '}], [classic,{...daily,value:[]}],
+                        [classic,{...daily,value:['one','two']}]]) {
+    assert.throws(() => selectFields({custom},mapping));
+  }
+});
+
+test('Commander receives only an absolute configured executable', async () => {
+  const input = { uid: 'B'.repeat(22), fields: { daily: 'Daily' } };
+  const paths = [];
+  const read = async (_uid, path) => {
+    paths.push(path);
+    return { custom: [{ label: 'Daily', value: ['fixture-token'] }] };
+  };
+  await assert.rejects(readFields({ ...input, commanderPath: 'keeper' }, read));
+  assert.deepEqual(paths, []);
+  assert.deepEqual(await readFields({ ...input, commanderPath: '/fixture/keeper' }, read), { daily: 'fixture-token' });
+  assert.deepEqual(paths, ['/fixture/keeper']);
+});
+
+test('panel replies expose only lease state even if the socket reply has extra fields', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'acb-'));
+  const path = join(dir, 'b.sock');
+  const method = { isle: 'keeper/default', id: 'share', label: 'one-time-share', input: true, prompt: 'Share link' };
+  const isle = { isle: method.isle, expires: '2030-01-01T09:00:00Z' };
+  const server = http.createServer((req, res) => {
+    req.resume();
+    res.end(JSON.stringify({ state: 'unlocked', expires: isle.expires, source: 'ignored', internal: 'fixture',
+      methods: [{ ...method, internal: 'fixture' }, { ...method, input: 'true' }],
+      isles: [{ ...isle, internal: 'fixture' }, { ...isle, expires: 2030 }, { ...isle, isle: 'keeper' }] }));
+  });
+  server.listen(path);
+  await once(server, 'listening');
+  t.after(async () => { await new Promise(r => server.close(r)); await rm(dir, { recursive: true, force: true }); });
+  assert.deepEqual(await brokerCommand(path, 'status'),
+    { state: 'unlocked', expires: '2030-01-01T09:00:00.000Z',
+      isles: [{ ...isle, expires: '2030-01-01T09:00:00.000Z' }], methods: [method] });
+});
+
+test('different isles unlock independently and only fixed daemon failures reach Work Status', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'acb-'));
+  const path = join(dir, 'b.sock');
+  const isles = ['keeper/work', 'keeper/personal'];
+  const { promise, resolve } = Promise.withResolvers();
+  const { promise: workStarted, resolve: startWork } = Promise.withResolvers();
+  const { promise: personalFinished, resolve: finishPersonal } = Promise.withResolvers();
+  const methods = isles.map(isle => ({ isle, id: 'commander', input: false, label: 'Keeper', prompt: '' }));
+  const calls = [];
+  const socket = http.createServer(async (req, res) => {
+    let body = '';
+    for await (const chunk of req) body += chunk;
+    const args = JSON.parse(body);
+    if (args.action === 'status') return res.end(JSON.stringify({ state: 'locked', methods }));
+    calls.push(args);
+    if (args.action === 'lock') return res.end(JSON.stringify({ state: 'locked' }));
+    if (args.isle === isles[0]) {
+      startWork();
+      await promise;
+      return res.end(JSON.stringify({ code: 69, error: 'unexpected daemon text' }));
+    }
+    res.end(JSON.stringify({ code: 69, unlockFailure: true, error: 'Fixture: record unavailable.' }));
+  }).listen(path);
+  const server = service('fixture', async (action, args) => {
+    try { return await brokerCommand(path, action, args); }
+    finally { if (action === 'unlock' && args.isle === isles[1]) finishPersonal(); }
+  }).listen(0, '127.0.0.1');
+  t.after(async () => {
+    resolve();
+    server.closeAllConnections();
+    server.close();
+    socket.closeAllConnections();
+    await new Promise(r => socket.close(r));
+    await rm(dir, { recursive: true, force: true });
+  });
+  await Promise.all([once(server, 'listening'), once(socket, 'listening')]);
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const send = (url, args) => fetch(base + url, { method: args === undefined ? 'GET' : 'POST',
+    headers: { authorization: 'Bearer fixture' }, body: args === undefined ? undefined : JSON.stringify(args) });
+  const unlock = isle => send('/unlock', { isle, method: 'commander' });
+  assert.equal((await unlock(isles[0])).status, 202);
+  await workStarted;
+  assert.equal((await unlock(isles[0])).status, 409);
+  assert.equal((await unlock(isles[1])).status, 202);
+  await personalFinished;
+  const state = await (await send('/state')).json();
+  assert.deepEqual(state.unlocks, [{ isle: isles[0], pending: true, error: '' },
+    { isle: isles[1], pending: false, error: 'Fixture: record unavailable.' }]);
+  assert.equal((await send('/lock', { isle: isles[1] })).status, 200);
+  assert.equal((await send('/lock', {})).status, 200);
+  assert.deepEqual(calls, [
+    ...isles.map(isle => ({ action: 'unlock', isle, method: 'commander' })),
+    { action: 'lock', isle: isles[1] }, { action: 'lock' },
+  ]);
+});
+
+test('configuration diagnostics reach Work Status without losing a lease or starting a rejected unlock', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'acb-'));
+  const path = join(dir, 'b.sock');
+  const method = { isle: 'keeper/default', id: 'commander', input: false, label: 'Keeper', prompt: '' };
+  const expires = '2030-01-01T09:00:00.000Z';
+  const state = { state: 'unlocked', expires, isles: [{ isle: method.isle, expires }] };
+  const configError = 'config.json has an unknown setting';
+  const { promise: attempted, resolve: finishAttempt } = Promise.withResolvers();
+  let valid = false, attempts = 0;
+  const socket = http.createServer(async (req, res) => {
+    let body = '';
+    for await (const chunk of req) body += chunk;
+    if (JSON.parse(body).action === 'unlock') {
+      valid = false; // The owner edits between preflight and the daemon's unlock read.
+      attempts++;
+      return res.end(JSON.stringify({ code: 69, configError, error: 'unmarked private text' }));
+    }
+    return res.end(JSON.stringify({ ...state, methods: valid ? [method] : [],
+      ...(valid ? {} : { configError }), error: 'unmarked private text' }));
+  }).listen(path);
+  const server = service('fixture', async (action, args) => {
+    try { return await brokerCommand(path, action, args); }
+    finally { if (action === 'unlock') finishAttempt(); }
+  }).listen(0, '127.0.0.1');
+  t.after(async () => {
+    server.closeAllConnections();
+    server.close();
+    socket.closeAllConnections();
+    await new Promise(r => socket.close(r));
+    await rm(dir, { recursive: true, force: true });
+  });
+  await Promise.all([once(server, 'listening'), once(socket, 'listening')]);
+  const send = (url, args) => fetch(`http://127.0.0.1:${server.address().port}${url}`, {
+    method: args ? 'POST' : 'GET', headers: { authorization: 'Bearer fixture' }, body: args && JSON.stringify(args),
+  });
+  const unlock = () => send('/unlock', { isle: method.isle, method: method.id });
+  assert.deepEqual(await (await send('/state')).json(), { ...state, methods: [], configError, pending: false });
+  const refused = await unlock();
+  assert.equal(refused.status, 409);
+  assert.deepEqual(await refused.json(), { configError });
+  assert.equal(attempts, 0);
+  valid = true;
+  assert.deepEqual(await (await send('/state')).json(), { ...state, methods: [method], pending: false });
+  assert.equal((await unlock()).status, 202);
+  await attempted;
+  const raced = await (await send('/state')).json();
+  assert.deepEqual(raced, { ...state, methods: [], pending: false, configError,
+    unlocks: [{ isle: method.isle, pending: false, error: configError }] });
+  assert.equal(attempts, 1);
+});

@@ -1,0 +1,165 @@
+# Use the broker
+
+These tasks assume that you finished [Set up the broker](setup.md). For commands in your own terminal, set `BROKER_BIN` as in [Install the extension](setup.md#install-the-extension). In a routed agent shell, the installed `bin/` directory is first on `PATH`, so `agent-credentials-broker`, `gh`, `bkt`, and `gh-agent` run from there.
+
+## Unlock on the Mac
+
+1. Open **Work Status → Agent Credentials Broker**.
+2. Select the main button, such as **Unlock w/ Keeper**, **Unlock w/ 1Password**, or **Unlock w/ Touch ID**. Approve the prompt on the Mac if one appears.
+3. Wait for **Unlocked until** and a time.
+
+With several isles, the status line shows **N of M isles unlocked** and the soonest deadline. Select **Unlock all on this Mac** to unlock every locked isle through its local method, in configuration order. Work Status reports each failure by isle name and continues with the next isle. To unlock one isle, open the arrow and select **NAME: Unlock w/ LABEL**. If a locked isle has no local method, the main button is **Unlock…**, which opens the same menu.
+
+## Unlock from a phone
+
+Each method sends its secret through a private Work Status form, sealed for the daemon. It needs a secure connection to OpenChamber. Never paste the secret into a chat. With several isles, choose the method for the isle that you want, such as **NAME: Unlock w/ one-time-share**, and repeat for each isle.
+
+### Keeper One-Time Share
+
+1. In the Keeper app, create a read-only **One-Time Share** link for the isle's record, and copy it. Do not open it: the first device that opens a link becomes its only recipient.
+2. In Work Status, open the arrow beside the main button and select **Unlock w/ one-time-share**.
+3. Paste the link and select **Submit**.
+
+Create a new link for every unlock. If an unlock fails after the broker opened the link, that link is spent.
+
+### 1Password service account token
+
+This method needs `serviceAccount` set for the isle, and a service account that can read every mapped reference.
+
+1. In the 1Password app on your phone, copy the service account token.
+2. In Work Status, select **Unlock w/ service account token**.
+3. Paste the token and select **Submit**.
+4. Clear the token from your clipboard.
+
+Unlike a One-Time Share, the token stays valid until you revoke or rotate it.
+
+### Keychain isle password
+
+Select **Unlock w/ Keychain password** and enter the isle password exactly, including any leading or trailing spaces.
+
+## Renew or lock
+
+With one isle unlocked, the main button is **Lock now**, and the arrow offers that isle's **Renew w/ LABEL** methods. With several isles, use the menu: **NAME: Renew w/ LABEL** or **NAME: Lock**.
+
+- A renewal reads `config.json` again and starts a new lease for that isle only. A failed renewal leaves the isle's credentials and deadline in place.
+- **Lock now** locks every isle. From your terminal, `"$BROKER_BIN/agent-credentials-broker" lock` does the same. Add `TYPE/NAME` to lock one isle.
+- Closing Work Status does not end a lease. Restarting the daemon locks every isle.
+
+To check the lease from a shell:
+
+```sh
+"$BROKER_BIN/agent-credentials-broker" status
+"$BROKER_BIN/agent-credentials-broker" signing-status
+```
+
+`status` prints JSON with `"state":"locked"` or `"state":"unlocked"`, and while unlocked, each isle's deadline. `signing-status` reports whether the personal signer is loaded.
+
+## Work in a routed checkout
+
+New OpenCode shells route each remote whose fetch and push URLs are granted in `config.json`. Linked worktrees use the route of their repository. Use ordinary commands:
+
+```sh
+git fetch
+git commit -m 'Message'
+git push
+```
+
+Git fetches and pushes over HTTPS with the token that grants the repository. If the route names a signer, `git commit` signs with that key. The broker loads the key into a private SSH agent at the first signature after the unlock. A route without a signer leaves the checkout's own signing configuration alone.
+
+For pull requests and issues, use the provider's CLI. The same credential that Git uses grants the target:
+
+```sh
+gh pr create --title 'Title' --body 'Body'
+gh pr comment 7 --body 'Comment text'
+bkt pr create --title 'Title' --source BRANCH --target main
+```
+
+If the checkout routes several repositories on one host, name the target with `gh … --repo OWNER/REPO` or `bkt … --workspace WORKSPACE --repo REPO`. Each command can do what the token's permissions allow. A routed fork is the default target, not its upstream. To post to another owner's repository, see the next section.
+
+## Post to another owner's public repository
+
+A fine-grained token cannot contribute to a public repository of which you are not a member. `gh-agent upstream` posts with the classic token instead, one approved command at a time. The approval setup is in [Allow upstream posts](setup.md#allow-upstream-posts).
+
+1. For a pull request, push the branch to your fork first. In a routed checkout, `git push` does that with the daily token.
+2. Have the agent run the command with every value written out:
+
+	```sh
+	gh-agent upstream pr create --repo OWNER/REPO --title 'Title' --body 'Body' --base main --head YOUR_LOGIN:BRANCH
+	gh-agent upstream issue create --repo OWNER/REPO --title 'Title' --body 'Body'
+	gh-agent upstream issue comment 12 --repo OWNER/REPO --body 'Comment text'
+	gh-agent upstream pr comment 7 --repo OWNER/REPO --body 'Comment text'
+	```
+
+3. In the permission prompt, read the full command: the repository, the title or the number, the body, and the head.
+4. Select **Allow once**, or deny. A denial ends the agent's turn before the command runs.
+
+Do not approve a command that uses a shell substitution, a path alias, or a file in place of text, and do not save the approval.
+
+The broker posts once and prints the confirmed URL. If the result is uncertain, look at the target before you run the command again.
+
+## Work as a GitHub App bot
+
+In a checkout that a `githubApps` route grants, plain `git` and `gh` use the App's `default` permission set. Commits and tags carry the bot's name and email and are unsigned.
+
+For a task that needs more permissions, name the route and a permission set:
+
+```sh
+agent-credentials-broker github-app run bot workflows -- git push origin BRANCH
+```
+
+The token lasts for that one command. To see the route's isle, the cached token's expiry, and any failed revocation, run `agent-credentials-broker github-app status bot`.
+
+## Check access
+
+These commands confirm that a credential works, without changing anything:
+
+```sh
+"$BROKER_BIN/agent-credentials-broker" identity NAME
+"$BROKER_BIN/agent-credentials-broker" remote-head OWNER/REPO
+"$BROKER_BIN/agent-credentials-broker" bitbucket-read
+```
+
+- `identity NAME` confirms that the named identity's token belongs to its `login`. Without `NAME`, it checks `githubIdentity`. A matching login does not prove that an organization approved the token.
+- `remote-head OWNER/REPO` confirms that the identity that lists the repository in `gitRepositories` can read it.
+- `bitbucket-read` confirms that the `bitbucketRead` credential can read its private repository. It does not test push or pull request permissions.
+
+In a routed shell, run `gh auth status` to check the selected GitHub login. See [which auth options the wrappers allow](reference.md#gh-and-bkt).
+
+## Exclude a checkout
+
+To keep a checkout's own Git configuration in agent shells, for example because another tool manages its credentials, exclude it:
+
+```sh
+node "$BROKER_BIN/checkout-route.mjs" exclude /absolute/path/to/checkout
+```
+
+The exclusion covers the checkout's linked worktrees and survives edits to `config.json`. To route the checkout again, run `node "$BROKER_BIN/checkout-route.mjs" include /absolute/path/to/checkout`. Either change applies to new agent shells. To see what a new shell would get, run the same command with `show`.
+
+## Continue after the lease ends
+
+When an isle is locked or expired, an operation that needs it stops and names the isle:
+
+```text
+agent-credentials-broker: keeper/work is locked. Unlock it in Work Status, then run the command again.
+```
+
+Git stops without falling back to your desktop credentials. Commands such as `gh-agent` exit 75.
+
+1. Unlock the named isle in Work Status.
+2. If the interrupted command was a write, check the target first. The write may have succeeded. A message that ends with `check GitHub before retrying the write.` says so.
+3. Run the command again.
+
+## Change a Keychain item
+
+Run `"$BROKER_BIN/agent-credentials-broker" keychain-set ISLE 'ITEM NAME'` with the isle password. Renew the isle in Work Status only after the command succeeds. If it fails, see [Keychain troubleshooting](troubleshooting.md#keychain).
+
+To turn off Touch ID, run `"$BROKER_BIN/agent-credentials-broker" keychain-touchid ISLE off` and remove `touchID` from the isle's settings.
+
+## Reset a Keychain isle
+
+If you lose an isle password, delete each of its items and set them up again:
+
+1. For each item, run `"$BROKER_BIN/agent-credentials-broker" keychain-delete ISLE 'ITEM NAME'`. Deletion asks for no password. Make sure you can replace the credentials first.
+2. Set up the items again with a new isle password, as [Keychain](setup.md#keychain) describes. The first `keychain-set` removes the old Touch ID setup.
+3. If you use Touch ID, run `keychain-touchid ISLE on` again.
+4. Unlock the isle in Work Status.

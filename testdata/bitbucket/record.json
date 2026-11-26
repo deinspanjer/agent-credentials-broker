@@ -1,0 +1,7 @@
+{
+  "title": "Team tools",
+  "custom": [
+    {"label": "Equipo — repos", "value": ["fixture-bitbucket"]},
+    {"label": "Unused", "value": ["fixture-unconfigured"]}
+  ]
+}

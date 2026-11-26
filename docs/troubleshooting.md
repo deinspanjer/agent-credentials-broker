@@ -1,0 +1,164 @@
+# Troubleshooting
+
+Find the message that you see, then follow its row. Many messages from Git and from commands start with `agent-credentials-broker:`. The tables leave that prefix out. [Exit codes](reference.md#exit-codes) lists what each exit code means.
+
+## Messages in Work Status
+
+| Message | Cause | What to do |
+| --- | --- | --- |
+| **Broker unavailable** and **Check the extension’s service permission and that the broker is running on the Mac.** | Work Status cannot read the broker's state. | Reload the extension in **Settings → Extensions** and approve its permissions. Check that an `agent-credentials-broker serve` process runs. |
+| **The broker socket directory must be owned by this user with mode 0700 and must not be a symbolic link.** | Work Status refused to connect. | Check the [state directory](reference.md#files) on the Mac. Use a real directory owned by your macOS user. If only its permissions are wrong, run `chmod 700 ~/.local/state/agent-credentials-broker`. |
+| **No store in config.json.** | The file is valid but `stores` is empty. | To unlock, [configure an isle](setup.md#write-configjson). |
+| **Restart the broker with the new build.** | An older daemon is running. | A restart ends every lease. When ready, stop the old `agent-credentials-broker serve` process, then reopen Work Status. |
+| **Private input needs a secure OpenChamber connection.** | The page cannot encrypt the input. | Open OpenChamber over HTTPS. |
+| **This input is too long.** | The input is over 4,096 UTF-8 bytes. Nothing was sent. | Check what you pasted. |
+| **The action could not be confirmed. Check the current broker state.** | Work Status did not get a confirmation for the request. | Check the lease before you try again. If you submitted a share link, use a fresh one. |
+| **Could not unlock the isle. Check the configuration and try again.** | The unlock failed without a specific configuration or store diagnostic. | Check the isle's settings and its state. If you submitted a share link, use a fresh one. |
+
+### Configuration
+
+Work Status and [`config-check`](reference.md#agent-credentials-broker) show the first rule that fails. Fix it and check again. You do not need to restart the daemon. An invalid edit does not end an existing lease.
+
+| Message | What to do |
+| --- | --- |
+| `cannot open broker config.json` | Check that [the file](reference.md#files) exists and you can read it. |
+| `invalid broker config.json` | Check that the file contains one JSON object and that settings have the declared types. |
+| `config.json has an unknown setting` | Compare spelling and nesting with [config.json](reference.md#configjson). Remove settings not listed there. |
+| `config.json needs a stores object` or `stores and isles must be objects` | Add `stores` at the top level. Use objects for `stores` and for each store's `isles`. |
+| `duplicate store type or isle name` | Keep one entry per store type and one entry per isle name within a store. |
+| `unsupported secret store type` | Use `keeper`, `onepassword`, or `keychain`. |
+| `a secret store needs at least one isle` | Add a named isle under `isles` or remove the store. |
+| `invalid isle name` | Choose a non-empty name without slashes or control characters. |
+| `invalid isle settings` or `invalid secret store settings` | Compare the isle's settings and types with the section for its [store](reference.md#stores). |
+| `leaseHours must be a whole number from 1 to 2562047` | Set the top-level or isle `leaseHours` to an integer in that range, or remove it to use the default. |
+| `a credential is mapped by more than one isle` | Give each mapped credential name to one isle across all stores. |
+| `Keeper needs at least one field mapping` or `invalid Keeper field mapping` | Set `fields` to at least one credential name and an exact, non-empty Keeper label. |
+| `1Password account must be a non-empty string`, `1Password serviceAccount must be a boolean`, or `1Password needs an account or serviceAccount enabled` | Set `account` to the desktop account name or ID, set `serviceAccount` to `true`, or do both. |
+| `1Password needs at least one reference mapping` or `invalid 1Password field mapping` | Map at least one credential to a valid `op://` reference. |
+| `Keychain needs at least one item mapping` or `invalid Keychain item mapping` | Map at least one credential to an exact, non-empty item name. |
+| `unknown broker tools key` or `tools.gh must be an absolute path` (also `tools.bkt` and `tools.keeper`) | Use only the keys in [`tools`](reference.md#tools). Set each to an absolute path. |
+| `githubIdentity needs a login and one configured credential` | Set your GitHub login and map the named credential in one isle. |
+| `githubIdentity repository grants do not accept wildcards` or `githubIdentity grants must be exact repositories owned by its login` | In both personal lists, use `LOGIN/REPO` for repositories that `login` owns. |
+| `githubIdentities needs valid names, GitHub logins and mapped credentials` or `invalid githubIdentities owner or repository grant` | Check the [named identity](reference.md#githubidentities) and that its grants use its `owner`, or its `login` if no owner is set. |
+| `GitHub repository grants overlap across identities` | Grant the repository through one identity in each list. Check wildcards as well as exact entries. |
+| `githubUpstream needs a configured credential, personal login and public base repositories` | Configure `githubIdentity`, map the upstream credential, and check any target list for exact repositories of another owner. |
+| `invalid GitHub App route` or `GitHub App repositories must be exact repositories of one owner` | Check the required keys and repository list in [`githubApps`](reference.md#githubapps). |
+| `a credential name cannot be shared between these routes or signing roles` or `a store locator cannot be shared between these routes or signing roles` | Check the [credential role rules](reference.md#credential-roles) and give conflicting roles different names and store locators. |
+| `each GitHub App set needs a valid name and metadata: read` or `invalid GitHub App repository permission or level` | Check the set name, permission names and levels, and `metadata: read`. |
+| `GitHub App repository grants overlap` or `GitHub App repository overlaps an exact identity grant` | Grant an exact repository through one App or identity route. An App can overlap a named identity's wildcard. |
+| `bitbucketRead needs an account email, workspace/repository and configured credential` | Fill in the [read route](reference.md#bitbucketread) and map its credential. |
+| `bitbucketGit needs a mapped credential, workspace grants and an email for openchamber-basic` | Check the [Git route](reference.md#bitbucketgit), including grant form, email, and `format`. |
+| `gitSigningCredential needs a configured credential` or `gitSigningKey must be an absolute path or start with ~/` | Map the passphrase and check the [personal key path](reference.md#gitsigningkey). |
+| `work signing needs a mapped signingCredential and an absolute signingKey or one starting with ~/` | Set both work signing keys or remove both. Map the passphrase in an isle. |
+| `work signing cannot share the personal signing key or credential` or `each signing key and credential must name only one signer` | Give each signer its own combination of key and mapped passphrase. Work routes can share a signer by using the same pair. |
+
+### Keeper
+
+| Message | Cause | What to do |
+| --- | --- | --- |
+| **Keeper Commander could not read the configured fields. Check the Mac login and record.** | Commander cannot log in without a terminal, or a label does not match. | Follow [Let Keeper Commander log in without a terminal](setup.md#let-keeper-commander-log-in-without-a-terminal). Compare each label in `fields` with Keeper, including spaces. |
+| **Keeper Commander needs a record UID.** | The isle has no `record`. | Set `record`, or unlock with a share link. |
+| **Keeper Commander not found; set tools.keeper.** | Commander is not in the configured or the standard locations. | Set [`tools.keeper`](reference.md#tools) to its absolute path and unlock again. |
+| **Paste a Keeper One-Time Share link.** | The input does not have the link form, or it names an unsupported host. | Copy a fresh link in the [supported form](reference.md#keeper-one-time-share-links). |
+| **Keeper did not unlock. Verify the configured fields and use a fresh share link.** | The link is spent or expired, or a label does not match. | Create a fresh **One-Time Share** link and compare the labels. |
+
+### 1Password
+
+| Message | Cause | What to do |
+| --- | --- | --- |
+| **The 1Password desktop app did not approve. Check its prompt and that Integrate with 1Password SDKs is on.** | The desktop app did not authorize the read or was not available. | Check the `account` and the [desktop setup](setup.md#1password), then approve the prompt on the Mac. |
+| **1Password did not accept the service account token.** | 1Password could not authenticate the token. | Check that the token is current and belongs to the service account for the vault. |
+| **A 1Password reference in this isle matched no field, more than one, or an empty value.** | A reference is wrong, ambiguous, or empty, or the method cannot read its vault. A service account cannot read the built-in vaults. | Check the vault access and copy the reference again. Prefer IDs. |
+| **1Password is limiting requests. Try again later.** | 1Password reported a rate limit. | Wait, then try again. |
+| **Paste a 1Password service account token.** | The input does not have the token form. | Copy the `ops_` token from 1Password. A share link does not work. |
+| **1Password could not read this isle.** | The read failed without a specific cause. | Check the references and the vault access of the method that you used. |
+
+### Keychain
+
+| Message | Cause | What to do |
+| --- | --- | --- |
+| **The password did not open this isle.** | The isle password is wrong. | Enter it again exactly, including leading and trailing spaces. If it is lost, [reset the isle's items](usage.md#reset-a-keychain-isle). |
+| **An item in this isle is missing or empty. Run agent-credentials-broker keychain-check.** | A mapped item does not exist or has no value. | Run `keychain-check ISLE`, then `keychain-set` for each missing item. |
+| **Touch ID was cancelled.** | The macOS prompt was cancelled or failed. | Try again, or unlock with the isle password. |
+| **Touch ID is not set up for this isle. Run agent-credentials-broker keychain-touchid.** | `touchID` is `true`, but no Touch ID password is saved. | Run `keychain-touchid ISLE on`. |
+| **The Keychain store needs the signed build.** | The running build has no Keychain entitlement. | [Build with a signing identity](setup.md#keychain) and restart the broker. |
+| **The Keychain store needs a logged-in user session.** | No user is logged in on the Mac. | Log in on the Mac. |
+| **The Keychain store could not read this isle.** | Another Keychain error, including the [known `keychain-set` add failure](design.md#known-limits). | Run `keychain-check ISLE` in a terminal on the Mac. If an item replacement failed, see the [`keychain-set` behavior](reference.md#keychain-setup-commands) before you retry. |
+
+### GitHub App key
+
+| Message | Cause | What to do |
+| --- | --- | --- |
+| `GitHub App key must be one unencrypted RSA private key of at least 2048 bits in PKCS#1 or PKCS#8 PEM.` | The mapped field does not hold an accepted private key. | Check the label and the PEM, including its line breaks. |
+
+## Messages from Git and commands
+
+### Locks and the daemon
+
+| Message | Cause | What to do |
+| --- | --- | --- |
+| `TYPE/NAME is locked. Unlock it in Work Status, then run the command again.` | The isle that holds the credential is locked or expired. The command exits 75. | Follow [Continue after the lease ends](usage.md#continue-after-the-lease-ends). |
+| A message that ends with `check GitHub before retrying the write.` | The lease ended while a write was in progress. The write may have succeeded. | Check the issue or pull request before you run the command again. |
+| `the broker is not running.` | The command could not reach the daemon. It exits 69. | Open Work Status to start the daemon, or check that it runs. |
+| `unknown isle` from `lock` | No configured, active, or pending isle matches the name. The command exits 77. | Use `TYPE/NAME` from [`stores`](reference.md#stores). |
+| `lock needs an isle in TYPE/NAME form` | The argument has the wrong form. The command exits 64. | Specify `TYPE/NAME`, or omit it to lock every isle. |
+| `credential helper ... told us to quit` from Git | The broker's helper refused the request. Git does not ask another helper. | Read the broker's line above Git's message. |
+
+### Checkout routes
+
+| Message | Cause | What to do |
+| --- | --- | --- |
+| `config.json grants no credential for this repository.` | No route grants the repository. | Check the grant and the remote URL. Start the shell in a routed checkout. For Bitbucket, also check `bitbucketGit.email`. |
+| `config.json grants no credential for this repository. For a public repository of another owner, use gh-agent upstream.` | The GitHub repository is not granted, and your login does not own it. | To contribute, follow [Post to another owner's public repository](usage.md#post-to-another-owners-public-repository). |
+| `checkout refused; granted remotes need different signers` | The checkout's granted remotes select different signers, or only some select one. | Run the installed [`checkout-route.mjs show`](reference.md#checkout-routemjs) command to see the conflict. Make the routes agree, or exclude the checkout. |
+| `could not build the checkout route.` | The shell hook could not build or safely reuse a route. | Run [`config-check`](reference.md#agent-credentials-broker). If it passes, check that Node.js is on the OpenCode server's `PATH` or in `/opt/homebrew/bin` or `/usr/local/bin` and that the extension build is complete. Run [`checkout-route.mjs show`](reference.md#checkout-routemjs) for the checkout. |
+| `GitHub App Git commands require Git with http.proactiveAuth support.` | The `git` on `PATH` does not advertise the setting that prevents netrc fallback. | Put a supported Git, such as Apple Git 2.54, first on `PATH`. |
+| `cannot validate broker config.json` | `show` cannot read a valid `config.json`. | Run [`config-check`](reference.md#agent-credentials-broker) to see the rule that failed. |
+| `could not select the broker CLI wrappers.` | A shell startup file still shadows `gh` or `bkt`. | Remove or guard the definition. See [Install the provider CLIs](setup.md#install-the-provider-clis). |
+
+### gh and bkt
+
+| Message | Cause | What to do |
+| --- | --- | --- |
+| `several repositories are routed on this host; add --repo.` | The checkout does not identify one target. | Name the target with `--repo`. For `bkt`, also pass `--workspace`. |
+| `only auth status is available in a routed shell.` | The broker supplies the login. The CLI cannot change it. | Unlock or renew in Work Status. Manage your own CLI login in your terminal. |
+| `gh auth status cannot display the token.` | The command requested the token in its output. | Run `gh auth status` without the [token-display flags](reference.md#gh-and-bkt). |
+| `could not prepare isolated CLI configuration.` | The broker could not create or open its private CLI directory. | Check the owner and the mode `0700` of the [CLI state directory](reference.md#files). |
+| `invalid CLI credential response.` or `invalid CLI credential request` | The wrapper and the daemon do not agree. | Check that the running daemon and the installed build match. |
+| `GitHub CLI not found; set tools.gh.` | `gh` is not in the configured or the standard locations. | Set [`tools.gh`](reference.md#tools) to its absolute path and renew the isle. |
+| `Bitbucket CLI not found; set tools.bkt.` | `bkt` is not in the configured or the standard locations. | Set [`tools.bkt`](reference.md#tools) to its absolute path and renew the isle. |
+| `Bitbucket CLI needs bitbucketGit.email in config.json.` | The route has a raw API token and no account email. | Set [`bitbucketGit.email`](reference.md#bitbucketgit) and renew the isle. |
+
+### Commit signing
+
+| Message | Cause | What to do |
+| --- | --- | --- |
+| `no Git signing credential in this lease` | The route's signing credential is not set or not mapped. | Map the passphrase and renew the isle. |
+| `no Git signer configured for the requested public key` | The route's public key is not in the daemon's active configuration. | Renew the signing isle and start a new shell. |
+| `SSH signing requires one public key path (-f)` | The signing program got no usable public key path. | Check `user.signingKey` with `show`. |
+
+### GitHub identities and upstream posts
+
+| Message | Cause | What to do |
+| --- | --- | --- |
+| `unknown named GitHub identity` | No identity has that name. | Use a key of `githubIdentities`. |
+| `GitHub did not confirm the expected account` | The token belongs to another login. | Check `login` and the token in the isle. |
+| `repository not enabled for Git remote HEAD` | No identity lists the repository in `gitRepositories`. | Add it and renew the isle. |
+| The identity check passes, but a private read or a push is denied. | The organization has not approved the token, or the token lacks **Contents** access. | Ask for approval. If only pushes fail, check **Contents** write. |
+| A message that ends with `check the target before retrying` or `inspect GitHub before retrying` | The broker could not confirm the result of an upstream post. | Look at the target issue or pull request. Run the command again only if the post is not there. |
+| `upstream credential may have only public_repo and optional notifications` | The classic token has another scope. | Remove the extra scopes at GitHub. The token value does not change. |
+| `upstream credential must be a classic personal access token` | GitHub did not report OAuth scopes. A fine-grained token cannot serve as the upstream credential. | Use a classic PAT with `public_repo` and optionally `notifications`. Keep the daily fine-grained token separate. |
+| `expected issue/pr create or comment with explicit repo and inline arguments` or `invalid upstream arguments` | The command does not match the [upstream forms](reference.md#gh-agent), or the repository is your own. | Fix the command and pass the body inline. |
+
+### GitHub Apps
+
+| Message | Cause | What to do |
+| --- | --- | --- |
+| `GitHub rejected the App's JWT; check appId, clientId, the key, and the Mac's clock.` | GitHub did not accept the App's authentication. | Check the IDs, the key, and the clock. |
+| `GitHub did not find the App installation.` | GitHub does not know the installation for this App. | Check `installationId` and the installed App. |
+| `GitHub refused the requested repositories or permissions.` | The installation cannot grant what the route asks for. | Check the installation's repositories and permissions. |
+| `GitHub did not issue an installation token.` | Minting did not finish or returned an unusable answer. | Check GitHub's availability and the installation. |
+| `GitHub issued a token broader than the request; the broker requested revocation.` | GitHub's token exceeds the requested repositories or permissions. | Check the installation. Run `github-app status NAME` to see whether revocation failed. |
+| `GitHub App route, permission set, or repository is not granted.` | No configured grant matches. | Check the route name, the set name, and the repository. |
+| `Invalid inherited Git configuration for GitHub App command.` | The shell's `GIT_CONFIG_COUNT` is invalid. | Start a new agent shell. |
+| `Could not start the GitHub App command.` | Git or `gh` could not start. | Check the program and run the [command](reference.md#github-app) again. |

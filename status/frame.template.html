@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Agent Credentials Broker</title>
+  <style>
+    body { margin: 0 }
+    main { padding: .4em .65em }
+    .row, .actions { display: flex; align-items: center; flex-wrap: wrap; gap: .4em }
+    .row { justify-content: space-between }
+    #detail { font-weight: 600 }
+    #message { color: var(--oc-muted); margin-top: .25em }
+    #message:empty { display: none }
+    #unlock-form { margin-top: .45em }
+    .split { display: inline-flex; align-items: stretch }
+    .split.has-choices #primary button { border-top-right-radius: 0; border-bottom-right-radius: 0 }
+    #choices { background: var(--oc-primary); color: var(--oc-primary-fg, var(--oc-bg));
+      border: 0; border-left: 1px solid var(--oc-border); border-radius: 0 var(--oc-radius) var(--oc-radius) 0;
+      min-width: 2.2em; cursor: pointer; font: inherit }
+    #options { display: grid; margin: .25em 0 0 auto; width: max-content; max-width: calc(100% - .5em); padding: .15em;
+      background: var(--oc-elevated); border: 1px solid var(--oc-border); border-radius: var(--oc-radius) }
+    #options button { color: var(--oc-fg); background: transparent; border: 0; text-align: left;
+      border-radius: var(--oc-radius); padding: .45em .65em; font: inherit; cursor: pointer; overflow-wrap: anywhere }
+    #options button:is(:hover,:focus-visible) { background: var(--oc-hover) }
+    #input-prompt { flex: 1 1 100%; color: var(--oc-muted) }
+    #private-input { flex: 1 1 12em; min-width: 0; background: var(--oc-bg); color: var(--oc-fg);
+      padding: .4em .5em; font: inherit; border: 1px solid var(--oc-border); border-radius: var(--oc-radius); }
+    #message[data-error] { color: var(--oc-error-text) }
+    button:active { transform: translateY(1px) }
+    [hidden] { display: none !important }
+  </style>
+</head>
+<body>
+  <main>
+    <div class="row"><span id="detail" role="status">Checking broker…</span>
+      <div class="split" id="combo" hidden><span id="primary"></span>
+        <button id="choices" type="button" aria-label="Other unlock methods" aria-controls="options" aria-expanded="false">▾</button>
+      </div>
+    </div>
+    <div id="options" hidden></div>
+    <form class="actions" id="unlock-form" autocomplete="off" hidden>
+      <label id="input-prompt" for="private-input"></label>
+      <input type="password" id="private-input" autocomplete="off" autocapitalize="none" spellcheck="false">
+      <span id="submit"></span>
+    </form>
+    <div id="message" role="status"></div>
+  </main>
+  <script src="__STATUS_BUNDLE__"></script>
+</body>
+</html>

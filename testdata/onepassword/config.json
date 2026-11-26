@@ -1,0 +1,37 @@
+{
+  "stores": {
+    "keeper": {
+      "isles": {
+        "work": {
+          "record": "BBBBBBBBBBBBBBBBBBBBBB",
+          "fields": { "work.bitbucket": "Fixture Bitbucket token" }
+        }
+      }
+    },
+    "onepassword": {
+      "isles": {
+        "personal": {
+          "account": "Fixture Account",
+          "serviceAccount": true,
+          "leaseHours": 3,
+          "fields": {
+            "personal.daily": "op://abcdefghijklmnopqrstuvwxya/abcdefghijklmnopqrstuvwxyb/abcdefghijklmnopqrstuvwxyc/abcdefghijklmnopqrstuvwxyd",
+            "personal.signing": "op://Fixture Private/Fixture Item/Signing/passphrase ",
+            "personal.upstream": "op://Fixture Vault/Fixture Item/classic"
+          }
+        }
+      }
+    }
+  },
+  "githubIdentity": {
+    "credential": "personal.daily",
+    "login": "fixture-user",
+    "gitRepositories": ["fixture-user/project"],
+    "gitCredentialRepositories": ["fixture-user/project"]
+  },
+  "githubUpstream": {
+    "credential": "personal.upstream",
+    "repositories": ["community/project"]
+  },
+  "gitSigningCredential": "personal.signing"
+}

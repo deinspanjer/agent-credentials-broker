@@ -1,0 +1,50 @@
+{
+  "stores": {
+    "keeper": {
+      "isles": {
+        "personal": {
+          "record": "AAAAAAAAAAAAAAAAAAAAAA",
+          "fields": {
+            "github.daily": "Fixture personal GitHub token",
+            "git.signing": "Fixture personal signing passphrase"
+          }
+        },
+        "work": {
+          "record": "BBBBBBBBBBBBBBBBBBBBBB",
+          "leaseHours": 2,
+          "fields": {
+            "work.github": "Fixture work GitHub token",
+            "work.bitbucket": "Fixture work Bitbucket token",
+            "work.signing": "Fixture work signing passphrase"
+          }
+        }
+      }
+    }
+  },
+  "githubIdentity": {
+    "credential": "github.daily",
+    "login": "owner",
+    "gitRepositories": ["owner/repo", "owner/read-only"],
+    "gitCredentialRepositories": ["owner/repo"]
+  },
+  "gitSigningCredential": "git.signing",
+  "githubIdentities": {
+    "work": {
+      "credential": "work.github",
+      "login": "work-user",
+      "owner": "EXAMPLE-ORG",
+      "gitRepositories": ["EXAMPLE-ORG/*"],
+      "gitCredentialRepositories": ["EXAMPLE-ORG/*"],
+      "signingCredential": "work.signing",
+      "signingKey": "~/.ssh/fixture-work"
+    }
+  },
+  "bitbucketGit": {
+    "credential": "work.bitbucket",
+    "format": "openchamber-basic",
+    "email": "work@example.org",
+    "repositories": ["WORKSPACE/*"],
+    "signingCredential": "work.signing",
+    "signingKey": "~/.ssh/fixture-work"
+  }
+}

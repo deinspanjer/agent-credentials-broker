@@ -1,0 +1,10 @@
+# Build output: `bun run build` produces all of it.
+/bin/
+/.broker-build-*/
+/status/index.html
+/status/controls-*.js
+
+# A plain `go build` in the checkout.
+/agent-credentials-broker
+
+/node_modules/

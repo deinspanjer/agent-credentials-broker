@@ -1,0 +1,9 @@
+{
+  "title": "Git credentials",
+  "custom": [
+    {"label": "Public contributions", "value": ["fixture-personal-classic"]},
+    {"label": "My own repositories", "value": ["fixture-personal-fine"]},
+    {"label": "Inbox", "value": ["fixture-work-classic"]},
+    {"label": "Day job", "value": ["fixture-work-fine"]}
+  ]
+}

@@ -1,0 +1,436 @@
+# Reference
+
+This document describes the broker's files, configuration, commands, exit codes, Work Status labels, and checkout routes. `STATE` means `~/.local/state/agent-credentials-broker`. `PREFIX` defaults to `~/.local/opt/agent-credentials-broker`, and `BROKER_BIN` is `PREFIX/current/bin`.
+
+## Files
+
+| Path | Content |
+| --- | --- |
+| `STATE/` | State directory. It must be a real directory, owned by you, with mode `0700`. The broker refuses any other owner, mode, or a symbolic link. |
+| `STATE/config.json` | Configuration. |
+| `STATE/broker.sock` | The daemon's Unix socket, mode `0600`. |
+| `STATE/daemon.lock` | Lock file. One daemon runs at a time. |
+| `STATE/routes/default/` | Route results (`.json`), Git includes (`.gitconfig`), and exclusion markers (`.exclude`), named by the SHA-256 of the checkout's real Git common directory. |
+| `STATE/cli/` | Private configuration directories for `gh` and `bkt`. Neither stores a login token. |
+| `STATE/sign-*/` | Socket directory of a private SSH agent. It exists only while that signer runs. |
+| `~/.ssh/agent_credentials_broker_signing`, `~/.ssh/agent_credentials_broker_signing.pub` | Default personal signing key pair. |
+| `PREFIX/versions/VERSION-BUILD/` | Immutable package. The manifest ID is `agent-credentials-broker`. |
+| `PREFIX/current` | Symbolic link to the latest installed package. |
+| `BROKER_BIN/` | Installed `agent-credentials-broker`, `gh`, `bkt`, `gh-agent`, `broker-ssh-keygen`, `git-remote-agent-credentials-broker-refused`, `keeper-recipient`, and `checkout-route.mjs`. `gh-git/git` is private to `gh` subprocesses. A signed build adds `AgentCredentialsBroker.app`. |
+
+## Build
+
+`bun run install-extension [-- --prefix DIR]` installs locked build dependencies, publishes a complete package in a new directory, and switches `current`. It does not activate the package in OpenChamber. `bun run install-extension -- --prune [--prefix DIR]` retains `current` and one previous build. It does not check which packages other processes still use.
+
+For local development, `bun run build` writes programs to the checkout's `bin/` and the Work Status page to `status/`. `bun run build -- --out DIR` writes the programs to `DIR` and the page to `DIR/status/` for testing. Neither command installs the extension.
+
+Without signing variables, the build requests no Keychain entitlement. To build for the Keychain store, set both variables. Setting only one fails the build.
+
+| Variable | Value |
+| --- | --- |
+| `BROKER_SIGNING_IDENTITY` | The **Developer ID Application** signing identity. |
+| `BROKER_PROVISIONING_PROFILE` | Path to the Developer ID provisioning profile for the broker's explicit App ID. |
+
+A signed build puts the executable in `AgentCredentialsBroker.app`, and `agent-credentials-broker` links to it. The command paths are unchanged. A build without those variables has no such bundle and does not support the Keychain store. If signing or signature verification fails, the previous output and `current` stay unchanged.
+
+## config.json
+
+The file is one JSON object. The broker reads it at each unlock, renewal, and status request, and at each new agent shell. It rejects unknown keys and routes that name a credential that no isle maps. While the file is invalid, Work Status shows the first diagnostic and offers no unlock method. Every unlocked isle keeps its lease.
+
+A valid change to routes takes effect at the next successful unlock or renewal. To move a credential to another isle, or to change which secret a route uses, lock every isle before the edit, then unlock the isles that you need.
+
+| Example | Shows |
+| --- | --- |
+| [`config.example.json`](../config.example.json) | One Keeper isle for your own GitHub repositories, upstream posts, and commit signing. |
+| [`testdata/work/config.json`](../testdata/work/config.json) | Personal and work isles, a GitHub organization, a Bitbucket workspace, and a shared work signer. |
+| [`testdata/onepassword/config.json`](../testdata/onepassword/config.json) | A Keeper isle beside a 1Password isle with both unlock methods. |
+| [`testdata/github-app/config.json`](../testdata/github-app/config.json) | A GitHub App route with two permission sets. |
+| [`testdata/bitbucket/config.json`](../testdata/bitbucket/config.json) | A Bitbucket read check only. |
+
+### leaseHours
+
+Optional whole number of hours, from 1 to 2,562,047. The default is 8. An isle's own `leaseHours` overrides it for that isle.
+
+### stores
+
+Required object. The keys are store types: `keeper`, `keychain`, and `onepassword`. Use `{}` to configure no store.
+
+Each store type holds a required `isles` object with at least one named isle. The broker names an isle `TYPE/NAME`. An isle name cannot contain a slash or a control character. Each isle has a `fields` object that maps credential names of your choice to locators in that store. A credential name can be mapped by only one isle across all stores.
+
+Each locator must resolve to exactly one non-empty value. Otherwise the unlock fails, and the isle keeps its earlier values and deadline. The broker loads only the mapped values.
+
+### stores.keeper.isles.NAME
+
+| Key | Type | Meaning |
+| --- | --- | --- |
+| `record` | string | The 22-character record UID from your vault. Required for the Keeper Commander method. A One-Time Share does not use it. |
+| `fields` | object | Credential names mapped to exact custom field labels. At least one. |
+| `leaseHours` | integer | Optional lease length for this isle. |
+
+Each label must match exactly one custom field with one non-empty text value.
+
+### stores.onepassword.isles.NAME
+
+| Key | Type | Meaning |
+| --- | --- | --- |
+| `account` | string | Desktop app account name or UUID. Enables the **1Password** method on the Mac. |
+| `serviceAccount` | boolean | When `true`, enables the **service account token** method. |
+| `fields` | object | Credential names mapped to secret references. At least one. |
+| `leaseHours` | integer | Optional lease length for this isle. |
+
+The isle needs `account`, `serviceAccount`, or both. A reference has the form `op://VAULT/ITEM/FIELD` or `op://VAULT/ITEM/SECTION/FIELD`, where each part is a non-empty name or ID. Queries, fragments, and control characters are not accepted. The broker sends the reference as written. 1Password matches names without regard to case, and IDs survive a rename.
+
+| References in | **1Password** on the Mac | **service account token** |
+| --- | --- | --- |
+| The built-in Personal, Private, or Employee vault, or the default Shared vault | Works if the signed-in person can read the vault. | Not readable. |
+| A vault granted to the service account | Works if the signed-in person can read the vault. | Works. |
+
+An unlock uses only the method that you select. It never retries through the other method.
+
+### stores.keychain.isles.NAME
+
+The Keychain store needs the [signed build](#build) and a logged-in macOS user session.
+
+| Key | Type | Meaning |
+| --- | --- | --- |
+| `fields` | object | Credential names mapped to exact item names in this isle. At least one. |
+| `touchID` | boolean | Optional, default `false`. When `true`, Work Status offers **Touch ID** before **Keychain password**. |
+| `leaseHours` | integer | Optional lease length for this isle. |
+
+Item names are case-sensitive and belong to the isle. Every item in an isle uses the same isle password, 1 to 190 bytes of UTF-8. The password is not a configuration setting.
+
+### Credential roles
+
+The `githubUpstream` token, each signing passphrase, and each `githubApps` private key need separate names and store locators from one another and from `githubIdentity.credential`, `githubIdentities.NAME.credential`, `bitbucketGit.credential`, and `bitbucketRead.credential`. Work routes can [share one signer](#gitsigningkey).
+
+GitHub daily and named routes can share a token only for the same login. Bitbucket Git and read can share a token for the same account when both routes read its stored format. GitHub and Bitbucket cannot share a token binding. See the [role matrix](design.md#route-by-operation-never-by-retry).
+
+The broker compares locators without reading the store:
+
+- **Keeper:** the same record UID and exact field label. Without a record UID, an exact label identifies a locator only within its isle.
+- **1Password:** the same exact `op://` reference, even across isles. Different references to the same field, such as a title and an ID, are not detected offline.
+- **Keychain:** the same exact item name within the same isle.
+
+### tools
+
+Optional object with up to three keys: `gh`, `bkt`, and `keeper`, the absolute paths to the GitHub CLI, the Bitbucket CLI, and Keeper Commander. A configured path wins. Without one, the broker looks in `/opt/homebrew/bin`, then `/usr/local/bin`. It never searches `PATH`. A relative path or a bare program name is invalid.
+
+A path takes effect for an isle at its next unlock or renewal. A missing program fails only the operations that need it: a One-Time Share does not need Keeper Commander, and Git does not need `gh`.
+
+### githubIdentity
+
+Optional object. Binds GitHub operations for your own account to one credential.
+
+| Key | Type | Meaning |
+| --- | --- | --- |
+| `credential` | string | A mapped credential name. Required. |
+| `login` | string | The GitHub login that the token must belong to. Required. |
+| `gitRepositories` | string list | Exact `OWNER/REPO` values that `remote-head` may read. |
+| `gitCredentialRepositories` | string list | Exact `OWNER/REPO` values for which Git and the routed `gh` receive the token. |
+
+The lists are independent and accept no wildcard. Each entry's `OWNER` must match `login`, without regard to case.
+
+### githubIdentities
+
+Optional object of named identities, such as one for an organization. Each name is non-empty, with no slash or control character.
+
+| Key | Type | Meaning |
+| --- | --- | --- |
+| `credential` | string | A mapped credential name. Required. |
+| `login` | string | The GitHub login that `identity NAME` expects. Required. |
+| `owner` | string | The user or organization that owns the granted repositories. Default: `login`. |
+| `gitRepositories`, `gitCredentialRepositories` | string lists | Same uses as in [`githubIdentity`](#githubidentity), with the grant syntax below. |
+| `signingCredential` | string | Optional. A mapped credential that holds the work key's passphrase. |
+| `signingKey` | string | The work key's path. Required with `signingCredential` and rejected without it. |
+
+Each list accepts `OWNER/REPO` and `OWNER/*`, without regard to case, where `OWNER` is `owner`. A wildcard routes every matching checkout that is not excluded. Two identities cannot grant the same repository in the same kind of list. An exact `githubApps` repository may fall under an identity's wildcard but not under an exact identity grant. The App's route wins, even while its isle is locked.
+
+### githubApps
+
+Optional object of named GitHub App routes.
+
+| Key | Type | Meaning |
+| --- | --- | --- |
+| `credential` | string | The mapped credential that holds the App's private key. Required. See [credential roles](#credential-roles). |
+| `appId` | integer | The App ID. Required. |
+| `installationId` | integer | The installation ID. Required. |
+| `clientId` | string | Optional. The App's client ID, used as the JWT issuer. Without it, the issuer is the App ID. |
+| `repositories` | string list | 1 to 500 exact `OWNER/REPO` entries, all of one owner. No two App routes may share a repository. |
+| `permissionSets` | object | Named sets of repository permissions. A `default` set is required. Every set includes `metadata: read`. |
+| `commitIdentity` | object | Non-empty `name` and `email` for the bot's unsigned commits and tags. Required. |
+
+Route and set names cannot contain a slash or a control character. The private key must be one unencrypted RSA key of at least 2,048 bits, in PKCS#1 or PKCS#8 PEM.
+
+A permission takes `read` or `write`, with these exceptions: `metadata` takes only `read`, `workflows` takes only `write`, and `repository_projects` also takes `admin`. The accepted permissions are:
+
+`actions`, `administration`, `artifact_metadata`, `attestations`, `checks`, `code_quality`, `codespaces`, `contents`, `dependabot_secrets`, `deployments`, `discussions`, `environments`, `interaction_limits`, `issue_fields`, `issues`, `merge_queues`, `metadata`, `packages`, `pages`, `pull_requests`, `repository_custom_properties`, `repository_hooks`, `repository_projects`, `secret_scanning_alerts`, `secrets`, `security_events`, `single_file`, `statuses`, `vulnerability_alerts`, `workflows`.
+
+### githubUpstream
+
+Optional object. Binds `gh-agent upstream` to a second credential. Requires `githubIdentity`.
+
+| Key | Type | Meaning |
+| --- | --- | --- |
+| `credential` | string | A mapped credential name. Its value must differ from the `githubIdentity` token. Required. |
+| `repositories` | string list | Public `OWNER/REPO` targets, where `OWNER` is not your login. Without the key, any public repository of another owner is allowed. An empty list allows none. |
+
+The token must belong to your login and have the `public_repo` scope, optionally with `notifications`, and no other scope.
+
+### gitSigningCredential
+
+Optional string. The mapped credential that holds the passphrase of the personal signing key. Remotes granted by `githubIdentity` use this signer.
+
+### gitSigningKey
+
+Optional string. Path to the personal private signing key, absolute or starting with `~/`. Default: `~/.ssh/agent_credentials_broker_signing`. The public key is the same path plus `.pub`. A change applies to new agent shells, and to the daemon's signer at the next unlock or renewal of the signing isle.
+
+Work routes, `githubIdentities.NAME` and `bitbucketGit`, take their own `signingCredential` and `signingKey` pair, with no default path. Routes that name the same pair share one signer. A credential cannot name two keys, a key cannot use two credentials, and neither may be the personal signer's. A route without a pair leaves signing to the checkout.
+
+### bitbucketRead
+
+Optional object. Configures the `bitbucket-read` check.
+
+| Key | Type | Meaning |
+| --- | --- | --- |
+| `credential` | string | A mapped credential name. Required. |
+| `email` | string | The Atlassian account email. Required. |
+| `repository` | string | `WORKSPACE/REPO` of one private repository. Required. |
+| `format` | string | Absent for an Atlassian API token. `openchamber-basic` for the `accessToken` of the OpenChamber Bitbucket extension, the Base64 form of `email:token`. With this format, the embedded email must equal `email`, without regard to case. |
+
+### bitbucketGit
+
+Optional object. Grants Git over HTTPS and `bkt` for Bitbucket Cloud repositories. It may name the same credential as `bitbucketRead`.
+
+| Key | Type | Meaning |
+| --- | --- | --- |
+| `credential` | string | A mapped credential name. Required. |
+| `repositories` | string list | One or more `WORKSPACE/REPO` or `WORKSPACE/*` grants. Required. |
+| `format` | string | Absent for an Atlassian API token. `openchamber-basic` for the Base64 form of `email:token`. |
+| `email` | string | The Atlassian account email. Required with `openchamber-basic`, where it must match the stored email. `bkt` needs it in both formats. |
+| `signingCredential` | string | Optional. A mapped credential that holds the work key's passphrase. |
+| `signingKey` | string | The work key's path. Required with `signingCredential` and rejected without it. |
+
+Git receives the user name `x-bitbucket-api-token-auth` and the token alone, in both formats.
+
+## agent-credentials-broker
+
+```text
+agent-credentials-broker serve|status|signing-status|bitbucket-read
+agent-credentials-broker config-check [FILE]
+agent-credentials-broker lock [TYPE/NAME]
+agent-credentials-broker identity [NAME]
+agent-credentials-broker remote-head OWNER/REPO
+agent-credentials-broker signing-agent [PUBLIC_KEY]
+agent-credentials-broker credential get|store|erase
+agent-credentials-broker keychain-set|keychain-delete ISLE ITEM
+agent-credentials-broker keychain-check ISLE [ITEM...]
+agent-credentials-broker keychain-touchid ISLE on|off
+agent-credentials-broker github-app status NAME
+agent-credentials-broker github-app run NAME SET -- git|gh ARGS...
+```
+
+Unlock and renew isles in Work Status. There is no command for either.
+
+`config-check [FILE]` validates the file without a daemon or store. Without `FILE` it reads `STATE/config.json`. It prints `config.json is valid` and exits 0, or prints the first fixed diagnostic on standard error and exits 69.
+
+The commands in the next table send one request to the daemon and print one JSON object. On failure, a command prints one line to standard error and exits with an [exit code](#exit-codes).
+
+| Command | Effect |
+| --- | --- |
+| `serve` | Runs the daemon in the foreground. It starts locked and locks on exit. It exits 69 if another daemon runs. |
+| `status` | Prints `state`, `locked` or `unlocked`, and `methods`, the unlock methods of the current configuration. If the file fails validation, it prints empty `methods` and a fixed `configError`. While an isle is unlocked, it also prints `expires`, the soonest deadline in UTC, and `isles`, one `{ isle, expires }` per unlocked isle. |
+| `lock [TYPE/NAME]` | Locks the named isle, or every isle when no name is given. Cancels pending unlocks in the same scope and stops the signers whose passphrases the isle holds. Prints the resulting state. An unknown isle exits 77 if the configuration is valid; an active or pending isle can be locked even with invalid configuration. |
+| `identity [NAME]` | Asks GitHub whose token the named identity holds and prints `login` if it matches. Without `NAME`, checks `githubIdentity`. |
+| `remote-head OWNER/REPO` | Prints `head`, the commit ID of the remote `HEAD`, read with the identity that lists the repository in `gitRepositories`. Git runs outside any checkout, with no user or system Git configuration. |
+| `bitbucket-read` | Confirms that Bitbucket reports the `bitbucketRead` repository as private and readable, and prints `repository`. |
+| `signing-status` | Prints `signingState` of the personal signer: `loaded`, `not-loaded`, or `unavailable`. |
+| `signing-agent [PUBLIC_KEY]` | Prints `signingSocket` of the signer whose public key path is `PUBLIC_KEY`, and starts its agent if needed. Without a path, selects the personal signer. |
+
+### credential
+
+Git runs `credential` as its helper in a routed checkout. Standard input and standard output must be pipes.
+
+- `credential get` reads Git's request. For an HTTPS GitHub repository that `gitCredentialRepositories` or a `githubApps` route grants, it returns `x-access-token` and the token. For an HTTPS Bitbucket repository that `bitbucketGit.repositories` grants, it returns `x-bitbucket-api-token-auth` and the API token. On refusal, it prints `quit=true` so that Git stops, and a line on standard error that says why: a locked isle, an unreachable daemon, or an ungranted repository.
+- A Git LFS credential path such as `OWNER/REPO.git/info/lfs` uses the grant for `OWNER/REPO`. This applies when LFS asks Git's helper, not when LFS uses its own netrc entry.
+- `credential erase` tells the daemon to drop a cached App token that Git rejected.
+- `credential store` accepts and discards Git's input.
+
+### Keychain setup commands
+
+These commands run in the terminal, without the daemon, and need a terminal on standard input. They read secrets with echo off and never print a password or an item value.
+
+| Command | Effect |
+| --- | --- |
+| `keychain-set ISLE ITEM` | Reads the isle password and the item value. For an isle's first item, asks for the password twice and clears any saved Touch ID password. Otherwise, checks the password against an existing item, then adds or replaces the item. Replacement changes only the value. On failure, the old value and access control remain intact. |
+| `keychain-delete ISLE ITEM` | Deletes the item. It asks for no password. |
+| `keychain-check ISLE [ITEM...]` | Reads the isle password and prints `NAME ok`, `NAME missing`, or `NAME empty` per item. Without item names, it checks each credential that `config.json` maps for the isle. |
+| `keychain-touchid ISLE on` | Checks the password against an existing item, then saves it behind a macOS user-presence prompt. |
+| `keychain-touchid ISLE off` | Deletes the saved Touch ID password. It asks for no password. |
+
+They exit `0` on success, `64` for invalid usage or input, including no terminal, and `69` for a failed Keychain operation, an invalid `config.json`, or a check in which any item is not `ok`.
+
+### github-app
+
+`github-app status NAME` prints the route's state without credentials: `route`, `isle`, `state`, `expires`, `tokenExpires` of the cached default token, `commands`, the number of open elevated commands, `revocationFailure` with `set`, `at`, and `validUntil` for the latest failed revocation, and `overrides`, the identity wildcards that the route takes precedence over. It exits `0` while the isle is unlocked, `75` while it is locked, `77` for an unknown route, and `69` if the daemon is unreachable.
+
+`github-app run NAME SET -- git|gh ARGS...` runs one command with a token from the permission set `SET`. It needs no routed checkout.
+
+- Git, found on `PATH`, must support `http.proactiveAuth`. SSH is turned off, granted GitHub SSH URLs are rewritten to HTTPS, the helper chain is reset to the broker, signing is turned off, and the route's `commitIdentity` is the author. The granted HTTPS URLs use the same [authentication settings as checkout routes](#checkout-routes). The helper supplies no token for an ungranted URL.
+- Direct App Git checks the selected checkout's effective Git configuration and the URLs Git resolves at launch from remotes, branch and push defaults, and command arguments. It refuses whenever a configuration key or value holds a password-bearing HTTP URL for `github.com`, even for an ungranted repository or an unrelated setting. A password on a resolved URL for a granted repository, a password in a URL argument or its rewrite, or a check that cannot complete also stops the command. The fixed diagnostic is **cannot isolate Git authentication.** It contains no URL and applies even to `git status`. See [the authentication inventory](design.md#ambient-authentication-sources) for the limits.
+- `gh` runs with the [routed `gh` environment](#gh-and-bkt) and the App lease's `tools.gh`. Its target is `--repo`, `-R`, `GH_REPO`, or the route's only repository. Before requesting a token, the broker checks the Git on `PATH` for `http.proactiveAuth`. The private `gh` shim selects only the helper for that App and permission set, including for clones outside the checkout route.
+
+`run` exits `64` for invalid usage, an ambiguous `gh` target, a refused [`gh auth` command](#gh-and-bkt), unsupported Git, or an invalid inherited `GIT_CONFIG_COUNT`, `69` if the daemon or the CLI is unavailable or GitHub refuses the mint, `75` while the App's isle is locked, and `77` for an unknown route or set, an ungranted target, or a token broader than requested. Once the command starts, `run` returns its exit code, or 128 plus the signal number.
+
+The `default` set's token is cached and reused while at least 15 minutes remain. Any other set mints a token per command and asks GitHub to revoke it when the command ends. Lock, expiry, and a graceful daemon exit ask GitHub to revoke every unexpired token under the affected lease. `status` shows a failed revocation with the token's expiry.
+
+## gh and bkt
+
+In a [routed agent shell](#checkout-routes), `gh` and `bkt` are the broker's wrappers. Each runs the real CLI with the credential that the same grants as Git select.
+
+- `gh` takes its target from `--repo` or `-R`, then from `GH_REPO`. It may name any repository that a GitHub identity grants.
+- `bkt` takes `--workspace` and `--repo`. If only one is given, it takes the other part from the routed repository.
+- Without a named target, the checkout must have exactly one routed repository on the CLI's host.
+- The wrapper does not read flags after `--`. The arguments, standard streams, working directory, and `HOME` pass to the real CLI unchanged. The wrapper checks Git against the route. Git children of both CLIs use only the broker helper, even for a clone outside the checkout route. Only `gh` gets a private shim on `PATH` to replace the helper arguments it adds. Other Git arguments and the child environment pass through the shim.
+
+The wrapper replaces inherited GitHub authentication and routing variables and every `BKT_*` variable. Each CLI gets a private directory under `STATE/cli/`. `GIT_CONFIG_GLOBAL` points to that directory's `gitconfig`, and the XDG configuration, data, and cache paths point into it. The checkout's own Git configuration stays available for commands such as `gh repo set-default`.
+
+| CLI | Variables set |
+| --- | --- |
+| `gh` | `GH_TOKEN`, `GH_HOST=github.com`, `GH_REPO`, `GH_CONFIG_DIR`, `GH_PROMPT_DISABLED=1`, `GH_NO_UPDATE_NOTIFIER=1`, `GH_NO_EXTENSION_UPDATE_NOTIFIER=1` |
+| `bkt` | `BKT_TOKEN`, `BKT_USERNAME` (the account email), `BKT_AUTH_METHOD=basic`, `BKT_HOST=https://bitbucket.org`, `BKT_WORKSPACE`, `BKT_REPO`, `BKT_CONFIG_DIR` |
+
+Under `auth`, only `auth status` runs. Both routed `gh` and `github-app run … -- gh` refuse `--show-token` and `-t` on `auth status`, including short flag clusters and explicit boolean values. The refusal happens before either command asks for a token.
+
+Before the real CLI starts, a wrapper exits `64` for an ambiguous target or a refused `auth` command, `69` if the daemon, the CLI, or the private configuration is unavailable, `75` while the isle is locked, and `77` outside a routed checkout, in a refused checkout, or for an ungranted target. Once the CLI starts, it owns the exit code. The broker does not retry.
+
+## gh-agent
+
+`gh-agent` is `agent-credentials-broker` under another name. Its only subcommand is `upstream`, which posts to another owner's public repository with the [`githubUpstream`](#githubupstream) credential.
+
+```text
+gh-agent upstream issue create --repo OWNER/REPO --title TEXT --body TEXT
+gh-agent upstream pr create --repo OWNER/REPO --title TEXT --body TEXT --base BRANCH --head LOGIN:BRANCH
+gh-agent upstream issue comment NUMBER --repo OWNER/REPO --body TEXT
+gh-agent upstream pr comment NUMBER --repo OWNER/REPO --body TEXT
+```
+
+- Every flag is required and takes its value as the next argument. Create commands accept `-R` for `--repo`.
+- `NUMBER` is a positive issue or pull request number.
+- The body is inline. It cannot be empty or come from a file. A title cannot be blank.
+- `--head` names a branch of your login.
+- The repository must be public, owned by someone else, and allowed by `githubUpstream.repositories`.
+
+The broker sends one POST request, follows no redirect, and never retries. It prints the URL only after it confirms the result: for a create, the URL and the author; for a comment, the repository, the number, the comment ID, and the author. If it cannot confirm the result, the error says to check the target before you try again.
+
+`gh-agent` exits `64` when `upstream` or its arguments are missing, `77` for a command that does not match these forms or targets your own repository, `75` while the upstream isle is locked, and `69` if the daemon is unreachable or GitHub refuses the post.
+
+## broker-ssh-keygen
+
+`broker-ssh-keygen` is `agent-credentials-broker` under another name. A routed checkout sets it as `gpg.ssh.program`.
+
+- `-Y sign` sends the `-f` public key path to the daemon, then runs `/usr/bin/ssh-keygen` against the matching private agent only. The reserved refusal key path exits 77 without contacting the daemon.
+- `-Y verify`, `-Y find-principals`, and `-Y check-novalidate` run `/usr/bin/ssh-keygen` unchanged.
+- Any other use, or a missing or repeated `-f`, exits 64.
+
+## Exit codes
+
+The Go programs use these exit codes. The Node tools exit 1 on failure.
+
+| Code | Meaning |
+| --- | --- |
+| 0 | Success. |
+| 64 | Wrong usage or an invalid request. |
+| 69 | The daemon is unreachable, its reply is unusable, the configuration is invalid, or a store or a provider failed or denied the call. |
+| 74 | The result could not be written to standard output. |
+| 75 | The credential's isle is locked or expired, the lease ended during the call, or an unlock is in progress. The message names the isle. |
+| 77 | The operation or repository is not granted, the checkout is refused, or the named isle is unknown. |
+| 78 | The user account's home directory could not be found. |
+
+## Work Status
+
+The status line shows **Checking broker…**, **Locked**, **Unlocked until** and a local time, or **Broker unavailable**. With several isles, it shows **N of M isles unlocked** and the soonest deadline.
+
+With one isle, the main button is **Unlock w/ LABEL** for the isle's first local method while it is locked, and **Lock now** while it is unlocked. The other methods are under the arrow beside it, labeled **Other unlock methods** or **Renewal methods** for assistive technology.
+
+| Isle | Main unlock button | Under the arrow |
+| --- | --- | --- |
+| Keeper | **Unlock w/ Keeper** | **Unlock w/ one-time-share** |
+| 1Password with `account` | **Unlock w/ 1Password** | **Unlock w/ service account token**, if `serviceAccount` is `true` |
+| 1Password with only `serviceAccount` | **Unlock w/ service account token** | Nothing |
+| Keychain with `touchID` | **Unlock w/ Touch ID** | **Unlock w/ Keychain password** |
+| Keychain without `touchID` | **Unlock w/ Keychain password** | Nothing |
+
+With several isles, the main button is **Lock now** when every isle is unlocked, **Unlock all on this Mac** when every locked isle has a local method, and **Unlock…** otherwise. **Unlock all on this Mac** unlocks the locked isles in configuration order through their local methods. It reports each failure with the isle name and continues. The **Isle actions** menu lists **NAME: Unlock w/ LABEL**, **NAME: Renew w/ LABEL**, and, for an unlocked isle, **NAME: Lock**.
+
+While an operation runs, Work Status shows **Unlocking…**, **Renewing…**, **Submitting…**, or **Locking…**. An input method opens a private form with the method's prompt, such as **Keeper One-Time Share link**, and a **Submit** button. The form refuses input over 4,096 UTF-8 bytes with **This input is too long.**
+
+When `config.json` has a valid empty `stores` object, Work Status shows **No store in config.json.** If it cannot read or validate the file, it shows the fixed diagnostic instead. If the daemon does not report unlock methods, Work Status shows **Restart the broker with the new build.** These messages do not end a lease. [Troubleshooting](troubleshooting.md#messages-in-work-status) lists the failure messages.
+
+### Keeper One-Time Share links
+
+A link has the form `https://HOST/vault/share/#` followed by 43 characters. The accepted hosts are `keepersecurity.com`, `keepersecurity.eu`, `keepersecurity.com.au`, `keepersecurity.ca`, `keepersecurity.jp`, and `govcloud.keepersecurity.us`. The broker redeems a link at its own host.
+
+## Checkout routes
+
+At each new agent shell in a checkout, the plugin builds or reuses an include file for the remotes whose fetch and push URLs are all granted. The broker recognizes GitHub and Bitbucket Cloud remotes in SSH, `ssh://`, and HTTPS form, including `ssh.bitbucket.org`. The include sets:
+
+| Setting | Value |
+| --- | --- |
+| `remote.NAME.url`, `remote.NAME.pushurl` | Reset, then aliases of the granted HTTPS URLs. |
+| `url.URL.insteadOf` | Rewrites each alias to its HTTPS URL, so that broader user rewrite rules do not apply. |
+| `http.URL.extraHeader` | Clears the inherited HTTP header list for each routed URL, including any `Authorization` header. |
+| `http.URL.proactiveAuth` | `basic`. Git obtains the broker username and password before connecting, so libcurl does not use netrc. |
+| `http.URL.followRedirects` | `false`. Git does not renegotiate authentication at a redirected URL. |
+| `credential.URL.helper` | Reset, then the broker's `credential` command. |
+| `credential.URL.useHttpPath` | `true` for each routed URL. |
+| `commit.gpgSign`, `gpg.format`, `user.signingKey`, `gpg.ssh.program` | SSH signing through `broker-ssh-keygen`, set only when the routes name a signer. |
+
+The plugin adds the include through `GIT_CONFIG_COUNT` for the checkout and its linked worktrees and puts `bin/` first on `PATH`. It leaves the push default, ungranted remotes, and every Git configuration file unchanged.
+
+An App route instead sets `user.name` and `user.email` to its `commitIdentity` and turns off `commit.gpgSign` and `tag.gpgSign`.
+
+If the granted remotes need different signers, counting no signer and an App route each as a signer, the checkout is refused. The include replaces the granted remotes' URLs with `agent-credentials-broker-refused::NAME` URLs and adds a commit hook. Fetch, push, and commit then fail with a message that names the remotes and the `exclude` command.
+
+In `sh`, `bash`, `zsh`, `dash`, and `ksh`, a routed or refused shell removes startup functions named `gh` and `bkt`. It puts `bin/` back at the front of `PATH` if a startup file replaced it. It stops if the CLI wrappers do not resolve or if startup selects a different Git.
+
+Routed Git runs directly from `PATH` and must meet the [checkout routing requirements](setup.md#check-the-prerequisites). The broker checks the generated fetch and push URLs. Fully granted named remotes use credential-free HTTPS even if the original URL or its rewrite contains credentials. A password-bearing literal URL, or a rewrite introduced after route validation, can bypass the helper. For that and LFS's separate netrc lookup, see [ambient authentication sources](design.md#ambient-authentication-sources).
+
+A plain `git clone` from an agent shell still uses normal Git helpers, even for a granted URL. The newly created Git directory does not receive a route until an agent shell starts inside it. A Git clone started by routed `gh`, `bkt`, or explicit App `gh` uses the broker helper instead.
+
+The plugin rebuilds the route when the selected Git path, its executable stamp, the installed build, `config.json`, or the Git common directory's `config` changes. Stamps use device, inode, size, and modification time. Edits to files that the Git `config` includes, or to `config.worktree`, do not trigger a rebuild on their own. An invalid `config.json` can retain a complete route from the same build and checked Git. If the shell cannot replace a route from an earlier build, it stops rather than reusing it.
+
+## Tools
+
+### checkout-route.mjs
+
+```text
+node "$BROKER_BIN/checkout-route.mjs" show CHECKOUT
+node "$BROKER_BIN/checkout-route.mjs" exclude CHECKOUT
+node "$BROKER_BIN/checkout-route.mjs" include CHECKOUT
+```
+
+- `show` prints the route from the current configuration, without writing a route or contacting a provider: `excluded`, `not routed: REASON`, `refused: REASON`, or `routed` followed by one line per remote URL with its route.
+- `exclude` writes an exclusion marker for the checkout and its linked worktrees.
+- `include` removes the marker.
+
+Each command fails for a path that is not inside a Git working tree.
+
+### tools/check-shell-routes.mjs
+
+```text
+node tools/check-shell-routes.mjs [--bin DIR] CHECKOUT REMOTE [OTHER_CHECKOUT ...]
+```
+
+Runs the shell hook with temporary state and a copy of `STATE/config.json`. It checks the HTTPS push URL of `REMOTE` and the program path, checks that excluding the checkout restores its own configuration, and checks that each `OTHER_CHECKOUT` is unchanged. It contacts no provider and runs no credential helper. `--bin DIR`, given first, tests a build in `DIR`.
+
+### tools/check-install.mjs
+
+`node tools/check-install.mjs PREFIX` checks a scratch install. It prints the package tree and exercises the installed service, plugin, route commands, and wrappers through `PREFIX/current`. The service uses a stub daemon and temporary state. The check contacts no provider.
+
+### tools/keeper-field-labels.cjs
+
+Redeems the One-Time Share in the environment variable `KEEPER_LABEL_SHARE` and prints the record's custom field labels as JSON, without values. It withholds a label that looks like a secret. Redeeming the link spends it.
+
+### tools/build-status.mjs
+
+`bun run build` runs it. It bundles `status/ui.js` into `controls-<hash>.js`, writes `index.html` from `status/frame.template.html`, and deletes older bundles in the output directory.

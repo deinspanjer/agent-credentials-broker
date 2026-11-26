@@ -1,0 +1,29 @@
+{
+  "stores": {
+    "keeper": {
+      "isles": {
+        "work": {
+          "record": "AAAAAAAAAAAAAAAAAAAAAA",
+          "fields": {"work.app-key": "KEY_FIELD_LABEL"}
+        }
+      }
+    }
+  },
+  "githubApps": {
+    "bot": {
+      "credential": "work.app-key",
+      "appId": 123456,
+      "clientId": "Iv23EXAMPLECLIENTID",
+      "installationId": 7654321,
+      "repositories": ["EXAMPLE-ORG/REPO"],
+      "permissionSets": {
+        "default": {"contents": "write", "pull_requests": "write", "metadata": "read"},
+        "workflows": {"contents": "write", "workflows": "write", "metadata": "read"}
+      },
+      "commitIdentity": {
+        "name": "EXAMPLE-APP[bot]",
+        "email": "BOT_USER_ID+EXAMPLE-APP[bot]@users.noreply.github.com"
+      }
+    }
+  }
+}

@@ -1,0 +1,452 @@
+package main
+
+import (
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+)
+
+func TestProviderCLIProcess(t *testing.T) {
+	if dir := os.Getenv("FIXTURE_BROKER"); dir != "" {
+		os.Exit(runProviderCLI(dir, os.Args[3], os.Args[4:], os.Stderr))
+	}
+}
+
+func TestProviderCLITargetAcceptsEquivalentRepositorySpelling(t *testing.T) {
+	for _, tc := range []struct{ tool, host, input string }{
+		{"gh", "github.com", "HTTPS://GITHUB.COM:443/OwNeR/RePo.git/"},
+		{"gh", "github.com", "GITHUB.COM/OwNeR/RePo/"},
+		{"gh", "github.com", "git@github.com:OwNeR/RePo.git"},
+		{"bkt", "bitbucket.org", "OwNeR/RePo.git/"},
+	} {
+		args := cliArgs{namedRepo: true, repo: tc.input}
+		if tc.tool == "bkt" {
+			args.namedSpace, args.workspace, args.repo = true, "OwNeR", "RePo.git/"
+		}
+		if got, code := cliTarget(tc.tool, tc.host, args, cliRoute{}, ""); code != 0 || !strings.EqualFold(got, "owner/repo") {
+			t.Errorf("%s target %q: %d %q", tc.tool, tc.input, code, got)
+		}
+	}
+}
+
+func TestProviderCLISelectsAndExecsOnce(t *testing.T) {
+	f := newCLIFixture(t)
+	f.route(t, f.cwd, "routed", "https://github.com/owner/fork.git", "https://bitbucket.org/workspace/repo.git",
+		"https://github.com/Owner/Fork.git")
+	f.git(t, f.cwd, "remote", "add", "upstream", "https://github.com/other/ungranted.git")
+	ownerGlobal := filepath.Join(f.home, ".gitconfig")
+	const original = "[user]\n\tname = Fixture Owner\n"
+	if err := os.WriteFile(ownerGlobal, []byte(original), 0600); err != nil {
+		t.Fatal(err)
+	}
+	ownerCLI := []struct{ tool, file string }{{"gh", "editor"}, {"bkt", "context"}}
+	for _, tc := range ownerCLI {
+		dir := filepath.Join(f.home, "owner-fixture-"+tc.tool)
+		if err := os.Mkdir(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, tc.file), []byte("owner setting"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tc := range []struct {
+		tool, repo, ghRepo, code string
+		args                     []string
+	}{
+		{"gh", "owner/fork", "", "0", []string{"pr", "create", "--title", "A title", "--body-file", "body.txt"}},
+		{"gh", "org/work", "", "28", []string{"pr", "create", "--repo", "org/work", "--title", "Denied"}},
+		{"gh", "org/work", "owner/fork", "0", []string{"issue", "list", "--repo", "org/work", "--json", "title"}},
+		{"gh", "org/work", "", "0", []string{"pr", "view", "7", "-R", "github.com/org/work"}},
+		{"gh", "org/work", "", "0", []string{"pr", "comment", "7", "--repo=org/work", "-b", "text"}},
+		{"gh", "org/work", "", "0", []string{"pr", "review", "7", "-Rorg/work", "--approve"}},
+		{"gh", "org/work", "", "0", []string{"pr", "merge", "-Rowner/fork", "--repo", "org/work", "--squash"}},
+		{"gh", "org/work", "", "0", []string{"pr", "merge", "-dRorg/work"}},
+		{"gh", "org/work", "", "0", []string{"pr", "create", "-f", "-Rorg/work"}},
+		{"gh", "org/work", "", "0", []string{"pr", "merge", "-s", "-Rorg/work"}},
+		{"gh", "org/work", "org/work", "0", []string{"api", "-X", "PATCH", "repos/{owner}/{repo}", "-F", "archived=false"}},
+		{"gh", "owner/fork", "", "0", []string{"pr", "create", "--title", "--repo", "--body", "unchanged"}},
+		{"gh", "owner/fork", "", "0", []string{"pr", "list", "--", "--repo", "other/ungranted"}},
+		{"gh", "owner/fork", "", "0", []string{"auth", "status", "--hostname", "github.com"}},
+		{"gh", "owner/fork", "", "0", []string{"repo", "set-default", "owner/fork"}},
+		{"gh", "owner/fork", "", "0", []string{"config", "set", "editor", "vim"}},
+		{"gh", "owner/fork", "", "0", []string{"pr", "checkout", "12"}},
+		{"bkt", "workspace/repo", "", "0", []string{"pr", "list"}},
+		{"bkt", "workspace/other", "", "28", []string{"pr", "create", "--repo", "other", "--title", "A title", "--target", "main"}},
+		{"bkt", "other-space/repo", "", "0", []string{"pr", "list", "--workspace=other-space", "--repo=repo"}},
+		{"bkt", "workspace/repo", "", "0", []string{"--host", "https://bitbucket.org", "auth", "status"}},
+		{"bkt", "workspace/repo", "", "0", []string{"context", "create", "EXAMPLE", "--host", "bitbucket.org"}},
+	} {
+		t.Run(tc.tool+"/"+strings.Join(tc.args, " "), func(t *testing.T) {
+			wantCode := 0
+			if tc.code == "28" {
+				wantCode = 28
+			}
+			code, out := f.run(t, f.cwd, f.state, tc.tool, tc.ghRepo, tc.code, tc.args...)
+			if code != wantCode || out != "fixture stdin\n" || string(f.read(t, "runs")) != "one\n" {
+				t.Fatalf("exit=%d expected %d, output=%q; expected exactly one CLI start", code, wantCode, out)
+			}
+			if data, err := os.ReadFile(ownerGlobal); err != nil || string(data) != original {
+				t.Fatal("CLI changed the owner's global Git config")
+			}
+			f.mu.Lock()
+			requests := slices.Clone(f.requests)
+			f.mu.Unlock()
+			host := "github.com"
+			if tc.tool == "bkt" {
+				host = "bitbucket.org"
+			}
+			if len(requests) != 1 || requests[0].Host != host || !strings.EqualFold(requests[0].Repository, tc.repo) ||
+				requests[0].Tool != tc.tool {
+				t.Fatalf("unexpected credential requests: %v", requests)
+			}
+			args := strings.Split(strings.TrimSuffix(string(f.read(t, "argv")), "\x00"), "\x00")
+			if !slices.Equal(args, tc.args) {
+				t.Fatal("provider argv was changed")
+			}
+			env := map[string]string{}
+			for _, line := range strings.Split(string(f.read(t, "env")), "\n") {
+				k, v, ok := strings.Cut(line, "=")
+				if ok {
+					env[k] = v
+				}
+			}
+			if strings.Contains(string(f.read(t, "env")), "owner-fixture") {
+				t.Fatal("owner CLI state or credential reached the provider CLI")
+			}
+			dir := filepath.Join(f.state, "cli", tc.tool)
+			for _, p := range []string{dir, filepath.Dir(dir)} {
+				st, err := os.Stat(p)
+				if err != nil || st.Mode().Perm() != 0700 {
+					t.Fatal("CLI config is not private")
+				}
+			}
+			want := map[string]string{"HOME": f.home, "XDG_DATA_HOME": dir,
+				"GIT_CONFIG_GLOBAL": filepath.Join(dir, "gitconfig"), "GIT_CONFIG_KEY_0": "fixture.env",
+				"GIT_CONFIG_VALUE_0": "kept", "GIT_CONFIG_NOSYSTEM": "1"}
+			if tc.tool == "gh" {
+				want["GH_TOKEN"], want["GH_HOST"], want["GH_REPO"], want["GH_CONFIG_DIR"] = fixtureProviderToken(tc.repo), "github.com", tc.repo, dir
+				want["GH_PROMPT_DISABLED"], want["GH_NO_UPDATE_NOTIFIER"] = "1", "1"
+			} else {
+				workspace, slug, _ := strings.Cut(tc.repo, "/")
+				want["BKT_TOKEN"], want["BKT_USERNAME"], want["BKT_AUTH_METHOD"] = fixtureProviderToken(tc.repo), "atlassian@example.org", "basic"
+				want["BKT_HOST"], want["BKT_WORKSPACE"], want["BKT_REPO"], want["BKT_CONFIG_DIR"] = "https://bitbucket.org", workspace, slug, dir
+			}
+			for k, expected := range want {
+				if v := env[k]; !strings.EqualFold(v, expected) {
+					t.Fatalf("missing or wrong %s", k)
+				}
+			}
+			if cwd := strings.TrimSpace(string(f.read(t, "cwd"))); cwd != f.cwd {
+				t.Fatal("provider ran outside the original checkout")
+			}
+			switch tc.args[0] + "/" + tc.args[1] {
+			case "repo/set-default":
+				if got := f.git(t, f.cwd, "config", "--local", "--get", "remote.origin.gh-resolved"); got != "base" {
+					t.Fatal("explicit checkout-local edit was lost")
+				}
+				if data, err := os.ReadFile(filepath.Join(dir, "gitconfig")); err != nil || !strings.Contains(string(data), "setting = isolated") {
+					t.Fatal("global Git write did not go to broker state")
+				}
+			case "pr/checkout":
+				if got := f.git(t, f.cwd, "config", "--local", "--get", "branch.fixture.remote"); got != "origin" {
+					t.Fatal("explicit branch config edit was lost")
+				}
+			case "config/set", "context/create":
+				for _, setting := range ownerCLI {
+					if setting.tool == tc.tool {
+						if _, err := os.Stat(filepath.Join(dir, setting.file)); err != nil {
+							t.Fatal("CLI config edit did not go to broker state")
+						}
+					}
+				}
+			}
+		})
+	}
+	for _, tc := range ownerCLI {
+		if got, err := os.ReadFile(filepath.Join(f.home, "owner-fixture-"+tc.tool, tc.file)); err != nil || string(got) != "owner setting" {
+			t.Fatal("CLI overwrote the owner's fixture config")
+		}
+	}
+}
+
+func TestProviderCLIStopsBeforeExecOrCredentialRequest(t *testing.T) {
+	f := newCLIFixture(t)
+	f.route(t, f.cwd, "routed", "https://github.com/owner/fork.git", "https://bitbucket.org/workspace/repo.git")
+	multi, refused, excluded, none, missing := f.checkout(t), f.checkout(t), f.checkout(t), f.checkout(t), f.checkout(t)
+	f.route(t, multi, "routed", "https://github.com/owner/fork.git", "https://github.com/org/work.git")
+	f.route(t, refused, "refused", "https://github.com/owner/fork.git")
+	f.route(t, none, "none")
+	exclude := f.route(t, excluded, "routed", "https://github.com/owner/fork.git") + ".exclude"
+	if err := os.WriteFile(exclude, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	offline := t.TempDir()
+	f.routeIn(t, offline, f.cwd, "routed", "https://github.com/owner/fork.git")
+	for _, tc := range []struct {
+		name, tool, cwd, dir, msg string
+		args                      []string
+		code, requests            int
+	}{
+		{"ambiguous", "gh", multi, f.state, cliAmbiguous, []string{"pr", "list"}, 64, 0},
+		{"excluded", "gh", excluded, f.state, cliCredentialUpstream, []string{"pr", "list", "-Rowner/fork"}, 77, 0},
+		{"refused", "gh", refused, f.state, cliCredentialUpstream, []string{"pr", "list"}, 77, 0},
+		{"unrouted", "gh", none, f.state, cliCredentialUpstream, []string{"pr", "list"}, 77, 0},
+		{"missing", "gh", missing, f.state, cliCredentialUpstream, []string{"pr", "list", "--repo=owner/fork"}, 77, 0},
+		{"outside", "gh", t.TempDir(), f.state, cliCredentialUpstream, []string{"pr", "list"}, 77, 0},
+		{"wrong host", "bkt", multi, f.state, gitCredentialNotGranted, []string{"pr", "list"}, 77, 0},
+		{"setup-git", "gh", f.cwd, f.state, cliAuthRefused, []string{"auth", "setup-git"}, 64, 0},
+		{"gh login", "gh", f.cwd, f.state, cliAuthRefused, []string{"auth", "login"}, 64, 0},
+		{"gh token", "gh", f.cwd, f.state, cliAuthRefused, []string{"auth", "token"}, 64, 0},
+		{"bkt login", "bkt", f.cwd, f.state, cliAuthRefused, []string{"--context", "fixture", "auth", "login"}, 64, 0},
+		{"broker stopped", "gh", f.cwd, offline, brokerNotRunning, []string{"pr", "list"}, 69, 0},
+		{"ungranted upstream", "gh", f.cwd, f.state, cliCredentialUpstream, []string{"pr", "list", "--repo", "other/denied"}, 77, 1},
+		{"ungranted bitbucket", "bkt", f.cwd, f.state, gitCredentialNotGranted, []string{"pr", "list", "--workspace", "other", "--repo", "denied"}, 77, 1},
+		{"missing email", "bkt", f.cwd, f.state, bitbucketEmailRequired, []string{"pr", "list", "--repo", "no-email"}, 77, 1},
+		{"locked", "bkt", f.cwd, f.state, "agent-credentials-broker: keeper/work is locked. Unlock it in Work Status, then run the command again.",
+			[]string{"pr", "list", "--repo", "locked"}, 75, 1},
+		{"missing bkt", "bkt", f.cwd, f.state, bktNotFound, []string{"pr", "list", "--repo", "no-tool"}, 69, 1},
+		{"missing gh", "gh", f.cwd, f.state, ghNotFound, []string{"pr", "list", "--repo=org/no-tool"}, 69, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			code, out := f.run(t, tc.cwd, tc.dir, tc.tool, "", "0", tc.args...)
+			if code != tc.code || out != tc.msg+"\n" {
+				t.Fatalf("exit=%d line=%q; want %d %q", code, out, tc.code, tc.msg)
+			}
+			f.mu.Lock()
+			count := len(f.requests)
+			f.mu.Unlock()
+			if _, err := os.Stat(filepath.Join(f.record, "runs")); !os.IsNotExist(err) || count != tc.requests {
+				t.Fatal("refusal reached the provider CLI or made the wrong number of credential requests")
+			}
+		})
+	}
+	if code, out := f.run(t, multi, f.state, "gh", "", "0", "pr", "list", "--repo=org/work"); code != 0 || out != "fixture stdin\n" {
+		t.Fatal("a named target did not disambiguate the checkout")
+	}
+	f.route(t, multi, "routed", "https://bitbucket.org/workspace/one.git", "https://bitbucket.org/workspace/two.git")
+	if code, out := f.run(t, multi, f.state, "bkt", "", "0", "pr", "list", "--repo=two"); code != 0 || out != "fixture stdin\n" {
+		t.Fatal("a named Bitbucket repo did not disambiguate a shared workspace")
+	}
+}
+
+func TestGHAuthStatusRefusesTokenDisplay(t *testing.T) {
+	const diagnostic = "agent-credentials-broker: gh auth status cannot display the token."
+	f := newCLIFixture(t)
+	f.route(t, f.cwd, "routed", "https://github.com/owner/fork.git")
+	var appRequests atomic.Int32
+	appDir := fixtureSocket(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		appRequests.Add(1)
+		if r.URL.Path != "/github-app/command" {
+			t.Error("unexpected fixture endpoint")
+		}
+		_ = json.NewEncoder(w).Encode(appCommandReply{
+			Path: "/bin/echo", Token: "app-fixture-token", Repository: "owner/fork", Repositories: []string{"owner/fork"},
+		})
+	}))
+	app := func(args ...string) *exec.Cmd {
+		return appTestCommand(t, appDir, f.cwd, append([]string{"github-app", "run", "bot", "workflows", "--", "gh"}, args...)...)
+	}
+	for _, args := range [][]string{
+		{"auth", "status", "--show-token"}, {"auth", "status", "--show-token=true"}, {"auth", "status", "--show-token=false"},
+		{"auth", "status", "-t"}, {"auth", "status", "-t=1"}, {"auth", "status", "-t=false"},
+		{"auth", "status", "-at"}, {"auth", "status", "-ta"}, {"auth", "status", "-at=true"},
+		{"auth", "status", "-ahgithub.com", "-t"}, {"auth", "status", "--hostname=github.com", "--show-token"},
+		{"auth", "-t", "status"}, {"--show-token", "auth", "status"},
+		{"auth", "status", "--json", "hosts", "--show-token"},
+		{"auth", "status", "--hostname", "--", "-t"},
+	} {
+		t.Run(strings.Join(args, " "), func(t *testing.T) {
+			if code, out := f.run(t, f.cwd, f.state, "gh", "", "0", args...); code != 64 || out != diagnostic+"\n" {
+				t.Errorf("routed gh exit %d, output %q", code, out)
+			}
+			expectAppExit(t, app(args...), 64, diagnostic+"\n")
+		})
+	}
+	f.mu.Lock()
+	requests := len(f.requests)
+	f.mu.Unlock()
+	if requests != 0 || appRequests.Load() != 0 {
+		t.Errorf("refused forms requested a credential: routed=%d App=%d", requests, appRequests.Load())
+	}
+	for _, args := range [][]string{
+		{"auth", "status"}, {"auth", "status", "-a", "-h", "github.com"},
+		{"auth", "status", "-ahgithub.com"}, {"auth", "status", "--hostname", "-t"},
+		{"auth", "status", "--json", "hosts", "--jq", "--show-token"},
+		{"pr", "list", "--json", "title", "-t", "{{.}}"},
+	} {
+		if code, out := f.run(t, f.cwd, f.state, "gh", "", "0", args...); code != 0 || out != "fixture stdin\n" {
+			t.Errorf("routed gh did not start for %v: %d %q", args, code, out)
+		}
+		expectAppExit(t, app(args...), 0, strings.Join(args, " ")+"\n")
+	}
+}
+
+type cliFixture struct {
+	state, cwd, home, record string
+	mu                       sync.Mutex
+	requests                 []cliCredentialRequest
+}
+
+func fixtureProviderToken(repo string) string {
+	return "fixture-token-for-" + strings.ToLower(repo)
+}
+
+func newCLIFixture(t *testing.T) *cliFixture {
+	t.Helper()
+	f := &cliFixture{home: t.TempDir(), record: t.TempDir()}
+	f.cwd = f.checkout(t)
+	path := filepath.Join(t.TempDir(), "record-cli")
+	const program = `#!/bin/sh
+printf 'one\n' >> "$FIXTURE_RECORD/runs"
+printf '%s\0' "$@" > "$FIXTURE_RECORD/argv"
+/usr/bin/env > "$FIXTURE_RECORD/env"
+/bin/pwd -P > "$FIXTURE_RECORD/cwd"
+if [ "$1/$2" = repo/set-default ]; then
+    /usr/bin/git config --local remote.origin.gh-resolved base || exit 91
+    /usr/bin/git config --global fixture.setting isolated || exit 92
+elif [ "$1/$2" = config/set ]; then
+    /usr/bin/touch "$GH_CONFIG_DIR/editor" || exit 93
+elif [ "$1/$2" = pr/checkout ]; then
+    /usr/bin/git config --local branch.fixture.remote origin || exit 94
+elif [ "$1/$2" = context/create ]; then
+    /usr/bin/touch "$BKT_CONFIG_DIR/context" || exit 95
+fi
+/bin/cat
+exit "$FIXTURE_CODE"
+`
+	if err := os.WriteFile(path, []byte(program), 0700); err != nil {
+		t.Fatal(err)
+	}
+	f.state = fixtureSocket(t, http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		var r cliCredentialRequest
+		if req.URL.Path != "/cli-credential" || req.Method != http.MethodPost || json.NewDecoder(req.Body).Decode(&r) != nil {
+			http.Error(w, "invalid fixture request", http.StatusBadRequest)
+			return
+		}
+		f.mu.Lock()
+		f.requests = append(f.requests, r)
+		f.mu.Unlock()
+		account := "fixture-login"
+		if r.Tool == "bkt" {
+			account = "atlassian@example.org"
+		}
+		out := cliCredentialReply{Token: fixtureProviderToken(r.Repository), Account: account, Path: path}
+		switch {
+		case strings.HasSuffix(r.Repository, "/denied"):
+			out.Code, out.Error = 77, "fixture-secret-in-error"
+			if r.Tool == "gh" {
+				out.Error = cliCredentialUpstream
+			}
+		case strings.HasSuffix(r.Repository, "/locked"):
+			out.Code, out.Isle, out.Operation, out.Error = 75, "keeper/work", r.Tool, "fixture-secret-in-error"
+		case strings.HasSuffix(r.Repository, "/no-email"):
+			out.Code, out.Error = 77, bitbucketEmailRequired
+		case strings.HasSuffix(r.Repository, "/no-tool"):
+			out.Code, out.Error = 69, ghNotFound
+			if r.Tool == "bkt" {
+				out.Error = bktNotFound
+			}
+		}
+		_ = json.NewEncoder(w).Encode(out)
+	}))
+	return f
+}
+
+func (f *cliFixture) checkout(t *testing.T) string {
+	t.Helper()
+	path, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.git(t, path, "init", "-q")
+	return path
+}
+
+func (f *cliFixture) git(t *testing.T, cwd string, args ...string) string {
+	t.Helper()
+	cmd := exec.CommandContext(t.Context(), "/usr/bin/git", args...)
+	cmd.Dir, cmd.Env = cwd, []string{"PATH=/usr/bin:/bin", "HOME=" + f.home, "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null"}
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("fixture git: %s: %v", out, err)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+func (f *cliFixture) route(t *testing.T, cwd, kind string, urls ...string) string {
+	t.Helper()
+	return f.routeIn(t, f.state, cwd, kind, urls...)
+}
+
+func (f *cliFixture) routeIn(t *testing.T, state, cwd, kind string, urls ...string) string {
+	t.Helper()
+	dir := filepath.Join(state, "routes", "default")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	base := filepath.Join(dir, fmt.Sprintf("%x", sha256.Sum256([]byte(filepath.Join(cwd, ".git")))))
+	targets := []map[string]string{}
+	for _, u := range urls {
+		targets = append(targets, map[string]string{"url": u})
+	}
+	data, err := json.Marshal(map[string]any{"version": 2, "kind": kind,
+		"git": gitExecutable{Path: "/usr/bin/git", Stamp: gitStamp("/usr/bin/git")}, "remotes": []map[string]any{{"targets": targets}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for path, value := range map[string][]byte{base + ".json": data, base + ".gitconfig": nil} {
+		if err := os.WriteFile(path, value, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return base
+}
+
+func (f *cliFixture) read(t *testing.T, file string) []byte {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join(f.record, file))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+func (f *cliFixture) run(t *testing.T, cwd, dir, tool, ghRepo, exit string, args ...string) (int, string) {
+	t.Helper()
+	for _, file := range []string{"runs", "argv", "env", "cwd"} {
+		if err := os.Remove(filepath.Join(f.record, file)); err != nil && !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+	}
+	f.mu.Lock()
+	f.requests = nil
+	f.mu.Unlock()
+	cmd := exec.CommandContext(t.Context(), fixtureGitGuard(t), append([]string{"-test.run=^TestProviderCLIProcess$", "--", tool}, args...)...)
+	cmd.Dir, cmd.Stdin = cwd, strings.NewReader("fixture stdin\n")
+	owner := "owner-fixture"
+	cmd.Env = []string{"PATH=/usr/bin:/bin", "HOME=" + f.home,
+		"FIXTURE_BROKER=" + dir, "FIXTURE_RECORD=" + f.record, "FIXTURE_CODE=" + exit, "GORACE=atexit_sleep_ms=0",
+		"GH_TOKEN=" + owner, "GITHUB_TOKEN=" + owner, "GH_ENTERPRISE_TOKEN=" + owner, "GITHUB_ENTERPRISE_TOKEN=" + owner,
+		"GH_HOST=" + owner, "GH_CONFIG_DIR=" + filepath.Join(f.home, owner+"-gh"),
+		"BKT_TOKEN=" + owner, "BKT_CONFIG_DIR=" + filepath.Join(f.home, owner+"-bkt"),
+		"BKT_HOST=" + owner, "BKT_RANDOM=" + owner, "XDG_DATA_HOME=" + owner, "GH_REPO=" + ghRepo,
+		"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=" + filepath.Join(f.home, ".gitconfig"),
+		"GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=fixture.env", "GIT_CONFIG_VALUE_0=kept"}
+	out, err := cmd.CombinedOutput()
+	if e, ok := err.(*exec.ExitError); ok {
+		return e.ExitCode(), string(out)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return 0, string(out)
+}
