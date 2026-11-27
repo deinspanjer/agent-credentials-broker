@@ -125,7 +125,7 @@ func TestCommentParserRequiresInlineNumberRepoAndBody(t *testing.T) {
 		repo := "third/repo"
 		args := []string{kind, "comment", "12", "--repo", repo, "--body", "line one\nline two"}
 		got, ok := parseUpstreamWrite(args, "owner")
-		if !ok || got.kind != kind || got.commentNumber != 12 || got.repo != repo || got.body != args[6] {
+		if !ok || got.kind != kind || got.number != 12 || got.repo != repo || got.body != args[6] {
 			t.Fatalf("wrong comment for %s: %#v", kind, got)
 		}
 		args[4] = "owner/repo"

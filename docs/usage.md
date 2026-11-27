@@ -74,13 +74,13 @@ gh pr comment 7 --body 'Comment text'
 bkt pr create --title 'Title' --source BRANCH --target main
 ```
 
-If the checkout routes several repositories on one host, name the target with `gh … --repo OWNER/REPO` or `bkt … --workspace WORKSPACE --repo REPO`. Each command can do what the token's permissions allow. A routed fork is the default target, not its upstream. To work with an ungranted public GitHub repository, [post with `gh-agent upstream`](#post-to-another-owners-public-repository) or [read with `gh-agent public`](#read-another-owners-public-repository).
+If the checkout routes several repositories on one host, name the target with `gh … --repo OWNER/REPO` or `bkt … --workspace WORKSPACE --repo REPO`. Each command can do what the token's permissions allow. A routed fork is the default target, not its upstream. To work with an ungranted public GitHub repository, [write with `gh-agent upstream`](#post-to-another-owners-public-repository) or [read with `gh-agent public`](#read-another-owners-public-repository).
 
 ## Post to another owner's public repository
 
-A fine-grained token cannot contribute to a public repository of which you are not a member. `gh-agent upstream` posts with the classic token instead, one approved command at a time. The approval setup is in [Allow upstream posts](setup.md#allow-upstream-posts).
+A fine-grained token cannot contribute to a public repository of which you are not a member. `gh-agent upstream` uses the classic token instead, one approved command at a time. The approval setup is in [Allow upstream posts](setup.md#allow-upstream-posts).
 
-1. For a pull request, push the branch to your fork first. In a routed checkout, `git push` does that with the daily token.
+1. To open a pull request, push the branch to your fork first. In a routed checkout, `git push` does that with the daily token.
 2. Have the agent run the command with every value written out:
 
 	```sh
@@ -88,14 +88,16 @@ A fine-grained token cannot contribute to a public repository of which you are n
 	gh-agent upstream issue create --repo OWNER/REPO --title 'Title' --body 'Body'
 	gh-agent upstream issue comment 12 --repo OWNER/REPO --body 'Comment text'
 	gh-agent upstream pr comment 7 --repo OWNER/REPO --body 'Comment text'
+	gh-agent upstream issue edit 12 --repo OWNER/REPO --body 'Full replacement body'
+	gh-agent upstream pr edit 7 --repo OWNER/REPO --body 'Full replacement body'
 	```
 
-3. In the permission prompt, read the full command: the repository, the title or the number, the body, and the head.
+3. In the permission prompt, read the full command. For an edit, check that the item is yours and that the text is the entire replacement body, not just the lines you want to add.
 4. Select **Allow once**, or deny. A denial ends the agent's turn before the command runs.
 
 Do not approve a command that uses a shell substitution, a path alias, or a file in place of text, and do not save the approval.
 
-The broker posts once and prints the confirmed URL. If the result is uncertain, look at the target before you run the command again.
+The broker writes once and prints the confirmed URL. If the result is uncertain, look at the target before you run the command again.
 
 ## Read another owner's public repository
 

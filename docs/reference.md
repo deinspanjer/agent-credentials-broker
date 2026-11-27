@@ -309,13 +309,15 @@ Before the real CLI starts, a wrapper exits `64` for an ambiguous target or a re
 
 ### gh-agent upstream
 
-`gh-agent upstream` posts to another owner's public repository with the [`githubUpstream`](#githubupstream) credential.
+`gh-agent upstream` writes to another owner's public repository with the [`githubUpstream`](#githubupstream) classic personal access token.
 
 ```text
 gh-agent upstream issue create --repo OWNER/REPO --title TEXT --body TEXT
 gh-agent upstream pr create --repo OWNER/REPO --title TEXT --body TEXT --base BRANCH --head LOGIN:BRANCH
 gh-agent upstream issue comment NUMBER --repo OWNER/REPO --body TEXT
 gh-agent upstream pr comment NUMBER --repo OWNER/REPO --body TEXT
+gh-agent upstream issue edit NUMBER --repo OWNER/REPO --body TEXT
+gh-agent upstream pr edit NUMBER --repo OWNER/REPO --body TEXT
 ```
 
 - Every flag is required and takes its value as the next argument. Create commands accept `-R` for `--repo`.
@@ -323,10 +325,17 @@ gh-agent upstream pr comment NUMBER --repo OWNER/REPO --body TEXT
 - The body is inline. It cannot be empty or come from a file. A title cannot be blank.
 - `--head` names a branch of your login.
 - The repository must be public, owned by someone else, and allowed by `githubUpstream.repositories`.
+- An edit replaces the entire body and takes no other fields. Before writing, the broker confirms the item type, number, repository, and author. The author must match `githubIdentity.login`.
 
-The broker sends one POST request, follows no redirect, and never retries. It prints the URL only after it confirms the result: for a create, the URL and the author; for a comment, the repository, the number, the comment ID, and the author. If it cannot confirm the result, the error says to check the target before you try again.
+The broker sends one write request: POST for creation and comments, PATCH for edits. It follows no redirect and never retries. It prints the URL only after it confirms the result:
 
-`gh-agent upstream` exits `64` when its arguments are missing, `77` for a command that does not match these forms or targets your own repository, `75` while the upstream isle is locked, and `69` if the daemon is unreachable or GitHub refuses the post.
+- For a create, it checks the URL and the author.
+- For a comment, it checks the repository, the number, the comment ID, and the author.
+- For an edit, it checks HTTP `200`, the item number, the URL, the author, and the exact replacement body.
+
+If the broker cannot confirm the result, the error says to check the target before you try again.
+
+`gh-agent upstream` exits `64` when its arguments are missing, `77` for an unsupported command form or a disallowed repository, and `75` while the upstream isle is locked. It exits `69` if the daemon is unreachable, a GitHub check fails, or the broker cannot confirm the write.
 
 ### gh-agent public
 

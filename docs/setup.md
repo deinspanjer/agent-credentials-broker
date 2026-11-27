@@ -189,9 +189,9 @@ fi
 
 ## Allow upstream posts
 
-Every post to another owner's public repository needs your approval of the exact command. Set this up once:
+Every write to another owner's public repository needs your approval of the exact command. Set this up once for creation, comments, and edits:
 
-1. In your OpenCode permissions, set the `shell` rule `gh-agent upstream *` to `ask`.
+1. In your OpenCode permissions, set the `shell` rule `gh-agent upstream *` to `ask`. This rule already covers `issue edit` and `pr edit`.
 2. Set `gh-agent public *` to `allow` for anonymous reads. Leave the upstream rule set to `ask`.
 3. Optional: in safety net mode, OpenChamber's classifier decides whether to show you the prompt or answer it. To see every upstream prompt yourself, select **Ask every time** for the session.
 
