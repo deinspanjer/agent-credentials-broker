@@ -17,7 +17,7 @@ The daemon listens on a Unix socket that is private to your macOS user. It does 
 | **Public reads (`gh-agent public`)** | Nothing; the command uses no credential. |
 | GitHub token for your own account | The token, for a repository in `githubIdentity.gitCredentialRepositories`. The result of an identity check or a remote `HEAD` read. |
 | GitHub token of a named identity | The token, for a repository in that identity's `gitCredentialRepositories`. The result of an identity check or a remote `HEAD` read. |
-| Classic GitHub token for upstream posts | One issue, pull request, or comment in an allowed public repository per call. Never the token. |
+| Classic GitHub token for upstream writes | Create one issue, pull request, or comment, or replace the body of one issue or pull request authored by the configured login. Only in an allowed public repository. Never the token. |
 | GitHub App private key | Nothing. The daemon signs its JWTs and returns neither the key nor a JWT. |
 | GitHub App installation token | A scoped token for a granted repository, from the App's `default` set or, for one command, an elevated set. |
 | Bitbucket API token of `bitbucketGit` | The token, for a repository in `bitbucketGit.repositories`. |
@@ -138,7 +138,7 @@ An App's exact repository takes precedence over a named identity's wildcard for 
 
 The real `gh` uses GraphQL for views and lists, and GraphQL requires authentication. With no token in the environment, `gh` can look for a stored login. Lending the daily token instead would let callers get a credential for a repository that the owner did not grant.
 
-The separate command keeps [anonymous reads and approved posts](setup.md#allow-upstream-posts) under different permission rules. The command follows no redirect and never retries, even when GitHub reports a spent rate limit.
+The separate command keeps [anonymous reads and approved writes](setup.md#allow-upstream-posts) under different permission rules. The command follows no redirect and never retries, even when GitHub reports a spent rate limit.
 
 `pr checks` reads a pull request's CI from three sources, because none is complete alone. A workflow run that waits for a maintainer's approval has no jobs and creates no check run. GitHub's combined status is `pending` when the commit has no status at all. An app can add check runs that pass while no workflow ran. The command therefore omits GitHub's combined state and computes one `conclusion` from the items. It claims `success` only when every item passed and at least one is a status or an Actions run. A completed conclusion that it does not know counts as `failure`, so a new value never reads as a pass.
 
@@ -148,13 +148,15 @@ The separate command keeps [anonymous reads and approved posts](setup.md#allow-u
 
 An unlock makes credentials available for a period. It says nothing about any single action. Routine work in your own granted repositories needs no further click.
 
-A post to another owner's repository reaches other people, so it gets its own approval. The shell permission prompt shows the literal command. `gh-agent upstream` takes the repository, the title or number, and the body inline and accepts no file, so what the person reads is what the broker sends.
+A write to another owner's repository reaches other people, so it gets its own approval. The shell permission prompt shows the literal command. `gh-agent upstream` takes the repository, the title or number, and the body inline and accepts no file, so what the person reads is what the broker sends.
 
 That approval belongs to the host, not to the daemon, which cannot tell an approved caller from any other process. In OpenChamber, safety net mode sends permission prompts to a classifier that can answer them; the owner who wants to see every upstream prompt selects **Ask every time**.
 
 ## A write happens once
 
-An upstream create or comment sends one POST request. The broker follows no redirect and never retries. It confirms the actor before the post and the URL and author after it. If it cannot confirm the outcome, it says so, and the person checks the target before another attempt. A retry after an uncertain write could post twice to someone else's repository.
+An upstream create or comment sends one POST request. An edit sends one PATCH after the broker reads the target and confirms that the configured login authored it. GitHub may allow other edits, so provider permission alone does not prove authorship.
+
+The broker follows no redirect and never retries a write. It confirms the actor before the write and the URL and author after it. For an edit, it also requires the response to contain the intended item number and the exact body it sent. If the broker cannot confirm the outcome, it tells the caller to check the target before another attempt. A retry could post twice or overwrite an intervening edit.
 
 For `gh` and `bkt`, the broker starts the real CLI at most once. The CLI owns its provider requests, its result, and its exit code.
 

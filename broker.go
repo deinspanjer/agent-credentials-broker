@@ -479,7 +479,7 @@ func (b *broker) handle(ctx context.Context, r request) reply {
 		if r.Action == "gh-upstream" {
 			c, ok := parseUpstreamWrite(r.GHArgs, login)
 			if !ok {
-				return failure(77, "expected issue/pr create or comment with explicit repo and inline arguments")
+				return failure(77, "expected issue/pr create, comment, or edit with explicit repo and inline arguments")
 			}
 			up := cfg.GitHubUpstream
 			if up == nil || !up.permits(c.repo) {

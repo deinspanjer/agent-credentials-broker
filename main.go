@@ -222,6 +222,7 @@ func dispatchGHAgent(args []string, publicBaseURL string, currentUser func() (*u
 	}
 	if len(args) < 2 || args[0] != "upstream" {
 		fmt.Fprintln(errOut, "usage: gh-agent upstream issue|pr create --repo OWNER/REPO --title TEXT --body TEXT [--head LOGIN:BRANCH --base BRANCH] | gh-agent upstream issue|pr comment NUMBER --repo OWNER/REPO --body TEXT")
+		fmt.Fprintln(errOut, "       gh-agent upstream issue|pr edit NUMBER --repo OWNER/REPO --body TEXT")
 		fmt.Fprintln(errOut, githubPublicUsage)
 		return 64
 	}
