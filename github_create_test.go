@@ -28,9 +28,9 @@ func TestUpstreamRequiresClassicTokenWhenGitHubReportsNoScopes(t *testing.T) {
 	})}
 	cfg := config{
 		GitHubIdentity: &identityRoute{Login: "owner", Credential: "daily"},
-		GitHubUpstream: &upstreamRoute{"up", []string{"project/tool"}},
+		GitHubUpstream: &upstreamRoute{Credential: "up", Repositories: []string{"project/tool"}},
 	}
-	b := broker{now: time.Now, writeGitHub: writeWithClient(client),
+	b := broker{now: time.Now, upstream: upstreamWithClient(client),
 		loadStores: fixtureStores(cfg, map[string]string{"daily": "fixture-daily", "up": token})}
 	unlockFixture(t, &b, stubUnlock)
 	defer b.handle(t.Context(), request{Action: "lock"})
@@ -46,14 +46,19 @@ func TestUpstreamOnlyPostsTheReviewedPublicPR(t *testing.T) {
 	args := []string{"pr", "create", "--repo", "project/tool", "--head", "owner:fix", "--base", "main", "--title", "A title", "--body", "line one\nline two"}
 	for _, tc := range []struct {
 		name, scopes, visibility string
-		allow                    bool
+		allow, gistGrant         bool
 	}{
-		{"approved public PR", "public_repo", "false", true},
-		{"shared inbox credential", "notifications, public_repo", "false", true},
-		{"inbox only", "notifications", "false", false},
-		{"unexpected extra scope", "notifications, public_repo, read:org", "false", false},
-		{"broader grant", "repo", "false", false},
-		{"private base", "public_repo", "true", false},
+		{"approved public PR", "public_repo", "false", true, false},
+		{"shared inbox credential", "notifications, public_repo", "false", true, false},
+		{"gist with its grant", "public_repo, gist", "false", true, true},
+		{"gist without its grant", "public_repo, gist", "false", false, false},
+		{"gist grant does not require gist for a write", "public_repo", "false", true, true},
+		{"gist grant does not relax other scopes", "public_repo, gist, read:org", "false", false, true},
+		{"gist grant still requires public_repo", "gist, notifications", "false", false, true},
+		{"inbox only", "notifications", "false", false, false},
+		{"unexpected extra scope", "notifications, public_repo, read:org", "false", false, false},
+		{"broader grant", "repo", "false", false, false},
+		{"private base", "public_repo", "true", false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			posts := 0
@@ -93,8 +98,9 @@ func TestUpstreamOnlyPostsTheReviewedPublicPR(t *testing.T) {
 				}
 				return &http.Response{StatusCode: status, Header: h, Body: io.NopCloser(strings.NewReader(data))}, nil
 			})}
-			cfg := config{GitHubIdentity: &identityRoute{Login: "owner", Credential: "daily"}, GitHubUpstream: &upstreamRoute{"up", []string{"project/tool"}}}
-			b := broker{now: time.Now, writeGitHub: writeWithClient(client), loadStores: fixtureStores(cfg, map[string]string{"daily": "fixture-daily", "up": "fixture-upstream"})}
+			cfg := config{GitHubIdentity: &identityRoute{Login: "owner", Credential: "daily"},
+				GitHubUpstream: &upstreamRoute{Credential: "up", Repositories: []string{"project/tool"}, GistGitCredential: tc.gistGrant}}
+			b := broker{now: time.Now, upstream: upstreamWithClient(client), loadStores: fixtureStores(cfg, map[string]string{"daily": "fixture-daily", "up": "fixture-upstream"})}
 			b.handle(t.Context(), stubUnlock)
 			defer b.handle(t.Context(), request{Action: "lock"})
 			got := b.handle(t.Context(), request{Action: "gh-upstream", GHArgs: args})
@@ -197,7 +203,7 @@ func TestCommentSendsOnePostAndConfirmsGitHubResponse(t *testing.T) {
 			if !ok {
 				t.Fatal("valid request did not parse")
 			}
-			out, err := writeWithClient(client)(t.Context(), "fixture-upstream", "owner", c)
+			out, err := upstreamWithClient(client).write(t.Context(), "fixture-upstream", "owner", c, false)
 			want := []string{"GET /user", "GET /repos/" + repo, "POST /repos/" + repo + "/issues/" + tc.number + "/comments"}
 			if !slices.Equal(calls, want[:tc.calls]) {
 				t.Fatalf("requests: %q, want %q", calls, want[:tc.calls])
@@ -217,7 +223,7 @@ func TestCommentRouteDenialNeverTriesTheOtherCredential(t *testing.T) {
 	const personal, upstream = "fixture/personal", "fixture/upstream"
 	cfg := config{
 		GitHubIdentity: &identityRoute{Login: "owner", Credential: "daily"},
-		GitHubUpstream: &upstreamRoute{"classic", []string{"community/tool"}},
+		GitHubUpstream: &upstreamRoute{Credential: "classic", Repositories: []string{"community/tool"}},
 	}
 	var attempts []string
 	b := broker{
@@ -228,7 +234,7 @@ func TestCommentRouteDenialNeverTriesTheOtherCredential(t *testing.T) {
 				upstream: localStub(map[string]string{"classic": "fixture-classic"}),
 			}), nil
 		},
-		writeGitHub: writeWithClient(&http.Client{Transport: githubTransport(func(r *http.Request) (*http.Response, error) {
+		upstream: upstreamWithClient(&http.Client{Transport: githubTransport(func(r *http.Request) (*http.Response, error) {
 			const owner = `{"login":"owner"}`
 			status, data := 200, owner
 			h := make(http.Header)

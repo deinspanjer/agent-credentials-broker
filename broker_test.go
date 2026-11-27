@@ -323,7 +323,7 @@ func TestLockedOperationsNameOnlyTheOwningIsle(t *testing.T) {
 		GitHubIdentities: map[string]*namedIdentity{"work": {
 			Login: "work", Owner: "org", Credential: "work-gh", GitRepositories: []string{"org/*"},
 		}},
-		GitHubUpstream:       &upstreamRoute{"upstream", []string{"elsewhere/repo"}},
+		GitHubUpstream:       &upstreamRoute{Credential: "upstream", Repositories: []string{"elsewhere/repo"}},
 		BitbucketRead:        &bitbucketRoute{Credential: "bb", Repository: "ws/repo", Email: "fixture@example.com"},
 		BitbucketGit:         &bitbucketGitRoute{Credential: "bb", Repositories: []string{"ws/*"}},
 		GitSigningCredential: "sign",

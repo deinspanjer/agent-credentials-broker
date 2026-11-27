@@ -131,7 +131,7 @@ Optional object. Binds GitHub operations for your own account to one credential.
 
 The lists are independent and accept no wildcard. Each entry's `OWNER` must match `login`, without regard to case.
 
-At most one identity across `githubIdentity` and `githubIdentities` can set `gistGitCredential` to `true`. The grant applies to the host, not individual gists. It does not grant any repository on `github.com` or route a gist checkout.
+At most one route across `githubIdentity`, `githubIdentities`, and [`githubUpstream`](#githubupstream) can set `gistGitCredential` to `true`. The grant applies to the host, not individual gists. It does not grant any repository on `github.com` or route a gist checkout. Identity grants remain for compatibility. Fine-grained Gists permissions work with the REST API. For Git push to a gist, use the classic upstream token.
 
 ### githubIdentities
 
@@ -177,8 +177,11 @@ Optional object. Binds `gh-agent upstream` to a second credential. Requires `git
 | --- | --- | --- |
 | `credential` | string | A mapped credential name. Its value must differ from the `githubIdentity` token. Required. |
 | `repositories` | string list | Public `OWNER/REPO` targets, where `OWNER` is not your login. Without the key, any public repository of another owner is allowed. An empty list allows none. |
+| `gistGitCredential` | boolean | Grants this token, with `githubIdentity.login` as the username, to the Git helper for HTTPS requests to `gist.github.com`. Default: `false`. |
 
-The token must belong to your login and have the `public_repo` scope, optionally with `notifications`, and no other scope.
+Upstream writes require the configured login and the `public_repo` scope. The `notifications` scope is optional, and `gist` is allowed only when `gistGitCredential` is `true`. The broker refuses any other scope.
+
+For each upstream gist Git request, the broker requires a classic PAT (`ghp_`). One `GET /user` confirms the configured login and scopes. Git access requires both `public_repo` and `gist`, with optional `notifications`. On failure the helper prints `quit=true`, reports a fixed diagnostic, and returns no token. It does not use another credential. The grant gives the caller the full token, not a gist-only copy.
 
 ### gitSigningCredential
 
@@ -255,6 +258,7 @@ The commands in the next table send one request to the daemon and print one JSON
 Git runs `credential` as its helper in a routed checkout.
 
 - `credential get` reads Git's request. For an HTTPS GitHub repository that `gitCredentialRepositories` or a `githubApps` route grants, it returns `x-access-token` and the token. For an HTTPS Bitbucket repository that `bitbucketGit.repositories` grants, it returns `x-bitbucket-api-token-auth` and the API token. It returns its own user name whatever user name the request names, so a URL such as `https://USER@bitbucket.org/WORKSPACE/REPO.git` authenticates with the broker's credential. On refusal, it prints `quit=true` so that Git stops, and a line on standard error that says why: a locked isle, an unreachable daemon, or an ungranted repository.
+- For an HTTPS request to `gist.github.com`, `credential get` returns the selected route's token and configured GitHub login. Git can omit the path. A grant on `githubUpstream` uses `githubIdentity.login` and checks the token before returning it.
 - A Git LFS credential path such as `OWNER/REPO.git/info/lfs` uses the grant for `OWNER/REPO`. This applies when LFS asks Git's helper, not when LFS uses its own netrc entry.
 - `credential erase` tells the daemon to drop a cached App token that Git rejected.
 - `credential store` accepts and discards Git's input.
@@ -462,6 +466,8 @@ At each new agent shell in a checkout, the plugin builds or reuses an include fi
 | `commit.gpgSign`, `gpg.format`, `user.signingKey`, `gpg.ssh.program` | SSH signing through `broker-ssh-keygen`, set only when the routes name a signer. |
 
 The plugin adds the include through `GIT_CONFIG_COUNT` for the checkout and its linked worktrees and puts `bin/` first on `PATH`. It leaves the push default, ungranted remotes, and every Git configuration file unchanged.
+
+A shell routed to an identity with a gist grant also sets `http.https://gist.github.com/.proactiveAuth` to `basic` in its environment. When `githubUpstream` grants gist access, the setting applies in shells routed to `githubIdentity`. It does not select a helper for gist requests.
 
 An App route instead sets `user.name` and `user.email` to its `commitIdentity` and turns off `commit.gpgSign` and `tag.gpgSign`.
 

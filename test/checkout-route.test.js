@@ -38,6 +38,10 @@ test('packaged gh authenticates the gist push helper from an unrouted clone', as
   await checkProviderGit(scratch, routeShell, { gistPush: true });
 });
 
+test('packaged gh uses the upstream gist grant from a personal routed shell', async () => {
+  await checkProviderGit(scratch, routeShell, { gistPush: 'upstream' });
+});
+
 test('routed remotes strip embedded HTTPS credentials, including a rewrite', async t => {
   const f = fixture(t);
   const secretURL = 'https://fixture-user:fixture-password@github.com/owner/repo.git';

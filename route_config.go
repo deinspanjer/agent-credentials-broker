@@ -44,7 +44,8 @@ func printShellGrants(path, home string, out, stderr io.Writer) int {
 	}
 	if r := cfg.GitHubIdentity; r != nil {
 		grants = append(grants, shellGrant{Host: "github.com", Route: "githubIdentity", Owner: r.Login,
-			Repositories: r.GitCredentialRepositories, GistGitCredential: r.GistGitCredential, PublicKey: pub(cfg.GitSigningCredential)})
+			Repositories: r.GitCredentialRepositories, GistGitCredential: r.GistGitCredential || cfg.upstreamGrantsGist(),
+			PublicKey: pub(cfg.GitSigningCredential)})
 	}
 	for name, r := range cfg.GitHubIdentities {
 		grants = append(grants, shellGrant{Host: "github.com", Route: "githubIdentities." + name, Owner: r.owner(),

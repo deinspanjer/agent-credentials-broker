@@ -10,7 +10,7 @@ The broker keeps agents inside guardrails. An agent works with a token scoped to
 
 - **One credential per operation.** `config.json` binds each operation to one credential and a list of repositories. If the provider denies the call, the operation ends. The broker never retries with another token or falls back to your desktop credentials. See [which Git settings a route replaces](docs/reference.md#checkout-routes).
 - **Time-bounded leases.** The broker does not persist leased credentials. A lock or the deadline stops the broker from handing them out. Use does not extend the deadline. A Git or CLI process that already received a token can keep it after the lease ends.
-- **Some credentials never leave the daemon.** The signing key signs through a private SSH agent and cannot be copied out. The token for other owners' public repositories posts one issue, pull request, or comment per approved command and is never handed to a process.
+- **Some credentials never leave the daemon.** The signing key signs through a private SSH agent and cannot be copied out. The classic token for other owners' public repositories normally stays in the daemon. If you [enable gist Git access](docs/usage.md#push-files-to-a-gist), the broker also hands that token to Git for the gist host.
 - **Your own tools are unchanged.** Routing applies only to OpenCode shells served by OpenChamber. Your terminal, editor, and Git configuration keep working as before.
 
 ## What it does not protect against

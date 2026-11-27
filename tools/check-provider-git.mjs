@@ -74,6 +74,8 @@ export async function checkProviderGit(bin, routeShell = sourceRoute, { bundle =
     execFileSync('/usr/bin/openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1',
       '-config', openssl, '-extensions', 'tls', '-subj', '/CN=github.com', '-keyout', key, '-out', ca], { env, stdio: 'pipe' });
     const requests = [], credentials = [];
+    const upstreamGist = gistPush === 'upstream';
+    const gistToken = upstreamGist ? 'ghp_fixture-upstream' : 'fixture-gist-git';
     const tls = await listen(createHTTPS({ key: readFileSync(key), cert: readFileSync(ca) }, (req, res) => {
       const gist = req.headers.host === 'gist.github.com';
       if (gist) credentials.push([req.headers.host, req.url, req.headers.authorization]);
@@ -109,7 +111,7 @@ export async function checkProviderGit(bin, routeShell = sourceRoute, { bundle =
       if (req.url === '/git-credential?erase=1') return res.writeHead(204).end();
       if (gistPush && (req.url === '/git-credential?' || req.url === '/git-credential') && body.includes('host=gist.github.com\n')) {
         requests.push(['credential', 'gist.github.com']);
-        return res.end('username=x-access-token\npassword=fixture-gist-git\n\n');
+        return res.end(`username=owner\npassword=${gistToken}\n\n`);
       }
       const target = targets.find(({ host, repo }) => body.includes(`host=${host}\n`) && body.includes(`path=${repo}.git\n`));
       if (req.url !== '/git-credential?' && req.url !== '/git-credential' || !target) return res.writeHead(403).end();
@@ -121,7 +123,12 @@ export async function checkProviderGit(bin, routeShell = sourceRoute, { bundle =
     if (gistPush) {
       const configPath = join(state, 'config.json');
       const config = JSON.parse(readFileSync(configPath, 'utf8'));
-      config.githubIdentity.gistGitCredential = true;
+      if (upstreamGist) {
+        config.stores.keeper.isles.personal.fields['github.upstream'] = 'Fixture upstream GitHub token';
+        config.githubUpstream = { credential: 'github.upstream', gistGitCredential: true };
+      } else {
+        config.githubIdentity.gistGitCredential = true;
+      }
       writeFileSync(configPath, JSON.stringify(config));
       writeFileSync(join(home, '.netrc'), 'machine gist.github.com login fixture-desktop password fixture-netrc\n', { mode: 0o600 });
       const cwd = join(temp, 'source'), clone = join(temp, 'gist');
@@ -144,7 +151,7 @@ export async function checkProviderGit(bin, routeShell = sourceRoute, { bundle =
         'push', '--quiet', '--dry-run'], { cwd, env: event.env, timeout: 8000 });
       assert.deepEqual(requests, [['credential', 'gist.github.com']]);
       assert.deepEqual(credentials, [['gist.github.com', '/0123456789abcdef.git/info/refs?service=git-receive-pack',
-        'Basic ' + Buffer.from('x-access-token:fixture-gist-git').toString('base64')]]);
+         'Basic ' + Buffer.from(`owner:${gistToken}`).toString('base64')]]);
       return;
     }
     const failures = [];

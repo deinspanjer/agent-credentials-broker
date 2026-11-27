@@ -164,7 +164,7 @@ func upstreamEditBroker(t *testing.T, transport githubTransport) *broker {
 	t.Helper()
 	cfg := config{
 		GitHubIdentity: &identityRoute{Login: "owner", Credential: "daily"},
-		GitHubUpstream: &upstreamRoute{"classic", []string{editRepo}},
+		GitHubUpstream: &upstreamRoute{Credential: "classic", Repositories: []string{editRepo}},
 	}
 	b := &broker{
 		now: time.Now,
@@ -174,7 +174,7 @@ func upstreamEditBroker(t *testing.T, transport githubTransport) *broker {
 				"fixture/upstream": localStub(map[string]string{"classic": editToken}),
 			}), nil
 		},
-		writeGitHub: writeWithClient(&http.Client{Transport: githubTransport(func(r *http.Request) (*http.Response, error) {
+		upstream: upstreamWithClient(&http.Client{Transport: githubTransport(func(r *http.Request) (*http.Response, error) {
 			want := "Bearer " + editToken
 			if r.URL.Path == "/repos/"+editRepo {
 				want = ""

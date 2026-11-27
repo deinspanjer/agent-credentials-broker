@@ -15,8 +15,9 @@ import (
 )
 
 type upstreamRoute struct {
-	Credential   string   `json:"credential"`
-	Repositories []string `json:"repositories"`
+	Credential        string   `json:"credential"`
+	Repositories      []string `json:"repositories"`
+	GistGitCredential bool     `json:"gistGitCredential,omitempty"`
 }
 
 func (r upstreamRoute) valid(identity *identityRoute, fields map[string]string) bool {
@@ -111,142 +112,179 @@ func parseUpstreamWrite(args []string, login string) (githubWrite, bool) {
 	return c, true
 }
 
-// Each approved command constructs exactly one POST or PATCH. Do not follow redirects,
-// retry a write, or return provider payloads on failure.
-func writeWithClient(client *http.Client) func(context.Context, string, string, githubWrite) (string, error) {
+type upstreamRequest func(ctx context.Context, method, path, auth string, data map[string]string, result any) (http.Header, error)
+
+func upstreamWithClient(client *http.Client) upstreamRequest {
 	httpClient := *client
 	httpClient.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	return func(ctx context.Context, token, login string, c githubWrite) (string, error) {
-		request := func(method, path, auth string, data map[string]string, result any) (http.Header, error) {
-			if until, ok := ctx.Deadline(); ok && !time.Now().UTC().Before(until.UTC()) {
-				return nil, errors.New("GitHub operation deadline passed")
-			}
-			var body io.Reader
-			if data != nil {
-				raw, _ := json.Marshal(data)
-				body = bytes.NewReader(raw)
-			}
-			req, err := http.NewRequestWithContext(ctx, method, "https://api.github.com/"+path, body)
-			if err != nil {
-				return nil, errors.New("invalid GitHub request")
-			}
-			if auth != "" {
-				req.Header.Set("Authorization", "Bearer "+auth)
-			}
-			if data != nil {
-				req.Header.Set("Content-Type", "application/json")
-				req.GetBody = nil // A transport cannot replay this write's body.
-			}
-			res, err := httpClient.Do(req)
-			if err != nil {
-				return nil, errors.New("GitHub request did not complete; check the target before retrying")
-			}
-			defer res.Body.Close()
-			expectedStatus := http.StatusOK
-			if method == http.MethodPost {
-				expectedStatus = http.StatusCreated
-			}
-			if res.StatusCode != expectedStatus {
-				return nil, errors.New("GitHub returned an unexpected status; check the target before retrying")
-			}
-			if json.NewDecoder(io.LimitReader(res.Body, 1<<20)).Decode(result) != nil {
-				return nil, errors.New("unconfirmed GitHub response; check the target before retrying")
-			}
-			return res.Header, nil
+	return func(ctx context.Context, method, path, auth string, data map[string]string, result any) (http.Header, error) {
+		if until, ok := ctx.Deadline(); ok && !time.Now().UTC().Before(until.UTC()) {
+			return nil, errors.New("GitHub operation deadline passed")
 		}
-		var actor struct{ Login string }
-		headers, err := request(http.MethodGet, "user", token, nil, &actor)
+		var body io.Reader
+		if data != nil {
+			raw, _ := json.Marshal(data)
+			body = bytes.NewReader(raw)
+		}
+		req, err := http.NewRequestWithContext(ctx, method, "https://api.github.com/"+path, body)
 		if err != nil {
-			return "", err
+			return nil, errors.New("invalid GitHub request")
 		}
-		if !strings.EqualFold(actor.Login, login) {
-			return "", errors.New("GitHub did not confirm the expected actor")
+		if auth != "" {
+			req.Header.Set("Authorization", "Bearer "+auth)
 		}
-		scopes := strings.Join(headers.Values("X-OAuth-Scopes"), ",")
-		if strings.Trim(scopes, ", \t") == "" {
-			return "", errors.New("upstream credential must be a classic personal access token")
+		if data != nil {
+			req.Header.Set("Content-Type", "application/json")
+			req.GetBody = nil // A transport cannot replay this write's body.
 		}
-		hasPublicRepo := false
-		for scope := range strings.SplitSeq(scopes, ",") {
-			switch strings.TrimSpace(scope) {
-			case "public_repo":
-				hasPublicRepo = true
-			case "notifications":
-			default:
-				return "", errors.New("upstream credential may have only public_repo and optional notifications")
-			}
+		res, err := httpClient.Do(req)
+		if err != nil {
+			return nil, errors.New("GitHub request did not complete; check the target before retrying")
 		}
-		if !hasPublicRepo {
-			return "", errors.New("upstream credential requires public_repo")
+		defer res.Body.Close()
+		expectedStatus := http.StatusOK
+		if method == http.MethodPost {
+			expectedStatus = http.StatusCreated
 		}
-		var repo struct {
-			FullName string `json:"full_name"`
-			Private  *bool  `json:"private"`
+		if res.StatusCode != expectedStatus {
+			return nil, errors.New("GitHub returned an unexpected status; check the target before retrying")
 		}
-		repoPath := "repos/" + c.repo
-		if _, err := request(http.MethodGet, repoPath, "", nil, &repo); err != nil {
-			return "", err
+		if json.NewDecoder(io.LimitReader(res.Body, 1<<20)).Decode(result) != nil {
+			return nil, errors.New("unconfirmed GitHub response; check the target before retrying")
 		}
-		if repo.Private == nil || *repo.Private || !strings.EqualFold(c.repo, repo.FullName) {
-			return "", errors.New("GitHub did not confirm the public base repository")
-		}
-		payload := map[string]string{"body": c.body}
-		resource, web := "issues", "issues"
-		if c.kind == "pr" {
-			resource, web = "pulls", "pull"
-		}
-		type writeResult struct {
-			Number      uint64
-			ID          uint64
-			User        struct{ Login string }
-			URL         string    `json:"html_url"`
-			PullRequest *struct{} `json:"pull_request"`
-			Body        string
-		}
-		method := http.MethodPost
-		var expected string
-		switch c.verb {
-		case "comment":
-			resource = fmt.Sprintf("issues/%d/comments", c.number)
-		case "edit":
-			method = http.MethodPatch
-			resource += "/" + strconv.FormatUint(c.number, 10)
-			expected = fmt.Sprintf("https://github.com/%s/%s/%d", c.repo, web, c.number)
-			var target writeResult
-			if _, err := request(http.MethodGet, repoPath+"/"+resource, token, nil, &target); err != nil {
-				return "", err
-			}
-			if target.Number != c.number || !strings.EqualFold(target.URL, expected) ||
-				!strings.EqualFold(target.User.Login, login) || c.kind == "issue" && target.PullRequest != nil {
-				return "", errors.New("GitHub did not confirm an edit target authored by the expected login")
-			}
-		case "create":
-			payload["title"] = c.title
-			if c.kind == "pr" {
-				payload["base"], payload["head"] = c.base, c.head
-			}
-		}
-		var result writeResult
-		if _, err := request(method, repoPath+"/"+resource, token, payload, &result); err != nil {
-			return "", err
-		}
-		switch c.verb {
-		case "comment":
-			if result.ID != 0 {
-				expected = fmt.Sprintf("https://github.com/%s/%s/%d#issuecomment-%d", c.repo, web, c.number, result.ID)
-			}
-		case "edit":
-			if result.Number != c.number || result.Body != c.body {
-				expected = ""
-			}
-		case "create":
-			if result.Number != 0 {
-				expected = fmt.Sprintf("https://github.com/%s/%s/%d", c.repo, web, result.Number)
-			}
-		}
-		if expected == "" || !strings.EqualFold(result.URL, expected) || !strings.EqualFold(result.User.Login, login) {
-			return "", errors.New("write outcome unconfirmed; inspect GitHub before retrying")
-		}
-		return result.URL + "\n", nil
+		return res.Header, nil
 	}
+}
+
+type upstreamScopePolicy uint8
+
+const (
+	upstreamNoGist upstreamScopePolicy = iota
+	upstreamAllowGist
+	upstreamRequireGist
+)
+
+func (request upstreamRequest) checkActor(ctx context.Context, token, login string, policy upstreamScopePolicy) error {
+	if policy == upstreamRequireGist && !strings.HasPrefix(token, "ghp_") {
+		return errors.New("upstream credential must be a classic personal access token")
+	}
+	var actor struct{ Login string }
+	headers, err := request(ctx, http.MethodGet, "user", token, nil, &actor)
+	if err != nil {
+		return err
+	}
+	if !strings.EqualFold(actor.Login, login) {
+		return errors.New("GitHub did not confirm the expected actor")
+	}
+	scopes := strings.Join(headers.Values("X-OAuth-Scopes"), ",")
+	if strings.Trim(scopes, ", \t") == "" {
+		return errors.New("upstream credential must be a classic personal access token")
+	}
+	var hasPublicRepo, hasGist bool
+	for scope := range strings.SplitSeq(scopes, ",") {
+		switch strings.TrimSpace(scope) {
+		case "public_repo":
+			hasPublicRepo = true
+			continue
+		case "notifications":
+			continue
+		case "gist":
+			if policy != upstreamNoGist {
+				hasGist = true
+				continue
+			}
+		}
+		if policy == upstreamNoGist {
+			return errors.New("upstream credential may have only public_repo and optional notifications")
+		}
+		return errors.New("upstream credential may have only public_repo, notifications, and gist")
+	}
+	if !hasPublicRepo {
+		return errors.New("upstream credential requires public_repo")
+	}
+	if policy == upstreamRequireGist && !hasGist {
+		return errors.New("upstream credential requires gist")
+	}
+	return nil
+}
+
+// Each approved command constructs exactly one POST or PATCH. Do not follow redirects,
+// retry a write, or return provider payloads on failure.
+func (request upstreamRequest) write(ctx context.Context, token, login string, c githubWrite, allowGist bool) (string, error) {
+	policy := upstreamNoGist
+	if allowGist {
+		policy = upstreamAllowGist
+	}
+	if err := request.checkActor(ctx, token, login, policy); err != nil {
+		return "", err
+	}
+	var repo struct {
+		FullName string `json:"full_name"`
+		Private  *bool  `json:"private"`
+	}
+	repoPath := "repos/" + c.repo
+	if _, err := request(ctx, http.MethodGet, repoPath, "", nil, &repo); err != nil {
+		return "", err
+	}
+	if repo.Private == nil || *repo.Private || !strings.EqualFold(c.repo, repo.FullName) {
+		return "", errors.New("GitHub did not confirm the public base repository")
+	}
+	payload := map[string]string{"body": c.body}
+	resource, web := "issues", "issues"
+	if c.kind == "pr" {
+		resource, web = "pulls", "pull"
+	}
+	type writeResult struct {
+		Number      uint64
+		ID          uint64
+		User        struct{ Login string }
+		URL         string    `json:"html_url"`
+		PullRequest *struct{} `json:"pull_request"`
+		Body        string
+	}
+	method := http.MethodPost
+	var expected string
+	switch c.verb {
+	case "comment":
+		resource = fmt.Sprintf("issues/%d/comments", c.number)
+	case "edit":
+		method = http.MethodPatch
+		resource += "/" + strconv.FormatUint(c.number, 10)
+		expected = fmt.Sprintf("https://github.com/%s/%s/%d", c.repo, web, c.number)
+		var target writeResult
+		if _, err := request(ctx, http.MethodGet, repoPath+"/"+resource, token, nil, &target); err != nil {
+			return "", err
+		}
+		if target.Number != c.number || !strings.EqualFold(target.URL, expected) ||
+			!strings.EqualFold(target.User.Login, login) || c.kind == "issue" && target.PullRequest != nil {
+			return "", errors.New("GitHub did not confirm an edit target authored by the expected login")
+		}
+	case "create":
+		payload["title"] = c.title
+		if c.kind == "pr" {
+			payload["base"], payload["head"] = c.base, c.head
+		}
+	}
+	var result writeResult
+	if _, err := request(ctx, method, repoPath+"/"+resource, token, payload, &result); err != nil {
+		return "", err
+	}
+	switch c.verb {
+	case "comment":
+		if result.ID != 0 {
+			expected = fmt.Sprintf("https://github.com/%s/%s/%d#issuecomment-%d", c.repo, web, c.number, result.ID)
+		}
+	case "edit":
+		if result.Number != c.number || result.Body != c.body {
+			expected = ""
+		}
+	case "create":
+		if result.Number != 0 {
+			expected = fmt.Sprintf("https://github.com/%s/%s/%d", c.repo, web, result.Number)
+		}
+	}
+	if expected == "" || !strings.EqualFold(result.URL, expected) || !strings.EqualFold(result.User.Login, login) {
+		return "", errors.New("write outcome unconfirmed; inspect GitHub before retrying")
+	}
+	return result.URL + "\n", nil
 }

@@ -78,7 +78,11 @@ If the checkout routes several repositories on one host, name the target with `g
 
 ## Push files to a gist
 
-After upgrading the broker, set `"gistGitCredential": true` on [the identity](reference.md#githubidentity) whose token you want Git to use at `gist.github.com`. Unlock or renew its isle, then open a fresh routed shell in a checkout granted to that identity. Use the same identity for `gh gist create` and `gh gist clone`.
+Use a [classic upstream token](reference.md#githubupstream) with `public_repo` and `gist`. This gives Git the full upstream token when it asks for credentials at `gist.github.com`.
+
+1. After upgrading the broker, remove `gistGitCredential` from any identity that has it. Set `"gistGitCredential": true` under `githubUpstream`.
+2. Unlock or renew the upstream isle.
+3. Open a fresh routed shell in a checkout granted to `githubIdentity`. Normal calls such as `gh gist create` and `gh gist clone` still use the daily token. Give that token **Gists** access for REST requests.
 
 Tools that select `!gh auth git-credential` can push from a temporary HTTPS gist clone in that shell. To select the same helper yourself, replace `CLONE` with the path to that clone:
 
@@ -86,7 +90,7 @@ Tools that select `!gh auth git-credential` can push from a temporary HTTPS gist
 git -C CLONE -c credential.helper= -c 'credential.helper=!gh auth git-credential' push
 ```
 
-If GitHub denies the push, stop and check the token's Gist permissions. Do not retry with a different credential.
+If GitHub denies the push, stop and check the configured token's `gist` scope and whether you own the gist. Do not retry with a different credential.
 
 ## Post to another owner's public repository
 
