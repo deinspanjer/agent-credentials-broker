@@ -57,16 +57,23 @@ func (c config) gitIdentity(repo string, grant gitGrant) (credential, login stri
 	return "", ""
 }
 
-func (c config) gistGitCredential() string {
+func (c config) upstreamGrantsGist() bool {
+	return c.GitHubUpstream != nil && c.GitHubUpstream.GistGitCredential
+}
+
+func (c config) gistGitIdentity() (credential, login string) {
+	if c.upstreamGrantsGist() {
+		return c.GitHubUpstream.Credential, c.GitHubIdentity.Login
+	}
 	if r := c.GitHubIdentity; r != nil && r.GistGitCredential {
-		return r.Credential
+		return r.Credential, r.Login
 	}
 	for _, r := range c.GitHubIdentities {
 		if r.GistGitCredential {
-			return r.Credential
+			return r.Credential, r.Login
 		}
 	}
-	return ""
+	return "", ""
 }
 
 func (c config) validateGitHubGrants(fields map[string]string) error {
@@ -77,9 +84,13 @@ func (c config) validateGitHubGrants(fields map[string]string) error {
 		repo     string
 	}
 	seen := [2]map[string][]grantOwner{{}, {}}
-	gistGranted := false
+	const duplicateGistGrant = configDiagnostic("gistGitCredential can be enabled for only one GitHub route")
+	gistGranted := c.upstreamGrantsGist()
 	if r := c.GitHubIdentity; r != nil {
-		gistGranted = r.GistGitCredential
+		if gistGranted && r.GistGitCredential {
+			return duplicateGistGrant
+		}
+		gistGranted = gistGranted || r.GistGitCredential
 		owner := strings.ToLower(r.Login)
 		for i, list := range [2][]string{r.GitRepositories, r.GitCredentialRepositories} {
 			for _, repo := range list {
@@ -99,7 +110,7 @@ func (c config) validateGitHubGrants(fields map[string]string) error {
 		}
 		if r.GistGitCredential {
 			if gistGranted {
-				return configDiagnostic("gistGitCredential can be enabled for only one GitHub identity")
+				return duplicateGistGrant
 			}
 			gistGranted = true
 		}

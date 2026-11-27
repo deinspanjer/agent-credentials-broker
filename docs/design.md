@@ -17,7 +17,7 @@ The daemon listens on a Unix socket that is private to your macOS user. It does 
 | **Public reads (`gh-agent public`)** | Nothing; the command uses no credential. |
 | GitHub token for your own account | The token, for a repository in `githubIdentity.gitCredentialRepositories` or an HTTPS Git request to `gist.github.com` if this identity sets `gistGitCredential`. The result of an identity check or a remote `HEAD` read. |
 | GitHub token of a named identity | The token, for a repository in that identity's `gitCredentialRepositories` or an HTTPS Git request to `gist.github.com` if this identity sets `gistGitCredential`. The result of an identity check or a remote `HEAD` read. |
-| Classic GitHub token for upstream writes | Create one issue, pull request, or comment, or replace the body of one issue or pull request authored by the configured login. Only in an allowed public repository. Never the token. |
+| Classic GitHub token for upstream writes | Create one issue, pull request, or comment, or replace the body of one issue or pull request authored by the configured login. Only in an allowed public repository. If `githubUpstream.gistGitCredential` is enabled, Git can also get the token for an HTTPS request to `gist.github.com`. |
 | GitHub App private key | Nothing. The daemon signs its JWTs and returns neither the key nor a JWT. |
 | GitHub App installation token | A scoped token for a granted repository, from the App's `default` set or, for one command, an elevated set. |
 | Bitbucket API token of `bitbucketGit` | The token, for a repository in `bitbucketGit.repositories`. |
@@ -98,17 +98,21 @@ Each operation selects its credential before the call, from configuration. A den
 This rule gives the two GitHub tokens for your own account distinct jobs:
 
 - The **fine-grained token** does daily work in your own repositories: Git over HTTPS and `gh`.
-- The **classic token** does only what a fine-grained token cannot. GitHub does not let a fine-grained token contribute to a public repository where you are not a member. The upstream route accepts a classic token with `public_repo`, optionally with `notifications`, and refuses any other scope, so the token stays narrow.
+- The **classic token** does work that the fine-grained token cannot. GitHub does not let a fine-grained token contribute to a public repository where you are not a member. The upstream route requires `public_repo`, accepts `notifications`, and accepts `gist` only when the upstream route grants gist Git access.
 
 An OAuth App token is not a substitute for the classic token. Some organizations block OAuth Apps by policy.
 
 The [repository lists](reference.md#githubidentity) keep a fixed remote `HEAD` check separate from operations that hand tokens to callers.
 
-The [gist grant](reference.md#githubidentity) opts one identity into Git authentication for `gist.github.com`. Git can omit the path, so the host grant cannot identify a gist or check its owner. GitHub enforces ownership and write permission. Gist Git push with a fine-grained token remains unproven until the live dry-run push check passes. A refusal never selects a different token.
+The [gist grant](reference.md#githubupstream) opts one route into Git authentication for `gist.github.com`. Git can omit the path, so the host grant cannot identify a gist or check its owner. GitHub enforces ownership and write permission. Identity grants remain for compatibility and need no extra provider check. A refusal never selects a different token.
+
+On 2026-11-27 the owner chose to let Git use the classic upstream token to publish binary files to owned gists. GitHub documents [fine-grained Gists permissions for REST](https://docs.github.com/en/rest/gists/gists), not Git push, and the fine-grained token was refused for an owned gist. This opt-in weakens the earlier **never the token** decision for the upstream credential. Any process that can reach the broker socket can request it under the gist grant. Once returned, the classic token can be used for whatever its GitHub scopes allow, not just for gists.
+
+Before returning the upstream token, the broker checks its classic PAT format and asks GitHub to confirm the actor and scopes. It checks each request instead of caching the result, and the credential's isle must renew before the new grant can use an existing binding.
 
 [Credential roles](reference.md#credential-roles) keep upstream tokens, signing passphrases, and App keys out of other roles. Comparing names and locators catches aliases without an unlock. GitHub daily and named routes can share a token for the same login. A repository's owner can be an organization rather than the authenticated user, so matching owners is not the right test. GitHub and Bitbucket never share a binding, even if one person owns both accounts.
 
-The matrix applies to a shared name or locator. `Account` means same-provider account sharing. `Key` means the same work signing credential and key pair. `Self` means one role instance, with no sharing between distinct instances.
+The matrix applies to a shared name or locator. `Account` means same-provider account sharing. `Key` means the same work signing credential and key pair. `Self` means one role instance, with no sharing between distinct instances. The optional gist grant on `githubUpstream` uses the existing upstream role, not a second binding.
 
 | Role | GH daily | GH named | GH upstream | App key | BB Git | BB read | Personal signer | GH work signer | BB work signer |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -188,7 +192,7 @@ A route uses Git's own mechanisms, and only for granted URLs. Each granted remot
 
 Git children of `gh` use the helper that `gh` adds, with the selected token. Git children of `bkt` and explicit App Git reset the helper list and use the broker helper. App Git also turns SSH off and rewrites the SSH forms of its granted remotes to HTTPS.
 
-A shell routed to the gist identity sets `http.https://gist.github.com/.proactiveAuth` to `basic` in its environment, outside the checkout include. A tool can then reset the helpers and select `!gh auth git-credential` for a push from a temporary clone. Git asks the broker before libcurl can send a netrc credential. The shell setting does not change the clone's remotes or select a helper.
+A shell routed to the gist identity sets `http.https://gist.github.com/.proactiveAuth` to `basic` in its environment, outside the checkout include. When the upstream route grants gist access, personal routed shells get the setting. A tool can then reset the helpers and select `!gh auth git-credential` for a push from a temporary clone. Git asks the broker before libcurl can send a netrc credential. The shell setting does not change the clone's remotes or select a helper.
 
 Everything else in Git configuration applies as configured. [Non-goals](non-goals.md) lists what the broker leaves alone.
 

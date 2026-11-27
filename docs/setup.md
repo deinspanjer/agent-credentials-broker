@@ -52,7 +52,7 @@ Use a folder install. OpenChamber runs it in place. A Git install does not build
 Create credentials that are meant for agent work, separate from the ones that you use yourself. For your own GitHub account:
 
 - A fine-grained personal access token for the repositories that agents work in. Grant **Contents**, **Issues**, and **Pull requests**, read and write.
-- Optionally, a classic personal access token with the `public_repo` scope, for issues, pull requests, and comments in other owners' public repositories. It may also have `notifications`. The broker refuses the token if it has any other scope.
+- Optionally, a classic personal access token with `public_repo`, for issues, pull requests, and comments in other owners' public repositories. The token may also have `notifications`. Add `gist` only if you [enable gist Git access](usage.md#push-files-to-a-gist). The broker refuses all other scopes.
 - Optionally, an SSH signing key for agent commits. The default path is `~/.ssh/agent_credentials_broker_signing`. Set a passphrase, and register the `.pub` file at GitHub as a **Signing key**:
 
 	```sh

@@ -2,18 +2,21 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
 	"os"
 	"strings"
+	"time"
 )
 
 const githubGitUser = "x-access-token"
 const githubGistHost = "gist.github.com"
 const bitbucketGitUser = "x-bitbucket-api-token-auth"
 const gitCredentialNotGranted = "agent-credentials-broker: config.json grants no credential for this repository."
+const upstreamGistUnverified = "agent-credentials-broker: gist Git access requires the configured login's classic token with public_repo and gist, optionally notifications."
 const gitCredentialLimit = (1 << 20) + 1024 // an opaque App token plus the Git helper fields
 
 // Called by Git for a routed checkout. Store and erase
@@ -74,6 +77,7 @@ func runGitHelperAt(dir, action, app, set string) int {
 	if erase {
 		return 0
 	}
+	host, _ := gitTarget(string(body))
 	if res.StatusCode != http.StatusOK {
 		switch res.StatusCode {
 		case http.StatusLocked:
@@ -87,14 +91,20 @@ func runGitHelperAt(dir, action, app, set string) int {
 		case http.StatusBadGateway:
 			if msg := res.Header.Get("X-Broker-Error"); appMintMessage(msg) {
 				fmt.Fprintln(os.Stderr, msg)
+			} else if host == githubGistHost && msg == upstreamGistUnverified {
+				fmt.Fprintln(os.Stderr, upstreamGistUnverified)
 			}
 		}
 		return deny()
 	}
 	data, err := io.ReadAll(io.LimitReader(res.Body, gitCredentialLimit+1))
 	defer clear(data)
-	if err != nil || len(data) > gitCredentialLimit || !(bytes.HasPrefix(data, []byte("username="+githubGitUser+"\npassword=")) ||
-		bytes.HasPrefix(data, []byte("username="+bitbucketGitUser+"\npassword="))) {
+	line, rest, _ := bytes.Cut(data, []byte("\n"))
+	user, hasUser := bytes.CutPrefix(line, []byte("username="))
+	if err != nil || len(data) > gitCredentialLimit || !hasUser || !bytes.HasPrefix(rest, []byte("password=")) ||
+		!(host == "github.com" && string(user) == githubGitUser ||
+			host == "bitbucket.org" && string(user) == bitbucketGitUser ||
+			host == githubGistHost && githubLogin.Match(user)) {
 		return deny()
 	}
 	if _, err = os.Stdout.Write(data); err != nil {
@@ -212,7 +222,7 @@ func (b *broker) serveGitCredential(w http.ResponseWriter, h *http.Request) {
 		}
 	case githubGistHost:
 		// Git may omit the path. This grant selects by host alone.
-		credential, username = cfg.gistGitCredential(), githubGitUser
+		credential, username = cfg.gistGitIdentity()
 	case "bitbucket.org":
 		if r := cfg.BitbucketGit; r != nil && r.permits(repo) {
 			bb, credential, username = r, r.Credential, bitbucketGitUser
@@ -223,20 +233,46 @@ func (b *broker) serveGitCredential(w http.ResponseWriter, h *http.Request) {
 		w.WriteHeader(403)
 		return
 	}
-	_, token := b.credential(credential)
-	locked := cfg.locked(credential, "git-credential", lockedMessage)
+	l, token := b.credential(credential)
+	upstreamGist := host == githubGistHost && cfg.upstreamGrantsGist()
 	b.mu.Unlock()
-	if token == "" {
+	writeLocked := func() {
+		locked := cfg.locked(credential, "git-credential", lockedMessage)
 		w.Header().Set("X-Broker-Code", "75")
 		w.Header().Set("X-Broker-Isle", locked.Isle)
 		w.Header().Set("X-Broker-Operation", locked.Operation)
 		w.WriteHeader(http.StatusLocked)
+	}
+	if l == nil {
+		writeLocked()
 		return
 	}
 	if bb != nil {
 		token, err = bb.token(token)
 	}
-	if err != nil || len(token) > 32000 || strings.ContainsAny(token, "\x00\r\n") {
+	invalidToken := len(token) > 32000 || strings.ContainsAny(token, "\x00\r\n")
+	if upstreamGist {
+		if !invalidToken {
+			ctx, cancel := context.WithTimeout(h.Context(), min(timeout, time.Until(l.expires.UTC())))
+			stop := context.AfterFunc(l.ctx, cancel)
+			err = b.upstream.checkActor(ctx, token, username, upstreamRequireGist)
+			stop()
+			cancel()
+		}
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		b.expire()
+		if b.credentialLease(credential) != l {
+			writeLocked()
+			return
+		}
+		if err != nil || invalidToken {
+			w.Header().Set("X-Broker-Error", upstreamGistUnverified)
+			w.WriteHeader(http.StatusBadGateway)
+			return
+		}
+	}
+	if err != nil || invalidToken {
 		w.WriteHeader(403)
 		return
 	}

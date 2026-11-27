@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"os/exec"
@@ -268,23 +269,54 @@ func TestGHAuthStatusRunsWithAnyFlags(t *testing.T) {
 }
 
 func TestGHGitCredentialUsesGitGrantsAndLease(t *testing.T) {
-	const gist = "protocol=https\nhost=gist.github.com\n\n"
+	const gist = "protocol=https\nhost=gist.github.com\nusername=ignored\n\n"
 	const absent = "agent-credentials-broker: the broker is not running."
 	const locked = "agent-credentials-broker: keeper/work is locked. Unlock it in Work Status, then run the command again."
-	fields := map[string]string{
-		"github.daily": "fixture-personal", "git.signing": "fixture-signature",
-		"work.github": "fixture-work", "work.signing": "fixture-work-signature", "work.bitbucket": "fixture-bb",
-	}
-	for _, grant := range []string{"none", "personal", "work"} {
+	const classic, renewed = "ghp_fixture-upstream", "ghp_fixture-renewed"
+	for _, grant := range []string{"none", "personal", "work", "upstream"} {
 		t.Run(grant, func(t *testing.T) {
+			fields := map[string]string{
+				"github.daily": "fixture-personal", "git.signing": "fixture-signature",
+				"work.github": "fixture-work", "work.signing": "fixture-work-signature", "work.bitbucket": "fixture-bb",
+				"github.upstream": classic,
+			}
 			path := writeWorkConfig(t, func(cfg map[string]any) {
-				if grant == "personal" {
+				switch grant {
+				case "personal":
 					cfg["githubIdentity"].(map[string]any)["gistGitCredential"] = true
-				} else if grant == "work" {
+				case "work":
 					cfg["githubIdentities"].(map[string]any)["work"].(map[string]any)["gistGitCredential"] = true
+				case "upstream":
+					addUpstreamGistFixture(cfg)
 				}
 			})
 			b := newWorkFixtureBroker(t, path, fields)
+			var actorChecks atomic.Int32
+			b.upstream = upstreamWithClient(&http.Client{Transport: githubTransport(func(r *http.Request) (*http.Response, error) {
+				want, login, scopes := classic, "OWNER", "notifications, public_repo, gist"
+				switch actorChecks.Add(1) {
+				case 1:
+				case 2:
+					scopes = "public_repo"
+				case 3:
+					login = "unexpected-actor"
+				case 4:
+					want = renewed
+				case 5:
+					want = renewed
+					b.handle(r.Context(), request{Action: "lock", Isle: workUnlock.Isle})
+				default:
+					t.Error("unexpected extra actor check")
+				}
+				if r.Method != "GET" || r.URL.Host != "api.github.com" || r.URL.Path != "/user" ||
+					r.Header.Get("Authorization") != "Bearer "+want {
+					t.Error("gist verification sent an unexpected request or credential")
+				}
+				header := make(http.Header)
+				header.Set("X-OAuth-Scopes", scopes)
+				return &http.Response{StatusCode: 200, Header: header,
+					Body: io.NopCloser(strings.NewReader(fmt.Sprintf(`{"login":%q}`, login)))}, nil
+			})})
 			var cliRequests atomic.Int32
 			dir := fixtureSocket(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if r.URL.Path == "/cli-credential" {
@@ -293,7 +325,7 @@ func TestGHGitCredentialUsesGitGrantsAndLease(t *testing.T) {
 				b.ServeHTTP(w, r)
 			}))
 			cwd, exe := t.TempDir(), fixtureGitGuard(t)
-			call := func(dir, action, input, token, diagnostic string) {
+			call := func(dir, action, input, user, token, diagnostic string) {
 				t.Helper()
 				cmd := exec.CommandContext(t.Context(), exe, "-test.run=^TestProviderCLIProcess$", "--", "gh", "auth", "git-credential", action)
 				cmd.Dir, cmd.Stdin = cwd, strings.NewReader(input)
@@ -307,7 +339,7 @@ func TestGHGitCredentialUsesGitGrantsAndLease(t *testing.T) {
 					if token == "" {
 						want = "quit=true\n\n"
 					} else {
-						want = "username=x-access-token\npassword=" + token + "\n\n"
+						want = "username=" + user + "\npassword=" + token + "\n\n"
 					}
 				}
 				if diagnostic != "" {
@@ -321,21 +353,42 @@ func TestGHGitCredentialUsesGitGrantsAndLease(t *testing.T) {
 			unlockFixture(t, b, personalUnlock)
 			switch grant {
 			case "none":
-				call(dir, "get", gist, "", gitCredentialNotGranted)
+				call(dir, "get", gist, "", "", gitCredentialNotGranted)
 			case "personal":
-				call(dir, "get", gist, "fixture-personal", "")
+				call(dir, "get", gist, "owner", "fixture-personal", "")
 			case "work":
-				call(dir, "get", gist, "", locked)
+				call(dir, "get", gist, "", "", locked)
 				unlockFixture(t, b, workUnlock)
-				call(dir, "get", gist, "fixture-work", "")
-				call(dir, "get", "protocol=https\nhost=github.com\n\n", "", gitCredentialNotGranted)
-				call(dir, "get", "protocol=https\nhost=github.com\npath=owner/read-only.git\n\n", "", gitCredentialNotGranted)
-				call(dir, "get", "protocol=https\nhost=github.com\npath=owner/repo.git\n\n", "fixture-personal", "")
+				call(dir, "get", gist, "work-user", "fixture-work", "")
+				call(dir, "get", "protocol=https\nhost=github.com\n\n", "", "", gitCredentialNotGranted)
+				call(dir, "get", "protocol=https\nhost=github.com\npath=owner/read-only.git\n\n", "", "", gitCredentialNotGranted)
+				call(dir, "get", "protocol=https\nhost=github.com\npath=owner/repo.git\n\n", githubGitUser, "fixture-personal", "")
 				for _, action := range []string{"store", "erase"} {
-					call(dir, action, "protocol=https\nhost=gist.github.com\npassword=fixture-work\n\n", "", "")
+					call(dir, action, "protocol=https\nhost=gist.github.com\npassword=fixture-work\n\n", "", "", "")
 				}
-				call(dir, "get", gist, "fixture-work", "")
-				call(t.TempDir(), "get", gist, "", absent)
+				call(dir, "get", gist, "work-user", "fixture-work", "")
+				call(t.TempDir(), "get", gist, "", "", absent)
+			case "upstream":
+				call(dir, "get", gist, "", "", locked)
+				unlockFixture(t, b, workUnlock)
+				call(dir, "get", gist, "owner", classic, "")
+				call(dir, "get", gist, "", "", upstreamGistUnverified)
+				call(dir, "get", gist, "", "", upstreamGistUnverified)
+				call(dir, "get", "protocol=https\nhost=github.com\npath=owner/repo.git\n\n", githubGitUser, "fixture-personal", "")
+				fields["github.upstream"] = renewed
+				unlockFixture(t, b, workUnlock)
+				call(dir, "get", gist, "owner", renewed, "")
+				call(dir, "get", gist, "", "", locked)
+				fields["github.upstream"] = "github_pat_fixture"
+				unlockFixture(t, b, workUnlock)
+				call(dir, "get", gist, "", "", upstreamGistUnverified)
+			}
+			wantChecks := int32(0)
+			if grant == "upstream" {
+				wantChecks = 5
+			}
+			if got := actorChecks.Load(); got != wantChecks {
+				t.Fatalf("gist actor checks: got %d, want %d", got, wantChecks)
 			}
 			if cliRequests.Load() != 0 {
 				t.Fatal("git credential requests reached the provider CLI route")
@@ -345,14 +398,34 @@ func TestGHGitCredentialUsesGitGrantsAndLease(t *testing.T) {
 }
 
 func TestGistGitCredentialRejectsTwoGrants(t *testing.T) {
-	path := writeWorkConfig(t, func(cfg map[string]any) {
-		cfg["githubIdentity"].(map[string]any)["gistGitCredential"] = true
-		cfg["githubIdentities"].(map[string]any)["work"].(map[string]any)["gistGitCredential"] = true
-	})
-	if _, err := loadConfig(path, storeTypes); err == nil ||
-		configMessage(err) != "gistGitCredential can be enabled for only one GitHub identity" {
-		t.Fatalf("duplicate gist Git grant: %v", err)
+	for _, pair := range []struct {
+		name                string
+		personal, named, up bool
+	}{
+		{"personal and named", true, true, false},
+		{"personal and upstream", true, false, true},
+		{"named and upstream", false, true, true},
+	} {
+		t.Run(pair.name, func(t *testing.T) {
+			path := writeWorkConfig(t, func(cfg map[string]any) {
+				cfg["githubIdentity"].(map[string]any)["gistGitCredential"] = pair.personal
+				cfg["githubIdentities"].(map[string]any)["work"].(map[string]any)["gistGitCredential"] = pair.named
+				if pair.up {
+					addUpstreamGistFixture(cfg)
+				}
+			})
+			if _, err := loadConfig(path, storeTypes); err == nil ||
+				configMessage(err) != "gistGitCredential can be enabled for only one GitHub route" {
+				t.Fatalf("duplicate gist Git grant: %v", err)
+			}
+		})
 	}
+}
+
+func addUpstreamGistFixture(cfg map[string]any) {
+	isles := cfg["stores"].(map[string]any)["keeper"].(map[string]any)["isles"].(map[string]any)
+	isles["work"].(map[string]any)["fields"].(map[string]any)["github.upstream"] = "Fixture upstream GitHub token"
+	cfg["githubUpstream"] = map[string]any{"credential": "github.upstream", "gistGitCredential": true}
 }
 
 type cliFixture struct {

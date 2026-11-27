@@ -61,7 +61,7 @@ type broker struct {
 	check         func(context.Context, string, string) error
 	remoteHead    func(context.Context, string, string) (string, error)
 	bitbucketRead func(context.Context, bitbucketRoute, string) error
-	writeGitHub   func(context.Context, string, string, githubWrite) (string, error)
+	upstream      upstreamRequest
 	startSigner   func(context.Context, string, string, time.Time) (*signingAgent, error)
 	input         *inputOpener
 	loadStores    func() (storeConfig, error)
@@ -459,7 +459,7 @@ func (b *broker) handle(ctx context.Context, r request) reply {
 			if name == "" {
 				return failure(77, "repository not enabled for Git remote HEAD")
 			}
-		} else if r.Identity != "" {
+		} else if r.Action == "identity" && r.Identity != "" {
 			named := cfg.GitHubIdentities[r.Identity]
 			if named == nil {
 				return failure(77, "unknown named GitHub identity")
@@ -498,7 +498,7 @@ func (b *broker) handle(ctx context.Context, r request) reply {
 		var result reply
 		var err error
 		if write != nil {
-			result.Output, err = b.writeGitHub(callCtx, token, login, *write)
+			result.Output, err = b.upstream.write(callCtx, token, login, *write, cfg.GitHubUpstream.GistGitCredential)
 		} else if r.Action == "bitbucket-read" {
 			err = b.bitbucketRead(callCtx, *bb, token)
 			result.Repository = bb.Repository

@@ -339,7 +339,7 @@ func runDaemonCLI(args []string, account func() (*user.User, error)) int {
 		b := broker{home: u.HomeDir, now: time.Now, input: input, check: identity, remoteHead: gitRemoteHead, bitbucketRead: readBitbucket,
 			loadStores: func() (storeConfig, error) { return loadConfig(configPath, storeTypes) }}
 		b.startSigner = newSigner(dir)
-		b.writeGitHub = writeWithClient(&http.Client{})
+		b.upstream = upstreamWithClient(&http.Client{})
 		defer b.handle(context.Background(), request{Action: "lock"})
 		if err := serve(ctx, dir, &b); err != nil {
 			fmt.Fprintln(os.Stderr, err)

@@ -214,6 +214,9 @@ func (c config) credentialPurposes(home string) map[string]string {
 	}
 	if c.GitHubUpstream != nil {
 		add(c.GitHubUpstream.Credential, "upstream", strings.ToLower(c.GitHubIdentity.Login))
+		if c.upstreamGrantsGist() {
+			add(c.GitHubUpstream.Credential, "upstream-gist-git")
+		}
 	}
 	for name, path := range c.signingKeys(home) {
 		add(name, "signer", path)

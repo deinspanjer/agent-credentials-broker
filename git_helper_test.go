@@ -6,6 +6,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -30,6 +31,36 @@ func fixtureSocket(t *testing.T, handler http.Handler) string {
 	go func() { _ = server.Serve(l); close(done) }()
 	t.Cleanup(func() { _ = server.Close(); <-done })
 	return dir
+}
+
+func TestUpstreamGistGrantRequiresRenewingTheUpstreamIsle(t *testing.T) {
+	const personal, upstream = "fixture/personal", "fixture/upstream"
+	enabled := false
+	b := broker{
+		now: time.Now,
+		loadStores: func() (storeConfig, error) {
+			return fixtureIsles(config{
+				GitHubIdentity: &identityRoute{Login: "owner", Credential: "daily"},
+				GitHubUpstream: &upstreamRoute{Credential: "classic", GistGitCredential: enabled},
+			}, map[string]stubStore{
+				personal: localStub(map[string]string{"daily": "fixture-daily"}),
+				upstream: localStub(map[string]string{"classic": "ghp_fixture-upstream"}),
+			}), nil
+		},
+		upstream: upstreamWithClient(&http.Client{Transport: githubTransport(func(*http.Request) (*http.Response, error) {
+			t.Fatal("gist verification used an upstream lease that predates the grant")
+			return nil, nil
+		})}),
+	}
+	defer b.handle(t.Context(), request{Action: "lock"})
+	unlockFixture(t, &b, selectUnlock(upstream, "local", ""))
+	enabled = true
+	unlockFixture(t, &b, selectUnlock(personal, "local", ""))
+	out := httptest.NewRecorder()
+	b.ServeHTTP(out, httptest.NewRequest("POST", "/git-credential", strings.NewReader("protocol=https\nhost=gist.github.com\n\n")))
+	if out.Code != http.StatusLocked || out.Header().Get("X-Broker-Isle") != upstream || out.Body.Len() != 0 {
+		t.Fatal("renewing a different isle exposed an existing upstream lease")
+	}
 }
 
 func TestGitHelperStopsWithoutFallbackAndExplainsWhy(t *testing.T) {
