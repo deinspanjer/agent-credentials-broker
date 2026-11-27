@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
@@ -205,7 +206,10 @@ func TestProviderCLIStopsBeforeExecOrCredentialRequest(t *testing.T) {
 		{"setup-git", "gh", f.cwd, f.state, cliAuthRefused, []string{"auth", "setup-git"}, 64, 0},
 		{"gh login", "gh", f.cwd, f.state, cliAuthRefused, []string{"auth", "login"}, 64, 0},
 		{"gh token", "gh", f.cwd, f.state, cliAuthRefused, []string{"auth", "token"}, 64, 0},
+		{"gh unsupported Git helper verb", "gh", f.cwd, f.state, cliAuthRefused, []string{"auth", "git-credential", "fill"}, 64, 0},
+		{"gh Git helper with extra args", "gh", f.cwd, f.state, cliAuthRefused, []string{"auth", "git-credential", "get", "--hostname", "github.com"}, 64, 0},
 		{"bkt login", "bkt", f.cwd, f.state, cliAuthRefused, []string{"--context", "fixture", "auth", "login"}, 64, 0},
+		{"bkt Git helper", "bkt", f.cwd, f.state, cliAuthRefused, []string{"auth", "git-credential", "get"}, 64, 0},
 		{"broker stopped", "gh", f.cwd, offline, brokerNotRunning, []string{"pr", "list"}, 69, 0},
 		{"ungranted upstream", "gh", f.cwd, f.state, upstreamRefusal, []string{"issue", "view", "12", "--repo", "other/repo"}, 77, 1},
 		{"ungranted bitbucket", "bkt", f.cwd, f.state, gitCredentialNotGranted, []string{"pr", "list", "--workspace", "other", "--repo", "denied"}, 77, 1},
@@ -260,6 +264,94 @@ func TestGHAuthStatusRunsWithAnyFlags(t *testing.T) {
 	}
 	if code, out := f.run(t, f.cwd, f.state, "gh", "", "0", "auth", "login"); code != 64 || out != cliAuthRefused+"\n" {
 		t.Errorf("gh auth login: exit %d, output %q", code, out)
+	}
+}
+
+func TestGHGitCredentialUsesGitGrantsAndLease(t *testing.T) {
+	const gist = "protocol=https\nhost=gist.github.com\n\n"
+	const absent = "agent-credentials-broker: the broker is not running."
+	const locked = "agent-credentials-broker: keeper/work is locked. Unlock it in Work Status, then run the command again."
+	fields := map[string]string{
+		"github.daily": "fixture-personal", "git.signing": "fixture-signature",
+		"work.github": "fixture-work", "work.signing": "fixture-work-signature", "work.bitbucket": "fixture-bb",
+	}
+	for _, grant := range []string{"none", "personal", "work"} {
+		t.Run(grant, func(t *testing.T) {
+			path := writeWorkConfig(t, func(cfg map[string]any) {
+				if grant == "personal" {
+					cfg["githubIdentity"].(map[string]any)["gistGitCredential"] = true
+				} else if grant == "work" {
+					cfg["githubIdentities"].(map[string]any)["work"].(map[string]any)["gistGitCredential"] = true
+				}
+			})
+			b := newWorkFixtureBroker(t, path, fields)
+			var cliRequests atomic.Int32
+			dir := fixtureSocket(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/cli-credential" {
+					cliRequests.Add(1)
+				}
+				b.ServeHTTP(w, r)
+			}))
+			cwd, exe := t.TempDir(), fixtureGitGuard(t)
+			call := func(dir, action, input, token, diagnostic string) {
+				t.Helper()
+				cmd := exec.CommandContext(t.Context(), exe, "-test.run=^TestProviderCLIProcess$", "--", "gh", "auth", "git-credential", action)
+				cmd.Dir, cmd.Stdin = cwd, strings.NewReader(input)
+				cmd.Env = []string{"FIXTURE_BROKER=" + dir, "PATH=/usr/bin:/bin", "GORACE=atexit_sleep_ms=0",
+					"GH_REPO=owner/repo", "GH_TOKEN=fixture-inherited"}
+				var stderr bytes.Buffer
+				cmd.Stderr = &stderr
+				out, err := cmd.Output()
+				var want string
+				if action == "get" {
+					if token == "" {
+						want = "quit=true\n\n"
+					} else {
+						want = "username=x-access-token\npassword=" + token + "\n\n"
+					}
+				}
+				if diagnostic != "" {
+					diagnostic += "\n"
+				}
+				if err != nil || string(out) != want || stderr.String() != diagnostic {
+					t.Fatalf("%s: exit %v, stdout %q, stderr %q; want stdout %q, stderr %q", action, err, out, stderr.String(), want, diagnostic)
+				}
+			}
+
+			unlockFixture(t, b, personalUnlock)
+			switch grant {
+			case "none":
+				call(dir, "get", gist, "", gitCredentialNotGranted)
+			case "personal":
+				call(dir, "get", gist, "fixture-personal", "")
+			case "work":
+				call(dir, "get", gist, "", locked)
+				unlockFixture(t, b, workUnlock)
+				call(dir, "get", gist, "fixture-work", "")
+				call(dir, "get", "protocol=https\nhost=github.com\n\n", "", gitCredentialNotGranted)
+				call(dir, "get", "protocol=https\nhost=github.com\npath=owner/read-only.git\n\n", "", gitCredentialNotGranted)
+				call(dir, "get", "protocol=https\nhost=github.com\npath=owner/repo.git\n\n", "fixture-personal", "")
+				for _, action := range []string{"store", "erase"} {
+					call(dir, action, "protocol=https\nhost=gist.github.com\npassword=fixture-work\n\n", "", "")
+				}
+				call(dir, "get", gist, "fixture-work", "")
+				call(t.TempDir(), "get", gist, "", absent)
+			}
+			if cliRequests.Load() != 0 {
+				t.Fatal("git credential requests reached the provider CLI route")
+			}
+		})
+	}
+}
+
+func TestGistGitCredentialRejectsTwoGrants(t *testing.T) {
+	path := writeWorkConfig(t, func(cfg map[string]any) {
+		cfg["githubIdentity"].(map[string]any)["gistGitCredential"] = true
+		cfg["githubIdentities"].(map[string]any)["work"].(map[string]any)["gistGitCredential"] = true
+	})
+	if _, err := loadConfig(path, storeTypes); err == nil ||
+		configMessage(err) != "gistGitCredential can be enabled for only one GitHub identity" {
+		t.Fatalf("duplicate gist Git grant: %v", err)
 	}
 }
 

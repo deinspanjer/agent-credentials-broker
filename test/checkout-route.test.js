@@ -34,6 +34,10 @@ test('built gh and bkt symlinks give Git the broker credential', async () => {
   await checkProviderGit(scratch, routeShell, { bundle: true });
 });
 
+test('packaged gh authenticates the gist push helper from an unrouted clone', async () => {
+  await checkProviderGit(scratch, routeShell, { gistPush: true });
+});
+
 test('routed remotes strip embedded HTTPS credentials, including a rewrite', async t => {
   const f = fixture(t);
   const secretURL = 'https://fixture-user:fixture-password@github.com/owner/repo.git';

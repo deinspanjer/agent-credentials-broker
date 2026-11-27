@@ -121,7 +121,7 @@ Work Status and [`config-check`](reference.md#agent-credentials-broker) show the
 | Message | Cause | What to do |
 | --- | --- | --- |
 | `several repositories are routed on this host; add --repo.` | The checkout does not identify one target. | Name the target with `--repo`. For `bkt`, also pass `--workspace`. |
-| `only auth status is available in a routed shell.` | The broker supplies the login. The CLI cannot change it. | Unlock or renew in Work Status. Manage your own CLI login in your terminal. |
+| `this auth command is not available through the broker.` | The broker supplies the login. The CLI cannot change it. | Unlock or renew in Work Status. Manage your own CLI login in your terminal. |
 | `could not prepare isolated CLI configuration.` | The broker could not create or open its private CLI directory. | Check the owner and the mode `0700` of the [CLI state directory](reference.md#files). |
 | `invalid CLI credential response.` or `invalid CLI credential request` | The wrapper and the daemon do not agree. | Check that the running daemon and the installed build match. |
 | `GitHub CLI not found; set tools.gh.` | `gh` is not in the configured or the standard locations. | Set [`tools.gh`](reference.md#tools) to its absolute path and renew the isle. |

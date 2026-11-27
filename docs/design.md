@@ -15,8 +15,8 @@ The daemon listens on a Unix socket that is private to your macOS user. It does 
 | Credential | What a caller can get |
 | --- | --- |
 | **Public reads (`gh-agent public`)** | Nothing; the command uses no credential. |
-| GitHub token for your own account | The token, for a repository in `githubIdentity.gitCredentialRepositories`. The result of an identity check or a remote `HEAD` read. |
-| GitHub token of a named identity | The token, for a repository in that identity's `gitCredentialRepositories`. The result of an identity check or a remote `HEAD` read. |
+| GitHub token for your own account | The token, for a repository in `githubIdentity.gitCredentialRepositories` or an HTTPS Git request to `gist.github.com` if this identity sets `gistGitCredential`. The result of an identity check or a remote `HEAD` read. |
+| GitHub token of a named identity | The token, for a repository in that identity's `gitCredentialRepositories` or an HTTPS Git request to `gist.github.com` if this identity sets `gistGitCredential`. The result of an identity check or a remote `HEAD` read. |
 | Classic GitHub token for upstream writes | Create one issue, pull request, or comment, or replace the body of one issue or pull request authored by the configured login. Only in an allowed public repository. Never the token. |
 | GitHub App private key | Nothing. The daemon signs its JWTs and returns neither the key nor a JWT. |
 | GitHub App installation token | A scoped token for a granted repository, from the App's `default` set or, for one command, an elevated set. |
@@ -104,6 +104,8 @@ An OAuth App token is not a substitute for the classic token. Some organizations
 
 The [repository lists](reference.md#githubidentity) keep a fixed remote `HEAD` check separate from operations that hand tokens to callers.
 
+The [gist grant](reference.md#githubidentity) opts one identity into Git authentication for `gist.github.com`. Git can omit the path, so the host grant cannot identify a gist or check its owner. GitHub enforces ownership and write permission. Gist Git push with a fine-grained token remains unproven until the live dry-run push check passes. A refusal never selects a different token.
+
 [Credential roles](reference.md#credential-roles) keep upstream tokens, signing passphrases, and App keys out of other roles. Comparing names and locators catches aliases without an unlock. GitHub daily and named routes can share a token for the same login. A repository's owner can be an organization rather than the authenticated user, so matching owners is not the right test. GitHub and Bitbucket never share a binding, even if one person owns both accounts.
 
 The matrix applies to a shared name or locator. `Account` means same-provider account sharing. `Key` means the same work signing credential and key pair. `Self` means one role instance, with no sharing between distinct instances.
@@ -178,11 +180,15 @@ The private global Git configuration also keeps a user's HTTPS-to-SSH rewrite fr
 
 Both wrappers resolve their launch links before naming the credential helper. The helper starts as the broker, not as a provider wrapper, whether the executable is beside the links or inside the app bundle.
 
+When Git itself calls the `gh` wrapper as `gh auth git-credential`, the wrapper serves Git's request directly through the broker helper, even from an unrouted clone. The real `gh` helper would use its supplied token without checking the request against the broker's repository grants. The wrapper instead checks Git's target and ignores the checkout and the CLI's target flags and environment.
+
 ## What a route sets
 
 A route uses Git's own mechanisms, and only for granted URLs. Each granted remote's URL lists become an alias that `url.<URL>.insteadOf` rewrites to the canonical HTTPS URL. Git applies one rewrite per URL, so a user's HTTPS-to-SSH rule cannot rewrite the alias again, and the URL carries no user name or password. For each routed URL, an empty `credential.<URL>.helper` clears the helpers that Git collected from system and global configuration, such as Apple Git's `osxkeychain` and the helper that `gh auth setup-git` writes. The broker helper follows, with `useHttpPath` so that it sees the repository. On a denial it answers `quit=true`, which stops Git before another helper or a prompt. `http.<URL>.proactiveAuth` set to `basic` makes Git ask the helper before it connects, so libcurl does not send a matching `~/.netrc` entry first.
 
 Git children of `gh` use the helper that `gh` adds, with the selected token. Git children of `bkt` and explicit App Git reset the helper list and use the broker helper. App Git also turns SSH off and rewrites the SSH forms of its granted remotes to HTTPS.
+
+A shell routed to the gist identity sets `http.https://gist.github.com/.proactiveAuth` to `basic` in its environment, outside the checkout include. A tool can then reset the helpers and select `!gh auth git-credential` for a push from a temporary clone. Git asks the broker before libcurl can send a netrc credential. The shell setting does not change the clone's remotes or select a helper.
 
 Everything else in Git configuration applies as configured. [Non-goals](non-goals.md) lists what the broker leaves alone.
 
@@ -200,7 +206,7 @@ OpenChamber stores the folder behind the link, so a later build needs an explici
 
 ## Known limits
 
-- The broker runs only on macOS. It routes only `github.com` and Bitbucket Cloud.
+- The broker runs only on macOS. It routes checkouts only for `github.com` and Bitbucket Cloud. Gist Git access uses an explicit helper, not a checkout route.
 - With a signed build, `keychain-set` run from a shell started by OpenChamber or OpenCode can fail to add an item with **The Keychain store could not read this isle.**; the cause is not yet established. Replacing an existing item is therefore tested only against a stub. A failed replacement leaves the old value in place.
 - Routing applies only in OpenCode shells served by OpenChamber. Git in a command that reaches another checkout with `cd` or `git -C` does not get that checkout's route. Start a shell in the target checkout.
 - The shell hook removes `gh` and `bkt` startup functions and checks the selected Git after startup only in `sh`, `bash`, `zsh`, `dash`, and `ksh`. In other shells, neither routed Git nor `gh` and `bkt` check which Git runs.

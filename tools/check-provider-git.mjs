@@ -19,7 +19,7 @@ const targets = [
   { tool: 'bkt', host: 'bitbucket.org', repo: 'workspace/repo', user: 'x-bitbucket-api-token-auth' },
 ];
 
-export async function checkProviderGit(bin, routeShell = sourceRoute, { bundle = false, installed = false } = {}) {
+export async function checkProviderGit(bin, routeShell = sourceRoute, { bundle = false, installed = false, gistPush = false } = {}) {
   const temp = mkdtempSync('/tmp/acbg-'); // Leave room for macOS's Unix socket path limit.
   const home = join(temp, 'home'), state = join(home, '.local/state', broker);
   const fixtureBin = join(temp, ...(installed ? ['current', 'bin'] : ['bin']));
@@ -66,7 +66,7 @@ export async function checkProviderGit(bin, routeShell = sourceRoute, { bundle =
     });
 
     const ca = join(temp, 'cert.pem'), key = join(temp, 'key.pem'), openssl = join(temp, 'openssl.cnf');
-    writeFileSync(openssl, '[req]\ndistinguished_name = dn\n[dn]\n[tls]\nsubjectAltName = DNS:github.com,DNS:bitbucket.org\n');
+    writeFileSync(openssl, '[req]\ndistinguished_name = dn\n[dn]\n[tls]\nsubjectAltName = DNS:github.com,DNS:bitbucket.org,DNS:gist.github.com\n');
     const system = join(temp, 'gitconfig');
     // Clear Apple Git's bundled helper too, including if the route regresses.
     writeFileSync(system, '[credential]\n\thelper =\n');
@@ -75,14 +75,21 @@ export async function checkProviderGit(bin, routeShell = sourceRoute, { bundle =
       '-config', openssl, '-extensions', 'tls', '-subj', '/CN=github.com', '-keyout', key, '-out', ca], { env, stdio: 'pipe' });
     const requests = [], credentials = [];
     const tls = await listen(createHTTPS({ key: readFileSync(key), cert: readFileSync(ca) }, (req, res) => {
+      const gist = req.headers.host === 'gist.github.com';
+      if (gist) credentials.push([req.headers.host, req.url, req.headers.authorization]);
       if (!req.headers.authorization) return res.writeHead(401, { 'WWW-Authenticate': 'Basic realm="fixture"' }).end();
+      if (gist) {
+        return res.writeHead(200, { 'Content-Type': 'application/x-git-receive-pack-advertisement' })
+          .end('001f# service=git-receive-pack\n00000000');
+      }
       credentials.push([req.headers.host, req.url, req.headers.authorization]);
       res.writeHead(200, { 'Content-Type': 'application/x-git-upload-pack-advertisement' })
         .end('001e# service=git-upload-pack\n00000000');
     }), 0, '127.0.0.1');
     const proxy = await listen(createServer(), 0, '127.0.0.1');
     proxy.on('connect', (req, socket, head) => {
-      if (!targets.some(({ host }) => req.url === `${host}:443`)) return socket.destroy();
+      if (!(gistPush && req.url === 'gist.github.com:443') &&
+          !targets.some(({ host }) => req.url === `${host}:443`)) return socket.destroy();
       const upstream = connect(tls.address().port, '127.0.0.1', () => {
         socket.write('HTTP/1.1 200 Connection Established\r\n\r\n');
         upstream.write(head);
@@ -100,6 +107,10 @@ export async function checkProviderGit(bin, routeShell = sourceRoute, { bundle =
         return res.end(JSON.stringify({ Token: `fixture-${tool}-api`, Account: 'fixture@example.org', Path: join(temp, `stub-${tool}`) }));
       }
       if (req.url === '/git-credential?erase=1') return res.writeHead(204).end();
+      if (gistPush && (req.url === '/git-credential?' || req.url === '/git-credential') && body.includes('host=gist.github.com\n')) {
+        requests.push(['credential', 'gist.github.com']);
+        return res.end('username=x-access-token\npassword=fixture-gist-git\n\n');
+      }
       const target = targets.find(({ host, repo }) => body.includes(`host=${host}\n`) && body.includes(`path=${repo}.git\n`));
       if (req.url !== '/git-credential?' && req.url !== '/git-credential' || !target) return res.writeHead(403).end();
       requests.push(['credential', target.host, target.repo]);
@@ -107,6 +118,35 @@ export async function checkProviderGit(bin, routeShell = sourceRoute, { bundle =
     }), join(state, 'broker.sock'));
 
     copyFileSync(join(project, 'testdata/work/config.json'), join(state, 'config.json'));
+    if (gistPush) {
+      const configPath = join(state, 'config.json');
+      const config = JSON.parse(readFileSync(configPath, 'utf8'));
+      config.githubIdentity.gistGitCredential = true;
+      writeFileSync(configPath, JSON.stringify(config));
+      writeFileSync(join(home, '.netrc'), 'machine gist.github.com login fixture-desktop password fixture-netrc\n', { mode: 0o600 });
+      const cwd = join(temp, 'source'), clone = join(temp, 'gist');
+      for (const dir of [cwd, clone]) {
+        mkdirSync(dir);
+        execFileSync('/usr/bin/git', ['init', '-q', '-b', 'main', dir], { env, stdio: 'pipe' });
+      }
+      const git = (dir, ...args) => execFileSync('/usr/bin/git', ['-C', dir, ...args], { env, stdio: 'pipe' });
+      git(cwd, 'remote', 'add', 'origin', 'https://github.com/owner/repo.git');
+      git(clone, 'remote', 'add', 'origin', 'https://gist.github.com/0123456789abcdef.git');
+      git(clone, 'config', 'branch.main.remote', 'origin');
+      git(clone, 'config', 'branch.main.merge', 'refs/heads/main');
+      git(clone, 'config', 'http.proxy', `http://127.0.0.1:${proxy.address().port}`);
+      git(clone, 'config', 'http.sslCAInfo', ca);
+      git(clone, '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.org', 'commit', '-qm', 'fixture', '--allow-empty');
+      const event = { cwd, env: { ...env, GH_TOKEN: 'fixture-inherited' } };
+      await routeShell(event, { root: state, binaries: fixtureBin });
+      assert.ok(event.env.GIT_CONFIG_COUNT, 'source checkout must be routed');
+      await run('git', ['-C', clone, '-c', 'credential.helper=', '-c', 'credential.helper=!gh auth git-credential',
+        'push', '--quiet', '--dry-run'], { cwd, env: event.env, timeout: 8000 });
+      assert.deepEqual(requests, [['credential', 'gist.github.com']]);
+      assert.deepEqual(credentials, [['gist.github.com', '/0123456789abcdef.git/info/refs?service=git-receive-pack',
+        'Basic ' + Buffer.from('x-access-token:fixture-gist-git').toString('base64')]]);
+      return;
+    }
     const failures = [];
     for (const { tool, host, repo, user } of targets) {
       const cwd = join(temp, tool), stub = join(temp, `stub-${tool}`);

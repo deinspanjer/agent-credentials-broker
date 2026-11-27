@@ -16,7 +16,7 @@ import (
 	"time"
 )
 
-const cliAuthRefused = "agent-credentials-broker: only auth status is available in a routed shell."
+const cliAuthRefused = "agent-credentials-broker: this auth command is not available through the broker."
 const cliAmbiguous = "agent-credentials-broker: several repositories are routed on this host; add --repo."
 const cliConfigUnavailable = "agent-credentials-broker: could not prepare isolated CLI configuration."
 const cliInvalidResponse = "agent-credentials-broker: invalid CLI credential response."
@@ -314,6 +314,14 @@ func prepareProviderCLI(dir, tool, path string) (string, string) {
 
 func runProviderCLI(dir, tool string, argv []string, stderr io.Writer) int {
 	fail := func(code int, msg string) int { fmt.Fprintln(stderr, msg); return code }
+	// Git runs the helper in the target clone, not necessarily a routed
+	// checkout. Its protocol target, not the CLI target, selects the grant.
+	if tool == "gh" && len(argv) == 3 && argv[0] == "auth" && argv[1] == "git-credential" {
+		switch argv[2] {
+		case "get", "store", "erase":
+			return runGitHelper(dir, argv[2])
+		}
+	}
 	args := parseCLIArgs(tool, argv)
 	if args.authError != "" {
 		return fail(64, args.authError)
