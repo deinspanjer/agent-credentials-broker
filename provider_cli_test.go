@@ -189,7 +189,7 @@ func TestProviderCLIStopsBeforeExecOrCredentialRequest(t *testing.T) {
 	}
 	offline := t.TempDir()
 	f.routeIn(t, offline, f.cwd, "routed", "https://github.com/owner/fork.git")
-	const upstreamRefusal = "agent-credentials-broker: config.json grants no credential for this repository. For a public repository of another owner, use gh-agent upstream to post and gh-agent public to read."
+	const upstreamRefusal = "agent-credentials-broker: config.json grants no credential for this repository. For another owner's public repository, read with gh-agent public (run it alone to list its forms) and post with gh-agent upstream. Do not reach it with gh api: gh api uses this checkout's credential. For CI, read the PR head commit's check runs, statuses, and Actions runs from GitHub's REST API without a credential."
 	for _, tc := range []struct {
 		name, tool, cwd, dir, msg string
 		args                      []string

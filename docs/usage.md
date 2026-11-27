@@ -74,7 +74,7 @@ gh pr comment 7 --body 'Comment text'
 bkt pr create --title 'Title' --source BRANCH --target main
 ```
 
-If the checkout routes several repositories on one host, name the target with `gh … --repo OWNER/REPO` or `bkt … --workspace WORKSPACE --repo REPO`. Each command can do what the token's permissions allow. A routed fork is the default target, not its upstream. To work with an ungranted public GitHub repository, [post with `gh-agent upstream`](#post-to-another-owners-public-repository) or [read with `gh-agent public`](#read-another-owners-public-repository).
+If the checkout routes several repositories on one host, name the target with `gh … --repo OWNER/REPO` or `bkt … --workspace WORKSPACE --repo REPO`. Each command can do what the token's permissions allow. A routed fork is the default target, not its upstream. To work with an ungranted public GitHub repository, [post with `gh-agent upstream`](#post-to-another-owners-public-repository) [read with `gh-agent public`](#read-another-owners-public-repository), or [read its CI](#read-the-ci-of-another-owners-pull-request).
 
 ## Post to another owner's public repository
 
@@ -113,6 +113,31 @@ gh-agent public search issues 'timeout is:open' --repo OTHER-OWNER/REPO
 A view prints a JSON object. Add `--comments` to either view for up to 200 conversation comments, oldest first. Lists print an array of up to 30 open items. Search prints a JSON object with up to 30 matches. A diff prints text and stops at 1 MiB. See the [output fields](reference.md#gh-agent-public).
 
 GitHub allows 60 anonymous REST requests per hour per IP address, with a separate limit of 10 searches per minute. Each command uses one request, plus up to two for comments. If GitHub reports a spent limit, wait for the reset. The command does not retry.
+
+Do not read an ungranted repository with `gh api repos/OTHER-OWNER/REPO/...`. The `gh` wrapper selects the credential from `--repo`, `GH_REPO`, or the checkout's routed remote, never from the endpoint path, so the request carries this checkout's token.
+
+### Read the CI of another owner's pull request
+
+`gh-agent public` does not read checks or Actions runs. Read them from GitHub's REST API without a credential. `pr view` prints `head` as a branch label, so get the commit SHA from the pull request itself. Replace `OTHER-OWNER/REPO` and `7`:
+
+```sh
+repo=OTHER-OWNER/REPO pr=7
+api() { curl -fsS --netrc-file /dev/null -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/$repo/$1"; }
+sha=$(api "pulls/$pr" | jq -r .head.sha)
+api "commits/$sha/check-runs?per_page=100" | jq '[.check_runs[] | {name, status, conclusion}]'
+api "commits/$sha/status" | jq '{state, total_count, statuses: [.statuses[] | {context, state}]}'
+api "actions/runs?head_sha=$sha&per_page=100" | jq '[.workflow_runs[] | {id, name, event, status, conclusion}]'
+```
+
+`--netrc-file /dev/null` keeps curl from sending a `~/.netrc` entry. The script uses four requests.
+
+Read all three results before you report the state of CI:
+
+- Passing check runs alone, or empty results, do not mean CI passed. Workflows that have not run produce no check runs.
+- A combined status of `pending` with `total_count` 0 means that no commit status exists, not that one is pending.
+- A run with conclusion `action_required` waits for a maintainer to approve it and has no jobs yet.
+
+Run and job details at `actions/runs/ID` and `actions/runs/ID/jobs` are public. Run and job logs return HTTP 403 without a credential, so report that limit instead of reading the logs another way.
 
 ## Work as a GitHub App bot
 
