@@ -193,7 +193,7 @@ Every post to another owner's public repository needs your approval of the exact
 
 1. In your OpenCode permissions, set the `shell` rule `gh-agent upstream *` to `ask`.
 2. Set `gh-agent public *` to `allow` for anonymous reads. Leave the upstream rule set to `ask`.
-3. In OpenChamber, select **Ask every time** for sessions that post. In safety net mode, OpenChamber can answer the prompt without you.
+3. Optional: in safety net mode, OpenChamber's classifier decides whether to show you the prompt or answer it. To see every upstream prompt yourself, select **Ask every time** for the session.
 
 To limit the target repositories, list them in [`githubUpstream.repositories`](reference.md#githubupstream).
 

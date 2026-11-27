@@ -146,7 +146,7 @@ An unlock makes credentials available for a period. It says nothing about any si
 
 A post to another owner's repository reaches other people, so it gets its own approval. The shell permission prompt shows the literal command. `gh-agent upstream` takes the repository, the title or number, and the body inline and accepts no file, so what the person reads is what the broker sends.
 
-That approval belongs to the host, not to the daemon, which cannot tell an approved caller from any other process. In OpenChamber, safety net mode sends permission prompts to a classifier that can answer them, so a prompt that a person must see needs **Ask every time**.
+That approval belongs to the host, not to the daemon, which cannot tell an approved caller from any other process. In OpenChamber, safety net mode sends permission prompts to a classifier that can answer them; the owner who wants to see every upstream prompt selects **Ask every time**.
 
 ## A write happens once
 
