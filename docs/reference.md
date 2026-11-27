@@ -305,7 +305,11 @@ Before the real CLI starts, a wrapper exits `64` for an ambiguous target or a re
 
 ## gh-agent
 
-`gh-agent` is `agent-credentials-broker` under another name. Its only subcommand is `upstream`, which posts to another owner's public repository with the [`githubUpstream`](#githubupstream) credential.
+`gh-agent` is `agent-credentials-broker` under another name. It exits `64` if the subcommand is missing or unknown.
+
+### gh-agent upstream
+
+`gh-agent upstream` posts to another owner's public repository with the [`githubUpstream`](#githubupstream) credential.
 
 ```text
 gh-agent upstream issue create --repo OWNER/REPO --title TEXT --body TEXT
@@ -322,7 +326,41 @@ gh-agent upstream pr comment NUMBER --repo OWNER/REPO --body TEXT
 
 The broker sends one POST request, follows no redirect, and never retries. It prints the URL only after it confirms the result: for a create, the URL and the author; for a comment, the repository, the number, the comment ID, and the author. If it cannot confirm the result, the error says to check the target before you try again.
 
-`gh-agent` exits `64` when `upstream` or its arguments are missing, `77` for a command that does not match these forms or targets your own repository, `75` while the upstream isle is locked, and `69` if the daemon is unreachable or GitHub refuses the post.
+`gh-agent upstream` exits `64` when its arguments are missing, `77` for a command that does not match these forms or targets your own repository, `75` while the upstream isle is locked, and `69` if the daemon is unreachable or GitHub refuses the post.
+
+### gh-agent public
+
+`gh-agent public` reads a public GitHub repository without a credential. It does not contact the daemon or read `config.json`.
+
+```text
+gh-agent public issue view NUMBER --repo OWNER/REPO [--comments]
+gh-agent public issue list --repo OWNER/REPO
+gh-agent public pr view NUMBER --repo OWNER/REPO [--comments]
+gh-agent public pr list --repo OWNER/REPO
+gh-agent public pr diff NUMBER --repo OWNER/REPO
+gh-agent public search issues QUERY --repo OWNER/REPO
+```
+
+- `NUMBER` is a positive whole number. `OWNER/REPO` is a GitHub repository name, not a URL.
+- `--repo` is required. On a `view`, `--comments` can come before or after `--repo OWNER/REPO`. Each flag can appear only once.
+- `QUERY` is one non-empty argument of at most 256 characters. It cannot contain `repo:`, `org:`, or `user:`, regardless of letter case.
+
+| Form | Standard output |
+| --- | --- |
+| Either `view` | One JSON object with `number`, `title`, `state`, `author`, `createdAt`, `updatedAt`, `closedAt`, `labels`, `body`, `url`, and `commentCount`. `issue view` adds `isPullRequest`. `pr view` adds `draft`, `merged`, `base`, and `head`. |
+| `view` with `--comments` | The same object plus `comments` and `commentsTruncated`. The `comments` array contains up to 200 entries, oldest first. Each has `author`, `createdAt`, `body`, and `url`. |
+| Either `list` | A JSON array of up to 30 open items, newest first. Each has `number`, `title`, `state`, `author`, `updatedAt`, and `url`. `issue list` omits pull requests. |
+| `search issues` | One JSON object with `totalCount`, `incompleteResults`, and up to 30 `items`. Each item has the list fields plus `isPullRequest`. |
+| `pr diff` | Diff text, up to 1 MiB. A longer diff prints a notice on standard error. |
+
+An `author` is the GitHub login or `null` for a deleted account. `labels` contains label names. `base` and `head` are GitHub's branch labels.
+
+| Exit code | Meaning |
+| --- | --- |
+| `0` | Success, including a diff that stops at 1 MiB. |
+| `64` | The arguments do not match a supported form. The command prints usage before sending a request. |
+| `69` | GitHub refused the request, the request did not complete, or the response could not be read. |
+| `74` | The result could not be written to standard output. |
 
 ## broker-ssh-keygen
 

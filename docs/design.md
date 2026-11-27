@@ -14,6 +14,7 @@ The daemon listens on a Unix socket that is private to your macOS user. It does 
 
 | Credential | What a caller can get |
 | --- | --- |
+| **Public reads (`gh-agent public`)** | Nothing; the command uses no credential. |
 | GitHub token for your own account | The token, for a repository in `githubIdentity.gitCredentialRepositories`. The result of an identity check or a remote `HEAD` read. |
 | GitHub token of a named identity | The token, for a repository in that identity's `gitCredentialRepositories`. The result of an identity check or a remote `HEAD` read. |
 | Classic GitHub token for upstream posts | One issue, pull request, or comment in an allowed public repository per call. Never the token. |
@@ -130,6 +131,14 @@ An App route loads the App's private key into the lease and mints short-lived in
 Lock, expiry, a renewal that changes an App's scope, and a graceful daemon exit ask GitHub to revoke the affected unexpired App tokens. Revocation runs in the background, so a lock does not wait for GitHub. Stored personal access tokens and API tokens have no such call: a lock clears them from memory, and a copy stays valid until it expires or you revoke it.
 
 An App's exact repository takes precedence over a named identity's wildcard for Git credentials and `gh`. If the App's isle is locked or minting fails, the request stops without using the wildcard identity. An exact identity grant or another App cannot overlap an App's repository, so no repository has two exact owners.
+
+## Public reads are anonymous
+
+[`gh-agent public`](reference.md#gh-agent-public) calls GitHub's REST API without a credential. It does not contact the daemon or read `config.json`. GitHub answers an anonymous request for a private repository the same way it answers for a missing repository, so the command needs no separate visibility check.
+
+The real `gh` uses GraphQL for views and lists, and GraphQL requires authentication. With no token in the environment, `gh` can look for a stored login. Lending the daily token instead would let callers get a credential for a repository that the owner did not grant.
+
+The separate command keeps [anonymous reads and approved posts](setup.md#allow-upstream-posts) under different permission rules. The command follows no redirect and never retries, even when GitHub reports a spent rate limit.
 
 ## An unlock is not an approval
 

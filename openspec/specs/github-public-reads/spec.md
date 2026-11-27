@@ -1,63 +1,63 @@
-# Spec Delta
+# github-public-reads Specification
 
 ## Purpose
 
 Lets an agent read issues, pull requests, diffs, and issue search results in a public GitHub repository that no grant covers, through `gh-agent public`, without any credential.
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: gh-agent public accepts six fixed forms
 `gh-agent public` SHALL accept only `issue view NUMBER`, `pr view NUMBER`, `issue list`, `pr list`, `pr diff NUMBER`, and `search issues QUERY`, each followed by `--repo OWNER/REPO`. The two `view` forms SHALL also accept `--comments`. Each flag SHALL appear at most once, in either order. Any other argument list SHALL exit with code 64 and print the usage, before any request.
 
 #### Scenario: An accepted form
-- **WHEN** an agent runs `gh-agent public issue view 12 --comments --repo OTHER_OWNER/REPO`
-- **THEN** the command reads issue 12 of `OTHER_OWNER/REPO` with its comments
+- **WHEN** an agent runs `gh-agent public issue view 12 --comments --repo OTHER-OWNER/REPO`
+- **THEN** the command reads issue 12 of `OTHER-OWNER/REPO` with its comments
 
 #### Scenario: A flag outside the forms
-- **WHEN** an agent runs `gh-agent public pr view 7 --repo OTHER_OWNER/REPO --json title`, `gh-agent public pr list -R OTHER_OWNER/REPO`, or `gh-agent public issue list --repo OTHER_OWNER/REPO --repo EXAMPLE-ORG/REPO`
+- **WHEN** an agent runs `gh-agent public pr view 7 --repo OTHER-OWNER/REPO --json title`, `gh-agent public pr list -R OTHER-OWNER/REPO`, or `gh-agent public issue list --repo OTHER-OWNER/REPO --repo EXAMPLE-ORG/REPO`
 - **THEN** the command exits with code 64, and standard error shows the usage
 - **AND** no request is sent
 
 #### Scenario: A write form
-- **WHEN** an agent runs `gh-agent public issue comment 12 --repo OTHER_OWNER/REPO --body 'Text'`
+- **WHEN** an agent runs `gh-agent public issue comment 12 --repo OTHER-OWNER/REPO --body 'Text'`
 - **THEN** the command exits with code 64, and no request is sent
 
 #### Scenario: A missing repository
-- **WHEN** an agent runs `gh-agent public pr list` in a checkout whose `origin` is `OTHER_OWNER/REPO`
+- **WHEN** an agent runs `gh-agent public pr list` in a checkout whose `origin` is `OTHER-OWNER/REPO`
 - **THEN** the command exits with code 64, and no request is sent
 
 ### Requirement: Arguments are checked before any request
 `NUMBER` SHALL be a positive whole number and `OWNER/REPO` SHALL be a valid GitHub repository name. `QUERY` SHALL be non-empty, at most 256 characters, and SHALL contain no `repo:`, `org:`, or `user:` qualifier in any letter case. An argument that fails a check SHALL exit with code 64 before any request.
 
 #### Scenario: A number that is not positive
-- **WHEN** an agent runs `gh-agent public pr diff 0 --repo OTHER_OWNER/REPO`
+- **WHEN** an agent runs `gh-agent public pr diff 0 --repo OTHER-OWNER/REPO`
 - **THEN** the command exits with code 64, and no request is sent
 
 #### Scenario: A query that names another repository
-- **WHEN** an agent runs `gh-agent public search issues 'crash Repo:EXAMPLE-ORG/REPO' --repo OTHER_OWNER/REPO`
+- **WHEN** an agent runs `gh-agent public search issues 'crash Repo:EXAMPLE-ORG/REPO' --repo OTHER-OWNER/REPO`
 - **THEN** the command exits with code 64, and no request is sent
 
 ### Requirement: Public reads send no credential
 Each request of `gh-agent public` SHALL carry no `Authorization` header and no other credential, and SHALL name no login in its `User-Agent`. The command SHALL NOT contact the broker daemon or read `config.json`. Tokens in its environment and entries in `~/.netrc` SHALL stay unused.
 
 #### Scenario: A token in the environment and an unlocked lease
-- **WHEN** `GH_TOKEN` and `GITHUB_TOKEN` are set, an isle with a GitHub token is unlocked, and an agent runs `gh-agent public issue list --repo OTHER_OWNER/REPO`
+- **WHEN** `GH_TOKEN` and `GITHUB_TOKEN` are set, an isle with a GitHub token is unlocked, and an agent runs `gh-agent public issue list --repo OTHER-OWNER/REPO`
 - **THEN** GitHub receives the request without an `Authorization` header
 - **AND** the broker daemon receives no connection
 
 #### Scenario: A .netrc entry for the API host
-- **WHEN** `~/.netrc` has an entry for `api.github.com` and an agent runs `gh-agent public pr view 7 --repo OTHER_OWNER/REPO`
+- **WHEN** `~/.netrc` has an entry for `api.github.com` and an agent runs `gh-agent public pr view 7 --repo OTHER-OWNER/REPO`
 - **THEN** GitHub receives the request without an `Authorization` header
 
 #### Scenario: Every isle locked and the daemon stopped
-- **WHEN** no `agent-credentials-broker serve` process runs and an agent runs `gh-agent public pr diff 7 --repo OTHER_OWNER/REPO`
+- **WHEN** no `agent-credentials-broker serve` process runs and an agent runs `gh-agent public pr diff 7 --repo OTHER-OWNER/REPO`
 - **THEN** the command prints the diff and exits with code 0
 
 ### Requirement: Each form sends a fixed, small number of requests
 `gh-agent public` SHALL send only GET requests to the GitHub REST API: one per command, plus up to two for `--comments`. It SHALL follow no redirect and SHALL never retry a request, with or without a credential.
 
 #### Scenario: Comments on a long issue
-- **WHEN** issue 12 of `OTHER_OWNER/REPO` has 250 comments and an agent runs `gh-agent public issue view 12 --repo OTHER_OWNER/REPO --comments`
+- **WHEN** issue 12 of `OTHER-OWNER/REPO` has 250 comments and an agent runs `gh-agent public issue view 12 --repo OTHER-OWNER/REPO --comments`
 - **THEN** the command sends three requests: the issue and two pages of comments
 
 #### Scenario: A renamed repository
@@ -68,35 +68,35 @@ Each request of `gh-agent public` SHALL carry no `Authorization` header and no o
 A `view` form SHALL print one JSON object with the item's `number`, `title`, `state`, `author`, `createdAt`, `updatedAt`, `closedAt`, `labels`, `body`, `url`, and `commentCount`. `issue view` SHALL add `isPullRequest`. `pr view` SHALL add `draft`, `merged`, `base`, and `head`. With `--comments`, the object SHALL add up to 200 `comments`, oldest first, and `commentsTruncated`.
 
 #### Scenario: A pull request with comments
-- **WHEN** pull request 7 of `OTHER_OWNER/REPO` has 3 comments and an agent runs `gh-agent public pr view 7 --repo OTHER_OWNER/REPO --comments`
+- **WHEN** pull request 7 of `OTHER-OWNER/REPO` has 3 comments and an agent runs `gh-agent public pr view 7 --repo OTHER-OWNER/REPO --comments`
 - **THEN** standard output is one JSON object with the listed pull request fields, 3 `comments` that each have `author`, `createdAt`, `body`, and `url`, and `commentsTruncated` set to `false`
 - **AND** the command exits with code 0
 
 #### Scenario: More comments than the cap
-- **WHEN** issue 12 has 250 comments and an agent runs `gh-agent public issue view 12 --repo OTHER_OWNER/REPO --comments`
+- **WHEN** issue 12 has 250 comments and an agent runs `gh-agent public issue view 12 --repo OTHER-OWNER/REPO --comments`
 - **THEN** the object has the oldest 200 comments and `commentsTruncated` set to `true`
 
 #### Scenario: An issue number that is a pull request
-- **WHEN** number 7 of `OTHER_OWNER/REPO` is a pull request and an agent runs `gh-agent public issue view 7 --repo OTHER_OWNER/REPO`
+- **WHEN** number 7 of `OTHER-OWNER/REPO` is a pull request and an agent runs `gh-agent public issue view 7 --repo OTHER-OWNER/REPO`
 - **THEN** the object has `isPullRequest` set to `true`
 
 ### Requirement: List and search output are bounded JSON
 `issue list` and `pr list` SHALL print a JSON array of at most 30 open items, newest first, each with `number`, `title`, `state`, `author`, `updatedAt`, and `url`. `issue list` SHALL omit pull requests. `search issues` SHALL search only `OWNER/REPO` and print an object with `totalCount`, `incompleteResults`, and at most 30 `items` that add `isPullRequest`.
 
 #### Scenario: Listing pull requests
-- **WHEN** `OTHER_OWNER/REPO` has 45 open pull requests and an agent runs `gh-agent public pr list --repo OTHER_OWNER/REPO`
+- **WHEN** `OTHER-OWNER/REPO` has 45 open pull requests and an agent runs `gh-agent public pr list --repo OTHER-OWNER/REPO`
 - **THEN** standard output is a JSON array of the 30 newest, and the command exits with code 0
 
 #### Scenario: Searching one repository
-- **WHEN** an agent runs `gh-agent public search issues 'timeout is:open' --repo OTHER_OWNER/REPO`
-- **THEN** GitHub receives the query `timeout is:open repo:OTHER_OWNER/REPO`
+- **WHEN** an agent runs `gh-agent public search issues 'timeout is:open' --repo OTHER-OWNER/REPO`
+- **THEN** GitHub receives the query `timeout is:open repo:OTHER-OWNER/REPO`
 - **AND** standard output is one JSON object with at most 30 `items`
 
 ### Requirement: Diff output is the diff text, capped
 `pr diff` SHALL print the pull request's diff as GitHub serves it, up to 1 MiB. When the diff is longer, the command SHALL print the first 1 MiB, say on standard error that the output stops at 1 MiB, and exit with code 0.
 
 #### Scenario: A diff over the cap
-- **WHEN** the diff of pull request 7 is 3 MiB and an agent runs `gh-agent public pr diff 7 --repo OTHER_OWNER/REPO`
+- **WHEN** the diff of pull request 7 is 3 MiB and an agent runs `gh-agent public pr diff 7 --repo OTHER-OWNER/REPO`
 - **THEN** standard output has the first 1 MiB of the diff, and standard error says that the output stops at 1 MiB
 - **AND** the command exits with code 0
 
@@ -112,7 +112,7 @@ When GitHub answers a request with HTTP 404, the command SHALL exit with code 69
 When GitHub answers with HTTP 403 or 429 and `X-RateLimit-Remaining: 0`, the command SHALL exit with code 69 and print a fixed message with the reset time from `X-RateLimit-Reset` in UTC. It SHALL print nothing from the response body, SHALL send no further request, and SHALL try no credential.
 
 #### Scenario: The anonymous limit is spent
-- **WHEN** GitHub answers the first request with HTTP 403, `X-RateLimit-Remaining: 0`, and `X-RateLimit-Reset: 1798000000`, and an agent runs `gh-agent public issue view 12 --repo OTHER_OWNER/REPO --comments`
+- **WHEN** GitHub answers the first request with HTTP 403, `X-RateLimit-Remaining: 0`, and `X-RateLimit-Reset: 1798000000`, and an agent runs `gh-agent public issue view 12 --repo OTHER-OWNER/REPO --comments`
 - **THEN** exactly one request reaches GitHub
 - **AND** the command exits with code 69, and standard error is the fixed rate-limit message with `2026-12-23T04:26:40Z`
 - **AND** standard output is empty
@@ -129,5 +129,5 @@ Any other non-success status, a request that does not complete, or a response th
 - **THEN** the command exits with code 69, and standard error names HTTP 502 and does not contain `Example provider text`
 
 #### Scenario: A response that is not the expected JSON
-- **WHEN** GitHub answers `gh-agent public pr list --repo OTHER_OWNER/REPO` with HTTP 200 and a body that is not a JSON array
+- **WHEN** GitHub answers `gh-agent public pr list --repo OTHER-OWNER/REPO` with HTTP 200 and a body that is not a JSON array
 - **THEN** the command exits with code 69 with the fixed unreadable-response message

@@ -189,6 +189,7 @@ func TestProviderCLIStopsBeforeExecOrCredentialRequest(t *testing.T) {
 	}
 	offline := t.TempDir()
 	f.routeIn(t, offline, f.cwd, "routed", "https://github.com/owner/fork.git")
+	const upstreamRefusal = "agent-credentials-broker: config.json grants no credential for this repository. For a public repository of another owner, use gh-agent upstream to post and gh-agent public to read."
 	for _, tc := range []struct {
 		name, tool, cwd, dir, msg string
 		args                      []string
@@ -206,7 +207,7 @@ func TestProviderCLIStopsBeforeExecOrCredentialRequest(t *testing.T) {
 		{"gh token", "gh", f.cwd, f.state, cliAuthRefused, []string{"auth", "token"}, 64, 0},
 		{"bkt login", "bkt", f.cwd, f.state, cliAuthRefused, []string{"--context", "fixture", "auth", "login"}, 64, 0},
 		{"broker stopped", "gh", f.cwd, offline, brokerNotRunning, []string{"pr", "list"}, 69, 0},
-		{"ungranted upstream", "gh", f.cwd, f.state, cliCredentialUpstream, []string{"pr", "list", "--repo", "other/denied"}, 77, 1},
+		{"ungranted upstream", "gh", f.cwd, f.state, upstreamRefusal, []string{"issue", "view", "12", "--repo", "other/repo"}, 77, 1},
 		{"ungranted bitbucket", "bkt", f.cwd, f.state, gitCredentialNotGranted, []string{"pr", "list", "--workspace", "other", "--repo", "denied"}, 77, 1},
 		{"missing email", "bkt", f.cwd, f.state, bitbucketEmailRequired, []string{"pr", "list", "--repo", "no-email"}, 77, 1},
 		{"locked", "bkt", f.cwd, f.state, "agent-credentials-broker: keeper/work is locked. Unlock it in Work Status, then run the command again.",
@@ -313,7 +314,7 @@ exit "$FIXTURE_CODE"
 		}
 		out := cliCredentialReply{Token: fixtureProviderToken(r.Repository), Account: account, Path: path}
 		switch {
-		case strings.HasSuffix(r.Repository, "/denied"):
+		case r.Repository == "other/repo" || strings.HasSuffix(r.Repository, "/denied"):
 			out.Code, out.Error = 77, "fixture-secret-in-error"
 			if r.Tool == "gh" {
 				out.Error = cliCredentialUpstream

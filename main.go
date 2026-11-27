@@ -216,6 +216,22 @@ func runConfigCheck(path string, out, errOut io.Writer) int {
 	return 0
 }
 
+func dispatchGHAgent(args []string, publicBaseURL string, currentUser func() (*user.User, error), out, errOut io.Writer) int {
+	if len(args) > 0 && args[0] == "public" {
+		return runGitHubPublic(args[1:], publicBaseURL, out, errOut)
+	}
+	if len(args) < 2 || args[0] != "upstream" {
+		fmt.Fprintln(errOut, "usage: gh-agent upstream issue|pr create --repo OWNER/REPO --title TEXT --body TEXT [--head LOGIN:BRANCH --base BRANCH] | gh-agent upstream issue|pr comment NUMBER --repo OWNER/REPO --body TEXT")
+		fmt.Fprintln(errOut, githubPublicUsage)
+		return 64
+	}
+	u, err := currentUser()
+	if err != nil {
+		return 78
+	}
+	return runGHAgent(stateDir(u.HomeDir), args[1:], out, errOut)
+}
+
 func run() int {
 	switch tool := filepath.Base(os.Args[0]); tool {
 	case "gh", "bkt":
@@ -233,15 +249,7 @@ func run() int {
 		return runSigningProgram(os.Args[1:])
 	}
 	if filepath.Base(os.Args[0]) == "gh-agent" {
-		if len(os.Args) < 3 || os.Args[1] != "upstream" {
-			fmt.Fprintln(os.Stderr, "usage: gh-agent upstream issue|pr create --repo OWNER/REPO --title TEXT --body TEXT [--head LOGIN:BRANCH --base BRANCH] | gh-agent upstream issue|pr comment NUMBER --repo OWNER/REPO --body TEXT")
-			return 64
-		}
-		u, err := user.Current()
-		if err != nil {
-			return 78
-		}
-		return runGHAgent(stateDir(u.HomeDir), os.Args[2:], os.Stdout, os.Stderr)
+		return dispatchGHAgent(os.Args[1:], "https://api.github.com", user.Current, os.Stdout, os.Stderr)
 	}
 	if pass, ok := os.LookupEnv(signingPassEnv); ok {
 		return answerSigningPrompt(pass)

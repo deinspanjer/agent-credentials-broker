@@ -6,12 +6,12 @@
 When no route grants the target repository, `gh` and `bkt` SHALL exit with code 77 before the real CLI starts. For `gh` and a repository whose owner is not the `githubIdentity` login, the message SHALL name `gh-agent upstream` for posts and `gh-agent public` for reads. The same SHALL hold when the working directory is a checkout that is not routed, or when no target can be found.
 
 #### Scenario: Another owner's public repository
-- **WHEN** an agent in a routed checkout runs `gh pr create --repo OTHER_OWNER/REPO --title 'Title' --body 'Body'`
+- **WHEN** an agent in a routed checkout runs `gh pr create --repo OTHER-OWNER/REPO --title 'Title' --body 'Body'`
 - **THEN** the command exits with code 77, and standard error names `gh-agent upstream` and `gh-agent public`
 - **AND** no request reaches GitHub
 
 #### Scenario: A read in another owner's public repository
-- **WHEN** an agent in a routed checkout runs `gh issue view 12 --repo OTHER_OWNER/REPO`
+- **WHEN** an agent in a routed checkout runs `gh issue view 12 --repo OTHER-OWNER/REPO`
 - **THEN** the command exits with code 77, and standard error names `gh-agent public` for reads
 - **AND** no request reaches GitHub
 

@@ -2,7 +2,7 @@
 
 ## Why
 
-An agent that contributes upstream needs to read the target first: the issue it answers, the pull requests already open, the diff under review. In a routed shell, `gh --repo OTHER_OWNER/REPO issue view 12` exits 77 because no grant covers that repository, and `gh-agent upstream` only creates issues and pull requests and posts comments. Agents then improvise anonymous REST calls of their own, with no fixed shape and no bound on what they send or print.
+An agent that contributes upstream needs to read the target first: the issue it answers, the pull requests already open, the diff under review. In a routed shell, `gh --repo OTHER-OWNER/REPO issue view 12` exits 77 because no grant covers that repository, and `gh-agent upstream` only creates issues and pull requests and posts comments. Agents then improvise anonymous REST calls of their own, with no fixed shape and no bound on what they send or print.
 
 ## What Changes
 

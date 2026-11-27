@@ -9,7 +9,7 @@ import (
 )
 
 const cliCredentialInvalid = "invalid CLI credential request"
-const cliCredentialUpstream = gitCredentialNotGranted + " For a public repository of another owner, use gh-agent upstream."
+const cliCredentialUpstream = gitCredentialNotGranted + " For a public repository of another owner, use gh-agent upstream to post and gh-agent public to read."
 const bitbucketEmailRequired = "Bitbucket CLI needs bitbucketGit.email in config.json."
 
 type cliCredentialRequest struct {

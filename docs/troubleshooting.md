@@ -109,7 +109,7 @@ Work Status and [`config-check`](reference.md#agent-credentials-broker) show the
 | Message | Cause | What to do |
 | --- | --- | --- |
 | `config.json grants no credential for this repository.` | No route grants the repository. | Check the grant and the remote URL. Start the shell in a routed checkout. For Bitbucket, also check `bitbucketGit.email`. |
-| `config.json grants no credential for this repository. For a public repository of another owner, use gh-agent upstream.` | The GitHub repository is not granted, and your login does not own it. | To contribute, follow [Post to another owner's public repository](usage.md#post-to-another-owners-public-repository). |
+| `config.json grants no credential for this repository. For a public repository of another owner, use gh-agent upstream to post and gh-agent public to read.` | The GitHub repository is not granted, and your login does not own it. | See [Post to another owner's public repository](usage.md#post-to-another-owners-public-repository) or [Read another owner's public repository](usage.md#read-another-owners-public-repository). |
 | `checkout refused; granted remotes need different signers` | The checkout's granted remotes select different signers, or only some select one. | Run the installed [`checkout-route.mjs show`](reference.md#checkout-routemjs) command to see the conflict. Make the routes agree, or exclude the checkout. |
 | `could not build the checkout route.` | The shell hook could not build a route. | Run [`config-check`](reference.md#agent-credentials-broker). If it passes, check that Node.js is on the OpenCode server's `PATH` or in `/opt/homebrew/bin` or `/usr/local/bin` and that the extension build is complete. Run [`checkout-route.mjs show`](reference.md#checkout-routemjs) for the checkout. |
 | `GitHub App Git commands require Git with http.proactiveAuth support.` | The `git` on `PATH` does not advertise the setting that prevents netrc fallback. | Put Git 2.46 or later first on `PATH`. |
@@ -147,7 +147,16 @@ Work Status and [`config-check`](reference.md#agent-credentials-broker) show the
 | A message that ends with `check the target before retrying` or `inspect GitHub before retrying` | The broker could not confirm the result of an upstream post. | Look at the target issue or pull request. Run the command again only if the post is not there. |
 | `upstream credential may have only public_repo and optional notifications` | The classic token has another scope. | Remove the extra scopes at GitHub. The token value does not change. |
 | `upstream credential must be a classic personal access token` | GitHub did not report OAuth scopes. A fine-grained token cannot serve as the upstream credential. | Use a classic PAT with `public_repo` and optionally `notifications`. Keep the daily fine-grained token separate. |
-| `expected issue/pr create or comment with explicit repo and inline arguments` or `invalid upstream arguments` | The command does not match the [upstream forms](reference.md#gh-agent), or the repository is your own. | Fix the command and pass the body inline. |
+| `expected issue/pr create or comment with explicit repo and inline arguments` or `invalid upstream arguments` | The command does not match the [upstream forms](reference.md#gh-agent-upstream), or the repository is your own. | Fix the command and pass the body inline. |
+
+### Anonymous GitHub reads
+
+| Message | Cause | What to do |
+| --- | --- | --- |
+| `gh-agent public: GitHub found no such public repository, issue, or pull request.` | The target is missing or not public. | Check the repository name and item number. For a private repository, use `gh` in a checkout with a grant. |
+| `gh-agent public: GitHub's anonymous rate limit is spent until RESET. This command sends no credential and does not retry.` or `gh-agent public: GitHub's anonymous rate limit is spent. This command sends no credential and does not retry.` | Requests from your IP address spent the anonymous limit. GitHub may omit the reset time. | Wait for the limit to reset. If the message gives a time, it is in UTC. |
+| `gh-agent public: GitHub rejected the search. Check the query; the repository may not be public.` | GitHub refused the search query or could not search the named repository anonymously. | Check the [query rules](reference.md#gh-agent-public) and the repository's visibility. |
+| `gh-agent public: GitHub refused the request with HTTP STATUS.` | GitHub returned a redirect or another status that the command does not accept. | For a redirect, check whether the repository moved. For a server error, check GitHub's availability. |
 
 ### GitHub Apps
 

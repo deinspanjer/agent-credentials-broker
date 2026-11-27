@@ -31,7 +31,7 @@ Folding reads into `upstream` would put reads and posts under one rule: either e
 
 ### Anonymous REST requests from the CLI process
 
-The command builds its requests in the CLI process and sends them to `api.github.com` with no `Authorization` header. It does not contact the daemon and does not read `config.json`. The process holds no token, so no fallback has anything to fall back to. A read works while every isle is locked or the daemon is stopped.
+The command builds its requests in the CLI process and sends them to `api.github.com` with no `Authorization` header. It does not look up a token, contact the daemon, or read `config.json`. A read works while every isle is locked or the daemon is stopped.
 
 Alternatives weighed:
 
@@ -70,7 +70,7 @@ The bounds follow from the rate limit. A view with comments costs at most three 
 
 The REST issues list includes pull requests ([list repository issues](https://docs.github.com/en/rest/issues/issues#list-repository-issues)), so `issue list` drops items that carry `pull_request` and can return fewer than 30.
 
-The command reads at most 8 MiB of a JSON response and at most 1 MiB plus one byte of a diff. A larger JSON response fails with the unreadable-response message. A larger diff prints its first 1 MiB with a notice on standard error, because a partial diff still answers most review questions.
+The command reads up to 8 MiB of JSON or 1 MiB of diff text, plus one byte to detect overflow. A larger JSON response fails with the unreadable-response message. A larger diff prints its first 1 MiB with a notice on standard error, because a partial diff still answers most review questions.
 
 ### Output
 
@@ -96,7 +96,7 @@ The invariant on fixed error text covers errors and diagnostics. The successful 
 
 Code 69 covers every GitHub outcome, as it does for upstream posts. Code 75 means a locked isle elsewhere in the broker, and a read has no isle to unlock.
 
-On any failure, standard output stays empty, even when an earlier request of the same command succeeded. A view without its requested comments would look complete.
+On an argument, request, or response failure, standard output stays empty, even when an earlier request of the same command succeeded. A view without its requested comments would look complete. Once the result is ready, a standard output write failure can leave bytes the writer already accepted.
 
 ### The 77 refusal names both commands
 

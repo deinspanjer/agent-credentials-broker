@@ -74,7 +74,7 @@ gh pr comment 7 --body 'Comment text'
 bkt pr create --title 'Title' --source BRANCH --target main
 ```
 
-If the checkout routes several repositories on one host, name the target with `gh … --repo OWNER/REPO` or `bkt … --workspace WORKSPACE --repo REPO`. Each command can do what the token's permissions allow. A routed fork is the default target, not its upstream. To post to another owner's repository, see the next section.
+If the checkout routes several repositories on one host, name the target with `gh … --repo OWNER/REPO` or `bkt … --workspace WORKSPACE --repo REPO`. Each command can do what the token's permissions allow. A routed fork is the default target, not its upstream. To work with an ungranted public GitHub repository, [post with `gh-agent upstream`](#post-to-another-owners-public-repository) or [read with `gh-agent public`](#read-another-owners-public-repository).
 
 ## Post to another owner's public repository
 
@@ -96,6 +96,23 @@ A fine-grained token cannot contribute to a public repository of which you are n
 Do not approve a command that uses a shell substitution, a path alias, or a file in place of text, and do not save the approval.
 
 The broker posts once and prints the confirmed URL. If the result is uncertain, look at the target before you run the command again.
+
+## Read another owner's public repository
+
+Use `gh-agent public` to read GitHub without a credential, even when the broker is locked or stopped. Replace `OTHER-OWNER/REPO` with the public repository:
+
+```sh
+gh-agent public issue view 12 --repo OTHER-OWNER/REPO --comments
+gh-agent public issue list --repo OTHER-OWNER/REPO
+gh-agent public pr view 7 --repo OTHER-OWNER/REPO
+gh-agent public pr list --repo OTHER-OWNER/REPO
+gh-agent public pr diff 7 --repo OTHER-OWNER/REPO
+gh-agent public search issues 'timeout is:open' --repo OTHER-OWNER/REPO
+```
+
+A view prints a JSON object. Add `--comments` to either view for up to 200 conversation comments, oldest first. Lists print an array of up to 30 open items. Search prints a JSON object with up to 30 matches. A diff prints text and stops at 1 MiB. See the [output fields](reference.md#gh-agent-public).
+
+GitHub allows 60 anonymous REST requests per hour per IP address, with a separate limit of 10 searches per minute. Each command uses one request, plus up to two for comments. If GitHub reports a spent limit, wait for the reset. The command does not retry.
 
 ## Work as a GitHub App bot
 
@@ -143,7 +160,7 @@ When an isle is locked or expired, an operation that needs it stops and names th
 agent-credentials-broker: keeper/work is locked. Unlock it in Work Status, then run the command again.
 ```
 
-Git stops without falling back to your desktop credentials. Commands such as `gh-agent` exit 75.
+Git stops without falling back to your desktop credentials. Commands such as `gh-agent upstream` exit 75.
 
 1. Unlock the named isle in Work Status.
 2. If the interrupted command was a write, check the target first. The write may have succeeded. A message that ends with `check GitHub before retrying the write.` says so.
