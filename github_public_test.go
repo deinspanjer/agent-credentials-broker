@@ -32,6 +32,8 @@ var publicReadForms = []struct {
 	{[]string{"pr", "view", "7", "--repo", publicFixtureRepo, "--comments"}, githubPublicRead{form: publicPRView, repo: publicFixtureRepo, number: 7, comments: true}},
 	{[]string{"pr", "list", "--repo", publicFixtureRepo}, githubPublicRead{form: publicPRList, repo: publicFixtureRepo}},
 	{[]string{"pr", "diff", "7", "--repo", publicFixtureRepo}, githubPublicRead{form: publicPRDiff, repo: publicFixtureRepo, number: 7}},
+	{[]string{"pr", "checks", "7", "--repo", publicFixtureRepo}, githubPublicRead{form: publicPRChecks, repo: publicFixtureRepo, number: 7}},
+	{[]string{"pr", "checks", "7", "--watch", "--repo", publicFixtureRepo}, githubPublicRead{form: publicPRChecks, repo: publicFixtureRepo, number: 7, watch: true}},
 	{[]string{"search", "issues", "timeout is:open", "--repo", publicFixtureRepo}, githubPublicRead{form: publicSearch, repo: publicFixtureRepo, query: "timeout is:open"}},
 	{[]string{"search", "issues", strings.Repeat("é", 256), "--repo", publicFixtureRepo}, githubPublicRead{form: publicSearch, repo: publicFixtureRepo, query: strings.Repeat("é", 256)}},
 }
@@ -70,6 +72,10 @@ func TestGitHubPublicArguments(t *testing.T) {
 		{"issue", "list", "--repo", publicFixtureRepo, "--repo", "EXAMPLE-ORG/REPO"},
 		{"pr", "list"},
 		{"pr", "list", "--repo", publicFixtureRepo, "--comments"},
+		{"pr", "view", "7", "--repo", publicFixtureRepo, "--watch"},
+		{"pr", "checks", "7", "--repo", publicFixtureRepo, "--watch", "--watch"},
+		{"pr", "checks", "7", "--repo", publicFixtureRepo, "--comments"},
+		{"pr", "checks", "--repo", publicFixtureRepo},
 		{"pr", "diff", "0", "--repo", publicFixtureRepo},
 		{"pr", "diff", "-1", "--repo", publicFixtureRepo},
 		{"pr", "diff", "1e3", "--repo", publicFixtureRepo},
@@ -110,7 +116,13 @@ func publicFixtureResponse(w http.ResponseWriter, r *http.Request, comments int)
 	case strings.HasSuffix(r.URL.Path, "/comments"), r.URL.Query().Has("state"):
 		fmt.Fprint(w, `[]`)
 	case strings.HasSuffix(r.URL.Path, "/pulls/7"):
-		fmt.Fprintf(w, `{"number":7,"title":"Title","state":"open","comments":%d,"base":{"label":"base:main"},"head":{"label":"fork:patch"}}`, comments)
+		fmt.Fprintf(w, `{"number":7,"title":"Title","state":"open","comments":%d,"base":{"label":"base:main"},"head":{"label":"fork:patch","sha":"%s"}}`, comments, checksHead)
+	case strings.HasSuffix(r.URL.Path, "/check-runs"):
+		fmt.Fprint(w, `{"total_count":1,"check_runs":[{"name":"build","status":"completed","conclusion":"success"}]}`)
+	case strings.HasSuffix(r.URL.Path, "/status"):
+		fmt.Fprint(w, `{"total_count":0,"statuses":[]}`)
+	case strings.HasSuffix(r.URL.Path, "/actions/runs"):
+		fmt.Fprint(w, `{"total_count":1,"workflow_runs":[{"id":1,"status":"completed","conclusion":"success"}]}`)
 	default:
 		fmt.Fprintf(w, `{"number":12,"title":"Title","state":"open","comments":%d}`, comments)
 	}

@@ -189,7 +189,7 @@ func TestProviderCLIStopsBeforeExecOrCredentialRequest(t *testing.T) {
 	}
 	offline := t.TempDir()
 	f.routeIn(t, offline, f.cwd, "routed", "https://github.com/owner/fork.git")
-	const upstreamRefusal = "agent-credentials-broker: config.json grants no credential for this repository. For another owner's public repository, read with gh-agent public (run it alone to list its forms) and post with gh-agent upstream. Do not reach it with gh api: gh api uses this checkout's credential. For CI, read the PR head commit's check runs, statuses, and Actions runs from GitHub's REST API without a credential."
+	const upstreamRefusal = "agent-credentials-broker: config.json grants no credential for this repository. For another owner's public repository, read with gh-agent public (run it alone to list its forms) and post with gh-agent upstream. Do not reach it with gh api: gh api uses this checkout's credential. For a pull request's CI, run gh-agent public pr checks NUMBER --repo OWNER/REPO."
 	for _, tc := range []struct {
 		name, tool, cwd, dir, msg string
 		args                      []string
@@ -208,6 +208,7 @@ func TestProviderCLIStopsBeforeExecOrCredentialRequest(t *testing.T) {
 		{"bkt login", "bkt", f.cwd, f.state, cliAuthRefused, []string{"--context", "fixture", "auth", "login"}, 64, 0},
 		{"broker stopped", "gh", f.cwd, offline, brokerNotRunning, []string{"pr", "list"}, 69, 0},
 		{"ungranted upstream", "gh", f.cwd, f.state, upstreamRefusal, []string{"issue", "view", "12", "--repo", "other/repo"}, 77, 1},
+		{"ungranted upstream checks", "gh", f.cwd, f.state, upstreamRefusal, []string{"pr", "checks", "7", "--repo", "other/repo"}, 77, 1},
 		{"ungranted bitbucket", "bkt", f.cwd, f.state, gitCredentialNotGranted, []string{"pr", "list", "--workspace", "other", "--repo", "denied"}, 77, 1},
 		{"missing email", "bkt", f.cwd, f.state, bitbucketEmailRequired, []string{"pr", "list", "--repo", "no-email"}, 77, 1},
 		{"locked", "bkt", f.cwd, f.state, "agent-credentials-broker: keeper/work is locked. Unlock it in Work Status, then run the command again.",

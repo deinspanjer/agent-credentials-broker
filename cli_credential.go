@@ -11,7 +11,7 @@ import (
 const cliCredentialInvalid = "invalid CLI credential request"
 const cliCredentialUpstream = gitCredentialNotGranted + " For another owner's public repository, read with gh-agent public" +
 	" (run it alone to list its forms) and post with gh-agent upstream. Do not reach it with gh api: gh api uses this checkout's credential." +
-	" For CI, read the PR head commit's check runs, statuses, and Actions runs from GitHub's REST API without a credential."
+	" For a pull request's CI, run gh-agent public pr checks NUMBER --repo OWNER/REPO."
 const bitbucketEmailRequired = "Bitbucket CLI needs bitbucketGit.email in config.json."
 
 type cliCredentialRequest struct {

@@ -140,6 +140,10 @@ The real `gh` uses GraphQL for views and lists, and GraphQL requires authenticat
 
 The separate command keeps [anonymous reads and approved posts](setup.md#allow-upstream-posts) under different permission rules. The command follows no redirect and never retries, even when GitHub reports a spent rate limit.
 
+`pr checks` reads a pull request's CI from three sources, because none is complete alone. A workflow run that waits for a maintainer's approval has no jobs and creates no check run. GitHub's combined status is `pending` when the commit has no status at all. An app can add check runs that pass while no workflow ran. The command therefore omits GitHub's combined state and computes one `conclusion` from the items. It claims `success` only when every item passed and at least one is a status or an Actions run. A completed conclusion that it does not know counts as `failure`, so a new value never reads as a pass.
+
+`--watch` repeats the snapshot on a fixed schedule: 180 seconds, at most 10 rounds of four requests. That is 40 of the 60 anonymous requests per hour per IP address, which leaves room for other reads. The interval and rounds are fixed, like every other part of the form, so a permission rule can allow the command as a pattern and a caller cannot spend the limit faster. The watch stops before a round that the remaining limit cannot pay for, so every snapshot it prints is complete. A repeated round is polling, not a retry: a refused request ends the command.
+
 ## An unlock is not an approval
 
 An unlock makes credentials available for a period. It says nothing about any single action. Routine work in your own granted repositories needs no further click.

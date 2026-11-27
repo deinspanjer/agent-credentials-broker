@@ -20,6 +20,7 @@ const githubPublicUsage = `usage:
   gh-agent public pr view NUMBER --repo OWNER/REPO [--comments]
   gh-agent public pr list --repo OWNER/REPO
   gh-agent public pr diff NUMBER --repo OWNER/REPO
+  gh-agent public pr checks NUMBER --repo OWNER/REPO [--watch]
   gh-agent public search issues QUERY --repo OWNER/REPO`
 
 type githubPublicForm string
@@ -30,6 +31,7 @@ const (
 	publicPRView    githubPublicForm = "pr view"
 	publicPRList    githubPublicForm = "pr list"
 	publicPRDiff    githubPublicForm = "pr diff"
+	publicPRChecks  githubPublicForm = "pr checks"
 	publicSearch    githubPublicForm = "search issues"
 )
 
@@ -38,6 +40,7 @@ type githubPublicRead struct {
 	repo, query string
 	number      uint64
 	comments    bool
+	watch       bool
 }
 
 func parseGitHubPublic(args []string) (githubPublicRead, bool) {
@@ -48,7 +51,7 @@ func parseGitHubPublic(args []string) (githubPublicRead, bool) {
 	read.form = githubPublicForm(args[0] + " " + args[1])
 	args = args[2:]
 	switch read.form {
-	case publicIssueView, publicPRView, publicPRDiff:
+	case publicIssueView, publicPRView, publicPRDiff, publicPRChecks:
 		if len(args) == 0 || !issueNumber.MatchString(args[0]) {
 			return read, false
 		}
@@ -83,6 +86,11 @@ func parseGitHubPublic(args []string) (githubPublicRead, bool) {
 				return read, false
 			}
 			read.comments, args = true, args[1:]
+		case "--watch":
+			if read.watch || read.form != publicPRChecks {
+				return read, false
+			}
+			read.watch, args = true, args[1:]
 		default:
 			return read, false
 		}
@@ -130,6 +138,8 @@ func (r githubPublicRead) path() string {
 type githubPublicClient struct {
 	baseURL   string
 	transport http.Transport
+	// The rate-limit headers of the last successful response.
+	rateRemaining, rateReset string
 }
 
 func newGitHubPublicClient(baseURL string) *githubPublicClient {
@@ -142,15 +152,23 @@ func newGitHubPublicClient(baseURL string) *githubPublicClient {
 	}}
 }
 
+// publicResetTime formats GitHub's X-RateLimit-Reset epoch as UTC text.
+func publicResetTime(header string) (string, bool) {
+	epoch, err := strconv.ParseInt(header, 10, 64)
+	if err != nil || epoch <= 0 {
+		return "", false
+	}
+	reset, err := time.Unix(epoch, 0).UTC().MarshalText()
+	return string(reset), err == nil
+}
+
 func publicStatusError(status int, headers http.Header, isSearch bool) error {
 	switch {
 	case status == http.StatusNotFound:
 		return errPublicNotFound
 	case (status == http.StatusForbidden || status == http.StatusTooManyRequests) && headers.Get("X-RateLimit-Remaining") == "0":
-		if epoch, err := strconv.ParseInt(headers.Get("X-RateLimit-Reset"), 10, 64); err == nil && epoch > 0 {
-			if reset, err := time.Unix(epoch, 0).UTC().MarshalText(); err == nil {
-				return fmt.Errorf(publicRateLimit, reset)
-			}
+		if reset, ok := publicResetTime(headers.Get("X-RateLimit-Reset")); ok {
+			return fmt.Errorf(publicRateLimit, reset)
 		}
 		return errPublicRateLimitUnknown
 	case status == http.StatusUnprocessableEntity && isSearch:
@@ -178,6 +196,7 @@ func (c *githubPublicClient) get(path, accept string, limit int64) ([]byte, erro
 	if res.StatusCode < 200 || res.StatusCode >= 300 {
 		return nil, publicStatusError(res.StatusCode, res.Header, strings.HasPrefix(path, publicSearchPath))
 	}
+	c.rateRemaining, c.rateReset = res.Header.Get("X-RateLimit-Remaining"), res.Header.Get("X-RateLimit-Reset")
 	data, err := io.ReadAll(io.LimitReader(res.Body, limit+1))
 	if err != nil || accept == publicJSONMedia && int64(len(data)) > limit {
 		return nil, errPublicResponse
@@ -420,6 +439,9 @@ func runGitHubPublic(args []string, baseURL string, out, errOut io.Writer) int {
 		return 64
 	}
 	client := newGitHubPublicClient(baseURL)
+	if read.form == publicPRChecks {
+		return runPublicChecks(read, client, out, errOut)
+	}
 	var data []byte
 	var err error
 	if read.form == publicPRDiff {

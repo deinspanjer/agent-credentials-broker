@@ -338,11 +338,12 @@ gh-agent public issue list --repo OWNER/REPO
 gh-agent public pr view NUMBER --repo OWNER/REPO [--comments]
 gh-agent public pr list --repo OWNER/REPO
 gh-agent public pr diff NUMBER --repo OWNER/REPO
+gh-agent public pr checks NUMBER --repo OWNER/REPO [--watch]
 gh-agent public search issues QUERY --repo OWNER/REPO
 ```
 
 - `NUMBER` is a positive whole number. `OWNER/REPO` is a GitHub repository name, not a URL.
-- `--repo` is required. On a `view`, `--comments` can come before or after `--repo OWNER/REPO`. Each flag can appear only once.
+- `--repo` is required. On a `view`, `--comments` can come before or after `--repo OWNER/REPO`, and so can `--watch` on `pr checks`. Each flag can appear only once.
 - `QUERY` is one non-empty argument of at most 256 characters. It cannot contain `repo:`, `org:`, or `user:`, regardless of letter case.
 
 | Form | Standard output |
@@ -352,12 +353,38 @@ gh-agent public search issues QUERY --repo OWNER/REPO
 | Either `list` | A JSON array of up to 30 open items, newest first. Each has `number`, `title`, `state`, `author`, `updatedAt`, and `url`. `issue list` omits pull requests. |
 | `search issues` | One JSON object with `totalCount`, `incompleteResults`, and up to 30 `items`. Each item has the list fields plus `isPullRequest`. |
 | `pr diff` | Diff text, up to 1 MiB. A longer diff prints a notice on standard error. |
+| `pr checks` | One JSON object with the pull request's `number`, `state`, `url`, and `headSha`, a `conclusion`, and the head commit's `checkRuns`, `statuses`, and `actionsRuns`. Each listing has GitHub's `totalCount` and up to 100 `items`. A check run has `name`, `status`, `conclusion`, and `url`. A status has `context`, `state`, and `url`. An Actions run has `id`, `name`, `event`, `status`, `conclusion`, `url`, and `jobsUrl`, plus `superseded` when it was cancelled and a later run of the same workflow and event, not a skipped one, replaced it. |
+| `pr checks --watch` | JSON Lines: the same object for the first round, for each round that changed, and for the last round. Each line adds `round`; the last adds `watchEnded`. |
 
 An `author` is the GitHub login or `null` for a deleted account. `labels` contains label names. `base` and `head` are GitHub's branch labels.
 
+`pr checks` sends four requests: the pull request, then its head commit's check runs, combined status, and Actions runs. The `conclusion` is the first of these that applies:
+
+| `conclusion` | Meaning |
+| --- | --- |
+| `failure` | A status is `failure` or `error`, or a completed run has a conclusion other than `success`, `neutral`, `skipped`, or `action_required`, such as `cancelled`. |
+| `action_required` | An Actions run waits for a maintainer to approve it. It has no jobs and no check runs yet. |
+| `pending` | An item is queued, in progress, waiting, or pending. |
+| `incomplete` | A listing's `totalCount` is larger than the 100 items that the command reads. |
+| `none` | The head commit has no check run, status, or Actions run. |
+| `checks_only` | Check runs passed, but the commit has no status and no Actions run, so nothing shows that its workflows ran. |
+| `success` | Every item completed successfully, and at least one is a status or an Actions run. |
+
+A `superseded` run does not count. Any other earlier run counts, so an older failure stays a `failure`. The `conclusion` covers only what GitHub reports to anonymous callers. It cannot tell which checks the repository requires.
+
+`--watch` repeats the snapshot every 180 seconds, for at most 10 rounds and 40 requests. Each round reads the pull request again, so it follows a push. `watchEnded` is one of these values:
+
+| `watchEnded` | Meaning |
+| --- | --- |
+| `settled` | The round found at least one item, nothing pending, and no `incomplete` listing. `action_required` settles, because approval waits on a person. `none` does not, because CI can start after a push. |
+| `round_limit` | Round 10 ended without settling. |
+| `rate_limit` | GitHub's last response left fewer than four anonymous requests. Standard error names the reset time. |
+
+A refused request ends the watch with exit `69` and its error message. The lines that were already printed stay on standard output.
+
 | Exit code | Meaning |
 | --- | --- |
-| `0` | Success, including a diff that stops at 1 MiB. |
+| `0` | Success, including a diff that stops at 1 MiB and a watch that ends on any `watchEnded` value. |
 | `64` | The arguments do not match a supported form. The command prints usage before sending a request. |
 | `69` | GitHub refused the request, the request did not complete, or the response could not be read. |
 | `74` | The result could not be written to standard output. |
