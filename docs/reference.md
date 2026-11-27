@@ -127,8 +127,11 @@ Optional object. Binds GitHub operations for your own account to one credential.
 | `login` | string | The GitHub login that the token must belong to. Required. |
 | `gitRepositories` | string list | Exact `OWNER/REPO` values that `remote-head` may read. |
 | `gitCredentialRepositories` | string list | Exact `OWNER/REPO` values for which Git and the routed `gh` receive the token. |
+| `gistGitCredential` | boolean | Grants the token to the Git helper for HTTPS requests to `gist.github.com`, even when Git omits the path. Default: `false`. |
 
 The lists are independent and accept no wildcard. Each entry's `OWNER` must match `login`, without regard to case.
+
+At most one identity across `githubIdentity` and `githubIdentities` can set `gistGitCredential` to `true`. The grant applies to the host, not individual gists. It does not grant any repository on `github.com` or route a gist checkout.
 
 ### githubIdentities
 
@@ -140,6 +143,7 @@ Optional object of named identities, such as one for an organization. Each name 
 | `login` | string | The GitHub login that `identity NAME` expects. Required. |
 | `owner` | string | The user or organization that owns the granted repositories. Default: `login`. |
 | `gitRepositories`, `gitCredentialRepositories` | string lists | Same uses as in [`githubIdentity`](#githubidentity), with the grant syntax below. |
+| `gistGitCredential` | boolean | Same host grant as in [`githubIdentity`](#githubidentity). |
 | `signingCredential` | string | Optional. A mapped credential that holds the work key's passphrase. |
 | `signingKey` | string | The work key's path. Required with `signingCredential` and rejected without it. |
 
@@ -299,7 +303,7 @@ The wrapper replaces inherited GitHub authentication and routing variables and e
 | `gh` | `GH_TOKEN`, `GH_HOST=github.com`, `GH_REPO`, `GH_CONFIG_DIR`, `GH_PROMPT_DISABLED=1`, `GH_NO_UPDATE_NOTIFIER=1`, `GH_NO_EXTENSION_UPDATE_NOTIFIER=1` |
 | `bkt` | `BKT_TOKEN`, `BKT_USERNAME` (the account email), `BKT_AUTH_METHOD=basic`, `BKT_HOST=https://bitbucket.org`, `BKT_WORKSPACE`, `BKT_REPO`, `BKT_CONFIG_DIR` |
 
-Under `auth`, only `auth status` runs, with any flags that the CLI accepts. Every other `auth` subcommand exits `64` before the wrapper asks for a token.
+Under `auth`, only `auth status` reaches the real CLI, with any flags it accepts. The `gh` wrapper handles exactly `gh auth git-credential get`, `gh auth git-credential store`, and `gh auth git-credential erase` itself. The helper uses the target that Git sends on standard input, even outside a routed checkout. A `github.com` request still needs a granted repository path. On denial, lock, or an unavailable daemon, `get` returns `quit=true` on standard output and the Git helper diagnostic on standard error. `store` and `erase` do not persist credentials. Other `auth` forms exit `64` before requesting a token. The explicit `github-app run` command still only accepts `auth status`.
 
 Before the real CLI starts, a wrapper exits `64` for an ambiguous target or a refused `auth` command, `69` if the daemon, the CLI, or the private configuration is unavailable, `75` while the isle is locked, and `77` outside a routed checkout, in a refused checkout, or for an ungranted target. Once the CLI starts, it owns the exit code. The broker does not retry.
 

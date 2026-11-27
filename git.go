@@ -57,6 +57,18 @@ func (c config) gitIdentity(repo string, grant gitGrant) (credential, login stri
 	return "", ""
 }
 
+func (c config) gistGitCredential() string {
+	if r := c.GitHubIdentity; r != nil && r.GistGitCredential {
+		return r.Credential
+	}
+	for _, r := range c.GitHubIdentities {
+		if r.GistGitCredential {
+			return r.Credential
+		}
+	}
+	return ""
+}
+
 func (c config) validateGitHubGrants(fields map[string]string) error {
 	// The two lists are independent grants. A wildcard overlaps any grant
 	// for its owner, but repeats within a single identity are harmless.
@@ -65,7 +77,9 @@ func (c config) validateGitHubGrants(fields map[string]string) error {
 		repo     string
 	}
 	seen := [2]map[string][]grantOwner{{}, {}}
+	gistGranted := false
 	if r := c.GitHubIdentity; r != nil {
+		gistGranted = r.GistGitCredential
 		owner := strings.ToLower(r.Login)
 		for i, list := range [2][]string{r.GitRepositories, r.GitCredentialRepositories} {
 			for _, repo := range list {
@@ -82,6 +96,12 @@ func (c config) validateGitHubGrants(fields map[string]string) error {
 	for name, r := range c.GitHubIdentities {
 		if !validIsleName(name) || r == nil || !githubLogin.MatchString(r.Login) || fields[r.Credential] == "" {
 			return configDiagnostic("githubIdentities needs valid names, GitHub logins and mapped credentials")
+		}
+		if r.GistGitCredential {
+			if gistGranted {
+				return configDiagnostic("gistGitCredential can be enabled for only one GitHub identity")
+			}
+			gistGranted = true
 		}
 		owner := strings.ToLower(r.owner())
 		pattern := owner + "/*"

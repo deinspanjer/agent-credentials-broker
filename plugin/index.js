@@ -98,17 +98,21 @@ function walkCommon(cwd) {
   } catch { /* No readable Git directory. */ }
 }
 
-function applyRoute(env, common, file, binaries) {
+function applyRoute(env, common, file, binaries, gistGitCredential) {
   // Git reevaluates both conditions for its actual target, including git -C.
   let n = Number(env.GIT_CONFIG_COUNT ?? 0);
   if (!Number.isSafeInteger(n) || n < 0) throw Error('Invalid inherited Git config count');
+  const add = (key, value) => {
+    if (Array.from({ length: n }, (_, i) => env[`GIT_CONFIG_KEY_${i}`] === key && env[`GIT_CONFIG_VALUE_${i}`] === value).some(Boolean)) return;
+    env[`GIT_CONFIG_KEY_${n}`] = key;
+    env[`GIT_CONFIG_VALUE_${n++}`] = value;
+  };
   const literal = common.replace(/[*?\[\\]/g, c => '\\' + c);
   for (const condition of [literal, literal + '/worktrees/*']) {
-    const key = `includeIf.gitdir:${condition}.path`;
-    if (Array.from({ length: n }, (_, i) => env[`GIT_CONFIG_KEY_${i}`] === key && env[`GIT_CONFIG_VALUE_${i}`] === file).some(Boolean)) continue;
-    env[`GIT_CONFIG_KEY_${n}`] = key;
-    env[`GIT_CONFIG_VALUE_${n++}`] = file;
+    add(`includeIf.gitdir:${condition}.path`, file);
   }
+  // The gist helper is selected by the caller in a separate Git directory.
+  if (gistGitCredential === true) add('http.https://gist.github.com/.proactiveAuth', 'basic');
   env.GIT_CONFIG_COUNT = String(n);
   env.PATH = [binaries, ...(env.PATH ?? '/usr/bin:/bin').split(':').filter(p => p !== binaries)].join(':');
 }
@@ -185,7 +189,7 @@ export async function routeShell(event, { root = state, binaries = routeBin } = 
   if (saved?.kind === 'unsupported-git') throw Error(unsupportedGit);
   if (['routed', 'refused'].includes(saved?.kind)) {
     if (!selected || JSON.stringify(saved.inputs[3]) !== JSON.stringify(selected)) throw Error(unsupportedGit);
-    applyRoute(env, common, paths.route, binaries);
+    applyRoute(env, common, paths.route, binaries, saved.gistGitCredential);
     if (saved.kind === 'refused') env.AGENT_CREDENTIALS_BROKER_REFUSED_REMOTES = JSON.stringify(saved.remotes);
     if (typeof command === 'string' && typeof shell === 'string' && posixShells.has(basename(shell))) {
       event.command = providerPrefix(binaries, selected.path) + command;

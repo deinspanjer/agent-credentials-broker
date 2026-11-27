@@ -28,12 +28,12 @@ type config struct {
 	GitSigningKey        string                    `json:"gitSigningKey,omitempty"`
 }
 
-// This read-only operation gets one credential, not a list of candidates.
 type identityRoute struct {
 	Credential                string   `json:"credential"`
 	Login                     string   `json:"login"`
 	GitRepositories           []string `json:"gitRepositories,omitempty"`
 	GitCredentialRepositories []string `json:"gitCredentialRepositories,omitempty"`
+	GistGitCredential         bool     `json:"gistGitCredential,omitempty"`
 }
 
 type namedIdentity struct {
@@ -42,6 +42,7 @@ type namedIdentity struct {
 	Owner                     string   `json:"owner,omitempty"`
 	GitRepositories           []string `json:"gitRepositories,omitempty"`
 	GitCredentialRepositories []string `json:"gitCredentialRepositories,omitempty"`
+	GistGitCredential         bool     `json:"gistGitCredential,omitempty"`
 	signingRoute
 }
 

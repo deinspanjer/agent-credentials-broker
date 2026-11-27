@@ -43,7 +43,7 @@ function select(grants, target) {
     g.repositories?.some(allowed => lower(allowed) === lower(repo) ||
       g.route !== 'githubIdentity' && lower(allowed) === `${owner}/*`));
   if (grant) return { url: `https://${host}/${repo}.git`, route: grant.route, key: grant.publicKey ?? '',
-    commitIdentity: grant.commitIdentity, overrides: grant.overrides };
+    commitIdentity: grant.commitIdentity, overrides: grant.overrides, gistGitCredential: grant.gistGitCredential };
 }
 
 async function normalizeURLs(binaries, urls) {
@@ -173,7 +173,10 @@ export async function generate(cwd, { root = state, binaries = bin, env = cleanG
     name, targets: [...new Map([...fetch, ...push].map(({ url, route, key, commitIdentity, overrides }) =>
       [`${url} ${route}`, { url, route, signing: key !== '' && !commitIdentity, commitIdentity, overrides }])).values()],
   }));
-  if (!refused) return { kind: 'routed', content, remotes: summaries };
+  if (!refused) {
+    const gistGitCredential = remotes.some(({ fetch, push }) => [...fetch, ...push].some(target => target.gistGitCredential));
+    return { kind: 'routed', content, remotes: summaries, gistGitCredential };
+  }
   const details = summaries.map(({ name, targets }) =>
     `${JSON.stringify(name)} (${[...new Set(targets.map(({ route, signing, commitIdentity }) => route + (commitIdentity ? ': unsigned bot' : signing ? '' : ': no signer')))].join(', ')})`);
   return { kind: 'refused', content, remotes: summaries, reason: `different signers: ${details.join(', ')}` };

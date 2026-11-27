@@ -12,13 +12,14 @@ import (
 // The shell generator gets only the public routing projection of the daemon's
 // validated config. Loading it neither opens a store nor resolves tools.
 type shellGrant struct {
-	Host         string          `json:"host"`
-	Route        string          `json:"route"`
-	Owner        string          `json:"owner,omitempty"`
-	Repositories []string        `json:"repositories"`
-	PublicKey    string          `json:"publicKey,omitempty"`
-	Commit       *commitIdentity `json:"commitIdentity,omitempty"`
-	Overrides    []string        `json:"overrides,omitempty"`
+	Host              string          `json:"host"`
+	Route             string          `json:"route"`
+	Owner             string          `json:"owner,omitempty"`
+	Repositories      []string        `json:"repositories"`
+	GistGitCredential bool            `json:"gistGitCredential,omitempty"`
+	PublicKey         string          `json:"publicKey,omitempty"`
+	Commit            *commitIdentity `json:"commitIdentity,omitempty"`
+	Overrides         []string        `json:"overrides,omitempty"`
 }
 
 func printShellGrants(path, home string, out, stderr io.Writer) int {
@@ -42,10 +43,12 @@ func printShellGrants(path, home string, out, stderr io.Writer) int {
 			PublicKey: "unsigned:" + route, Commit: &r.Commit, Overrides: cfg.appOverrides(r)})
 	}
 	if r := cfg.GitHubIdentity; r != nil {
-		grants = append(grants, shellGrant{Host: "github.com", Route: "githubIdentity", Owner: r.Login, Repositories: r.GitCredentialRepositories, PublicKey: pub(cfg.GitSigningCredential)})
+		grants = append(grants, shellGrant{Host: "github.com", Route: "githubIdentity", Owner: r.Login,
+			Repositories: r.GitCredentialRepositories, GistGitCredential: r.GistGitCredential, PublicKey: pub(cfg.GitSigningCredential)})
 	}
 	for name, r := range cfg.GitHubIdentities {
-		grants = append(grants, shellGrant{Host: "github.com", Route: "githubIdentities." + name, Owner: r.owner(), Repositories: r.GitCredentialRepositories, PublicKey: pub(r.SigningCredential)})
+		grants = append(grants, shellGrant{Host: "github.com", Route: "githubIdentities." + name, Owner: r.owner(),
+			Repositories: r.GitCredentialRepositories, GistGitCredential: r.GistGitCredential, PublicKey: pub(r.SigningCredential)})
 	}
 	if r := cfg.BitbucketGit; r != nil {
 		grants = append(grants, shellGrant{Host: "bitbucket.org", Route: "bitbucketGit", Repositories: r.Repositories, PublicKey: pub(r.SigningCredential)})

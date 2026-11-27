@@ -76,6 +76,18 @@ bkt pr create --title 'Title' --source BRANCH --target main
 
 If the checkout routes several repositories on one host, name the target with `gh … --repo OWNER/REPO` or `bkt … --workspace WORKSPACE --repo REPO`. Each command can do what the token's permissions allow. A routed fork is the default target, not its upstream. To work with an ungranted public GitHub repository, [write with `gh-agent upstream`](#post-to-another-owners-public-repository), [read with `gh-agent public`](#read-another-owners-public-repository), or [read its CI](#read-the-ci-of-another-owners-pull-request).
 
+## Push files to a gist
+
+After upgrading the broker, set `"gistGitCredential": true` on [the identity](reference.md#githubidentity) whose token you want Git to use at `gist.github.com`. Unlock or renew its isle, then open a fresh routed shell in a checkout granted to that identity. Use the same identity for `gh gist create` and `gh gist clone`.
+
+Tools that select `!gh auth git-credential` can push from a temporary HTTPS gist clone in that shell. To select the same helper yourself, replace `CLONE` with the path to that clone:
+
+```sh
+git -C CLONE -c credential.helper= -c 'credential.helper=!gh auth git-credential' push
+```
+
+If GitHub denies the push, stop and check the token's Gist permissions. Do not retry with a different credential.
+
 ## Post to another owner's public repository
 
 A fine-grained token cannot contribute to a public repository of which you are not a member. `gh-agent upstream` uses the classic token instead, one approved command at a time. The approval setup is in [Allow upstream posts](setup.md#allow-upstream-posts).

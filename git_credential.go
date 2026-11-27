@@ -11,6 +11,7 @@ import (
 )
 
 const githubGitUser = "x-access-token"
+const githubGistHost = "gist.github.com"
 const bitbucketGitUser = "x-bitbucket-api-token-auth"
 const gitCredentialNotGranted = "agent-credentials-broker: config.json grants no credential for this repository."
 const gitCredentialLimit = (1 << 20) + 1024 // an opaque App token plus the Git helper fields
@@ -209,6 +210,9 @@ func (b *broker) serveGitCredential(w http.ResponseWriter, h *http.Request) {
 		if name, _ := cfg.gitIdentity(repo, gitCredential); name != "" {
 			credential, username = name, githubGitUser
 		}
+	case githubGistHost:
+		// Git may omit the path. This grant selects by host alone.
+		credential, username = cfg.gistGitCredential(), githubGitUser
 	case "bitbucket.org":
 		if r := cfg.BitbucketGit; r != nil && r.permits(repo) {
 			bb, credential, username = r, r.Credential, bitbucketGitUser
