@@ -3,6 +3,7 @@ import { homedir, tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { cleanGitEnv, commonDirArgs, commonFromGit, exec, format, inputs, readResult, resolveGit, routePaths, unsupportedGit } from '../plugin/index.js';
 import { bin, isEntry, state } from '../plugin/paths.js';
+import { remoteLists, normalizeURLs } from '../plugin/remotes.js';
 
 const runGit = (path, cwd, env, ...args) => exec(path, args, {
   cwd, env, encoding: 'utf8', maxBuffer: 4 << 20, timeout: 3000,
@@ -17,24 +18,6 @@ export async function commonDir(cwd, env) {
   throw Error('Expected a Git working tree');
 }
 
-async function remoteLists(cwd, env) {
-  let entries;
-  try { entries = (await git(cwd, env, 'config', '--null', '--get-regexp', '^remote\\..*\\.(url|pushurl)$')).split('\0'); }
-  catch (err) { if (err.code === 1) return []; throw err; }
-  const remotes = new Map();
-  for (const entry of entries) {
-    const split = entry.indexOf('\n');
-    const match = /^remote\.(.+)\.(url|pushurl)$/.exec(entry.slice(0, split));
-    if (!match) continue;
-    const [, name, key] = match;
-    if (!remotes.has(name)) remotes.set(name, { name, url: [], pushurl: [] });
-    const urls = remotes.get(name)[key], value = entry.slice(split + 1);
-    if (value === '') urls.length = 0;
-    else urls.push(value);
-  }
-  return [...remotes.values()];
-}
-
 const lower = value => value.toLowerCase();
 function select(grants, target) {
   if (!target) return;
@@ -44,21 +27,6 @@ function select(grants, target) {
       g.route !== 'githubIdentity' && lower(allowed) === `${owner}/*`));
   if (grant) return { url: `https://${host}/${repo}.git`, route: grant.route, key: grant.publicKey ?? '',
     commitIdentity: grant.commitIdentity, overrides: grant.overrides, gistGitCredential: grant.gistGitCredential };
-}
-
-async function normalizeURLs(binaries, urls) {
-  if (urls.length === 0) return new Map();
-  const output = await new Promise((resolve, reject) => {
-    const child = execFile(join(binaries, 'agent-credentials-broker'), ['normalize-shell-remotes'], {
-      env: { PATH: '/usr/bin:/bin' }, encoding: 'utf8', maxBuffer: 4 << 20, timeout: 3000,
-    }, (err, stdout) => err ? reject(Error('Could not normalize checkout URLs')) : resolve(stdout));
-    child.stdin.on('error', () => reject(Error('Could not normalize checkout URLs')));
-    child.stdin.end(JSON.stringify(urls));
-  });
-  let targets;
-  try { targets = JSON.parse(output); } catch { throw Error('Could not normalize checkout URLs'); }
-  if (!Array.isArray(targets) || targets.length !== urls.length) throw Error('Could not normalize checkout URLs');
-  return new Map(urls.map((url, i) => [url, targets[i]]));
 }
 
 const quote = value => `"${value.replace(/[\\\"\n\t\b]/g, ch => ({

@@ -37,12 +37,12 @@ The service gains four routes:
 
 | Service route | What the service does | Result |
 | --- | --- | --- |
-| `GET /config` | Runs `config-schema` and `config-check`, then reads the file | Schema, the configuration if valid, its SHA-256, or the fixed diagnostic |
+| `GET /config` | Runs `config-schema` and checks a snapshot of the file through `config-check` | Schema and the snapshot's SHA-256, with either the valid configuration or the fixed diagnostic |
 | `POST /config/check` | Writes the draft to a temporary file and runs `config-check FILE` on it | Valid, or the fixed diagnostic |
 | `POST /config/save` | Checks as above, compares the file's SHA-256 with the one from `GET /config`, and renames the temporary file over `config.json` | Saved, rejected with the diagnostic, or changed on disk |
 | `POST /config/scan` | Looks for stores, tools, and remotes (decision 7) | Stores, tools, and remotes |
 
-The temporary file has mode `0600` and lives in the state directory, so the rename stays on one volume. A draft holds no secret. The service deletes the temporary file after a check and removes a leftover one before the next. Each broker command runs with a constructed environment.
+The temporary file has mode `0600` and lives in the state directory, so the rename stays on one volume. A draft holds no secret. Each check gets its own file. The service deletes that file when done and removes leftovers from exited services before checking again. Each broker command runs with a constructed environment.
 
 The config routes accept a body of up to 64,000 bytes, the host's own limit for a service request. The other routes keep their limit.
 
@@ -65,7 +65,9 @@ Alternatives weighed:
 - **Generate the schema from the Go structs** with `github.com/invopop/jsonschema`. The configuration uses `json.RawMessage`, an ordered map, and custom unmarshalers, which a generator cannot describe. The titles and descriptions that the form shows need hand-writing either way.
 - **Publish the schema and keep validating only in Go.** The schema would then be documentation that can drift from the rules.
 
-The schema carries what the form needs in standard keywords: `title` and `description` on every setting. It adds two annotations. `format: "broker-credential"` marks a string that names a credential. A top-level list names the planned store types with their titles. The planned types stay out of `stores`, so the broker rejects them.
+The schema carries `title` and `description` on every setting. `format: "broker-credential"` marks a string that names a credential, and `x-locator` marks a field for an exact locator. `x-rule` and `x-rules` associate schema locations and keywords with fixed diagnostics. `x-planned-stores` names the planned types with their titles. Planned types stay out of `stores`, so the broker rejects them.
+
+The broker registers formats for a Bitbucket mailbox and an integer written without an exponent or decimal point. These formats preserve the existing parser rules.
 
 ### 3. Schema failures map to fixed text
 

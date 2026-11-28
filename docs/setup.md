@@ -41,7 +41,7 @@ Some features need more:
 
 4. In OpenChamber on the Mac, open **Settings → Extensions → Add**. Enter the absolute path to `~/.local/opt/agent-credentials-broker/current`, not the source checkout. Use the `current` path under your chosen prefix if it differs.
 5. Approve access to the broker socket and permission to start `agent-credentials-broker`. Enable the shell plugin.
-6. Open **Work Status**. The **Agent Credentials Broker** section shows **Locked**. Until you write `config.json`, it also reports that it cannot open the file.
+6. Open **Broker configuration** in the desktop rail to set up the file. Use **Work Status** to unlock after setup.
 
 If the daemon is not running, Work Status starts it. The daemon always starts locked.
 
@@ -124,6 +124,15 @@ To add Touch ID as an unlock method on the Mac, run `"$BROKER_BIN/agent-credenti
 
 ## Write config.json
 
+1. Open **Broker configuration** in the desktop rail. The panel lists stores and tools it finds on the Mac.
+2. Select **Add isle** for your store. Give the isle a name. For each credential, enter its name and the exact field label, secret reference, or item name.
+3. Select **Back to configuration**. Configure the routes you use. Pick the mapped credential and enter the account and repository grants for each route.
+4. Select **Review changes**. Check the earlier and new values, then select **Save config.json**.
+
+Enter only locators in the panel, not tokens, passphrases, private keys, or share links. For the meaning of each setting, see [config.json](reference.md#configjson).
+
+### Edit the file by hand
+
 1. Create the state directory:
 
 	```sh
@@ -136,7 +145,7 @@ To add Touch ID as an unlock method on the Mac, run `"$BROKER_BIN/agent-credenti
 5. Delete the routes that you do not use and remove their unused mappings from `fields`. Check [which roles need separate credentials](reference.md#credential-roles).
 6. Run `"$BROKER_BIN/agent-credentials-broker" config-check`. Fix any reported rule and run it again. You do not need to restart the broker.
 
-The file holds names, labels, and repository lists. Never put a token, a passphrase, or a share link in it. [`testdata/onepassword/config.json`](../testdata/onepassword/config.json) shows a Keeper and a 1Password isle side by side.
+[`testdata/onepassword/config.json`](../testdata/onepassword/config.json) shows a Keeper and a 1Password isle side by side.
 
 ## Unlock for the first time
 
@@ -242,6 +251,8 @@ If the stored value is the `accessToken` of the OpenChamber Bitbucket extension,
 After each update install, add the same `current` path in **Settings → Extensions → Add** and choose **Reinstall**. Restart the broker daemon and unlock again. OpenCode does not need a restart in managed-file mode.
 
 Folder installs have no **Update** button. OpenChamber saves the resolved version directory, not the `current` link. Switching the link, reloading, or restarting OpenCode does not change that saved path.
+
+Reinstall when updating to a build that adds **Broker configuration**. The panel uses the existing service permissions. Approve them again if OpenChamber prompts during reinstall.
 
 1. Close Work Status and end old agent shells. In **Settings → Extensions**, disable the old extension so its service cannot start the old daemon again.
 2. Update the source clone. Run `bun run install-extension` again with the same prefix and, if applicable, the same signing settings. The install leaves the running daemon and the previous package intact.

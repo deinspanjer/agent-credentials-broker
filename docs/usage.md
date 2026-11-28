@@ -2,6 +2,15 @@
 
 These tasks assume that you finished [Set up the broker](setup.md). For commands in your own terminal, set `BROKER_BIN` as in [Install the extension](setup.md#install-the-extension). In a routed agent shell, the installed `bin/` directory is first on `PATH`, so `agent-credentials-broker`, `gh`, `bkt`, and `gh-agent` run from there.
 
+## Change a store, isle, or route
+
+1. On the desktop, open **Broker configuration** in the rail. Select the isle or route you want to change.
+2. Make your edits. When a route shows a repository from the open project, use its **Add** button to grant it.
+3. Select **Review changes**, then **Save config.json**.
+4. Renew any isles the panel names in **Work Status**.
+
+Saving does not lock or renew an isle. An existing lease keeps its deadline. A new repository grant takes effect when the credential's isle next unlocks or renews. For a failed save, see [Messages in Broker configuration](troubleshooting.md#messages-in-broker-configuration).
+
 ## Unlock on the Mac
 
 1. Open **Work Status → Agent Credentials Broker**.

@@ -4,6 +4,7 @@ import { dirname, join, resolve } from 'node:path';
 import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { buildStatus, removeOldControls } from './build-status.mjs';
+import { buildConfig, removeOldConfig } from './build-config.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const app = 'AgentCredentialsBroker.app';
@@ -86,6 +87,7 @@ async function build(output) {
   }
   const out = output ? resolve(output) : join(root, 'bin');
   const status = output ? join(out, 'status') : join(root, 'status');
+  const panel = output ? join(out, 'panel') : join(root, 'panel');
   await mkdir(dirname(out), { recursive: true });
   const stage = await mkdtemp(join(dirname(out), '.broker-build-'));
   try {
@@ -112,12 +114,14 @@ async function build(output) {
     run('bun', ['build', '--target=node', '--define', '__BROKER_PACKAGED_ROUTE__=true',
       join(root, 'tools/checkout-route.mjs'), '--outfile', join(stage, 'checkout-route.mjs')], { cwd: stage });
     const statusStage = join(stage, 'status');
-    await mkdir(statusStage);
-    const controls = await buildStatus(statusStage);
+    const panelStage = join(stage, 'panel');
+    await Promise.all([mkdir(statusStage), mkdir(panelStage)]);
+    const [controls, config] = await Promise.all([buildStatus(statusStage), buildConfig(panelStage)]);
 
     // Nothing in either destination changes before the full build verifies.
     await mkdir(out, { recursive: true });
     await mkdir(status, { recursive: true });
+    await mkdir(panel, { recursive: true });
     if (identity) await publishBundle(stage, out, true);
     for (const name of [broker, ...commandNames, 'keeper-recipient', 'checkout-route.mjs']) {
       await rename(join(stage, name), join(out, name));
@@ -128,6 +132,8 @@ async function build(output) {
     if (!identity) await publishBundle(stage, out, false);
     for (const name of [controls, 'index.html']) await rename(join(statusStage, name), join(status, name));
     await removeOldControls(status, controls);
+    for (const name of [config, 'index.html']) await rename(join(panelStage, name), join(panel, name));
+    await removeOldConfig(panel, config);
   } finally {
     await rm(stage, { recursive: true, force: true });
   }

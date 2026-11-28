@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Broker configuration</title>
+  <style>
+    * { box-sizing: border-box; min-inline-size: 0 }
+    body { margin: 0; color: var(--oc-fg, #222); background: var(--oc-bg, #fff);
+      font: 1rem/1.45 var(--oc-font-sans, system-ui, sans-serif); overflow-wrap: anywhere }
+    main { max-width: 48rem; margin: auto; padding: .8rem; display: grid; gap: .9rem }
+    header { display: grid; gap: .55rem; padding-block-end: .65rem; border-block-end: 1px solid var(--oc-border, #d0d7de) }
+    section, .group { display: grid; gap: .55rem; align-content: start }
+    h1, h2, h3, p, dl, dt, dd, pre { margin: 0 }
+    h1 { font-size: 1.18rem }
+    h2 { font-size: 1.05rem }
+    h3 { font-size: .94rem }
+    .muted, .field-description { color: var(--oc-muted, #555) }
+    .entry, .group, .nested, .map-entry { padding: .6rem; border-radius: var(--oc-radius, .4rem);
+      background: var(--oc-elevated, #f3f5f7) }
+    .entry { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem }
+    .entry > div { flex: 1 1 12rem }
+    .group .entry, .nested .nested, .map-entry .nested, .map-entry .map-entry { background: var(--oc-bg, #fff) }
+    .actions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem }
+    .notice { border-inline-start: .2rem solid var(--oc-primary, #355cf4);
+      padding: .5rem .65rem; background: var(--oc-elevated, #f3f5f7); display: grid; gap: .45rem }
+    [role="alert"], .error-detail { color: var(--oc-error-text, #a32727) }
+    input, textarea, select, button { font: inherit; color: inherit; background: var(--oc-bg, #fff);
+      border: 1px solid var(--oc-border, #a0a9b1); border-radius: var(--oc-radius, .4rem); max-width: 100% }
+    input:not([type="checkbox"]), textarea, select { width: 100%; padding: .4em .5em; min-height: 2.25rem }
+    input[type="checkbox"] { inline-size: 1.25rem; block-size: 1.25rem; vertical-align: middle }
+    textarea { min-height: 8rem }
+    button { cursor: pointer; white-space: normal; overflow-wrap: anywhere; padding: .36em .65em; min-height: 2.25rem }
+    button:hover:not(:disabled) { background: var(--oc-hover, #e7e9ef) }
+    button:active:not(:disabled) { transform: translateY(1px) }
+    button.primary { background: var(--oc-primary, #2758bb); color: var(--oc-primary-fg, #fff); border-color: transparent }
+    button.primary:hover:not(:disabled) { filter: brightness(1.12); background: var(--oc-primary, #2758bb) }
+    button:disabled { opacity: .55; cursor: default }
+    button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible {
+      outline: 2px solid var(--oc-primary, #2758bb); outline-offset: 1px }
+    fieldset { margin: 0; border: 0; display: grid; gap: .55rem; align-content: start }
+    fieldset.form-root { padding: 0 }
+    legend, label { font-weight: 600; max-width: 100% }
+    legend { padding-inline: .25rem }
+    .field, .map-entry, .list-item { display: grid; gap: .35rem }
+    .field:empty { display: none }
+    .field button, .map-entry button, .list button { justify-self: start }
+    .map-entry, .list-item { border: 1px solid var(--oc-border, #d0d7de) }
+    .list-item { border-radius: var(--oc-radius, .4rem); padding: .45rem }
+    .reasons, .error-detail { margin: .25rem 0; padding-inline-start: 1.2rem }
+    dd { padding-block: .2em .5em }
+    pre { white-space: pre-wrap }
+    code, pre, textarea { font-family: var(--oc-font-mono, monospace); font-size: .94em }
+  </style>
+</head>
+<body>
+  <div id="config"></div>
+  <script src="__CONFIG_BUNDLE__"></script>
+</body>
+</html>

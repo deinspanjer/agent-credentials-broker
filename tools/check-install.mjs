@@ -27,17 +27,19 @@ function tree(dir, prefix = '') {
   }
 }
 
-assert.deepEqual(readdirSync(current).sort(), ['bin', 'package.json', 'plugin', 'service', 'status']);
+assert.deepEqual(readdirSync(current).sort(), ['bin', 'package.json', 'panel', 'plugin', 'service', 'status']);
 tree(current);
 const manifest = JSON.parse(readFileSync(join(current, 'package.json'), 'utf8'));
 assert.equal(manifest.name, 'agent-credentials-broker');
 assert.equal(manifest.openchamber.id, manifest.name);
 assert.equal(manifest.openchamber.name, 'Agent Credentials Broker');
+assert.equal(manifest.openchamber.contributes.panel.entry, 'panel/index.html');
 assert.deepEqual(manifest.openchamber.contributes.service.permissions.sockets[0].candidates.darwin,
   ['~/.local/state/agent-credentials-broker/broker.sock']);
-assert.deepEqual(readdirSync(join(current, 'plugin')).sort(), ['index.js', 'paths.js']);
-assert.deepEqual(readdirSync(join(current, 'service')).sort(), ['diagnostics.js', 'main.js']);
+assert.deepEqual(readdirSync(join(current, 'plugin')).sort(), ['index.js', 'paths.js', 'remotes.js']);
+assert.deepEqual(readdirSync(join(current, 'service')).sort(), ['config-diagnostics.json', 'config-safety.js', 'config.js', 'diagnostics.js', 'main.js']);
 assert.match(readdirSync(join(current, 'status')).sort().join(' '), /^controls-[a-f0-9]{16}\.js index\.html$/);
+assert.match(readdirSync(join(current, 'panel')).sort().join(' '), /^config-[a-f0-9]{16}\.js index\.html$/);
 for (const command of ['gh', 'bkt', 'gh-agent', 'broker-ssh-keygen', 'git-remote-agent-credentials-broker-refused']) {
   assert.equal(readlinkSync(join(bin, command)), 'agent-credentials-broker');
 }
@@ -102,6 +104,24 @@ async function checkLauncher() {
     assert.equal(response.status, 200);
     assert.deepEqual(await response.json(), { state: 'locked', methods: [], pending: false });
     console.log('PASS installed service through current: daemon launch resolved inside release (socket stub)');
+    const request = async (route, body) => {
+      const res = await fetch(`${url}${route}`, { headers, method: body ? 'POST' : 'GET',
+        ...(body ? { body: JSON.stringify(body) } : {}), signal: AbortSignal.timeout(5000) });
+      assert.equal(res.status, 200);
+      return res.json();
+    };
+    const loaded = await request('/config');
+    assert.equal(loaded.outcome, 'loaded');
+    assert.equal(loaded.schema.$schema, 'https://json-schema.org/draft/2020-12/schema');
+    assert.equal(loaded.path, join(state, 'config.json'));
+    const draft = { ...loaded.config, leaseHours: 4 };
+    const saved = await request('/config/save', { draft, digest: loaded.digest });
+    assert.equal(saved.outcome, 'saved');
+    assert.deepEqual(JSON.parse(readFileSync(join(state, 'config.json'))), draft);
+    const reopened = await request('/config');
+    assert.deepEqual(reopened.config, draft);
+    assert.equal(reopened.digest, saved.digest);
+    console.log('PASS installed config service loads, checks, and saves a fixture without a daemon request');
   } finally {
     if (child.exitCode === null) child.kill();
     await done;
@@ -116,7 +136,7 @@ try {
   assert.equal(run(daemon, ['config-check', config]), 'config.json is valid');
   const invalid = join(scratch, 'bad.json');
   writeFileSync(invalid, '{"private-fixture-key":"private-fixture-value","stores":{}}');
-  assert.equal(run(daemon, ['config-check', invalid], env, 69), 'config.json has an unknown setting');
+  assert.equal(run(daemon, ['config-check', invalid], env, 69), 'config.json has an unknown setting [unknown-setting]');
   console.log('PASS installed config-check: valid fixture and redacted diagnostic with no daemon');
 
   git(env, 'init', '-q');

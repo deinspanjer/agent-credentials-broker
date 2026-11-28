@@ -1,12 +1,199 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 import http from 'node:http';
-import { chmod, mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { brokerCommand, service, withStartup } from '../service/main.js';
+import { configuration, standardToolDirs } from '../service/config.js';
 import { readFields, selectFields } from '../service/keeper-recipient.cjs';
+
+async function configFixture(t) {
+  const root = await mkdtemp(join(tmpdir(), 'acb-config-'));
+  const home = join(root, 'home');
+  const directory = join(root, 'state');
+  const path = join(directory, 'config.json');
+  const broker = join(root, 'agent-credentials-broker');
+  await mkdir(directory, { mode: 0o700 });
+  await mkdir(home);
+  await writeFile(broker, `#!${process.execPath}
+const fs = require('node:fs');
+const [cmd, path] = process.argv.slice(2);
+if (process.env.HOME !== ${JSON.stringify(home)} && cmd !== 'normalize-shell-remotes' ||
+    process.env.PATH !== '/usr/bin:/bin' || process.env.KEEPER_TOKEN) process.exit(88);
+if (cmd === 'config-schema') {
+  process.stdout.write('{"properties":{"stores":{"type":"object"}}}');
+} else if (cmd === 'normalize-shell-remotes') {
+  const targets = JSON.parse(fs.readFileSync(0)).map(url => {
+    const match = /(?:\\/\\/|@)(github\\.com|bitbucket\\.org)[/:](.+)\\.git$/.exec(url);
+    return match ? {host: match[1], repo: match[2]} : null;
+  });
+  process.stdout.write(JSON.stringify(targets));
+} else if (cmd === 'config-check') {
+  if (path !== '/dev/stdin' && (fs.statSync(path).mode & 0o777) !== 0o600) process.exit(81);
+  const data = JSON.parse(fs.readFileSync(path === '/dev/stdin' ? 0 : path));
+  if (data.badRule) {
+    process.stderr.write('config.json has an unknown setting [fixture/@private]\\n');
+    process.exit(69);
+  }
+  if (data.rawDiagnostic) {
+    process.stderr.write('fixture-private-payload [unknown-setting]\\n');
+    process.exit(69);
+  }
+  if (Object.keys(data).some(name => !['stores', 'leaseHours'].includes(name))) {
+    process.stderr.write('config.json has an unknown setting [unknown-setting]\\n');
+    process.exit(69);
+  }
+} else process.exit(64);`, { mode: 0o700 });
+  const toolDirs = [join(root, 'standard-first'), join(root, 'standard-second')];
+  const elsewhere = join(root, 'elsewhere');
+  const systemApps = join(root, 'Applications');
+  const systemGit = join(root, 'macOS/git');
+  const config = configuration({ directory, broker, home, search: elsewhere, toolDirs, systemApps, systemGit });
+  const server = service('fixture', () => assert.fail('config routes must not contact the daemon'), config);
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(async () => {
+    server.closeAllConnections();
+    await new Promise(resolve => server.close(resolve));
+    await rm(root, { recursive: true, force: true });
+  });
+  const url = `http://127.0.0.1:${server.address().port}/config`;
+  const call = (route = '', data, expected = 200, raw) => fetch(url + route, {
+    method: route ? 'POST' : 'GET', headers: { authorization: 'Bearer fixture' },
+    body: route ? raw ?? JSON.stringify(data ?? {}) : undefined,
+  }).then(async res => {
+    assert.equal(res.status, expected);
+    return res.json();
+  });
+  return { root, home, directory, path, broker, toolDirs, elsewhere, systemApps, systemGit, call };
+}
+
+test('config load returns the digest of the checked bytes and withholds an invalid file', async t => {
+  const { call, path } = await configFixture(t);
+  const original = '{"stores":{}}\n';
+  await writeFile(path, original);
+  assert.deepEqual(await call(), {
+    outcome: 'loaded', path, config: { stores: {} }, schema: { properties: { stores: { type: 'object' } } },
+    digest: createHash('sha256').update(original).digest('hex'),
+  });
+  await writeFile(path, '{"stores":{},"fixture-private-key":"fixture-private-value"}');
+  const rejected = await call();
+  assert.equal(rejected.outcome, 'invalid');
+  assert.equal(rejected.diagnostic, 'config.json has an unknown setting');
+  assert.equal(rejected.rule, 'unknown-setting');
+  assert.equal(rejected.path, path);
+  assert.doesNotMatch(JSON.stringify(rejected), /fixture-private/);
+  assert.equal((await call('/save', { draft: { stores: {}, leaseHours: 2 }, digest: rejected.digest })).outcome, 'saved');
+  assert.deepEqual(JSON.parse(await readFile(path)), { stores: {}, leaseHours: 2 });
+});
+
+test('config save checks private temporary bytes, then replaces only the loaded revision', async t => {
+  const { directory, path, call, broker } = await configFixture(t);
+  const missing = await call();
+  assert.equal(missing.outcome, 'missing');
+  assert.equal(missing.digest, null);
+  const draft = { stores: {} };
+  await writeFile(join(directory, '.config-panel-draft-2147483647-00000000-0000-0000-0000-000000000000'),
+    'fixture leftover', { mode: 0o644 });
+  assert.equal((await call('/check', { draft })).outcome, 'valid');
+  assert.deepEqual(await readdir(directory), []);
+  const first = await call('/save', { draft, digest: missing.digest });
+  assert.equal(first.outcome, 'saved');
+  assert.equal((await stat(path)).mode & 0o777, 0o600);
+  const original = await readFile(path, 'utf8');
+  const rejected = await call('/save', { draft: { private: 'fixture-private' }, digest: first.digest });
+  assert.deepEqual(rejected, { outcome: 'rejected', diagnostic: 'config.json has an unknown setting', rule: 'unknown-setting' });
+  assert.deepEqual(await call('/save', { draft: { badRule: true }, digest: first.digest }),
+    { outcome: 'rejected', diagnostic: 'config.json has an unknown setting' });
+  assert.deepEqual(await call('/save', { draft: { rawDiagnostic: true }, digest: first.digest }),
+    { outcome: 'rejected', diagnostic: 'invalid broker config.json' });
+  assert.equal(await readFile(path, 'utf8'), original);
+  await writeFile(path, '{"stores":{},"leaseHours":3}');
+  assert.equal((await call('/save', { draft, digest: first.digest })).outcome, 'changed');
+  assert.equal(await readFile(path, 'utf8'), '{"stores":{},"leaseHours":3}');
+  const loaded = await call();
+  const accepted = await call('/save', { draft: { stores: {}, leaseHours: 4 }, digest: loaded.digest });
+  assert.equal(accepted.outcome, 'saved');
+  assert.deepEqual(JSON.parse(await readFile(path)), { stores: {}, leaseHours: 4 });
+  const results = await Promise.all([5, 6].map(leaseHours =>
+    call('/save', { draft: { stores: {}, leaseHours }, digest: accepted.digest })));
+  assert.deepEqual(results.map(result => result.outcome).sort(), ['changed', 'saved']);
+  await rm(broker);
+  assert.deepEqual(await call(), { outcome: 'unavailable' });
+  assert.deepEqual(await call('/check', { draft }), { outcome: 'unavailable' });
+  assert.deepEqual(await readdir(directory), ['config.json']);
+});
+
+test('configuration routes withhold secret-shaped values even when the broker accepts the shape', async t => {
+  const { call, path, directory } = await configFixture(t);
+  const draft = { stores: { keeper: { isles: { fixture: { fields: { one: 'ghp_placeholder-value' } } } } } };
+  await writeFile(path, JSON.stringify(draft));
+  const loaded = await call();
+  assert.equal(loaded.outcome, 'unsafe');
+  assert.doesNotMatch(JSON.stringify(loaded), /ghp_placeholder/);
+  const rejected = await call('/save', { draft, digest: loaded.digest });
+  assert.equal(rejected.outcome, 'rejected');
+  assert.doesNotMatch(JSON.stringify(rejected), /ghp_placeholder/);
+  assert.deepEqual(await readdir(directory), ['config.json']);
+});
+
+test('configuration routes count UTF-8 bytes against the 64,000 byte limit', async t => {
+  const { call } = await configFixture(t);
+  const exact = '{"draft":{"stores":{}}}'.padEnd(64_000, ' ');
+  assert.equal((await call('/check', undefined, 200, exact)).outcome, 'valid');
+  const wide = '{"draft":{"stores":{},"extra":"' + 'é'.repeat(32_000) + '"}}';
+  assert.equal((await call('/check', undefined, 413, wide)).outcome, 'too-large');
+});
+
+test('config scan finds files without running tools and returns only normalized checkout targets', async t => {
+  const { root, home, call, broker, toolDirs, elsewhere, systemApps, systemGit } = await configFixture(t);
+  const dirsGo = await readFile(new URL('../tools.go', import.meta.url), 'utf8');
+  assert.deepEqual(JSON.parse(`[${/var standardToolDirs = \[\]string\{(.*?)\}/.exec(dirsGo)[1]}]`), standardToolDirs);
+  for (const dir of [...toolDirs, elsewhere, systemApps, join(root, 'macOS')]) await mkdir(dir);
+  const ran = join(root, 'tool-ran');
+  const executable = '#!/bin/sh\n: > ' + JSON.stringify(ran) + '\n';
+  await writeFile(join(toolDirs[0], 'keeper'), executable, { mode: 0o700 });
+  await writeFile(join(toolDirs[1], 'gh'), executable, { mode: 0o700 });
+  await writeFile(join(elsewhere, 'bkt'), executable, { mode: 0o700 });
+  await writeFile(systemGit, executable, { mode: 0o700 });
+  const blank = await call('/scan', { directory: root });
+  assert.equal(blank.keychain, false);
+  assert.equal(blank.onepassword, null);
+  assert.deepEqual(blank.remotes, []);
+  assert.deepEqual(blank.tools.gh, { path: join(toolDirs[1], 'gh'), location: 'standard' });
+  assert.deepEqual(blank.tools.bkt, { path: join(elsewhere, 'bkt'), location: 'path' });
+  assert.equal(blank.tools.git.path, systemGit);
+  const app = join(home, 'Applications/1Password.app');
+  await mkdir(app, { recursive: true });
+  const checkout = join(root, 'project');
+  await mkdir(checkout);
+  const git = (...args) => execFileSync('/usr/bin/git', args, { cwd: checkout,
+    env: { HOME: home, PATH: '/usr/bin:/bin', GIT_CONFIG_NOSYSTEM: '1' } });
+  git('init', '-q');
+  git('remote', 'add', 'origin', 'git@github.com:placeholder-user/project.git');
+  git('remote', 'add', 'work', 'https://bitbucket.org/team/project.git');
+  git('remote', 'add', 'ignored', 'https://fixture-private@example.test/my/project.git');
+  const scanned = await call('/scan', { directory: checkout, tools: { bkt: join(elsewhere, 'bkt') } });
+  assert.equal(scanned.onepassword, app);
+  assert.deepEqual(scanned.tools.bkt, { path: join(elsewhere, 'bkt'), location: 'configured' });
+  assert.deepEqual(scanned.remotes, [
+    { host: 'github.com', repo: 'placeholder-user/project' }, { host: 'bitbucket.org', repo: 'team/project' },
+  ]);
+  await mkdir(join(systemApps, '1Password.app'));
+  assert.equal((await call('/scan')).onepassword, join(systemApps, '1Password.app'));
+  await rm(broker);
+  const bundle = 'AgentCredentialsBroker.app/Contents';
+  await mkdir(join(root, bundle, 'MacOS'), { recursive: true });
+  await writeFile(join(root, bundle, 'MacOS/agent-credentials-broker'), executable);
+  await writeFile(join(root, bundle, 'embedded.provisionprofile'), 'fixture profile');
+  await symlink(`${bundle}/MacOS/agent-credentials-broker`, broker);
+  assert.equal((await call('/scan')).keychain, true);
+  await assert.rejects(stat(ran), { code: 'ENOENT' });
+});
 
 test('a slow desktop isle prompt does not block status or start a duplicate', async t => {
   const { promise, resolve } = Promise.withResolvers();

@@ -6,8 +6,10 @@ import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { daemon, isEntry, state } from '../plugin/paths.js';
 import { unsafeSocketDirectory } from './diagnostics.js';
+import { configuration, configRule } from './config.js';
 
-// Only the public key, the sealed input and allowlisted state cross this bridge.
+// Work Status receives only the public key and allowlisted state, and sends
+// sealed input. The separate config routes transfer checked configuration.
 const sealedInput = value => typeof value === 'string' && value.length >= 380 && value.length <= 5840 &&
   value.length % 4 === 0 && /^[A-Za-z0-9+/]+={0,2}$/.test(value) && !/\s/.test(value);
 const methodID = /^[a-z][a-z0-9-]{0,31}$/;
@@ -68,7 +70,8 @@ export async function brokerCommand(socketPath, action, args) {
             }
             const methods = action === 'status' ? unlockMethods(r.methods) : undefined;
             const flags = methods === undefined ? {} : { methods,
-              ...(r.configError && shortText(r.configError, 256) ? { configError: r.configError } : {}) };
+              ...(r.configError && shortText(r.configError, 256) ? { configError: r.configError,
+                ...(configRule(r.configRule) ? { configRule: r.configRule } : {}) } : {}) };
             if (r.state === 'locked') return resolve({ state: 'locked', ...flags });
             const expires = expiry(r.expires);
             const isles = unlockedIsles(r.isles);
@@ -90,7 +93,7 @@ export async function brokerCommand(socketPath, action, args) {
   });
 }
 
-export function service(token, command) {
+export function service(token, command, config = configuration()) {
   const unlocks = new Map();
   async function readArgs(req) {
     let body = '';
@@ -111,6 +114,26 @@ export function service(token, command) {
     }
     if (req.headers.authorization !== `Bearer ${token}`) return send(401, { error: 'Unauthorized' });
     if (req.method === 'GET' && req.url === '/health') return send(200, { ok: true });
+    if (req.method === 'GET' && req.url === '/config' ||
+        req.method === 'POST' && ['/config/check', '/config/save', '/config/scan'].includes(req.url)) {
+      try {
+        if (req.method === 'GET') return send(200, await config.load());
+        const chunks = [];
+        let size = 0;
+        for await (const chunk of req) {
+          size += chunk.length;
+          if (size <= 64_000) chunks.push(chunk);
+        }
+        if (size > 64_000) return send(413, { outcome: 'too-large' });
+        let args;
+        try { args = size ? JSON.parse(Buffer.concat(chunks)) : {}; } catch { return send(400, { outcome: 'bad-request' }); }
+        if (!args || typeof args !== 'object' || Array.isArray(args)) return send(400, { outcome: 'bad-request' });
+        const result = req.url === '/config/scan' ? await config.scan(args) : await config.edit(args, req.url === '/config/save');
+        return send(result.outcome === 'bad-request' ? 400 : 200, result);
+      } catch {
+        return send(503, { outcome: 'unavailable' });
+      }
+    }
     try {
       if (req.method === 'GET' && req.url === '/state') {
         const current = await command('status');

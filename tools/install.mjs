@@ -53,8 +53,10 @@ async function install(prefix) {
     // fresh clone's new node_modules.
     runBun(['tools/build.mjs', '--out', join(pkg, 'bin')], 'Could not build the extension');
     await rename(join(pkg, 'bin/status'), join(pkg, 'status'));
+    await rename(join(pkg, 'bin/panel'), join(pkg, 'panel'));
     await writeFile(join(pkg, 'package.json'), JSON.stringify({ name, version, private: unpublished, license, type, openchamber }, null, 2) + '\n');
-    for (const file of ['plugin/index.js', 'plugin/paths.js', 'service/main.js', 'service/diagnostics.js']) {
+    for (const file of ['plugin/index.js', 'plugin/paths.js', 'plugin/remotes.js', 'service/main.js',
+      'service/diagnostics.js', 'service/config.js', 'service/config-diagnostics.json', 'service/config-safety.js']) {
       const [dir] = file.split('/');
       await mkdir(join(pkg, dir), { recursive: true });
       await copyFile(join(root, file), join(pkg, file));

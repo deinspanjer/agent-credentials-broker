@@ -91,6 +91,14 @@ The OpenChamber host delivers both the page and the public key, so the host is t
 
 The service uses the Go clients' [directory rule](reference.md#files) before each connection. Checking before both the key request and submission prevents an unsafe socket directory from supplying its own key or receiving an unlock. An absent default directory still permits first startup.
 
+## The configuration panel transfers identifiers, not credentials
+
+Work Status still transfers the public key, sealed input, and allowlisted lease state. The desktop configuration panel adds names, locators, account identifiers, and repository grants from a checked file. The service checks the same bytes that it returns. It withholds an invalid file and uses fixed diagnostics. It opens no store. The panel refuses inputs that have the form of common secrets, and the service checks for the same forms before sending a file or writing a draft.
+
+The service checks a draft in a private temporary file in the state directory. It compares the current file's digest with the revision the panel read just before renaming the draft. A mismatch ends the save, with no retry. The rename does not call the daemon. Manual edits still work; a manual edit between the comparison and rename can be lost.
+
+The broker embeds a draft 2020-12 schema. Each store contributes its own isle fragment, which also supplies the fields the panel draws. The schema checks types and values. Go rejects duplicate object keys before validation, checks fixed setting case, preserves isle order, and checks relationships that the schema cannot express. The broker maps validation failures to fixed diagnostics and stable identifiers rather than relaying validator output.
+
 ## Route by operation, never by retry
 
 Each operation selects its credential before the call, from configuration. A denial ends the operation. The broker never tries a second, broader token to make a failed call succeed, because the fallback would make every grant as wide as the widest token.

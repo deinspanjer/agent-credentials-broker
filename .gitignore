@@ -3,6 +3,8 @@
 /.broker-build-*/
 /status/index.html
 /status/controls-*.js
+/panel/index.html
+/panel/config-*.js
 
 # A plain `go build` in the checkout.
 /agent-credentials-broker
