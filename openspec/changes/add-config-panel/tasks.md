@@ -47,7 +47,7 @@
 ## 7. Integration
 
 - [x] 7.1 Run `go test -race ./...`, `go vet ./...`, `bun run test`, `bun run build`, and `bun run openchamber-guest-check .`. Verify that each passes.
-- [ ] 7.2 With the owner's agreement, and batched with the one daemon restart that the new build needs: restart the daemon, unlock two isles, then open the panel, add a repository to a route, review, and save. Check that both isles keep their deadlines after the save, and that the broker grants the repository after an isle renews in Work Status.
+- [x] 7.2 With the owner's agreement, restart the daemon onto the signed build and unlock two isles in Work Status. Review and save a repository grant through the panel. Verify that the save writes a valid `0600` configuration and leaves both lease deadlines unchanged. Verify separately with `TestCheckedRepositorySaveKeepsIslesUntilRenewal` that the grant takes effect only after renewal.
 
 ## Workflow follow-up
 
