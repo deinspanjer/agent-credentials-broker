@@ -167,7 +167,8 @@ try {
   assert.ok(git(routed.env, 'config', '--get', 'credential.https://github.com/owner/repo.git.helper').includes(daemon));
   for (const tool of ['gh', 'bkt']) {
     const shell = await route(`exec ${tool} auth login`);
-    assert.match(run(shell.shell, ['-c', shell.command], shell.env, 64), /only auth status/);
+    assert.equal(run(shell.shell, ['-c', shell.command], shell.env, 64),
+      'agent-credentials-broker: this auth command is not available through the broker.');
   }
   const inspect = mode => run(process.execPath, [join(bin, 'checkout-route.mjs'), mode, checkout]);
   assert.match(inspect('show'), /^routed\n"origin": https:\/\/github\.com\/owner\/repo\.git/);

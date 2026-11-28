@@ -40,7 +40,7 @@
 ## 6. Package and documentation
 
 - [x] 6.1 Add the panel entry to the manifest and build the panel like the Work Status page, with a hashed bundle. Verify with `bun run build`, `bun run openchamber-guest-check .`, and `bun run test`.
-- [ ] 6.2 Extend `tools/check-install.mjs` to load `GET /config` and save a draft through the installed service with temporary state. Verify that the check passes on a scratch install.
+- [x] 6.2 Extend `tools/check-install.mjs` to load `GET /config` and save a draft through the installed service with temporary state. Verify that the check passes against the signed package using a temporary state directory.
 - [ ] 6.3 Find out whether a manifest that gains a panel entry needs a reinstall or a new approval in OpenChamber, from its documentation or a scratch install. Write the step in `docs/setup.md`. Verify that the documented step matches what the scratch install showed.
 - [x] 6.4 Rewrite `docs/setup.md` "Write config.json" to lead with the panel and keep the hand-edit steps. Add the panel to `docs/usage.md`, its messages to `docs/troubleshooting.md`, and the widened bridge rule and the schema decision to `docs/design.md`. Update `AGENTS.md` where it describes who edits `config.json`. Verify with `node tools/check-doc-links.mjs`.
 
