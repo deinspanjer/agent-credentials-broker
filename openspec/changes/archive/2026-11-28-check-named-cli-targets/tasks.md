@@ -13,4 +13,4 @@
 ## 3. Verify
 
 - [x] 3.1 Run `go test -race ./...`, `go vet ./...`, `bun run test`, `bun run build`, `bun run openchamber-guest-check .`, and `openspec validate check-named-cli-targets --strict`.
-- [ ] 3.2 **Live:** After a signed install and a plugin reload, in a fresh routed agent shell, run `gh repo fork OTHER-OWNER/REPO --clone=false` for an ungranted repository and `gh repo view YOUR_LOGIN/REPO --json name` for a granted one. The first exits `77` with the broker's refusal rather than a GitHub error; the second prints the repository name.
+- [x] 3.2 **Live:** After a signed install and a plugin reload, in a fresh routed agent shell, run `gh repo fork OTHER-OWNER/REPO --clone=false` for an ungranted repository and `gh repo view YOUR_LOGIN/REPO --json name` for a granted one. The first exits `77` with the broker's refusal rather than a GitHub error; the second prints the repository name.
