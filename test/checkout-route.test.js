@@ -840,8 +840,11 @@ test('routed POSIX shells bypass startup functions and fail closed without wrapp
     return e;
   };
   const run = e => childProcess.execFileSync(e.shell, ['-c', e.command], { cwd: e.cwd, env: e.env, encoding: 'utf8', stdio: 'pipe' });
+  await assert.rejects(route(f.cwd), { message: 'agent-credentials-broker: could not build the checkout route.' });
+  symlinkSync(join(scratch, 'routed-shell.sh'), join(binaries, 'routed-shell.sh'));
   const missing = await route(f.cwd);
-  assert.throws(() => run(missing), { status: 64 });
+  assert.equal(missing.command.split('\n').length, original.split('\n').length + 1, 'the guard adds one line');
+  assert.throws(() => run(missing), err => err.status === 64 && /could not select the broker CLI wrappers/.test(err.stderr));
   for (const name of ['gh', 'bkt'])
     writeFileSync(join(binaries, name), `#!/bin/sh\nprintf '%s\\n' "broker-${name} $*"\n`, { mode: 0o700 });
   for (const cwd of [f.cwd, refused]) {

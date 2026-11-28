@@ -174,6 +174,8 @@ The include file replaces only the granted remotes' URL lists. [What a route set
 
 The route builder checks that the Git the shell resolves on `PATH` supports proactive authentication. Git 2.46 added both that setting and the empty-value reset of a remote's URL list, so one capability proves both. The cache records the path and executable stamp, so an upgrade at the same path refreshes a cached refusal. In supported POSIX shells, a startup file that changes which Git would run stops the command. Plain Git runs directly, without a broker process in front of it.
 
+That check, and the removal of `gh` and `bkt` startup functions, must run in the command's own shell after its startup files. The plugin therefore adds one line that sources `bin/routed-shell.sh`, because the host shows the rewritten command and inline checks would bury it. Running the file as a script could not change the calling shell's functions or `PATH`. The plugin passes its values in the environment because `dash` ignores arguments to `.`. The line names the stable command path, the same one as the wrappers that the file checks, so pruning an older build does not remove the file from a plugin that still runs from that build.
+
 A route follows the Git common directory, so a linked worktree takes the route of its original repository wherever the worktree lives. An exclusion follows the same directory and survives edits to `config.json` and to the remotes.
 
 An invalid configuration edit keeps the saved route, whichever build wrote it, until the file validates. A saved route holds only the settings in [What a route sets](#what-a-route-sets), so reusing it is safe.

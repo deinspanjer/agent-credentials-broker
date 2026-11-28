@@ -133,20 +133,17 @@ const buildRouteScript = `
 
 const posixShells = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh']);
 const quoteShell = text => `'${text.replaceAll("'", "'\\''")}'`;
+const routeFailed = 'agent-credentials-broker: could not build the checkout route.';
 
-function providerPrefix(binaries, gitPath) {
-  const quoted = quoteShell(binaries);
-  return [
-    'unset -f gh bkt 2>/dev/null || :',
-    // Startup files can replace PATH after the hook sets the environment.
-    `case "\${PATH-}" in ${quoted}|${quoted}:*) ;; *) export PATH=${quoted}:"\${PATH-}" ;; esac`,
-    `if ${['gh', 'bkt'].map(tool => `[ "$(command -v ${tool})" != ${quoteShell(join(binaries, tool))} ]`).join(' || ')}; then`,
-    "  printf '%s\\n' 'agent-credentials-broker: could not select the broker CLI wrappers.' >&2; exit 64",
-    'fi',
-    `if [ "$(command -v git)" != ${quoteShell(gitPath)} ]; then`,
-    `  printf '%s\\n' ${quoteShell(unsupportedGit)} >&2; exit 64`,
-    'fi',
-  ].join('\n') + '\n';
+// The guard must run in the command's own shell, after startup files, so the
+// command sources it. Dash ignores arguments to `.`, so the values travel in
+// the environment. Bash and zsh return from a missing file; the others exit.
+function providerPrefix(env, binaries, gitPath) {
+  const guard = join(binaries, 'routed-shell.sh');
+  if (!existsSync(guard)) throw Error(routeFailed);
+  env.AGENT_CREDENTIALS_BROKER_BIN = binaries;
+  env.AGENT_CREDENTIALS_BROKER_GIT = gitPath;
+  return `. ${quoteShell(guard)} || exit 64\n`;
 }
 
 export async function routeShell(event, { root = state, binaries = routeBin } = {}) {
@@ -181,7 +178,7 @@ export async function routeShell(event, { root = state, binaries = routeBin } = 
         timeout: 10000,
       });
     } catch {
-      throw Error('agent-credentials-broker: could not build the checkout route.');
+      throw Error(routeFailed);
     }
     if (existsSync(paths.exclude)) return;
     saved = readResult(paths.result);
@@ -192,7 +189,7 @@ export async function routeShell(event, { root = state, binaries = routeBin } = 
     applyRoute(env, common, paths.route, binaries, saved.gistGitCredential);
     if (saved.kind === 'refused') env.AGENT_CREDENTIALS_BROKER_REFUSED_REMOTES = JSON.stringify(saved.remotes);
     if (typeof command === 'string' && typeof shell === 'string' && posixShells.has(basename(shell))) {
-      event.command = providerPrefix(binaries, selected.path) + command;
+      event.command = providerPrefix(env, binaries, selected.path) + command;
     }
   }
 }

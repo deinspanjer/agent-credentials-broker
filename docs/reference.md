@@ -16,7 +16,7 @@ This document describes the broker's files, configuration, commands, exit codes,
 | `~/.ssh/agent_credentials_broker_signing`, `~/.ssh/agent_credentials_broker_signing.pub` | Default personal signing key pair. |
 | `PREFIX/versions/VERSION-BUILD/` | Immutable package. The manifest ID is `agent-credentials-broker`. |
 | `PREFIX/current` | Symbolic link to the latest installed package. |
-| `BROKER_BIN/` | Installed `agent-credentials-broker`, `gh`, `bkt`, `gh-agent`, `broker-ssh-keygen`, `git-remote-agent-credentials-broker-refused`, `keeper-recipient`, and `checkout-route.mjs`. A signed build adds `AgentCredentialsBroker.app`. |
+| `BROKER_BIN/` | Installed `agent-credentials-broker`, `gh`, `bkt`, `gh-agent`, `broker-ssh-keygen`, `git-remote-agent-credentials-broker-refused`, `keeper-recipient`, `checkout-route.mjs`, and `routed-shell.sh`. A signed build adds `AgentCredentialsBroker.app`. |
 
 ## Build
 
@@ -473,7 +473,13 @@ An App route instead sets `user.name` and `user.email` to its `commitIdentity` a
 
 If the granted remotes need different signers, counting no signer and an App route each as a signer, the checkout is refused. The include replaces the granted remotes' URLs with `agent-credentials-broker-refused::NAME` URLs and sets a refused signing key. Fetch, push, and signed commits then fail with a message that names the remotes and the `exclude` command. An unsigned commit stays local.
 
-In `sh`, `bash`, `zsh`, `dash`, and `ksh`, a routed or refused shell removes startup functions named `gh` and `bkt`. It puts `bin/` back at the front of `PATH` if a startup file replaced it. It stops if the CLI wrappers do not resolve or if startup selects a different Git.
+In `sh`, `bash`, `zsh`, `dash`, and `ksh`, the plugin adds one line before each command in a routed or refused shell:
+
+```sh
+. 'BROKER_BIN/routed-shell.sh' || exit 64
+```
+
+The sourced file runs after the shell's startup files. It removes startup functions named `gh` and `bkt` and puts `bin/` back at the front of `PATH` if a startup file replaced it. It exits `64` if the CLI wrappers do not resolve or if startup selects a different Git. The plugin passes the `bin/` directory and the checked Git path in `AGENT_CREDENTIALS_BROKER_BIN` and `AGENT_CREDENTIALS_BROKER_GIT`. If the file is missing, the shell does not start and reports **could not build the checkout route.**
 
 Routed Git runs directly from `PATH` and must meet the [checkout routing requirements](setup.md#check-the-prerequisites): the broker checks that it supports `http.proactiveAuth`. Fully granted named remotes use credential-free HTTPS even if the original URL or its rewrite contains credentials. [Non-goals](non-goals.md) lists what the route leaves to Git.
 

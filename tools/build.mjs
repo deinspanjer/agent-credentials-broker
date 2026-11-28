@@ -111,6 +111,7 @@ async function build(output) {
     await rename(recipient, join(stage, 'keeper-recipient'));
     run('bun', ['build', '--target=node', '--define', '__BROKER_PACKAGED_ROUTE__=true',
       join(root, 'tools/checkout-route.mjs'), '--outfile', join(stage, 'checkout-route.mjs')], { cwd: stage });
+    await copyFile(join(root, 'plugin/routed-shell.sh'), join(stage, 'routed-shell.sh'));
     const statusStage = join(stage, 'status');
     await mkdir(statusStage);
     const controls = await buildStatus(statusStage);
@@ -119,7 +120,7 @@ async function build(output) {
     await mkdir(out, { recursive: true });
     await mkdir(status, { recursive: true });
     if (identity) await publishBundle(stage, out, true);
-    for (const name of [broker, ...commandNames, 'keeper-recipient', 'checkout-route.mjs']) {
+    for (const name of [broker, ...commandNames, 'keeper-recipient', 'checkout-route.mjs', 'routed-shell.sh']) {
       await rename(join(stage, name), join(out, name));
     }
     // Remove the old shell-wide wrapper, but never remove a user-installed Git.
