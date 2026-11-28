@@ -106,6 +106,26 @@ Work Status and [`config-check`](reference.md#agent-credentials-broker) show the
 
 ### Checkout routes
 
+#### Agent shells are unrouted after Reinstall
+
+After an extension **Reinstall**, OpenCode can miss the plugin reload for directories that are already open. Agent shells in those directories can use your own Git and `gh` credentials instead of the broker.
+
+In a new agent shell in a checkout that the broker grants, run:
+
+```sh
+command -v gh
+type gh
+env | cut -d= -f1 | grep '^GIT_CONFIG_'
+```
+
+`command -v gh` and `type gh` should identify the broker's `current/bin/gh`, under your install prefix. If they identify your own command or shell function, and no `GIT_CONFIG_` names appear, the plugin may not have reloaded. The last command exits with no output when there are no matching variables.
+
+1. In **Settings → Extensions**, disable Agent Credentials Broker.
+2. Wait about 10 seconds, then enable the extension again.
+3. Start a new agent shell in the checkout and repeat the checks.
+
+OpenCode's log should also show `loading plugin` with the new `versions/<build>/plugin` path for each open directory. If the checks still fail, restarting OpenCode also reloads the plugin, but it cuts off running sessions.
+
 | Message | Cause | What to do |
 | --- | --- | --- |
 | `config.json grants no credential for this repository.` | No route grants the repository. | Check the grant and the remote URL. Start the shell in a routed checkout. For Bitbucket, also check `bitbucketGit.email`. |
