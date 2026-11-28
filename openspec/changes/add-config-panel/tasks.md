@@ -2,8 +2,8 @@
 
 ## 1. Prove the form stack
 
-- [ ] 1.1 Build a throwaway page with `@rjsf/core`, `@rjsf/validator-ajv8`, and `preact/compat` over a cut-down draft 2020-12 schema that has an isle map, a `fields` map, and one route. In a browser test, add an isle, rename a credential, change a route's credential, and receive a rejection through `extraErrors`. Verify that each edit reaches `onChange` and that the rejection shows on the field.
-- [ ] 1.2 Record the outcome in `design.md` decision 4: keep `preact/compat`, or switch to React, and keep draft 2020-12 or restrict the keywords. Verify that later tasks name the chosen stack. Delete the throwaway page.
+- [x] 1.1 Build a throwaway page with `@rjsf/core`, `@rjsf/validator-ajv8`, and `preact/compat` over a cut-down draft 2020-12 schema that has an isle map, a `fields` map, and one route. In a browser test, add an isle, rename a credential, change a route's credential, and receive a rejection through `extraErrors`. Verify that each edit reaches `onChange` and that the rejection shows on the field.
+- [x] 1.2 Record the outcome in `design.md` decision 4: keep `preact/compat`, or switch to React, and keep draft 2020-12 or restrict the keywords. Verify that later tasks name the chosen stack. Delete the throwaway page.
 
 ## 2. Schema and validation in the broker
 
@@ -22,7 +22,7 @@
 
 ## 4. Form module
 
-- [ ] 4.1 Create the form module with the adapter interface `load`, `check`, `save`, and `scan`, and a stub adapter. Verify with a test that mounts the form against the stub with no OpenChamber SDK loaded.
+- [ ] 4.1 Create the RJSF form module on `preact/compat`, with Ajv draft 2020-12 validation, the adapter interface `load`, `check`, `save`, and `scan`, and a stub adapter. Verify with a test that mounts the form against the stub with no OpenChamber SDK loaded.
 - [ ] 4.2 Write the RJSF templates for objects, maps with editable keys, string lists, and fields, sized for 360 px, with fitted templates for isles, the GitHub and Bitbucket routes, and signing. Read theme colors from CSS variables. Verify with browser tests at 360 px and 480 px that no screen scrolls horizontally and that `githubApps`, `bitbucketRead`, and `tools` render from the schema.
 - [ ] 4.3 Write the credential widget and the generated `uiSchema`. Fill the credential `enum` from the draft's isles before each render. Disable a name that the credential roles forbid and show the reason. Verify with widget tests for a free name, a name that another provider's route uses, a signing passphrase, and a name mapped in the same draft.
 - [ ] 4.4 Refuse a locator with the form of a GitHub token, a 1Password service account token, a PEM private key, or a Keeper One-Time Share link, and flag a locator with an outer space. Verify with tests that a refused value is absent from the draft and from every adapter call.

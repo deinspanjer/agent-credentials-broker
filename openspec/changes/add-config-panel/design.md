@@ -105,7 +105,7 @@ Alternatives weighed:
 - **JSON Forms 3.8.0.** Its vanilla renderers still require React (their peer dependencies), a minified bundle is about 475 KB, and it expects a second UI schema per store type.
 - **A renderer of our own on Ajv.** It would be smaller, and it would have to rebuild `$ref` resolution, map editing, and error placement. Each new store schema could use a keyword that it skipped, which defeats the open-ended store list.
 
-`preact/compat` is not a pairing that RJSF documents. The first task proves edit, save, and reject under it, and proves that the validator accepts the draft 2020-12 schema. If either fails, the panel uses React, or the schema keeps to keywords that the validator accepts, before any other panel work starts.
+RJSF runs on `preact/compat`; its validator uses Ajv's 2020 class for the draft 2020-12 schema.
 
 The panel draws RJSF's fields with its own templates, so the layout fits 360 px, and it reads the host's theme tokens as CSS variables.
 
