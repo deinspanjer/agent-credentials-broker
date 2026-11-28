@@ -252,12 +252,12 @@ After each update install, add the same `current` path in **Settings → Extensi
 
 Folder installs have no **Update** button. OpenChamber saves the resolved version directory, not the `current` link. Switching the link, reloading, or restarting OpenCode does not change that saved path.
 
-Reinstall when updating to a build that adds **Broker configuration**. The panel uses the existing service permissions. Approve them again if OpenChamber prompts during reinstall.
+To register **Broker configuration** without restarting the daemon, add the same absolute `current` path in **Settings → Extensions → Add**, then select **Reinstall**. OpenChamber replaces the registered folder with the new version directory and asks for approval again. The panel adds no service permissions: approve the broker's existing socket and executable permissions, then check that **Broker configuration** appears in the desktop rail. Reinstalling stops the old OpenChamber extension service, not the broker daemon.
 
 1. Close Work Status and end old agent shells. In **Settings → Extensions**, disable the old extension so its service cannot start the old daemon again.
 2. Update the source clone. Run `bun run install-extension` again with the same prefix and, if applicable, the same signing settings. The install leaves the running daemon and the previous package intact.
 3. Stop the old `agent-credentials-broker serve` process gracefully. This ends every lease.
-4. In **Settings → Extensions → Add**, enter the same absolute `current` path again. Select **Reinstall** when prompted. Enable the extension and approve the permissions if prompted.
+4. In **Settings → Extensions → Add**, enter the same absolute `current` path again. Select **Reinstall**, approve the extension's permissions, and enable it.
 5. If OpenChamber manages OpenCode's config file, wait for OpenCode to load the plugin. No OpenCode restart is needed. If Settings says the plugin loads on restart, restart OpenCode. If you put the old plugin in global config, remove that path in **Settings → Plugins** and use **Add to global config** for the new package.
 6. Open **Work Status** to start the new daemon. Unlock the isles you need and start a new agent shell.
 7. Once no older package is in use, run `bun run install-extension -- --prune` from the clone. Do not prune while another install is running. If you installed with `--prefix DIR`, pass the same option after `--prune`. The command keeps the current and one previous build.
