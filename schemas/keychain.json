@@ -1,0 +1,20 @@
+{
+  "title": "macOS Keychain",
+  "description": "Read items protected by an isle password.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["fields"],
+  "x-rule": "store-settings",
+  "x-rules": {"required": "keychain-mapping-required"},
+  "properties": {
+    "touchID": {"title": "Allow Touch ID", "description": "Offer Touch ID after you enroll it for this isle.", "type": ["boolean", "null"]},
+    "fields": {
+      "title": "Credential mappings", "description": "Map credential names to exact Keychain item names.",
+      "type": "object", "minProperties": 1,
+      "x-rule": "keychain-mapping",
+      "x-rules": {"minProperties": "keychain-mapping-required", "type": "keychain-mapping-required"},
+      "propertyNames": {"$ref": "#/$defs/nonBlank", "pattern": "^[^\\x00-\\x1f\\x7f]+$"},
+      "additionalProperties": {"title": "Item name", "description": "Exact name of the item that holds the credential.", "type": "string", "pattern": "^[^\\x00-\\x1f\\x7f]+$", "x-locator": true}
+    }
+  }
+}

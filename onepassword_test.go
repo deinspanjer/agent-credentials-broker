@@ -132,7 +132,7 @@ func TestInvalidOnePasswordReferenceOffersNoMethods(t *testing.T) {
 func newOnePasswordFixtureBroker(t *testing.T, stub *stubOnePassword, now func() time.Time) *broker {
 	t.Helper()
 	constructors := maps.Clone(storeTypes)
-	constructors["onepassword"] = func(name string, raw json.RawMessage) (isle, error) {
+	constructors["onepassword"] = storeType{func(name string, raw json.RawMessage) (isle, error) {
 		got, err := newOnePasswordIsle(name, raw)
 		if err != nil {
 			return nil, err
@@ -140,8 +140,8 @@ func newOnePasswordFixtureBroker(t *testing.T, stub *stubOnePassword, now func()
 		s := got.(onePasswordIsle)
 		s.client = stub
 		return s, nil
-	}
-	constructors["keeper"] = func(name string, raw json.RawMessage) (isle, error) {
+	}, onePasswordSchema}
+	constructors["keeper"] = storeType{func(name string, raw json.RawMessage) (isle, error) {
 		got, err := newKeeperIsle(name, raw)
 		if err != nil {
 			return nil, err
@@ -151,7 +151,7 @@ func newOnePasswordFixtureBroker(t *testing.T, stub *stubOnePassword, now func()
 			return map[string]string{"work.bitbucket": "fixture-work"}, nil
 		}
 		return k, nil
-	}
+	}, keeperSchema}
 	input, err := newInputOpener()
 	if err != nil {
 		t.Fatal(err)

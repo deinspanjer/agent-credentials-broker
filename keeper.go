@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	_ "embed"
 	"encoding/json"
 	"errors"
 	"maps"
@@ -31,18 +32,13 @@ type keeperIsle struct {
 	read func(context.Context, keeperInput) (map[string]string, error)
 }
 
+//go:embed schemas/keeper.json
+var keeperSchema string
+
 func newKeeperIsle(_ string, raw json.RawMessage) (isle, error) {
 	var settings keeperSettings
 	if err := decodeStoreSettings(raw, &settings); err != nil {
 		return nil, err
-	}
-	if len(settings.Fields) == 0 {
-		return nil, configDiagnostic("Keeper needs at least one field mapping")
-	}
-	for name, label := range settings.Fields {
-		if strings.TrimSpace(name) == "" || label == "" {
-			return nil, configDiagnostic("invalid Keeper field mapping")
-		}
 	}
 	return keeperIsle{settings, keeperHelper}, nil
 }

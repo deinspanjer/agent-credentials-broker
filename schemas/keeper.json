@@ -1,0 +1,20 @@
+{
+  "title": "Keeper",
+  "description": "Read fields from a Keeper record.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["fields"],
+  "x-rule": "store-settings",
+  "x-rules": {"required": "keeper-mapping-required"},
+  "properties": {
+    "record": {"title": "Record UID", "description": "The record UID for Keeper Commander. Leave blank for One-Time Share only.", "type": ["string", "null"], "x-locator": true},
+    "fields": {
+      "title": "Credential mappings", "description": "Map credential names to exact Keeper field labels.",
+      "type": "object", "minProperties": 1,
+      "x-rule": "keeper-mapping",
+      "x-rules": {"minProperties": "keeper-mapping-required", "type": "keeper-mapping-required"},
+      "propertyNames": {"$ref": "#/$defs/nonBlank"},
+      "additionalProperties": {"title": "Field label", "description": "Exact label of the custom field that holds the credential.", "type": "string", "minLength": 1, "x-locator": true}
+    }
+  }
+}

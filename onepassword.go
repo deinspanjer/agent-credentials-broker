@@ -36,36 +36,19 @@ type onePasswordIsle struct {
 	client         onePasswordClient
 }
 
+//go:embed schemas/onepassword.json
+var onePasswordSchema string
+
 func newOnePasswordIsle(_ string, raw json.RawMessage) (isle, error) {
 	var settings struct {
-		Account        json.RawMessage   `json:"account"`
-		ServiceAccount json.RawMessage   `json:"serviceAccount"`
+		Account        string            `json:"account"`
+		ServiceAccount bool              `json:"serviceAccount"`
 		Fields         map[string]string `json:"fields"`
 	}
 	if err := decodeStoreSettings(raw, &settings); err != nil {
 		return nil, err
 	}
-	s := onePasswordIsle{fields: settings.Fields, client: onePasswordSDK{}}
-	if settings.Account != nil && (json.Unmarshal(settings.Account, &s.account) != nil || strings.TrimSpace(s.account) == "") {
-		return nil, configDiagnostic("1Password account must be a non-empty string")
-	}
-	if settings.ServiceAccount != nil &&
-		(!bytes.Equal(settings.ServiceAccount, []byte("true")) && !bytes.Equal(settings.ServiceAccount, []byte("false"))) {
-		return nil, configDiagnostic("1Password serviceAccount must be a boolean")
-	}
-	s.serviceAccount = bytes.Equal(settings.ServiceAccount, []byte("true"))
-	if s.account == "" && !s.serviceAccount {
-		return nil, configDiagnostic("1Password needs an account or serviceAccount enabled")
-	}
-	if len(s.fields) == 0 {
-		return nil, configDiagnostic("1Password needs at least one reference mapping")
-	}
-	for name, ref := range s.fields {
-		if strings.TrimSpace(name) == "" || !validOnePasswordReference(ref) {
-			return nil, configDiagnostic("invalid 1Password field mapping")
-		}
-	}
-	return s, nil
+	return onePasswordIsle{settings.Account, settings.ServiceAccount, settings.Fields, onePasswordSDK{}}, nil
 }
 
 func validOnePasswordReference(ref string) bool {

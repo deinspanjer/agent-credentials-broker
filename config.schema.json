@@ -1,0 +1,226 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Broker configuration",
+  "description": "Set up stores, isles, and routes for the broker.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["stores"],
+  "x-rules": {"required": "stores-required"},
+  "x-planned-stores": [
+    {"key": "keepass", "title": "KeePass", "available": false},
+    {"key": "encrypted-file", "title": "Encrypted file", "available": false}
+  ],
+  "properties": {
+    "stores": {
+      "title": "Stores", "description": "Stores that supply credentials.",
+      "type": "object", "additionalProperties": false, "properties": {},
+      "x-rule": "stores-object", "x-rules": {"additionalProperties": "unsupported-store"}
+    },
+    "leaseHours": {"$ref": "#/$defs/leaseHours"},
+    "tools": {
+      "title": "Tool paths", "description": "Set an absolute path when a tool is outside the broker’s search directories.",
+      "type": ["object", "null"], "additionalProperties": false,
+      "x-rules": {"additionalProperties": "unknown-tool"},
+      "properties": {
+        "gh": {"title": "GitHub CLI path", "description": "Absolute path to gh.", "type": "string", "pattern": "^/", "x-rule": "gh-path"},
+        "bkt": {"title": "Bitbucket CLI path", "description": "Absolute path to bkt.", "type": "string", "pattern": "^/", "x-rule": "bkt-path"},
+        "keeper": {"title": "Keeper Commander path", "description": "Absolute path to Keeper Commander.", "type": "string", "pattern": "^/", "x-rule": "keeper-path"}
+      }
+    },
+    "githubIdentity": {
+      "title": "Your GitHub account", "description": "Use one token for GitHub and Git in your own repositories.",
+      "type": ["object", "null"], "additionalProperties": false, "required": ["login", "credential"],
+      "x-rules": {"required": "github-identity"},
+      "properties": {
+        "credential": {"$ref": "#/$defs/credential", "x-rule": "github-identity"},
+        "login": {"$ref": "#/$defs/login", "x-rule": "github-identity"},
+        "gitRepositories": {"$ref": "#/$defs/githubExactList", "title": "Remote HEAD grants", "description": "Repositories where the broker can read remote HEAD."},
+        "gitCredentialRepositories": {"$ref": "#/$defs/githubExactList"},
+        "gistGitCredential": {"$ref": "#/$defs/gistGitCredential"}
+      }
+    },
+    "githubIdentities": {
+      "title": "Named GitHub accounts", "description": "Add a GitHub account for another set of repositories.",
+      "type": ["object", "null"],
+      "propertyNames": {"$ref": "#/$defs/isleName", "x-rule": "github-identities"},
+      "additionalProperties": {
+        "title": "GitHub account", "description": "Login, credential, and repository grants.",
+        "type": "object", "additionalProperties": false, "required": ["login", "credential"],
+        "x-rules": {"required": "github-identities", "type": "github-identities"},
+        "properties": {
+          "credential": {"$ref": "#/$defs/credential", "x-rule": "github-identities"},
+          "login": {"$ref": "#/$defs/login", "x-rule": "github-identities"},
+          "owner": {"title": "Repository owner", "description": "Organization or user that owns the repositories. Leave blank to use the login.", "type": ["string", "null"], "pattern": "^(|[A-Za-z0-9Kİ][A-Za-z0-9Kİ-]*)$", "x-rule": "github-named-grant"},
+          "gitRepositories": {"$ref": "#/$defs/githubNamedList", "title": "Remote HEAD grants", "description": "Repositories where the broker can read remote HEAD."},
+          "gitCredentialRepositories": {"$ref": "#/$defs/githubNamedList"},
+          "gistGitCredential": {"$ref": "#/$defs/gistGitCredential"},
+          "signingCredential": {"$ref": "#/$defs/optionalSigningCredential"},
+          "signingKey": {"$ref": "#/$defs/workSigningKey"}
+        },
+        "allOf": [{"$ref": "#/$defs/workSigningPair"}]
+      }
+    },
+    "githubUpstream": {
+      "title": "GitHub upstream contributions", "description": "Use a separate classic token to contribute to public repositories owned by others.",
+      "type": ["object", "null"], "additionalProperties": false, "required": ["credential"],
+      "x-rule": "github-upstream",
+      "properties": {
+        "credential": {"$ref": "#/$defs/credential"},
+        "repositories": {
+          "title": "Public repositories", "description": "Exact repositories for upstream writes. Omit to allow any verified public repository owned by someone else.",
+          "type": ["array", "null"], "items": {"$ref": "#/$defs/githubRepo"}
+        },
+        "gistGitCredential": {"$ref": "#/$defs/gistGitCredential"}
+      }
+    },
+    "githubApps": {
+      "title": "GitHub Apps", "description": "Use an App installation for access to exact repositories.",
+      "type": "object", "x-rule": "github-app",
+      "propertyNames": {"$ref": "#/$defs/isleName"},
+      "additionalProperties": {
+        "title": "GitHub App", "description": "One App installation and its grants.",
+        "type": "object", "additionalProperties": false, "required": ["credential", "appId", "installationId", "repositories", "permissionSets", "commitIdentity"],
+        "properties": {
+          "credential": {"$ref": "#/$defs/credential"},
+          "appId": {"$ref": "#/$defs/githubID", "title": "App ID", "description": "Numeric ID of this GitHub App."},
+          "clientId": {"title": "Client ID", "description": "Use the App’s client ID for its signed requests when set.", "type": ["string", "null"], "anyOf": [{"const": ""}, {"type": "null"}, {"$ref": "#/$defs/commitText"}]},
+          "installationId": {"$ref": "#/$defs/githubID", "title": "Installation ID", "description": "Numeric ID of the installation that grants repository access."},
+          "repositories": {
+            "title": "Installation repositories", "description": "Exact repositories of one owner. Add at most 500.",
+            "type": "array", "minItems": 1, "maxItems": 500,
+            "items": {"$ref": "#/$defs/githubRepo", "x-rule": "github-app-owner"}
+          },
+          "permissionSets": {
+            "title": "Permission sets", "description": "Use the default set for Git and gh. Add a named set for a single elevated command.",
+            "type": "object", "required": ["default"],
+            "propertyNames": {"$ref": "#/$defs/isleName", "x-rule": "github-app-set"},
+            "properties": {
+              "default": {"$ref": "#/$defs/permissions", "title": "Default permission set"}
+            },
+            "additionalProperties": {"$ref": "#/$defs/permissions"}
+          },
+          "commitIdentity": {
+            "title": "Commit identity", "description": "Name and email for unsigned commits and tags.",
+            "type": "object", "additionalProperties": false, "required": ["name", "email"],
+            "properties": {
+              "name": {"$ref": "#/$defs/commitText", "title": "Commit name", "description": "Name on commits made in this App’s checkouts."},
+              "email": {"$ref": "#/$defs/commitText", "title": "Commit email", "description": "Email on commits made in this App’s checkouts."}
+            }
+          }
+        }
+      }
+    },
+    "bitbucketRead": {
+      "title": "Bitbucket read check", "description": "Check read access to one Bitbucket Cloud repository.",
+      "type": ["object", "null"], "additionalProperties": false, "required": ["credential", "email", "repository"],
+      "x-rule": "bitbucket-read",
+      "properties": {
+        "credential": {"$ref": "#/$defs/credential"},
+        "email": {"$ref": "#/$defs/bitbucketEmail"},
+        "repository": {"$ref": "#/$defs/bitbucketRepo"},
+        "format": {"title": "Token format", "description": "Leave blank for an API token, or select openchamber-basic for a pre-encoded token.", "enum": ["", "openchamber-basic", null]}
+      }
+    },
+    "bitbucketGit": {
+      "title": "Bitbucket Git access", "description": "Grant Bitbucket Cloud repositories to Git and bkt.",
+      "type": ["object", "null"], "additionalProperties": false, "required": ["credential", "repositories"],
+      "dependentRequired": {"format": ["email"]}, "x-rule": "bitbucket-git",
+      "properties": {
+        "credential": {"$ref": "#/$defs/credential"},
+        "repositories": {
+          "title": "Repository grants", "description": "Use workspace/repository or workspace/*.",
+          "type": "array", "minItems": 1,
+          "items": {"title": "Repository grant", "description": "A Bitbucket Cloud repository or workspace wildcard.", "type": "string", "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.-]*/([a-zA-Z0-9][a-zA-Z0-9_.-]*|\\*)$"}
+        },
+        "email": {"$ref": "#/$defs/bitbucketEmail"},
+        "format": {"title": "Token format", "description": "Omit for an API token, or select openchamber-basic for a pre-encoded token.", "type": "string", "enum": ["openchamber-basic"]},
+        "signingCredential": {"$ref": "#/$defs/optionalSigningCredential"},
+        "signingKey": {"$ref": "#/$defs/workSigningKey"}
+      },
+      "allOf": [{"$ref": "#/$defs/workSigningPair"}]
+    },
+    "gitSigningCredential": {
+      "title": "Personal signing credential", "description": "Name of the credential that holds the personal key’s passphrase.",
+      "format": "broker-credential", "type": ["string", "null"]
+    },
+    "gitSigningKey": {
+      "title": "Personal signing key", "description": "Absolute path or a path starting with ~/. Leave blank to use the default key.",
+      "type": ["string", "null"], "pattern": "^(|(/|~/)[^\\x00\\r\\n]*)$", "x-rule": "personal-signing-path"
+    }
+  },
+  "$defs": {
+    "leaseHours": {"title": "Lease length in hours", "description": "A whole number of hours. The broker default is eight hours.", "type": "integer", "format": "broker-integer", "minimum": 1, "maximum": 2562047, "x-rule": "lease-hours"},
+    "isleName": {"type": "string", "pattern": "^[^/\\x00-\\x1f\\x7f]+$"},
+    "nonBlank": {"type": "string", "pattern": "[^\\x09-\\x0d \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]"},
+    "credential": {"title": "Credential", "description": "Select a credential mapped by an isle.", "type": "string", "minLength": 1, "format": "broker-credential"},
+    "login": {"title": "GitHub login", "description": "Login of the GitHub account that owns the token.", "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,38}$"},
+    "githubRepo": {"title": "Repository", "description": "An exact GitHub repository in owner/repository form.", "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9-]*/([A-Za-z0-9_-][A-Za-z0-9_.-]*|\\.[A-Za-z0-9_-][A-Za-z0-9_.-]*|\\.\\.[A-Za-z0-9_.-]+)$"},
+    "githubExactList": {
+      "title": "Git repository grants", "description": "Exact repositories where Git can use this credential.",
+      "type": ["array", "null"],
+      "items": {
+        "title": "Repository", "description": "An exact GitHub repository in owner/repository form.",
+        "type": "string", "if": {"pattern": "\\*"},
+        "then": {"not": {}, "x-rule": "github-personal-wildcard"},
+        "else": {"$ref": "#/$defs/githubRepo"}, "x-rule": "github-personal-grant"
+      }
+    },
+    "githubNamedList": {
+      "title": "Git repository grants", "description": "Use owner/repository or owner/* to grant access.",
+      "type": ["array", "null"],
+      "items": {"title": "Repository grant", "description": "An exact GitHub repository or owner wildcard.", "type": "string", "anyOf": [{"$ref": "#/$defs/githubRepo"}, {"pattern": "^[A-Za-z0-9][A-Za-z0-9-]*/\\*$"}], "x-rule": "github-named-grant"}
+    },
+    "gistGitCredential": {"title": "Allow Git access to gists", "description": "Give this route’s credential to Git for gist.github.com.", "type": ["boolean", "null"]},
+    "optionalSigningCredential": {"title": "Work signing credential", "description": "Name of the credential that holds the work key’s passphrase.", "format": "broker-credential", "type": ["string", "null"]},
+    "workSigningKey": {"title": "Work signing key", "description": "Absolute path to the private key, or a path starting with ~/.", "type": ["string", "null"], "pattern": "^(/|~/)[^\\x00\\r\\n]*$", "x-rule": "work-signing"},
+    "workSigningPair": {
+      "if": {"anyOf": [
+        {"required": ["signingCredential"], "properties": {"signingCredential": {"type": "string", "minLength": 1}}},
+        {"required": ["signingKey"], "properties": {"signingKey": {"type": "string"}}}
+      ]},
+      "then": {"required": ["signingCredential", "signingKey"], "properties": {"signingCredential": {"type": "string", "minLength": 1}, "signingKey": {"type": "string"}}, "x-rule": "work-signing"}
+    },
+    "githubID": {"type": "integer", "format": "broker-integer", "minimum": 1, "maximum": 9223372036854775807},
+    "commitText": {"$ref": "#/$defs/nonBlank", "pattern": "^[^\\x00-\\x1f\\x7f-\u009f]*$"},
+    "permissions": {
+      "title": "Repository permissions", "description": "Every set must grant metadata: read.",
+      "type": "object", "required": ["metadata"], "additionalProperties": false,
+      "x-rule": "github-app-permission", "x-rules": {"required": "github-app-set", "type": "github-app-set"},
+      "properties": {
+        "metadata": {"title": "Metadata", "description": "Every set grants read access to repository metadata.", "type": "string", "const": "read", "x-rule": "github-app-set"},
+        "actions": {"$ref": "#/$defs/permission", "title": "Actions"},
+        "administration": {"$ref": "#/$defs/permission", "title": "Administration"},
+        "artifact_metadata": {"$ref": "#/$defs/permission", "title": "Artifact metadata"},
+        "attestations": {"$ref": "#/$defs/permission", "title": "Attestations"},
+        "checks": {"$ref": "#/$defs/permission", "title": "Checks"},
+        "code_quality": {"$ref": "#/$defs/permission", "title": "Code quality"},
+        "codespaces": {"$ref": "#/$defs/permission", "title": "Codespaces"},
+        "contents": {"$ref": "#/$defs/permission", "title": "Contents"},
+        "dependabot_secrets": {"$ref": "#/$defs/permission", "title": "Dependabot secrets"},
+        "deployments": {"$ref": "#/$defs/permission", "title": "Deployments"},
+        "discussions": {"$ref": "#/$defs/permission", "title": "Discussions"},
+        "environments": {"$ref": "#/$defs/permission", "title": "Environments"},
+        "interaction_limits": {"$ref": "#/$defs/permission", "title": "Interaction limits"},
+        "issue_fields": {"$ref": "#/$defs/permission", "title": "Issue fields"},
+        "issues": {"$ref": "#/$defs/permission", "title": "Issues"},
+        "merge_queues": {"$ref": "#/$defs/permission", "title": "Merge queues"},
+        "packages": {"$ref": "#/$defs/permission", "title": "Packages"},
+        "pages": {"$ref": "#/$defs/permission", "title": "Pages"},
+        "pull_requests": {"$ref": "#/$defs/permission", "title": "Pull requests"},
+        "repository_custom_properties": {"$ref": "#/$defs/permission", "title": "Repository custom properties"},
+        "repository_hooks": {"$ref": "#/$defs/permission", "title": "Repository hooks"},
+        "repository_projects": {"title": "Repository projects", "description": "Grant access to repository projects.", "type": "string", "enum": ["read", "write", "admin"]},
+        "secret_scanning_alerts": {"$ref": "#/$defs/permission", "title": "Secret scanning alerts"},
+        "secrets": {"$ref": "#/$defs/permission", "title": "Secrets"},
+        "security_events": {"$ref": "#/$defs/permission", "title": "Security events"},
+        "single_file": {"$ref": "#/$defs/permission", "title": "Single file"},
+        "statuses": {"$ref": "#/$defs/permission", "title": "Statuses"},
+        "vulnerability_alerts": {"$ref": "#/$defs/permission", "title": "Vulnerability alerts"},
+        "workflows": {"title": "Workflows", "description": "Allow edits to workflow files.", "type": "string", "const": "write"}
+      }
+    },
+    "permission": {"description": "Choose the level of repository access.", "type": "string", "enum": ["read", "write"]},
+    "bitbucketEmail": {"title": "Account email", "description": "Email of the Bitbucket account that owns the API token.", "type": "string", "format": "broker-bitbucket-email"},
+    "bitbucketRepo": {"title": "Repository", "description": "Exact Bitbucket Cloud workspace/repository.", "type": "string", "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.-]*/[a-zA-Z0-9][a-zA-Z0-9_.-]*$"}
+  }
+}

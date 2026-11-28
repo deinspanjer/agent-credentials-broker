@@ -20,57 +20,14 @@ type bitbucketRoute struct {
 }
 
 type bitbucketGitRoute struct {
-	Credential   string             `json:"credential"`
-	Repositories []string           `json:"repositories"`
-	Format       bitbucketGitFormat `json:"format,omitempty"`
-	Email        bitbucketGitEmail  `json:"email,omitempty"`
+	Credential   string   `json:"credential"`
+	Repositories []string `json:"repositories"`
+	Format       string   `json:"format,omitempty"`
+	Email        string   `json:"email,omitempty"`
 	signingRoute
 }
 
-type bitbucketGitFormat string
-
-const invalidBitbucketGit = configDiagnostic("bitbucketGit needs a mapped credential, workspace grants and an email for openchamber-basic")
-
-func (format *bitbucketGitFormat) UnmarshalJSON(data []byte) error {
-	var value string
-	if json.Unmarshal(data, &value) != nil || value != "openchamber-basic" {
-		return invalidBitbucketGit
-	}
-	*format = bitbucketGitFormat(value)
-	return nil
-}
-
-type bitbucketGitEmail string
-
-func (email *bitbucketGitEmail) UnmarshalJSON(data []byte) error {
-	var value string
-	if json.Unmarshal(data, &value) != nil || !validBitbucketEmail(value) {
-		return invalidBitbucketGit
-	}
-	*email = bitbucketGitEmail(value)
-	return nil
-}
-
 var bbRepo = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]*/[a-zA-Z0-9][a-zA-Z0-9_.-]*$`)
-
-func (r bitbucketGitRoute) valid(fields map[string]string) bool {
-	if fields[r.Credential] == "" || len(r.Repositories) == 0 {
-		return false
-	}
-	if r.Format != "" && r.Email == "" {
-		return false
-	}
-	for _, grant := range r.Repositories {
-		// Match a wildcard only in the final component of a valid slug.
-		if workspace, wildcard := strings.CutSuffix(grant, "/*"); wildcard {
-			grant = workspace + "/repo"
-		}
-		if !bbRepo.MatchString(grant) {
-			return false
-		}
-	}
-	return true
-}
 
 func (r bitbucketGitRoute) permits(repo string) bool {
 	workspace, _, _ := strings.Cut(repo, "/")
@@ -78,16 +35,12 @@ func (r bitbucketGitRoute) permits(repo string) bool {
 }
 
 func (r bitbucketGitRoute) token(value string) (string, error) {
-	return bitbucketToken(string(r.Format), string(r.Email), value)
+	return bitbucketToken(r.Format, r.Email, value)
 }
 
 func validBitbucketEmail(email string) bool {
 	a, err := mail.ParseAddress(email)
 	return err == nil && a.Address == email
-}
-
-func (r bitbucketRoute) valid(fields map[string]string) bool {
-	return validBitbucketEmail(r.Email) && fields[r.Credential] != "" && bbRepo.MatchString(r.Repository) && (r.Format == "" || r.Format == "openchamber-basic")
 }
 
 func bitbucketRequest(ctx context.Context, r bitbucketRoute, token string) (*http.Request, error) {

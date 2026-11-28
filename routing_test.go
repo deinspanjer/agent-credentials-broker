@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -222,6 +223,47 @@ func TestCLICredentialUsesOnlyGrantAndOwningIsle(t *testing.T) {
 
 const workConfigPath = "testdata/work/config.json"
 
+func TestCheckedRepositorySaveKeepsIslesUntilRenewal(t *testing.T) {
+	path := writeWorkConfig(t, func(map[string]any) {})
+	b := newWorkFixtureBroker(t, path, map[string]string{
+		"work.github": "fixture-work-token", "work.bitbucket": "fixture-work-bitbucket",
+		"work.signing": "fixture-work-pass", "github.daily": "fixture-personal-token", "git.signing": "fixture-personal-pass",
+	})
+	now := time.Now()
+	b.now = func() time.Time { return now }
+	unlockFixture(t, b, personalUnlock)
+	unlockFixture(t, b, workUnlock)
+	const repo = "owner/new-grant"
+	get := func() cliCredentialReply { return requestCLICredential(t, b, "github.com", repo, "gh") }
+	status := func() reply { return b.handle(t.Context(), request{Action: "status"}) }
+	before := status()
+	temporary := writeWorkConfig(t, func(cfg map[string]any) {
+		cfg["githubIdentity"].(map[string]any)["gitCredentialRepositories"] = []string{"owner/repo", repo}
+	})
+	if code := runConfigCheck(temporary, io.Discard, io.Discard); code != 0 {
+		t.Fatalf("fixture draft was rejected: %d", code)
+	}
+	if err := os.Rename(temporary, path); err != nil {
+		t.Fatal(err)
+	}
+	if got := status(); got.State != "unlocked" || !slices.Equal(got.Isles, before.Isles) {
+		t.Fatal("replacing the checked config changed an existing lease")
+	}
+	if got := get(); got.Code != 77 || got.Token != "" {
+		t.Fatal("the new repository did not wait for renewal")
+	}
+	now = now.Add(time.Minute)
+	unlockFixture(t, b, personalUnlock)
+	if got := get(); got.Code != 0 || got.Token != "fixture-personal-token" {
+		t.Fatal("renewal did not activate the new route with its own credential")
+	}
+	const work = "keeper/work"
+	index := slices.IndexFunc(before.Isles, func(status isleStatus) bool { return status.Isle == work })
+	if got := status(); index < 0 || len(got.Isles) != len(before.Isles) || got.Isles[index] != before.Isles[index] {
+		t.Fatal("renewal changed the work isle deadline")
+	}
+}
+
 func newWorkFixtureBroker(t *testing.T, path string, fields map[string]string) *broker {
 	t.Helper()
 	b := &broker{home: t.TempDir(), now: time.Now,
@@ -286,7 +328,7 @@ func fixtureIsles(cfg config, isles map[string]stubStore) storeConfig {
 
 func keeperFixture(path string, read func(context.Context, keeperInput) (map[string]string, error)) func() (storeConfig, error) {
 	return func() (storeConfig, error) {
-		cfg, err := loadConfig(path, map[string]storeConstructor{"keeper": func(name string, raw json.RawMessage) (isle, error) {
+		cfg, err := loadConfig(path, map[string]storeType{"keeper": {func(name string, raw json.RawMessage) (isle, error) {
 			s, err := newKeeperIsle(name, raw)
 			if err != nil {
 				return nil, err
@@ -294,7 +336,7 @@ func keeperFixture(path string, read func(context.Context, keeperInput) (map[str
 			k := s.(keeperIsle)
 			k.read = read
 			return k, nil
-		}})
+		}, keeperSchema}})
 		if err == nil {
 			if cfg.Tools == nil {
 				cfg.Tools = map[string]string{}
@@ -368,8 +410,8 @@ func TestIslesUnlockRenewAndLockIndependently(t *testing.T) {
 	tokens := map[string]string{"daily": "fixture-daily", "bb": "fixture-bb"}
 	loadErrors := map[string]error{}
 	var reads []string
-	constructors := map[string]storeConstructor{
-		"stub": func(_ string, raw json.RawMessage) (isle, error) {
+	constructors := map[string]storeType{
+		"stub": {func(_ string, raw json.RawMessage) (isle, error) {
 			var settings keeperSettings
 			if err := decodeStoreSettings(raw, &settings); err != nil {
 				return nil, err
@@ -383,7 +425,7 @@ func TestIslesUnlockRenewAndLockIndependently(t *testing.T) {
 					}
 					return map[string]string{name: tokens[name]}, nil
 				}}, nil
-		},
+		}, keeperSchema},
 	}
 	now := time.Now()
 	var received []string
@@ -497,7 +539,7 @@ func TestIsleConfig(t *testing.T) {
 			if err := os.WriteFile(path, []byte(tc.input), 0600); err != nil {
 				t.Fatal(err)
 			}
-			got, err := loadConfig(path, map[string]storeConstructor{"keeper": newKeeperIsle, "stub": newKeeperIsle})
+			got, err := loadConfig(path, map[string]storeType{"keeper": {newKeeperIsle, keeperSchema}, "stub": {newKeeperIsle, keeperSchema}})
 			if tc.first == 0 {
 				if err == nil {
 					t.Fatal("invalid config was accepted")

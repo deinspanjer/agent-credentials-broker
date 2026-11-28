@@ -268,7 +268,7 @@ func TestInvalidSettingsKeepAnUnlockedIsleWithoutOfferingMethods(t *testing.T) {
 	} {
 		write(invalid.text)
 		var out, stderr bytes.Buffer
-		if code := runConfigCheck(path, &out, &stderr); code != 69 || out.Len() != 0 || stderr.String() != invalid.diagnostic+"\n" {
+		if code := runConfigCheck(path, &out, &stderr); code != 69 || out.Len() != 0 || !strings.HasPrefix(stderr.String(), invalid.diagnostic+" [") {
 			t.Fatalf("config-check returned %d, stdout %q, stderr %q", code, &out, &stderr)
 		}
 		if got := b.handle(t.Context(), r); got.Code != 69 || got.ConfigError != invalid.diagnostic {

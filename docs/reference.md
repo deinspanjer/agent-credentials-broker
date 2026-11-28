@@ -238,14 +238,28 @@ agent-credentials-broker github-app run NAME SET -- git|gh ARGS...
 
 Unlock and renew isles in Work Status. There is no command for either.
 
-`config-check [FILE]` validates the file without a daemon or store. Without `FILE` it reads `STATE/config.json`. It prints `config.json is valid` and exits 0, or prints the first fixed diagnostic on standard error and exits 69.
+`config-schema` prints the installed build's JSON Schema (draft 2020-12). It runs without a daemon, a store, or a provider. The broker uses the schema for the file's shape and checks relationships between settings separately.
+
+`config-check [FILE]` validates the file without a daemon or store. Without `FILE` it reads `STATE/config.json`. It prints `config.json is valid` and exits 0, or prints `DIAGNOSTIC [RULE]` on standard error and exits 69. Fixed setting names use the spelling in `config-schema`. Each object key must occur only once.
+
+#### Configuration rule identifiers
+
+Rule identifiers keep their meaning when the diagnostic text changes. [Configuration troubleshooting](troubleshooting.md#configuration) lists the matching messages and actions.
+
+- File and shape: `config-open`, `invalid-config`, `unknown-setting`, `duplicate-key`, `setting-case`, `stores-required`, `stores-object`, `unsupported-store`, `store-settings`, `isles-required`, `isle-name`, `lease-hours`.
+- Store mappings: `mapping-duplicate`, `keeper-mapping-required`, `keeper-mapping`, `keychain-mapping-required`, `keychain-mapping`, `onepassword-account`, `onepassword-service-account`, `onepassword-method`, `onepassword-mapping-required`, `onepassword-mapping`.
+- Tools: `unknown-tool`, `gh-path`, `bkt-path`, `keeper-path`.
+- GitHub accounts and grants: `github-identity`, `github-identities`, `github-personal-wildcard`, `github-personal-grant`, `github-named-grant`, `github-identity-overlap`, `github-gist-overlap`, `github-upstream`.
+- GitHub Apps: `github-app`, `github-app-owner`, `github-app-set`, `github-app-permission`, `github-app-overlap`, `github-app-identity-overlap`.
+- Bitbucket: `bitbucket-read`, `bitbucket-git`.
+- Signing and credential roles: `personal-signing-credential`, `personal-signing-path`, `work-signing`, `signing-personal-conflict`, `signing-pair-conflict`, `credential-role-conflict`, `locator-role-conflict`, `account-home`.
 
 The commands in the next table send one request to the daemon and print one JSON object. On failure, a command prints one line to standard error and exits with an [exit code](#exit-codes).
 
 | Command | Effect |
 | --- | --- |
 | `serve` | Runs the daemon in the foreground. It starts locked and locks on exit. It exits 69 if another daemon runs. |
-| `status` | Prints `state`, `locked` or `unlocked`, and `methods`, the unlock methods of the current configuration. If the file fails validation, it prints empty `methods` and a fixed `configError`. While an isle is unlocked, it also prints `expires`, the soonest deadline in UTC, and `isles`, one `{ isle, expires }` per unlocked isle. |
+| `status` | Prints `state`, `locked` or `unlocked`, and `methods`, the unlock methods of the current configuration. If the file fails validation, it prints empty `methods`, a fixed `configError`, and its `configRule`. While an isle is unlocked, it also prints `expires`, the soonest deadline in UTC, and `isles`, one `{ isle, expires }` per unlocked isle. |
 | `lock [TYPE/NAME]` | Locks the named isle, or every isle when no name is given. Cancels pending unlocks in the same scope and stops the signers whose passphrases the isle holds. Prints the resulting state. An unknown isle exits 77 if the configuration is valid; an active or pending isle can be locked even with invalid configuration. |
 | `identity [NAME]` | Asks GitHub whose token the named identity holds and prints `login` if it matches. Without `NAME`, checks `githubIdentity`. |
 | `remote-head OWNER/REPO` | Prints `head`, the commit ID of the remote `HEAD`, read with the identity that lists the repository in `gitRepositories`. Git runs outside any checkout, with no user or system Git configuration. |

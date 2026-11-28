@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	_ "embed"
 	"encoding/json"
 	"maps"
 	"slices"
@@ -111,18 +112,13 @@ type keychainIsle struct {
 	keychain keychain
 }
 
+//go:embed schemas/keychain.json
+var keychainSchema string
+
 func newKeychainIsle(name string, raw json.RawMessage) (isle, error) {
 	var settings keychainSettings
 	if err := decodeStoreSettings(raw, &settings); err != nil {
 		return nil, err
-	}
-	if len(settings.Fields) == 0 {
-		return nil, configDiagnostic("Keychain needs at least one item mapping")
-	}
-	for credential, item := range settings.Fields {
-		if strings.TrimSpace(credential) == "" || !validKeychainName(credential) || !validKeychainName(item) {
-			return nil, configDiagnostic("invalid Keychain item mapping")
-		}
 	}
 	return keychainIsle{settings, name, nativeKeychain{}}, nil
 }

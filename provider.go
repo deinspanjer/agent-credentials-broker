@@ -16,12 +16,12 @@ import (
 
 type config struct {
 	Stores               orderedSettings           `json:"stores"`
-	LeaseHours           json.RawMessage           `json:"leaseHours,omitempty"`
+	LeaseHours           int64                     `json:"leaseHours,omitempty"`
 	Tools                map[string]string         `json:"tools,omitempty"`
 	GitHubUpstream       *upstreamRoute            `json:"githubUpstream,omitempty"`
 	GitHubIdentity       *identityRoute            `json:"githubIdentity,omitempty"`
 	GitHubIdentities     map[string]*namedIdentity `json:"githubIdentities,omitempty"`
-	GitHubApps           appRoutes                 `json:"githubApps,omitempty"`
+	GitHubApps           map[string]*appRoute      `json:"githubApps,omitempty"`
 	BitbucketRead        *bitbucketRoute           `json:"bitbucketRead,omitempty"`
 	BitbucketGit         *bitbucketGitRoute        `json:"bitbucketGit,omitempty"`
 	GitSigningCredential string                    `json:"gitSigningCredential,omitempty"`
@@ -58,52 +58,21 @@ func (r namedIdentity) owner() string {
 	return r.Owner
 }
 
-// Only this type carries validation text safe for the CLI and Work Status.
-// Construct it from fixed strings, never from an input or provider error.
-type configDiagnostic string
-
-func (e configDiagnostic) Error() string { return string(e) }
-
-const invalidConfig = configDiagnostic("invalid broker config.json")
-const incompatibleCredentialRoles = configDiagnostic("a credential name cannot be shared between these routes or signing roles")
-const incompatibleStoreLocators = configDiagnostic("a store locator cannot be shared between these routes or signing roles")
-
-func configMessage(err error) string {
-	var diagnostic configDiagnostic
-	if errors.As(err, &diagnostic) {
-		return diagnostic.Error()
-	}
-	return invalidConfig.Error()
-}
-
-func configDecodeError(err error, fallback configDiagnostic) error {
-	var diagnostic configDiagnostic
-	if errors.As(err, &diagnostic) {
-		return diagnostic
-	}
-	// encoding/json has no exported unknown-field error type. Do not
-	// expose the key from this message: it is supplied by the file.
-	if strings.HasPrefix(err.Error(), "json: unknown field ") {
-		return configDiagnostic("config.json has an unknown setting")
-	}
-	return fallback
-}
-
-func (c config) validateRoutes(fields map[string]string) error {
-	if r := c.GitHubIdentity; r != nil && (!githubLogin.MatchString(r.Login) || fields[r.Credential] == "") {
-		return configDiagnostic("githubIdentity needs a login and one configured credential")
+func (c config) validateRoutes(fields map[string]string, account func() (*user.User, error)) error {
+	if r := c.GitHubIdentity; r != nil && fields[r.Credential] == "" {
+		return configDiagnostic("github-identity")
 	}
 	if r := c.GitHubUpstream; r != nil && !r.valid(c.GitHubIdentity, fields) {
-		return configDiagnostic("githubUpstream needs a configured credential, personal login and public base repositories")
+		return configDiagnostic("github-upstream")
 	}
 	if c.GitSigningCredential != "" && fields[c.GitSigningCredential] == "" {
-		return configDiagnostic("gitSigningCredential needs a configured credential")
+		return configDiagnostic("personal-signing-credential")
 	}
-	if r := c.BitbucketRead; r != nil && !r.valid(fields) {
-		return configDiagnostic("bitbucketRead needs an account email, workspace/repository and configured credential")
+	if r := c.BitbucketRead; r != nil && fields[r.Credential] == "" {
+		return configDiagnostic("bitbucket-read")
 	}
-	if r := c.BitbucketGit; r != nil && !r.valid(fields) {
-		return invalidBitbucketGit
+	if r := c.BitbucketGit; r != nil && fields[r.Credential] == "" {
+		return configDiagnostic("bitbucket-git")
 	}
 	if err := c.validateGitHubGrants(fields); err != nil {
 		return err
@@ -119,9 +88,9 @@ func (c config) validateRoutes(fields map[string]string) error {
 	if len(c.GitHubIdentities) == 0 && c.BitbucketGit == nil {
 		return nil
 	}
-	u, err := user.Current()
+	u, err := account()
 	if err != nil {
-		return configDiagnostic("cannot locate account home")
+		return configDiagnostic("account-home")
 	}
 	return c.validateSigningRoutes(fields, u.HomeDir)
 }
@@ -138,7 +107,7 @@ func (c config) tokenAccounts(visit func(string, providerAccount)) {
 		visit(r.Credential, providerAccount{"github", strings.ToLower(r.Login)})
 	}
 	if c.BitbucketGit != nil {
-		visit(c.BitbucketGit.Credential, providerAccount{"bitbucket", strings.ToLower(string(c.BitbucketGit.Email))})
+		visit(c.BitbucketGit.Credential, providerAccount{"bitbucket", strings.ToLower(c.BitbucketGit.Email)})
 	}
 	if c.BitbucketRead != nil {
 		visit(c.BitbucketRead.Credential, providerAccount{"bitbucket", strings.ToLower(c.BitbucketRead.Email)})
@@ -210,7 +179,7 @@ func (c config) credentialPurposes(home string) map[string]string {
 		add(c.BitbucketRead.Credential, "bitbucket-read", c.BitbucketRead.Format)
 	}
 	if c.BitbucketGit != nil {
-		add(c.BitbucketGit.Credential, "bitbucket-git", string(c.BitbucketGit.Format))
+		add(c.BitbucketGit.Credential, "bitbucket-git", c.BitbucketGit.Format)
 	}
 	if c.GitHubUpstream != nil {
 		add(c.GitHubUpstream.Credential, "upstream", strings.ToLower(c.GitHubIdentity.Login))
@@ -233,29 +202,21 @@ func (c config) credentialPurposes(home string) map[string]string {
 	return out
 }
 
-func loadConfig(path string, constructors map[string]storeConstructor) (storeConfig, error) {
+func loadConfig(path string, constructors map[string]storeType) (storeConfig, error) {
 	var cfg config
-	f, err := os.Open(path)
+	raw, err := os.ReadFile(path)
 	if err != nil {
-		return storeConfig{}, configDiagnostic("cannot open broker config.json")
+		return storeConfig{}, configDiagnostic("config-open")
 	}
-	defer f.Close()
-	d := json.NewDecoder(f)
-	d.DisallowUnknownFields()
-	if err := d.Decode(&cfg); err != nil {
-		return storeConfig{}, configDecodeError(err, invalidConfig)
-	}
-	if d.Decode(new(any)) != io.EOF {
-		return storeConfig{}, invalidConfig
-	}
-	if cfg.Stores == nil {
-		return storeConfig{}, configDiagnostic("config.json needs a stores object")
-	}
-	if err := validateTools(cfg.Tools); err != nil {
+	schema, err := schemaFor(constructors)
+	if err != nil {
 		return storeConfig{}, err
 	}
-	if cfg.GitSigningKey != "" && !absoluteSigningKey(cfg.GitSigningKey) {
-		return storeConfig{}, configDiagnostic("gitSigningKey must be an absolute path or start with ~/")
+	if err := schema.validate(raw); err != nil {
+		return storeConfig{}, err
+	}
+	if err := json.Unmarshal(raw, &cfg); err != nil {
+		return storeConfig{}, invalidConfig
 	}
 	return cfg.configureIsles(constructors)
 }
@@ -265,10 +226,6 @@ func (c config) signingKey(home string) string {
 		return filepath.Join(home, ".ssh", "agent_credentials_broker_signing")
 	}
 	return resolveSigningKey(home, c.GitSigningKey)
-}
-
-func absoluteSigningKey(path string) bool {
-	return (filepath.IsAbs(path) || strings.HasPrefix(path, "~/")) && !strings.ContainsAny(path, "\x00\r\n")
 }
 
 func resolveSigningKey(home, key string) string {
@@ -295,15 +252,15 @@ func (c config) validateSigningRoutes(fields map[string]string, home string) err
 		if r.SigningCredential == "" && r.SigningKey == nil {
 			continue
 		}
-		if fields[r.SigningCredential] == "" || r.SigningKey == nil || !absoluteSigningKey(*r.SigningKey) {
-			return configDiagnostic("work signing needs a mapped signingCredential and an absolute signingKey or one starting with ~/")
+		if fields[r.SigningCredential] == "" {
+			return configDiagnostic("work-signing")
 		}
 		key, cred := resolveSigningKey(home, *r.SigningKey), r.SigningCredential
 		if cred == c.GitSigningCredential || key == c.signingKey(home) {
-			return configDiagnostic("work signing cannot share the personal signing key or credential")
+			return configDiagnostic("signing-personal-conflict")
 		}
 		if keys[cred] != "" && keys[cred] != key || credentials[key] != "" && credentials[key] != cred {
-			return configDiagnostic("each signing key and credential must name only one signer")
+			return configDiagnostic("signing-pair-conflict")
 		}
 		keys[cred], credentials[key] = key, cred
 	}

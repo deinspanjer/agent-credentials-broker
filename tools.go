@@ -14,33 +14,6 @@ var standardToolDirs = []string{"/opt/homebrew/bin", "/usr/local/bin"}
 
 type toolPaths struct{ gh, bkt, keeper string }
 
-func validateTools(tools map[string]string) error {
-	for name, path := range tools {
-		switch name {
-		case "gh", "bkt", "keeper":
-			if !filepath.IsAbs(path) {
-				return toolPathError(name)
-			}
-		default:
-			return configDiagnostic("unknown broker tools key")
-		}
-	}
-	return nil
-}
-
-func toolPathError(name string) error {
-	switch name {
-	case "gh":
-		return configDiagnostic("tools.gh must be an absolute path")
-	case "bkt":
-		return configDiagnostic("tools.bkt must be an absolute path")
-	case "keeper":
-		return configDiagnostic("tools.keeper must be an absolute path")
-	default:
-		return configDiagnostic("unknown broker tools key")
-	}
-}
-
 func resolveTool(name string, tools map[string]string, dirs []string) (string, error) {
 	var missing string
 	switch name {
@@ -59,7 +32,7 @@ func resolveTool(name string, tools map[string]string, dirs []string) (string, e
 	}
 	if path, configured := tools[name]; configured {
 		if !filepath.IsAbs(path) {
-			return "", toolPathError(name)
+			return "", configDiagnostic(name + "-path")
 		}
 		if exists(path) {
 			return path, nil

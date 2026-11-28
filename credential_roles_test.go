@@ -131,15 +131,18 @@ func TestConfigRejectsIncompatibleCredentialRoles(t *testing.T) {
 			t.Run(protected+"+"+target, func(t *testing.T) {
 				path := configPath(t, protected, target, "")
 				want := diagnostic
+				rule := "credential-role-conflict"
 				switch {
 				case protected == ownSign && (target == ghSign || target == bbSign):
 					want = "work signing cannot share the personal signing key or credential"
+					rule = "signing-personal-conflict"
 				case protected == ghSign && target == bbSign:
 					want = "each signing key and credential must name only one signer"
+					rule = "signing-pair-conflict"
 				}
 				var out, errOut bytes.Buffer
 				code := runConfigCheck(path, &out, &errOut)
-				if code != 69 || out.Len() != 0 || errOut.String() != want+"\n" {
+				if code != 69 || out.Len() != 0 || errOut.String() != want+" ["+rule+"]\n" {
 					t.Errorf("config-check exit %d, stderr %q, want diagnostic %q", code, &errOut, want)
 				}
 				now := time.Now()
@@ -148,7 +151,7 @@ func TestConfigRejectsIncompatibleCredentialRoles(t *testing.T) {
 				b.activate(isle, map[string]string{"fixture": "retained"}, time.Hour, toolPaths{}, nil)
 				t.Cleanup(func() { b.handle(t.Context(), request{Action: "lock"}) })
 				state := b.handle(t.Context(), request{Action: "status"})
-				if state.ConfigError != want || state.Methods == nil || len(*state.Methods) != 0 {
+				if state.ConfigError != want || state.ConfigRule != rule || state.Methods == nil || len(*state.Methods) != 0 {
 					t.Errorf("Work Status got diagnostic %q or did not offer zero methods", state.ConfigError)
 				}
 				if state.State != "unlocked" || state.Expires != now.Add(time.Hour).UTC().Format(time.RFC3339) ||
@@ -161,7 +164,7 @@ func TestConfigRejectsIncompatibleCredentialRoles(t *testing.T) {
 					path := configPath(t, protected, target, kind)
 					var out, errOut bytes.Buffer
 					want := "a store locator cannot be shared between these routes or signing roles"
-					if code := runConfigCheck(path, &out, &errOut); code != 69 || out.Len() != 0 || errOut.String() != want+"\n" {
+					if code := runConfigCheck(path, &out, &errOut); code != 69 || out.Len() != 0 || errOut.String() != want+" [locator-role-conflict]\n" {
 						t.Errorf("config-check exit %d, stderr %q, want %q", code, &errOut, want)
 					}
 					b := broker{now: time.Now, loadStores: func() (storeConfig, error) { return loadConfig(path, storeTypes) }}

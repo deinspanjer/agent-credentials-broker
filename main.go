@@ -206,8 +206,13 @@ func runBrokerCommand(dir string, r request, out, errOut io.Writer) int {
 }
 
 func runConfigCheck(path string, out, errOut io.Writer) int {
-	if _, err := loadConfig(path, storeTypes); err != nil {
-		fmt.Fprintln(errOut, configMessage(err))
+	return reportConfigCheck(func() (storeConfig, error) { return loadConfig(path, storeTypes) }, out, errOut)
+}
+
+func reportConfigCheck(load func() (storeConfig, error), out, errOut io.Writer) int {
+	if _, err := load(); err != nil {
+		problem := configProblem(err)
+		fmt.Fprintf(errOut, "%s [%s]\n", problem.Error(), string(problem))
 		return 69
 	}
 	if _, err := fmt.Fprintln(out, "config.json is valid"); err != nil {
@@ -309,6 +314,8 @@ func runDaemonCLI(args []string, account func() (*user.User, error)) int {
 		return printUsage()
 	}
 	switch args[0] {
+	case "config-schema":
+		return printConfigSchema(os.Stdout, os.Stderr)
 	case "config-check":
 		if len(args) == 2 {
 			return runConfigCheck(args[1], os.Stdout, os.Stderr)
@@ -365,7 +372,7 @@ func runDaemonCLI(args []string, account func() (*user.User, error)) int {
 }
 
 func printUsage() int {
-	fmt.Fprintln(os.Stderr, "usage: agent-credentials-broker serve|status|config-check [FILE]|identity [NAME]|bitbucket-read|lock [TYPE/NAME]|remote-head OWNER/REPO|signing-status|signing-agent [PUBLIC_KEY]")
+	fmt.Fprintln(os.Stderr, "usage: agent-credentials-broker serve|status|config-schema|config-check [FILE]|identity [NAME]|bitbucket-read|lock [TYPE/NAME]|remote-head OWNER/REPO|signing-status|signing-agent [PUBLIC_KEY]")
 	fmt.Fprintln(os.Stderr, keychainUsage)
 	fmt.Fprintln(os.Stderr, appUsage)
 	return 64

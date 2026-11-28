@@ -39,6 +39,7 @@ type reply struct {
 	Isles         []isleStatus  `json:"isles,omitempty"`
 	Methods       *[]isleMethod `json:"methods,omitempty"`
 	ConfigError   string        `json:"configError,omitempty"`
+	ConfigRule    string        `json:"configRule,omitempty"`
 	UnlockFailure bool          `json:"unlockFailure,omitempty"` // Error is fixed store text
 	Head          string        `json:"head,omitempty"`
 	Repository    string        `json:"repository,omitempty"`
@@ -50,8 +51,8 @@ type reply struct {
 func failure(code int, msg string) reply { return reply{Code: code, Error: msg} }
 
 func configFailure(err error) reply {
-	msg := configMessage(err)
-	return reply{Code: 69, Error: msg, ConfigError: msg}
+	problem := configProblem(err)
+	return reply{Code: 69, Error: problem.Error(), ConfigError: problem.Error(), ConfigRule: string(problem)}
 }
 
 type broker struct {
@@ -344,7 +345,8 @@ func (b *broker) handle(ctx context.Context, r request) reply {
 			if cfg, err := b.loadStores(); err == nil {
 				methods = cfg.methods()
 			} else {
-				s.ConfigError = configMessage(err)
+				problem := configProblem(err)
+				s.ConfigError, s.ConfigRule = problem.Error(), string(problem)
 			}
 		}
 		s.Methods = &methods

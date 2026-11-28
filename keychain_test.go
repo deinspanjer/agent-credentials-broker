@@ -135,15 +135,15 @@ func testKeychainConfig(t *testing.T, initial string, stub *stubKeychain) (*brok
 		t.Fatal(err)
 	}
 	constructors := maps.Clone(storeTypes)
-	constructors["keychain"] = func(name string, raw json.RawMessage) (isle, error) {
-		created, err := storeTypes["keychain"](name, raw)
+	constructors["keychain"] = storeType{func(name string, raw json.RawMessage) (isle, error) {
+		created, err := newKeychainIsle(name, raw)
 		if err != nil {
 			return nil, err
 		}
 		s := created.(keychainIsle)
 		s.keychain = stub
 		return s, nil
-	}
+	}, keychainSchema}
 	b := &broker{now: time.Now, input: input, loadStores: func() (storeConfig, error) { return loadConfig(path, constructors) }}
 	t.Cleanup(func() { b.handle(context.Background(), request{Action: "lock"}) })
 	return b, write

@@ -25,7 +25,8 @@ func (r upstreamRoute) valid(identity *identityRoute, fields map[string]string) 
 		return false
 	}
 	for _, repo := range r.Repositories {
-		if !validTarget(repo) || strings.EqualFold(strings.Split(repo, "/")[0], identity.Login) {
+		owner, _, _ := strings.Cut(repo, "/")
+		if strings.EqualFold(owner, identity.Login) {
 			return false
 		}
 	}

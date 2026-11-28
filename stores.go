@@ -12,8 +12,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"fmt"
-	"math"
+	"os/user"
 	"slices"
 	"strings"
 	"time"
@@ -71,7 +70,11 @@ func (c storeConfig) leaseBindings(home string) map[string]leaseBinding {
 
 type storeConstructor func(name string, settings json.RawMessage) (isle, error)
 
-var storeTypes = map[string]storeConstructor{"keeper": newKeeperIsle, "keychain": newKeychainIsle, "onepassword": newOnePasswordIsle}
+var storeTypes = map[string]storeType{
+	"keeper":      {newKeeperIsle, keeperSchema},
+	"keychain":    {newKeychainIsle, keychainSchema},
+	"onepassword": {newOnePasswordIsle, onePasswordSchema},
+}
 
 type storeConfig struct {
 	config
@@ -96,20 +99,15 @@ type orderedSettings []namedSettings
 func (s *orderedSettings) UnmarshalJSON(raw []byte) error {
 	d := json.NewDecoder(bytes.NewReader(raw))
 	if t, _ := d.Token(); t != json.Delim('{') {
-		return configDiagnostic("stores and isles must be objects")
+		return invalidConfig
 	}
 	*s = orderedSettings{}
-	seen := make(map[string]bool)
 	for d.More() {
 		token, err := d.Token()
 		if err != nil {
 			return err
 		}
 		name := token.(string)
-		if seen[name] {
-			return configDiagnostic("duplicate store type or isle name")
-		}
-		seen[name] = true
 		var settings json.RawMessage
 		if err := d.Decode(&settings); err != nil {
 			return err
@@ -211,64 +209,41 @@ func (o *inputOpener) readIsle(ctx context.Context, s isle, r request, tools too
 	return nil, why
 }
 
-func (c config) configureIsles(constructors map[string]storeConstructor) (storeConfig, error) {
-	lifetime, err := leaseLength(c.LeaseHours, defaultLease)
-	if err != nil {
-		return storeConfig{}, err
-	}
+func (c config) configureIsles(constructors map[string]storeType) (storeConfig, error) {
+	lifetime := leaseLength(c.LeaseHours, defaultLease)
 	out := storeConfig{config: c, isles: make(map[string]configuredIsle), byName: make(map[string]string)}
 	for _, store := range c.Stores {
-		constructor := constructors[store.name]
-		if constructor == nil {
-			return storeConfig{}, configDiagnostic("unsupported secret store type")
-		}
+		constructor := constructors[store.name].construct
 		var settings struct {
 			Isles orderedSettings `json:"isles"`
 		}
 		if err := decodeStoreSettings(store.raw, &settings); err != nil {
 			return storeConfig{}, err
 		}
-		if len(settings.Isles) == 0 {
-			return storeConfig{}, configDiagnostic("a secret store needs at least one isle")
-		}
 		for _, entry := range settings.Isles {
-			if !validIsleName(entry.name) {
-				return storeConfig{}, configDiagnostic("invalid isle name")
-			}
 			id := store.name + "/" + entry.name
-			// Decode the common setting once, without interpreting store keys.
-			var fields map[string]json.RawMessage
-			if err := json.Unmarshal(entry.raw, &fields); err != nil || fields == nil {
-				return storeConfig{}, configDiagnostic("invalid isle settings")
+			var common struct {
+				LeaseHours int64 `json:"leaseHours"`
 			}
-			length, err := leaseLength(fields["leaseHours"], lifetime)
-			if err != nil {
+			if err := decodeStoreSettings(entry.raw, &common); err != nil {
 				return storeConfig{}, err
 			}
-			delete(fields, "leaseHours")
-			raw, err := json.Marshal(fields)
-			if err != nil {
-				return storeConfig{}, configDiagnostic("invalid isle settings")
-			}
-			s, err := constructor(entry.name, raw)
+			s, err := constructor(entry.name, entry.raw)
 			if err != nil {
 				return storeConfig{}, err
 			}
 			names := s.names()
-			if len(names) == 0 {
-				return storeConfig{}, configDiagnostic("an isle needs at least one mapping")
-			}
 			for _, name := range names {
 				if out.byName[name] != "" {
-					return storeConfig{}, configDiagnostic("a credential is mapped by more than one isle")
+					return storeConfig{}, configDiagnostic("mapping-duplicate")
 				}
 				out.byName[name] = id
 			}
-			out.isles[id] = configuredIsle{s, length}
+			out.isles[id] = configuredIsle{s, leaseLength(common.LeaseHours, lifetime)}
 			out.order = append(out.order, id)
 		}
 	}
-	if err := c.validateRoutes(out.byName); err != nil {
+	if err := c.validateRoutes(out.byName, user.Current); err != nil {
 		return storeConfig{}, err
 	}
 	if err := c.validateCredentialBindings(func(name string) storeLocator {
@@ -284,16 +259,11 @@ func validIsleName(name string) bool {
 	return name != "" && !strings.ContainsFunc(name, func(r rune) bool { return r == '/' || r < 0x20 || r == 0x7f })
 }
 
-func leaseLength(raw json.RawMessage, fallback time.Duration) (time.Duration, error) {
-	if raw == nil {
-		return fallback, nil
+func leaseLength(hours int64, fallback time.Duration) time.Duration {
+	if hours == 0 {
+		return fallback
 	}
-	var hours int64
-	const maxHours = math.MaxInt64 / int64(time.Hour)
-	if json.Unmarshal(raw, &hours) != nil || hours < 1 || hours > maxHours {
-		return 0, configDiagnostic(fmt.Sprintf("leaseHours must be a whole number from 1 to %d", maxHours))
-	}
-	return time.Duration(hours) * time.Hour, nil
+	return time.Duration(hours) * time.Hour
 }
 
 func (c storeConfig) methods() []isleMethod {
@@ -307,10 +277,8 @@ func (c storeConfig) methods() []isleMethod {
 }
 
 func decodeStoreSettings(raw json.RawMessage, settings any) error {
-	d := json.NewDecoder(bytes.NewReader(raw))
-	d.DisallowUnknownFields()
-	if err := d.Decode(settings); err != nil {
-		return configDecodeError(err, "invalid secret store settings")
+	if err := json.Unmarshal(raw, settings); err != nil {
+		return configDiagnostic("store-settings")
 	}
 	return nil
 }

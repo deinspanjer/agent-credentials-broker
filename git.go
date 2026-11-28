@@ -84,7 +84,7 @@ func (c config) validateGitHubGrants(fields map[string]string) error {
 		repo     string
 	}
 	seen := [2]map[string][]grantOwner{{}, {}}
-	const duplicateGistGrant = configDiagnostic("gistGitCredential can be enabled for only one GitHub route")
+	const duplicateGistGrant = configDiagnostic("github-gist-overlap")
 	gistGranted := c.upstreamGrantsGist()
 	if r := c.GitHubIdentity; r != nil {
 		if gistGranted && r.GistGitCredential {
@@ -94,19 +94,17 @@ func (c config) validateGitHubGrants(fields map[string]string) error {
 		owner := strings.ToLower(r.Login)
 		for i, list := range [2][]string{r.GitRepositories, r.GitCredentialRepositories} {
 			for _, repo := range list {
-				if strings.Contains(repo, "*") {
-					return configDiagnostic("githubIdentity repository grants do not accept wildcards")
-				}
-				if !ownedGitHubRepo(repo, r.Login) {
-					return configDiagnostic("githubIdentity grants must be exact repositories owned by its login")
+				repoOwner, _, _ := strings.Cut(repo, "/")
+				if !strings.EqualFold(repoOwner, r.Login) {
+					return configDiagnostic("github-personal-grant")
 				}
 				seen[i][owner] = append(seen[i][owner], grantOwner{"", strings.ToLower(repo)})
 			}
 		}
 	}
 	for name, r := range c.GitHubIdentities {
-		if !validIsleName(name) || r == nil || !githubLogin.MatchString(r.Login) || fields[r.Credential] == "" {
-			return configDiagnostic("githubIdentities needs valid names, GitHub logins and mapped credentials")
+		if fields[r.Credential] == "" {
+			return configDiagnostic("github-identities")
 		}
 		if r.GistGitCredential {
 			if gistGranted {
@@ -116,23 +114,16 @@ func (c config) validateGitHubGrants(fields map[string]string) error {
 		}
 		owner := strings.ToLower(r.owner())
 		pattern := owner + "/*"
-		// Validate the owner even if both repository lists are absent.
-		if !githubRepo.MatchString(owner + "/repo") {
-			return configDiagnostic("invalid githubIdentities owner or repository grant")
-		}
 		for i, list := range [2][]string{r.GitRepositories, r.GitCredentialRepositories} {
 			for _, repo := range list {
-				candidate := repo
-				if workspace, wildcard := strings.CutSuffix(repo, "/*"); wildcard {
-					candidate = workspace + "/repo"
-				}
-				if !ownedGitHubRepo(candidate, r.owner()) {
-					return configDiagnostic("invalid githubIdentities owner or repository grant")
+				repoOwner, _, _ := strings.Cut(repo, "/")
+				if !strings.EqualFold(repoOwner, r.owner()) {
+					return configDiagnostic("github-named-grant")
 				}
 				repo = strings.ToLower(repo)
 				for _, prior := range seen[i][owner] {
 					if prior.identity != name && (repo == prior.repo || repo == pattern || prior.repo == pattern) {
-						return configDiagnostic("GitHub repository grants overlap across identities")
+						return configDiagnostic("github-identity-overlap")
 					}
 				}
 				seen[i][owner] = append(seen[i][owner], grantOwner{name, repo})
@@ -141,20 +132,17 @@ func (c config) validateGitHubGrants(fields map[string]string) error {
 	}
 	appRepos := map[string]string{}
 	for name, app := range c.GitHubApps {
-		if app == nil {
-			continue // App shape validation reports this.
-		}
 		for _, entry := range app.Repositories {
 			repo := strings.ToLower(entry)
 			if prior := appRepos[repo]; prior != "" && prior != name {
-				return configDiagnostic("GitHub App repository grants overlap")
+				return configDiagnostic("github-app-overlap")
 			}
 			appRepos[repo] = name
 			owner, _, _ := strings.Cut(repo, "/")
 			for _, byOwner := range seen {
 				for _, g := range byOwner[owner] {
 					if g.repo == repo {
-						return configDiagnostic("GitHub App repository overlaps an exact identity grant")
+						return configDiagnostic("github-app-identity-overlap")
 					}
 				}
 			}
