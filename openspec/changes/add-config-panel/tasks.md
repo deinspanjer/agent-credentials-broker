@@ -25,7 +25,7 @@
 - [x] 4.1 Create the RJSF form module on `preact/compat`, with Ajv draft 2020-12 validation, the adapter interface `load`, `check`, `save`, and `scan`, and a stub adapter. Verify with a test that mounts the form against the stub with no OpenChamber SDK loaded.
 - [x] 4.2 Write the RJSF templates for objects, maps with editable keys, string lists, and fields, sized for 360 px, with fitted templates for isles, the GitHub and Bitbucket routes, and signing. Read theme colors from CSS variables. Verify with browser tests at 360 px and 480 px that no screen scrolls horizontally and that `githubApps`, `bitbucketRead`, and `tools` render from the schema.
 - [x] 4.3 Write the credential widget and the generated `uiSchema`. Fill the credential `enum` from the draft's isles before each render. Disable a name that the credential roles forbid and show the reason. Verify with widget tests for a free name, a name that another provider's route uses, a signing passphrase, and a name mapped in the same draft.
-- [x] 4.4 Refuse a locator with the form of a GitHub token, a 1Password service account token, a PEM private key, or a Keeper One-Time Share link, and flag a locator with an outer space. Verify with tests that a refused value is absent from the draft and from every adapter call.
+- [x] 4.4 Refuse a locator with the form of a GitHub token, a 1Password service account token, a PEM private key, a Keeper One-Time Share link, or a base64-encoded Bitbucket Basic credential, and flag a locator with an outer space. Verify with tests that a refused value is absent from the draft and from every adapter call.
 - [x] 4.5 Render a store type from its fragment alone. Verify with a test that gives the form a schema with an unseen store type and adds an isle of that type.
 
 ## 5. Panel screens
@@ -46,7 +46,7 @@
 
 ## 7. Integration
 
-- [x] 7.1 Run `go test -race ./...`, `go vet ./...`, `bun run test`, `bun run build`, and `bun run openchamber-guest-check .`. Verify that each passes.
+- [ ] 7.1 Run `go test -race ./...`, `go vet ./...`, `bun run test`, `bun run build`, and `bun run openchamber-guest-check .`. Verify that each passes.
 - [ ] 7.2 With the owner's agreement, and batched with the one daemon restart that the new build needs: restart the daemon, unlock two isles, then open the panel, add a repository to a route, review, and save. Check that both isles keep their deadlines after the save, and that the broker grants the repository after an isle renews in Work Status.
 
 ## Workflow follow-up

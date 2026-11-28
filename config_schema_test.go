@@ -74,6 +74,19 @@ func TestRegisteredStoreFragmentIsComposed(t *testing.T) {
 	}
 }
 
+func TestCanonicalPermissionSetNames(t *testing.T) {
+	cfg, app := appJSON(t)
+	sets := app["permissionSets"].(map[string]any)
+	sets["Default"] = map[string]string{"metadata": "read", "issues": "write"}
+	if _, err := loadAppJSON(t, cfg); err != nil {
+		t.Fatalf("canonical named set was mistaken for a fixed setting: %v", err)
+	}
+	delete(sets, "default")
+	if _, err := loadAppJSON(t, cfg); err != configDiagnostic("setting-case") {
+		t.Fatalf("a case variant must not replace the fixed default set: %v", err)
+	}
+}
+
 func TestConfigurationRuleIdentifiers(t *testing.T) {
 	const keep = `{"keeper":{"isles":{"work":{"fields":{"daily":"Fixture","other":"Other","sign":"Signer"}}}}}`
 	const ident = `"githubIdentity":{"login":"owner","credential":"daily"}`

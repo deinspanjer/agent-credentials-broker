@@ -78,6 +78,7 @@ export const text = {
     onepassword: 'This value has the form of a 1Password service account token. Enter the reference to the field, not the token.',
     pem: 'This value has the form of a private key. Enter the locator of the field that holds the key.',
     keeper: 'This value has the form of a Keeper One-Time Share link. Enter a field label or record UID. Use the link in Work Status.',
+    bitbucket: 'This value has the form of a Bitbucket credential. Enter the locator of the field that holds the credential.',
   },
   earlier: 'Earlier value',
   newer: 'New value',

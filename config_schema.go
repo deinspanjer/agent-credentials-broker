@@ -251,12 +251,16 @@ func hasSettingCaseError(s *jsonschema.Schema, data any) bool {
 		for name, value := range v {
 			setting := s.Properties[name]
 			if setting == nil {
+				additional, _ := s.AdditionalProperties.(*jsonschema.Schema)
 				for key := range s.Properties {
-					if strings.EqualFold(key, name) {
+					_, present := v[key]
+					// A user-named map may have both the fixed default and
+					// a separately named entry with a different case.
+					if strings.EqualFold(key, name) && (additional == nil || !present) {
 						return true
 					}
 				}
-				setting, _ = s.AdditionalProperties.(*jsonschema.Schema)
+				setting = additional
 			}
 			if hasSettingCaseError(setting, value) {
 				return true

@@ -7,17 +7,18 @@ import { customizeValidator } from '@rjsf/validator-ajv8';
 import Ajv2020 from 'ajv/dist/2020.js';
 import { containsSecretShape, secretKind } from '../service/config-safety.js';
 import {
-  credentialNames, credentialOptions, diffConfig, discovery, generatedUISchema, get,
+  credentialNames, credentialOptions, diffConfig, discovery, formIntegers, generatedUISchema, get,
   isleSchema, rejectionAction, renewalIsles, resolveSchema, routeKeys, routeTitle, set, signingKeys, suggestions,
 } from './model.js';
 import { text } from './text.js';
+import { writeConfigurationJSON } from './json.js';
 
 const empty = { stores: {} };
 const overview = { kind: 'overview' };
 const separator = '·';
 const validator = customizeValidator({ AjvClass: Ajv2020, ajvOptionsOverrides: { validateFormats: false } });
 const errorFallback = { outcome: 'unavailable' };
-const asJSON = value => JSON.stringify(value, null, 2);
+const asJSON = value => writeConfigurationJSON(value, 2);
 const attempt = async operation => {
   try { return await operation(); } catch { return errorFallback; }
 };
@@ -157,6 +158,18 @@ function Locator({ id, value, disabled, readonly, onChange, options }) {
 }
 const widgets = { BrokerCredential: Credential, BrokerLocator: Locator };
 
+function Integer({ fieldPathId, formData, disabled, readonly, required, onChange, schema }) {
+  const id = fieldPathId.$id;
+  return <>
+    <label for={id}>{schema.title}{required ? ' *' : ''}</label>
+    <p id={`${id}-hint`} class="muted">{schema.description}</p>
+    <input id={id} type="text" inputMode="numeric" value={formData ?? ''}
+      aria-describedby={`${id}-hint`} disabled={disabled || readonly}
+      onInput={event => onChange(event.currentTarget.value || undefined, fieldPathId.path)} />
+  </>;
+}
+const fields = { BrokerInteger: Integer };
+
 function SectionForm({ root, schema, prefix, draft, current, update, disabled, error }) {
   const names = [...credentialNames(draft).keys()];
   const optional = [null, '', ...names];
@@ -166,6 +179,7 @@ function SectionForm({ root, schema, prefix, draft, current, update, disabled, e
       ...(value.format === 'broker-credential' ? {
         enum: Array.isArray(value.type) ? optional : names.length ? names : [''],
       } : {}),
+      ...(value.format === 'broker-integer' ? { type: 'string' } : {}),
     } : value;
   const document = enrich({ $schema: root.$schema, $defs: root.$defs, ...resolveSchema(root, schema) });
   const uiSchema = { ...generatedUISchema(root, schema, prefix), 'ui:submitButtonOptions': { norender: true } };
@@ -176,11 +190,13 @@ function SectionForm({ root, schema, prefix, draft, current, update, disabled, e
       event.target.blur();
     }
   }}>
-    <Form schema={document} validator={validator} templates={templates} widgets={widgets}
-      formData={current} formContext={{ schema: root, draft, prefix, value: current }} uiSchema={uiSchema}
+    <Form schema={document} validator={validator} templates={templates} widgets={widgets} fields={fields}
+      formData={formIntegers(root, schema, current, true)}
+      formContext={{ schema: root, draft, prefix, value: current }} uiSchema={uiSchema}
       idPrefix="cfg" idSeparator={separator} extraErrors={extraErrors} showErrorList={false} noHtml5Validate
       translateString={(value, args) => value === TranslatableString.NewStringDefault ? '' : englishStringTranslator(value, args)}
-      disabled={disabled} onChange={({ formData }) => update(formData)}>
+      experimental_defaultFormStateBehavior={{ constAsDefaults: 'never' }}
+      disabled={disabled} onChange={({ formData }) => update(formIntegers(root, schema, formData, false))}>
       <span hidden />
     </Form>
   </section>;

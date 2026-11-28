@@ -1,4 +1,5 @@
 import { text } from './text.js';
+import { exactInteger, writeConfigurationJSON } from './json.js';
 
 export const routeKeys = ['githubIdentity', 'githubIdentities', 'githubUpstream', 'githubApps', 'bitbucketGit', 'bitbucketRead'];
 export const signingKeys = ['gitSigningCredential', 'gitSigningKey'];
@@ -115,7 +116,7 @@ export function diffConfig(before, after, path = []) {
     const keys = new Set([...Object.keys(before), ...Object.keys(after)]);
     return [...keys].flatMap(key => diffConfig(get(before, [key]), get(after, [key]), [...path, key]));
   }
-  if (Array.isArray(before) && Array.isArray(after) && JSON.stringify(before) === JSON.stringify(after)) return [];
+  if (Array.isArray(before) && Array.isArray(after) && writeConfigurationJSON(before) === writeConfigurationJSON(after)) return [];
   return [{ path, before, after }];
 }
 
@@ -230,11 +231,30 @@ export function rejectionAction(schema, draft, rule) {
 export function generatedUISchema(root, node, prefix = []) {
   const schema = resolveSchema(root, node);
   if (schema.format === 'broker-credential') return { 'ui:widget': 'BrokerCredential' };
+  if (schema.format === 'broker-integer') return { 'ui:field': 'BrokerInteger', 'ui:options': { label: false } };
   if (schema['x-locator']) return { 'ui:widget': 'BrokerLocator', 'ui:options': { store: prefix[1] } };
+  if (schema.const !== undefined) return { 'ui:widget': 'select' };
   const ui = {};
   for (const [key, value] of entries(schema.properties)) ui[key] = generatedUISchema(root, value, [...prefix, key]);
   if (obj(schema.additionalProperties)) ui.additionalProperties = generatedUISchema(root, schema.additionalProperties, [...prefix, '*']);
   if (obj(schema.items)) ui.items = generatedUISchema(root, schema.items, [...prefix, '*']);
   if (prefix.at(-1) === 'fields') ui['ui:options'] = { keyLabel: text.credentialName, addLabel: text.addMapping };
   return ui;
+}
+
+// RJSF's conditional-field processing only handles JSON-safe form state.
+// Present broker integers as strings, then restore the exact numeric values
+// at the form boundary. The published schema still validates the numbers.
+export function formIntegers(root, node, value, toForm) {
+  const schema = resolveSchema(root, node);
+  if (schema.format === 'broker-integer') {
+    if (toForm && (typeof value === 'number' || typeof value === 'bigint')) return String(value);
+    if (!toForm && typeof value === 'string' && /^-?(?:0|[1-9]\d*)$/.test(value)) return exactInteger(value);
+    return value;
+  }
+  if (Array.isArray(value) && obj(schema.items)) return value.map(item => formIntegers(root, schema.items, item, toForm));
+  if (!obj(value)) return value;
+  return Object.fromEntries(Object.entries(value).map(([key, child]) => [
+    key, formIntegers(root, get(schema.properties, [key]) ?? schema.additionalProperties, child, toForm),
+  ]));
 }

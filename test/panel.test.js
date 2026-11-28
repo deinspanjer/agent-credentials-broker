@@ -1,16 +1,21 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { once } from 'node:events';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { after, before, test } from 'node:test';
 import { chromium } from 'playwright-core';
+import { parseGuestMessage } from '@openchamber/sdk/schemas';
 import { discovery, suggestions } from '../panel/model.js';
+import { configurationJSON } from '../panel/json.js';
+import { configuration } from '../service/config.js';
+import { service } from '../service/main.js';
 
 const root = new URL('..', import.meta.url);
 const work = JSON.parse(await readFile(new URL('../testdata/work/config.json', import.meta.url)));
-let scratch, schema, browser;
+let scratch, schema, browser, broker;
 const path = '/fixture/config.json';
 const scan = {
   outcome: 'scanned', keychain: false, onepassword: null,
@@ -24,7 +29,9 @@ const scan = {
 };
 before(async () => {
   scratch = await mkdtemp(join(tmpdir(), 'acb-panel-'));
-  schema = JSON.parse(execFileSync('go', ['run', '.', 'config-schema'], { cwd: root, maxBuffer: 1 << 20 }));
+  broker = join(scratch, 'agent-credentials-broker');
+  execFileSync('go', ['build', '-o', broker, '.'], { cwd: root });
+  schema = JSON.parse(execFileSync(broker, ['config-schema'], { env: { PATH: '/usr/bin:/bin' } }));
   execFileSync('bun', ['tools/build-config.mjs', scratch, 'test/panel-fixture.js'], { cwd: root });
   browser = await chromium.launch({ channel: 'chrome' });
 });
@@ -57,6 +64,129 @@ const back = page => button(page, 'Back to configuration').click();
 const review = page => button(page, 'Review changes').click();
 const visible = (page, text) => page.getByText(text, { exact: true }).first().waitFor();
 const draftCalls = page => page.evaluate(() => window.configCalls.filter(([name]) => name === 'save' || name === 'check'));
+
+async function realConfigService(t, initial) {
+  const directory = await mkdtemp(join(scratch, 'service-'));
+  const configPath = join(directory, 'config.json');
+  await writeFile(configPath, initial, { mode: 0o600 });
+  const config = configuration({ directory, home: directory, broker, search: '', toolDirs: [],
+    systemApps: directory, systemGit: join(directory, 'git') });
+  const server = service('fixture', action => {
+    assert.equal(action, 'status');
+    return { state: 'locked', methods: [] };
+  }, config).listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(async () => {
+    server.closeAllConnections();
+    await new Promise(resolve => server.close(resolve));
+  });
+  const base = `http://127.0.0.1:${server.address().port}`;
+  return {
+    configPath,
+    call: async ({ path, method = 'GET', body }) => {
+      const res = await fetch(base + path, { method, body, headers: { authorization: 'Bearer fixture' } });
+      return { status: res.status, body: await res.text() };
+    },
+  };
+}
+
+test('production sandbox bridge checks and saves an App edit without rounding IDs or adding permissions', async t => {
+  const fixture = await readFile(new URL('../testdata/github-app/config.json', import.meta.url), 'utf8');
+  const original = fixture.replace('7654321', '9007199254740993').replace('"workflows": "write", ', '');
+  const expected = configurationJSON(original);
+  const { call, configPath } = await realConfigService(t, original);
+  const build = join(scratch, 'production');
+  await mkdir(build);
+  execFileSync('bun', ['tools/build-config.mjs', build], { cwd: root });
+  const page = await browser.newPage({ viewport: { width: 480, height: 720 } });
+  const requests = [];
+  const errors = [];
+  t.after(async () => {
+    await page.close();
+    assert.deepEqual(errors, []);
+  });
+  page.setDefaultTimeout(5000);
+  page.on('pageerror', error => errors.push(error.message));
+  page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
+  const tokens = Object.fromEntries(`background elevated foreground muted subtle border hover selection focus primary
+    mutedSurface elevatedForeground active selectionForeground primaryForeground primaryText successText warningText errorText
+    infoText success warning error info font mono radius`.split(/\s+/).map(key => [key, '#222']));
+  await page.exposeFunction('fixtureRelay', async raw => {
+    const message = parseGuestMessage(raw);
+    if (!message) {
+      errors.push(`Invalid guest message: ${raw.type}`);
+      return;
+    }
+    const envelope = { channel: message.channel, v: message.v };
+    if (message.type === 'hello') return { ...envelope, type: 'ready', payload: {
+      theme: { mode: 'light', tokens }, locale: 'en', directory: null, session: null, surface: 'panel',
+      connection: { connected: true, account: '' }, settings: {}, item: null,
+    } };
+    if (message.type !== 'service-request') return;
+    requests.push(message.payload);
+    return { ...envelope, type: 'result', id: message.id, ok: true, payload: await call(message.payload) };
+  });
+  // No real network target or OpenChamber install; serve the real guest
+  // assets to an opaque-origin frame and enforce the pinned SDK protocol.
+  const origin = 'http://broker-panel.fixture';
+  await page.route('**/*', async route => {
+    const url = new URL(route.request().url());
+    if (url.origin !== origin) return route.abort();
+    if (url.pathname === '/') return route.fulfill({ contentType: 'text/html', body: `
+      <script>
+        addEventListener('message', async event => {
+          if (event.source !== document.querySelector('iframe').contentWindow) return;
+          const reply = await fixtureRelay(event.data);
+          if (reply) event.source.postMessage(reply, '*');
+        });
+      </script>
+      <iframe sandbox="allow-scripts" src="/index.html" style="width:100%;height:680px;border:0"></iframe>
+    ` });
+    if (/^\/(?:index\.html|config-[a-f0-9]{16}\.js)$/.test(url.pathname))
+      return route.fulfill({ path: join(build, url.pathname.slice(1)) });
+    return route.abort();
+  });
+  await page.goto(`${origin}/`);
+  const frame = page.frameLocator('iframe');
+  await button(frame, 'Edit githubApps').click();
+  const installation = frame.getByLabel(/Installation ID/).first();
+  assert.equal(await installation.inputValue(), '9007199254740993');
+  await frame.getByLabel('App ID', { exact: false }).first().fill('9007199254740995');
+  await frame.getByLabel(/Commit name/).fill('Fixture updated bot');
+  await review(frame);
+  await button(frame, 'Check draft').click();
+  await visible(frame, 'The broker accepted the draft. Save it to apply the changes.');
+  await button(frame, 'Save config.json').click();
+  await visible(frame, 'Saved config.json.');
+  expected.githubApps.bot.appId = 9007199254740995n;
+  expected.githubApps.bot.commitIdentity.name = 'Fixture updated bot';
+  const saved = await readFile(configPath, 'utf8');
+  assert.deepEqual(configurationJSON(saved), expected);
+  assert.match(saved, /"installationId": 9007199254740993,/);
+  for (const route of ['/config/check', '/config/save']) {
+    assert.equal(requests.filter(request => request.path === route).length, 1);
+  }
+  await button(frame, 'Edit githubApps').click();
+  const permissions = frame.locator('[id="cfg·bot·permissionSets·default"]');
+  await permissions.getByLabel('Workflows', { exact: true }).selectOption({ label: 'write' });
+  await review(frame);
+  await button(frame, 'Save config.json').click();
+  await visible(frame, 'Saved config.json.');
+  expected.githubApps.bot.permissionSets.default.workflows = 'write';
+  assert.deepEqual(configurationJSON(await readFile(configPath, 'utf8')), expected);
+});
+
+test('service leaves duplicate draft keys for the real broker to reject', async t => {
+  const original = '{"stores":{}}';
+  const { configPath, call } = await realConfigService(t, original);
+  const { digest } = JSON.parse((await call({ path: '/config' })).body);
+  for (const operation of ['check', 'save']) {
+    const draft = '{"stores":{},"leaseHours":4,"leaseHours":5}';
+    const response = await call({ method: 'POST', path: `/config/${operation}`, body: JSON.stringify({ draft, digest }) });
+    assert.equal(JSON.parse(response.body).rule, 'duplicate-key');
+    assert.equal(await readFile(configPath, 'utf8'), original);
+  }
+});
 
 async function noOverflow(page) {
   assert.equal(await page.evaluate(() => {
@@ -207,6 +337,7 @@ test('locator inputs retain spaces but never send secret-shaped values', async t
     ['ops_fixture-not-a-secret', /form of a 1Password service account token/],
     ['-----BEGIN PRIVATE KEY-----fixture', /form of a private key/],
     ['https://keepersecurity.com/vault/share/#fixture', /form of a Keeper One-Time Share link/],
+    [Buffer.from('reader@example.test:fixture-only').toString('base64'), /form of a Bitbucket credential/],
   ]) {
     await locator.fill(value);
     await page.getByText(hint).waitFor();
@@ -222,6 +353,7 @@ test('locator inputs retain spaces but never send secret-shaped values', async t
   const calls = await draftCalls(page);
   assert.equal(calls[0][1].stores.keeper.isles.work.fields['work.github'], 'Fixture corrected ');
   assert.doesNotMatch(JSON.stringify(calls), /fixture-not-a-secret|PRIVATE KEY-----|\/vault\/share\//);
+  assert.equal(JSON.stringify(calls).includes(Buffer.from('reader@example.test:fixture-only').toString('base64')), false);
 });
 
 test('repository suggestions add no grant until individually accepted, and route-only changes name no isle', async t => {

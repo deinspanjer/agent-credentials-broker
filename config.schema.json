@@ -216,7 +216,7 @@
         "single_file": {"$ref": "#/$defs/permission", "title": "Single file"},
         "statuses": {"$ref": "#/$defs/permission", "title": "Statuses"},
         "vulnerability_alerts": {"$ref": "#/$defs/permission", "title": "Vulnerability alerts"},
-        "workflows": {"title": "Workflows", "description": "Allow edits to workflow files.", "type": "string", "const": "write"}
+        "workflows": {"title": "Workflows", "description": "Select write to allow edits to workflow files.", "type": "string", "enum": ["write"]}
       }
     },
     "permission": {"description": "Choose the level of repository access.", "type": "string", "enum": ["read", "write"]},

@@ -6,7 +6,7 @@ import { homedir } from 'node:os';
 import { delimiter, dirname, isAbsolute, join } from 'node:path';
 import { daemon, state } from '../plugin/paths.js';
 import { checkoutGit, normalizeURLs, remoteLists } from '../plugin/remotes.js';
-import { containsSecretShape } from './config-safety.js';
+import { containsSecretInJSON } from './config-safety.js';
 
 const diagnostics = JSON.parse(readFileSync(new URL('config-diagnostics.json', import.meta.url)));
 export const configRule = value => typeof value === 'string' && /^[a-z0-9-]+$/.test(value) && value.length < 80;
@@ -78,10 +78,10 @@ export function configuration({
       return { outcome: 'invalid', ...parseDiagnostic(checked.stderr), digest: hash, path };
     }
     if (checked.code !== 0) return noAnswer;
-    const config = JSON.parse(bytes);
-    if (!object(config)) return noAnswer;
-    if (containsSecretShape(config)) return { outcome: 'unsafe', digest: hash, path };
-    return { outcome: 'loaded', config, digest: hash, path };
+    const json = bytes.toString('utf8');
+    if (!object(JSON.parse(json))) return noAnswer;
+    if (containsSecretInJSON(json)) return { outcome: 'unsafe', digest: hash, path };
+    return { outcome: 'loaded', json, digest: hash, path };
   }
 
   async function load() {
@@ -93,15 +93,17 @@ export function configuration({
   }
 
   async function edit({ draft, digest: revision }, save) {
-    if (!object(draft) || save && !(revision === null || typeof revision === 'string' && /^[a-f0-9]{64}$/.test(revision)))
+    if (typeof draft !== 'string' || save && !(revision === null || typeof revision === 'string' && /^[a-f0-9]{64}$/.test(revision)))
       return { outcome: 'bad-request' };
-    if (containsSecretShape(draft))
+    try { if (!object(JSON.parse(draft))) return { outcome: 'bad-request' }; }
+    catch { return { outcome: 'bad-request' }; }
+    if (containsSecretInJSON(draft))
       return { outcome: 'rejected', diagnostic: secretDiagnostic, rule: 'secret-shaped-locator' };
     await safeDirectory(directory, true);
     await cleanDrafts(directory);
     const temporary = join(directory, `.config-panel-draft-${process.pid}-${randomUUID()}`);
     try {
-      const bytes = Buffer.from(JSON.stringify(draft, null, 2) + '\n');
+      const bytes = Buffer.from(draft);
       await writeFile(temporary, bytes, { mode: 0o600, flag: 'wx' });
       const result = await run(['config-check', temporary]);
       if (result.code === 69) return { outcome: 'rejected', ...parseDiagnostic(result.stderr) };

@@ -62,13 +62,16 @@ if (cmd === 'config-schema') {
     await rm(root, { recursive: true, force: true });
   });
   const url = `http://127.0.0.1:${server.address().port}/config`;
-  const call = (route = '', data, expected = 200, raw) => fetch(url + route, {
-    method: route ? 'POST' : 'GET', headers: { authorization: 'Bearer fixture' },
-    body: route ? raw ?? JSON.stringify(data ?? {}) : undefined,
-  }).then(async res => {
-    assert.equal(res.status, expected);
-    return res.json();
-  });
+  const call = (route = '', data = {}, expected = 200, raw) => {
+    if (Object.hasOwn(data, 'draft') && typeof data.draft !== 'string') data = { ...data, draft: JSON.stringify(data.draft) };
+    return fetch(url + route, {
+      method: route ? 'POST' : 'GET', headers: { authorization: 'Bearer fixture' },
+      body: route ? raw ?? JSON.stringify(data) : undefined,
+    }).then(async res => {
+      assert.equal(res.status, expected);
+      return res.json();
+    });
+  };
   return { root, home, directory, path, broker, toolDirs, elsewhere, systemApps, systemGit, call };
 }
 
@@ -77,7 +80,7 @@ test('config load returns the digest of the checked bytes and withholds an inval
   const original = '{"stores":{}}\n';
   await writeFile(path, original);
   assert.deepEqual(await call(), {
-    outcome: 'loaded', path, config: { stores: {} }, schema: { properties: { stores: { type: 'object' } } },
+    outcome: 'loaded', path, json: original, schema: { properties: { stores: { type: 'object' } } },
     digest: createHash('sha256').update(original).digest('hex'),
   });
   await writeFile(path, '{"stores":{},"fixture-private-key":"fixture-private-value"}');
@@ -130,22 +133,29 @@ test('config save checks private temporary bytes, then replaces only the loaded 
 
 test('configuration routes withhold secret-shaped values even when the broker accepts the shape', async t => {
   const { call, path, directory } = await configFixture(t);
-  const draft = { stores: { keeper: { isles: { fixture: { fields: { one: 'ghp_placeholder-value' } } } } } };
-  await writeFile(path, JSON.stringify(draft));
-  const loaded = await call();
-  assert.equal(loaded.outcome, 'unsafe');
-  assert.doesNotMatch(JSON.stringify(loaded), /ghp_placeholder/);
-  const rejected = await call('/save', { draft, digest: loaded.digest });
-  assert.equal(rejected.outcome, 'rejected');
-  assert.doesNotMatch(JSON.stringify(rejected), /ghp_placeholder/);
+  for (const value of ['ghp_placeholder-value', Buffer.from('reader@example.test:fixture-only').toString('base64')]) {
+    const draft = { stores: { keeper: { isles: { fixture: { fields: { one: value } } } } } };
+    await writeFile(path, JSON.stringify(draft));
+    const loaded = await call();
+    assert.equal(loaded.outcome, 'unsafe');
+    assert.equal(JSON.stringify(loaded).includes(value), false);
+    const rejected = await call('/save', { draft, digest: loaded.digest });
+    assert.equal(rejected.rule, 'secret-shaped-locator');
+    assert.equal(JSON.stringify(rejected).includes(value), false);
+
+    // A duplicate later in the draft must not hide a secret from the
+    // readiness check, since the intermediate file would still contain it.
+    const shadowed = JSON.stringify(draft).replace(JSON.stringify(value), `"${value}","one":"Fixture label"`);
+    assert.equal((await call('/check', { draft: shadowed })).rule, 'secret-shaped-locator');
+  }
   assert.deepEqual(await readdir(directory), ['config.json']);
 });
 
 test('configuration routes count UTF-8 bytes against the 64,000 byte limit', async t => {
   const { call } = await configFixture(t);
-  const exact = '{"draft":{"stores":{}}}'.padEnd(64_000, ' ');
+  const exact = JSON.stringify({ draft: '{"stores":{}}' }).padEnd(64_000, ' ');
   assert.equal((await call('/check', undefined, 200, exact)).outcome, 'valid');
-  const wide = '{"draft":{"stores":{},"extra":"' + 'é'.repeat(32_000) + '"}}';
+  const wide = JSON.stringify({ draft: `{"stores":{},"extra":"${'é'.repeat(32_000)}"}` });
   assert.equal((await call('/check', undefined, 413, wide)).outcome, 'too-large');
 });
 

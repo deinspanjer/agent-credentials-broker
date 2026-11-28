@@ -46,6 +46,8 @@ The temporary file has mode `0600` and lives in the state directory, so the rena
 
 The config routes accept a body of up to 64,000 bytes, the host's own limit for a service request. The other routes keep their limit.
 
+Load and save carry the configuration as JSON text. The broker checks the same bytes that the service returns or writes; parsing an outer request must not collapse duplicate draft keys or round a configuration integer.
+
 Alternatives weighed:
 
 - **A `config-write` command in the broker.** It gives a second host one command to reuse. It costs a command, a digest flag, and an exit code, for a write that the existing `config-check FILE` already guards. A second host can repeat the four steps, and the command can follow when such a host exists.

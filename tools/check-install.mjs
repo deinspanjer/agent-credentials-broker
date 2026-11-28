@@ -114,12 +114,12 @@ async function checkLauncher() {
     assert.equal(loaded.outcome, 'loaded');
     assert.equal(loaded.schema.$schema, 'https://json-schema.org/draft/2020-12/schema');
     assert.equal(loaded.path, join(state, 'config.json'));
-    const draft = { ...loaded.config, leaseHours: 4 };
-    const saved = await request('/config/save', { draft, digest: loaded.digest });
+    const draft = { ...JSON.parse(loaded.json), leaseHours: 4 };
+    const saved = await request('/config/save', { draft: JSON.stringify(draft), digest: loaded.digest });
     assert.equal(saved.outcome, 'saved');
     assert.deepEqual(JSON.parse(readFileSync(join(state, 'config.json'))), draft);
     const reopened = await request('/config');
-    assert.deepEqual(reopened.config, draft);
+    assert.deepEqual(JSON.parse(reopened.json), draft);
     assert.equal(reopened.digest, saved.digest);
     console.log('PASS installed config service loads, checks, and saves a fixture without a daemon request');
   } finally {

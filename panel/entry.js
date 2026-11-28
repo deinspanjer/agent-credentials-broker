@@ -1,14 +1,17 @@
-import { connectHost } from '@openchamber/sdk';
+import { connectHost, GUEST_REQUEST_BODY_MAX } from '@openchamber/sdk';
 import { applyHostReady } from '@openchamber/sdk/ui';
 import { mountConfig } from './form.jsx';
+import { configurationJSON, writeConfigurationJSON } from './json.js';
 
 const host = connectHost();
 let directory = null, update;
 
 async function request(path, method = 'GET', body) {
-  const response = await host.serviceRequest({ path, method, ...(body !== undefined ? { body } : {}) });
-  if (!response.body || typeof response.body !== 'object') return { outcome: 'unavailable' };
-  return response.body;
+  const encoded = body === undefined ? undefined : JSON.stringify(body);
+  if (encoded && new TextEncoder().encode(encoded).byteLength > GUEST_REQUEST_BODY_MAX)
+    return { outcome: 'too-large' };
+  const response = await host.serviceRequest({ path, method, ...(encoded !== undefined ? { body: encoded } : {}) });
+  return JSON.parse(response.body);
 }
 
 const adapter = {
@@ -18,10 +21,12 @@ const adapter = {
     if (result.outcome === 'loaded') void request('/state').then(lease => {
       if (lease.state) update({ lease });
     }).catch(() => {});
-    return result;
+    if (result.outcome !== 'loaded') return result;
+    const { json, ...rest } = result;
+    return { ...rest, config: configurationJSON(json) };
   },
-  check: draft => request('/config/check', 'POST', { draft }),
-  save: (draft, digest) => request('/config/save', 'POST', { draft, digest }),
+  check: draft => request('/config/check', 'POST', { draft: writeConfigurationJSON(draft, 2) + '\n' }),
+  save: (draft, digest) => request('/config/save', 'POST', { draft: writeConfigurationJSON(draft, 2) + '\n', digest }),
   scan: ({ tools }) => request('/config/scan', 'POST', { directory, tools: tools ?? {} }),
 };
 
