@@ -46,7 +46,7 @@
 
 ## 7. Integration
 
-- [ ] 7.1 Run `go test -race ./...`, `go vet ./...`, `bun run test`, `bun run build`, and `bun run openchamber-guest-check .`. Verify that each passes.
+- [x] 7.1 Run `go test -race ./...`, `go vet ./...`, `bun run test`, `bun run build`, and `bun run openchamber-guest-check .`. Verify that each passes.
 - [ ] 7.2 With the owner's agreement, and batched with the one daemon restart that the new build needs: restart the daemon, unlock two isles, then open the panel, add a repository to a route, review, and save. Check that both isles keep their deadlines after the save, and that the broker grants the repository after an isle renews in Work Status.
 
 ## Workflow follow-up
