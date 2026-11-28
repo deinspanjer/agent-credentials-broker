@@ -446,8 +446,13 @@ fi
             seen.length = helperRequests.length = 0;
             const clone = operation.endsWith('clone'), granted = operation === 'granted clone';
             const target = granted ? path : 'outside/fork.git';
-            const repoArgs = bb ? ['--workspace', 'workspace', '--repo', 'repo'] : ['--repo', 'owner/repo'];
-            const args = [...(clone ? ['repo', 'clone', target] : ['pr', 'checkout', '7']), ...repoArgs];
+            // The wrapper reads the clone argument as the target, as the CLIs do.
+            const [space, slug] = target.replace(/\.git$/, '').split('/');
+            const args = !clone ? ['pr', 'checkout', '7', ...(bb ? ['--workspace', 'workspace', '--repo', 'repo'] : ['--repo', 'owner/repo'])]
+              : bb ? ['repo', 'clone', slug, '--workspace', space] : ['repo', 'clone', target];
+            // An App token covers only the App's repositories, so the wrapper
+            // refuses a named clone of another one before gh starts.
+            const refused = isApp && clone && !granted;
             const fixtureEnv = { ...routeEnv, FIXTURE_CLONE_URL: `https://${host}/${target}`,
               FIXTURE_DEST: join(f.temp, `clone-${mode}-${operation}`),
               FIXTURE_REMOTE: 'foreign-fork', FIXTURE_BKT_REMOTE: 'bb-foreign-fork' };
@@ -460,7 +465,11 @@ fi
               assert.equal(existsSync(keychainCalls), false, 'Git used the system credential helper');
             });
             const auth = 'Basic ' + Buffer.from(`${bb ? 'x-bitbucket-api-token-auth' : 'x-access-token'}:${token}`).toString('base64');
-            if (granted || !bb) {
+            if (refused) {
+              assert.equal(result.code, 77, result.stderr);
+              assert.match(result.stderr, /GitHub App route, permission set, or repository is not granted/);
+              assert.deepEqual(seen.filter(headers => headers.length), []);
+            } else if (granted || !bb) {
               assert.equal(result.code, 0, result.stderr);
               if (clone) assert.ok(existsSync(join(fixtureEnv.FIXTURE_DEST, '.git')));
               assert.deepEqual(seen.filter(headers => headers.length), [[auth]]);

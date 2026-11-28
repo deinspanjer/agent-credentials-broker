@@ -74,7 +74,7 @@ gh pr comment 7 --body 'Comment text'
 bkt pr create --title 'Title' --source BRANCH --target main
 ```
 
-If the checkout routes several repositories on one host, name the target with `gh … --repo OWNER/REPO` or `bkt … --workspace WORKSPACE --repo REPO`. Each command can do what the token's permissions allow. A routed fork is the default target, not its upstream. To work with an ungranted public GitHub repository, [write with `gh-agent upstream`](#post-to-another-owners-public-repository), [read with `gh-agent public`](#read-another-owners-public-repository), or [read its CI](#read-the-ci-of-another-owners-pull-request).
+If the checkout routes several repositories on one host, name the target with `gh … --repo OWNER/REPO` or `bkt … --workspace WORKSPACE --repo REPO`. A repository that a command names in another way, such as `gh repo fork OWNER/REPO`, a pull request URL, or `gh api repos/OWNER/REPO/...`, gets the same check, and a command that uses two repositories needs both granted to one credential. Write a repository argument with its owner: `gh repo create OWNER/NAME`, not `gh repo create NAME`. Each command can do what the token's permissions allow. A routed fork is the default target, not its upstream. To work with an ungranted public GitHub repository, [write with `gh-agent upstream`](#post-to-another-owners-public-repository), [read with `gh-agent public`](#read-another-owners-public-repository), or [read its CI](#read-the-ci-of-another-owners-pull-request).
 
 ## Push files to a gist
 
@@ -133,7 +133,7 @@ A view prints a JSON object. Add `--comments` to either view for up to 200 conve
 
 GitHub allows 60 anonymous REST requests per hour per IP address, with a separate limit of 10 searches per minute. Each command uses one request, plus up to two for comments. `pr checks` uses four. If GitHub reports a spent limit, wait for the reset. The command does not retry.
 
-Do not read an ungranted repository with `gh api repos/OTHER-OWNER/REPO/...`. The `gh` wrapper selects the credential from `--repo`, `GH_REPO`, or the checkout's routed remote, never from the endpoint path, so the request carries this checkout's token.
+The `gh` wrapper refuses `gh api repos/OTHER-OWNER/REPO/...` for an ungranted repository. Do not reach one with `gh api graphql` or another endpoint either: the wrapper cannot read a repository from a GraphQL query, so the request carries this checkout's token.
 
 ### Read the CI of another owner's pull request
 

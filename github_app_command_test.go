@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -374,6 +375,52 @@ func TestGitHubAppRevokesMintThatArrivesAfterLock(t *testing.T) {
 	b.appWork.Wait()
 	if got.Code != 75 || got.Isle != appFixtureIsle || got.Token != "" || len(revoke) != 1 || <-revoke != "Bearer late-fixture" {
 		t.Fatal("late mint crossed a lock or did not revoke")
+	}
+}
+
+// github-app run checks every repository that gh names, not only --repo.
+// The stub daemon grants owner/fork only, as the App route would.
+func TestGitHubAppRunChecksNamedTargets(t *testing.T) {
+	var mu sync.Mutex
+	var asked []string
+	dir := fixtureSocket(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req appCommandRequest
+		if json.NewDecoder(r.Body).Decode(&req) != nil {
+			t.Error("invalid App command request")
+		}
+		mu.Lock()
+		asked = append(asked, req.Repository)
+		mu.Unlock()
+		out := appCommandReply{Path: "/bin/echo", Token: "app-fixture-token", Repository: "owner/fork", Repositories: []string{"owner/fork"}}
+		if req.Repository != "" && !strings.EqualFold(req.Repository, "owner/fork") {
+			out = appCommandFailure(failure(77, appNotGranted))
+		}
+		_ = json.NewEncoder(w).Encode(out)
+	}))
+	cwd := t.TempDir()
+	for _, tc := range []struct {
+		args []string
+		code int
+		want string
+		ask  []string
+	}{
+		{[]string{"repo", "fork", "other/repo", "--clone=false"}, 77, appNotGranted, []string{"other/repo"}},
+		{[]string{"repo", "fork", "repo-without-owner"}, 77, appNotGranted, nil},
+		{[]string{"pr", "view", "https://github.com/other/repo/pull/7"}, 77, appNotGranted, []string{""}},
+		{[]string{"pr", "view", "https://github.com/owner/fork/pull/7"}, 0, "pr view https://github.com/owner/fork/pull/7\n", []string{""}},
+	} {
+		mu.Lock()
+		asked = nil
+		mu.Unlock()
+		out := expectAppExit(t, appTestCommand(t, dir, cwd, append([]string{"github-app", "run", "bot", "default", "--", "gh"}, tc.args...)...), tc.code, tc.want)
+		if tc.code != 0 && out != tc.want+"\n" {
+			t.Errorf("%v: refusal printed %q; the CLI must not start", tc.args, out)
+		}
+		mu.Lock()
+		if !slices.Equal(asked, tc.ask) {
+			t.Errorf("%v: asked the daemon for %q, want %q", tc.args, asked, tc.ask)
+		}
+		mu.Unlock()
 	}
 }
 

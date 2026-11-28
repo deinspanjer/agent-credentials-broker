@@ -251,17 +251,19 @@ func runAppCLI(dir string, argv []string) int {
 		return fail(69, appChildFailed)
 	}
 	r := appCommandRequest{Name: name, Set: set, Tool: tool}
+	var named, beside []string
 	if tool == "gh" {
 		p := parseCLIArgs(tool, args)
 		if p.authError != "" {
 			return fail(64, p.authError)
 		}
+		var code int
+		if named, beside, code = cliNamed(tool, "github.com", p, nil); code != 0 {
+			return fail(77, appNotGranted)
+		}
 		r.Repository = os.Getenv("GH_REPO")
-		if p.namedRepo {
-			r.Repository = p.repo
-			if r.Repository == "" {
-				return fail(77, appNotGranted)
-			}
+		if len(named) > 0 {
+			r.Repository = named[0]
 		}
 	}
 	gitPath, err := exec.LookPath("git")
@@ -292,6 +294,14 @@ func runAppCLI(dir string, argv []string) int {
 	if tool == "gh" {
 		if !filepath.IsAbs(path) || !validAppToken(out.Token) || !validTarget(out.Repository) {
 			return fail(69, cliInvalidResponse)
+		}
+		// The daemon checked the base repository. Every other repository the
+		// command names must be one of the token's repositories too.
+		granted := appRoute{Repositories: out.Repositories}
+		for _, repo := range append(named, beside...) {
+			if !granted.permits(repo) {
+				return fail(77, appNotGranted)
+			}
 		}
 		configDir, msg := prepareProviderCLI(dir, tool, path)
 		if msg != "" {

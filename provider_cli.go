@@ -10,7 +10,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -20,56 +19,7 @@ const cliAuthRefused = "agent-credentials-broker: this auth command is not avail
 const cliAmbiguous = "agent-credentials-broker: several repositories are routed on this host; add --repo."
 const cliConfigUnavailable = "agent-credentials-broker: could not prepare isolated CLI configuration."
 const cliInvalidResponse = "agent-credentials-broker: invalid CLI credential response."
-
-type cliArgs struct {
-	repo, workspace       string
-	namedRepo, namedSpace bool
-	authError             string
-}
-
-// Read only the target flags and the root command, never anything after --.
-// The original argument vector always goes to the real CLI unchanged.
-func parseCLIArgs(tool string, args []string) cliArgs {
-	var out cliArgs
-	var command, subcommand string
-	for i := 0; i < len(args); i++ {
-		arg := args[i]
-		if arg == "--" {
-			break
-		}
-		key, value, hasValue := strings.Cut(arg, "=")
-		if tool == "gh" && strings.HasPrefix(arg, "-R") && arg != "-R" {
-			key, value, hasValue = "--repo", strings.TrimPrefix(arg[2:], "="), true
-		} else if tool == "gh" && arg == "-R" {
-			key = "--repo"
-		}
-		switch {
-		case key == "--repo", tool == "bkt" && key == "--workspace":
-			if !hasValue && i+1 < len(args) {
-				i++
-				value = args[i]
-			}
-			if key == "--repo" {
-				out.repo, out.namedRepo = value, true
-			} else {
-				out.workspace, out.namedSpace = value, true
-			}
-		case command == "" && strings.HasPrefix(arg, "-") && !hasValue && i+1 < len(args) &&
-			!slices.Contains([]string{"-h", "--help", "-v", "--version", "--json", "--yaml"}, arg):
-			i++ // A global flag before the command, such as bkt --context NAME, takes the next word.
-		case !strings.HasPrefix(arg, "-"):
-			if command == "" {
-				command = arg
-			} else if subcommand == "" {
-				subcommand = arg
-			}
-		}
-	}
-	if command == "auth" && subcommand != "status" {
-		out.authError = cliAuthRefused
-	}
-	return out
-}
+const cliTargetsDiffer = "agent-credentials-broker: the named repositories need different credentials; name one repository per command."
 
 // Match the plugin's working tree and explicit Git-directory handling. This
 // subprocess only reads local Git metadata and receives no provider credential.
@@ -142,66 +92,6 @@ func readCLIRoute(dir, common string) (cliRoute, bool) {
 	d := json.NewDecoder(io.LimitReader(f, 4<<20))
 	ok := d.Decode(&route) == nil && d.Decode(new(any)) == io.EOF && route.Version == 2 && route.Kind == "routed"
 	return route, ok
-}
-
-func cliTarget(tool, host string, args cliArgs, route cliRoute, ghRepo string) (string, int) {
-	picks := map[string]string{}
-	for _, remote := range route.Remotes {
-		for _, target := range remote.Targets {
-			if targetHost, repo := providerRemote(target.URL); targetHost == host && repo != "" {
-				picks[strings.ToLower(repo)] = repo
-			}
-		}
-	}
-	if tool == "gh" {
-		if args.namedRepo {
-			ghRepo = args.repo
-		}
-		if args.namedRepo || ghRepo != "" {
-			ghRepo = githubCLITarget(ghRepo)
-			if ghRepo != "" {
-				return ghRepo, 0
-			}
-			return "", 77
-		}
-	} else if args.namedRepo || args.namedSpace {
-		if args.namedRepo != args.namedSpace {
-			// A partial Bitbucket target is sufficient if the omitted
-			// part is the same across the routed repositories.
-			parts := map[string]string{}
-			for _, repo := range picks {
-				workspace, slug, _ := strings.Cut(repo, "/")
-				part := slug
-				if args.namedRepo {
-					part = workspace
-				}
-				parts[strings.ToLower(part)] = part
-			}
-			if len(parts) > 1 {
-				return "", 64
-			}
-			for _, part := range parts {
-				if args.namedRepo {
-					args.workspace = part
-				} else {
-					args.repo = part
-				}
-			}
-		}
-		if target := repositoryPath(host, args.workspace+"/"+args.repo); target != "" {
-			return target, 0
-		}
-		return "", 77
-	}
-	if len(picks) > 1 {
-		return "", 64
-	}
-	for _, repo := range picks {
-		if tool == "bkt" && bbRepo.MatchString(repo) || tool == "gh" && validTarget(repo) {
-			return repo, 0
-		}
-	}
-	return "", 77
 }
 
 func requestProviderCredential(dir string, r cliCredentialRequest) cliCredentialReply {
@@ -335,20 +225,30 @@ func runProviderCLI(dir, tool string, argv []string, stderr io.Writer) int {
 	if !ok {
 		return fail(77, denied)
 	}
-	repo, code := cliTarget(tool, host, args, route, os.Getenv("GH_REPO"))
+	targets, code := cliTargets(tool, host, args, route, os.Getenv("GH_REPO"))
 	switch code {
 	case 64:
 		return fail(64, cliAmbiguous)
 	case 77:
 		return fail(77, denied)
 	}
-	request := cliCredentialRequest{Host: host, Repository: repo, Tool: tool}
-	if tool == "gh" {
-		request.App = route.appForRepo(repo)
-	}
-	result := requestProviderCredential(dir, request)
-	if result.Code != 0 {
-		return fail(cliError(tool, result))
+	// Every repository the command uses must select the same credential.
+	// The first refusal ends the command; no other credential is tried.
+	repo := targets[0]
+	var result cliCredentialReply
+	for i, target := range targets {
+		request := cliCredentialRequest{Host: host, Repository: target, Tool: tool}
+		if tool == "gh" {
+			request.App = route.appForRepo(target)
+		}
+		next := requestProviderCredential(dir, request)
+		if next.Code != 0 {
+			return fail(cliError(tool, next))
+		}
+		if i > 0 && (next.Token != result.Token || next.Account != result.Account || next.Path != result.Path) {
+			return fail(77, cliTargetsDiffer)
+		}
+		result = next
 	}
 	if !filepath.IsAbs(result.Path) || result.Token == "" || result.Account == "" ||
 		strings.ContainsAny(result.Token+result.Account, "\x00\r\n") {

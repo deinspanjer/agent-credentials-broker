@@ -284,7 +284,7 @@ They exit `0` on success, `64` for invalid usage or input, including no terminal
 `github-app run NAME SET -- git|gh ARGS...` runs one command with a token from the permission set `SET`. It needs no routed checkout.
 
 - Git, found on `PATH`, must support `http.proactiveAuth`. SSH is turned off, granted GitHub SSH URLs are rewritten to HTTPS, the helper chain is reset to the broker, `http.proactiveAuth` is `basic`, signing is turned off, and the route's `commitIdentity` is the author. Inherited `GIT_AUTHOR_*` and `GIT_COMMITTER_*` variables are removed. The helper supplies no token for an ungranted URL. Git runs once with the original arguments.
-- `gh` runs with the [routed `gh` environment](#gh-and-bkt) and the App lease's `tools.gh`. Its target is `--repo`, `-R`, `GH_REPO`, or the route's only repository. Before requesting a token, the broker checks the Git on `PATH` for `http.proactiveAuth`. Git children of `gh` use the helper that `gh` adds, which answers with the App token.
+- `gh` runs with the [routed `gh` environment](#gh-and-bkt) and the App lease's `tools.gh`. Its targets are the repositories that the command [names](#gh-and-bkt), else `GH_REPO` or the route's only repository. Each must be one of the route's repositories. Before requesting a token, the broker checks the Git on `PATH` for `http.proactiveAuth`. Git children of `gh` use the helper that `gh` adds, which answers with the App token.
 
 `run` exits `64` for invalid usage, an ambiguous `gh` target, a refused [`gh auth` command](#gh-and-bkt), unsupported Git, or an invalid inherited `GIT_CONFIG_COUNT`, `69` if the daemon or the CLI is unavailable or GitHub refuses the mint, `75` while the App's isle is locked, and `77` for an unknown route or set, an ungranted target, or a token broader than requested. Once the command starts, `run` returns its exit code, or 128 plus the signal number.
 
@@ -294,10 +294,17 @@ The `default` set's token is cached and reused while at least 15 minutes remain.
 
 In a [routed agent shell](#checkout-routes), `gh` and `bkt` are the broker's wrappers. Each runs the real CLI with the credential that the same grants as Git select.
 
-- `gh` takes its target from `--repo` or `-R`, then from `GH_REPO`. It may name any repository that a GitHub identity grants.
-- `bkt` takes `--workspace` and `--repo`. If only one is given, it takes the other part from the routed repository.
-- Without a named target, the checkout must have exactly one routed repository on the CLI's host.
-- The wrapper does not read flags after `--`. The arguments, standard streams, working directory, and `HOME` pass to the real CLI unchanged.
+- The targets are the repositories that the command names, read as the CLI reads its arguments, with flags before or after the subcommand:
+  - `--repo` or `-R`, the last one given. `bkt` also takes `--workspace`. If only one of the two is given, `bkt` takes the other part from the routed repository.
+  - A repository argument. For `gh`, write it as `OWNER/REPO`, `github.com/OWNER/REPO`, or a URL: `gh repo view`, `clone`, `fork`, `sync`, `edit`, `delete`, `archive`, `unarchive`, `set-default`, and `create`, `gh extension install` other than `.`, `gh skill install` without `--from-local`, and `gh skill preview`. For `bkt`, write a slug for `bkt repo view`, `browse`, `clone`, and `create`, and `WORKSPACE/REPO` or a URL for `bkt skill install` without `--from-local` and `bkt skill preview`.
+  - A repository that the command uses beside its base repository: the destination of `gh issue transfer`, the source of `gh label clone`, `gh repo sync --source`, `gh repo create --template`, and `gh issue develop --branch-repo`.
+  - A whole argument that is a `github.com` URL, such as a pull request or issue link. Text that contains a URL names no repository.
+  - A REST endpoint under `repos/OWNER/REPO` for `gh api`, or `repositories/WORKSPACE/REPO` for `bkt api`, as a path or an `https://api.github.com` or `https://api.bitbucket.org/2.0` URL. In `gh api`, `repos/{owner}/{repo}` means the base repository.
+- Without a named target, `gh` uses `GH_REPO`, and otherwise the checkout must have exactly one routed repository on the CLI's host. A named target never falls back to the checkout's repository.
+- Every target must be granted, and all of them must select the same credential. The wrapper requests the credential once per target.
+- A command that names no repository runs with the base repository's credential, and the token's own permissions limit it. This includes `gh api graphql`, other API endpoints, search, and owner or organization options such as `gh repo list OWNER` or `--org`.
+- The argument forms follow gh 2.106 and bkt 0.41. A command that takes a repository argument in a later CLI version is not checked until the broker lists it.
+- Words after `--` count as arguments, not flags, as the CLIs read them. The arguments, standard streams, working directory, and `HOME` pass to the real CLI unchanged.
 - Git children of `gh` use the helper that `gh` adds for fetch, pull, push, and clone, which answers with the selected token. Git children of `bkt` use only the broker helper, even for a clone outside the checkout route.
 
 The wrapper replaces inherited GitHub authentication and routing variables and every `BKT_*` variable. Each CLI gets a private directory under `STATE/cli/`. `GIT_CONFIG_GLOBAL` points to that directory's `gitconfig`, and the XDG configuration, data, and cache paths point into it. The checkout's own Git configuration stays available for commands such as `gh repo set-default`.
@@ -309,7 +316,7 @@ The wrapper replaces inherited GitHub authentication and routing variables and e
 
 Under `auth`, only `auth status` reaches the real CLI, with any flags it accepts. The `gh` wrapper handles exactly `gh auth git-credential get`, `gh auth git-credential store`, and `gh auth git-credential erase` itself. The helper uses the target that Git sends on standard input, even outside a routed checkout. A `github.com` request still needs a granted repository path. On denial, lock, or an unavailable daemon, `get` returns `quit=true` on standard output and the Git helper diagnostic on standard error. `store` and `erase` do not persist credentials. Other `auth` forms exit `64` before requesting a token. The explicit `github-app run` command still only accepts `auth status`.
 
-Before the real CLI starts, a wrapper exits `64` for an ambiguous target or a refused `auth` command, `69` if the daemon, the CLI, or the private configuration is unavailable, `75` while the isle is locked, and `77` outside a routed checkout, in a refused checkout, or for an ungranted target. Once the CLI starts, it owns the exit code. The broker does not retry.
+Before the real CLI starts, a wrapper exits `64` for an ambiguous target or a refused `auth` command, `69` if the daemon, the CLI, or the private configuration is unavailable, `75` while the isle is locked, and `77` outside a routed checkout, in a refused checkout, for an ungranted target, for a named target that it cannot read as one repository, such as a name without its owner, for more arguments than the command accepts, or for targets that need different credentials. Once the CLI starts, it owns the exit code. The broker does not retry.
 
 ## gh-agent
 

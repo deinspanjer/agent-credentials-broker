@@ -24,18 +24,21 @@ func TestProviderCLIProcess(t *testing.T) {
 }
 
 func TestProviderCLITargetAcceptsEquivalentRepositorySpelling(t *testing.T) {
-	for _, tc := range []struct{ tool, host, input string }{
-		{"gh", "github.com", "HTTPS://GITHUB.COM:443/OwNeR/RePo.git/"},
-		{"gh", "github.com", "GITHUB.COM/OwNeR/RePo/"},
-		{"gh", "github.com", "git@github.com:OwNeR/RePo.git"},
-		{"bkt", "bitbucket.org", "OwNeR/RePo.git/"},
+	for _, tc := range []struct {
+		tool, host string
+		args       []string
+	}{
+		{"gh", "github.com", []string{"pr", "list", "--repo", "HTTPS://GITHUB.COM:443/OwNeR/RePo.git/"}},
+		{"gh", "github.com", []string{"pr", "list", "-R", "GITHUB.COM/OwNeR/RePo/"}},
+		{"gh", "github.com", []string{"pr", "list", "--repo=git@github.com:OwNeR/RePo.git"}},
+		{"gh", "github.com", []string{"repo", "view", "HTTPS://GITHUB.COM:443/OwNeR/RePo.git/"}},
+		{"gh", "github.com", []string{"pr", "view", "https://github.com/OwNeR/RePo/pull/7/files"}},
+		{"bkt", "bitbucket.org", []string{"pr", "list", "--workspace", "OwNeR", "--repo", "RePo.git/"}},
+		{"bkt", "bitbucket.org", []string{"skill", "install", "https://bitbucket.org/OwNeR/RePo.git"}},
 	} {
-		args := cliArgs{namedRepo: true, repo: tc.input}
-		if tc.tool == "bkt" {
-			args.namedSpace, args.workspace, args.repo = true, "OwNeR", "RePo.git/"
-		}
-		if got, code := cliTarget(tc.tool, tc.host, args, cliRoute{}, ""); code != 0 || !strings.EqualFold(got, "owner/repo") {
-			t.Errorf("%s target %q: %d %q", tc.tool, tc.input, code, got)
+		got, code := cliTargets(tc.tool, tc.host, parseCLIArgs(tc.tool, tc.args), cliRoute{}, "OwNeR/RePo")
+		if code != 0 || len(got) != 1 || !strings.EqualFold(got[0], "owner/repo") {
+			t.Errorf("%s %q: %d %q", tc.tool, tc.args, code, got)
 		}
 	}
 }
@@ -243,6 +246,169 @@ func TestProviderCLIStopsBeforeExecOrCredentialRequest(t *testing.T) {
 	}
 }
 
+// The repositories that a command names, read as gh 2.106 and bkt 0.41 read
+// their arguments, replace or join the checkout's repository.
+func TestCLITargetsReadEveryNamedRepository(t *testing.T) {
+	route := func(urls ...string) cliRoute {
+		var r cliRoute
+		r.Remotes = make([]struct{ Targets []struct{ URL, Route string } }, 1)
+		for _, u := range urls {
+			r.Remotes[0].Targets = append(r.Remotes[0].Targets, struct{ URL, Route string }{URL: u})
+		}
+		return r
+	}
+	single := route("https://github.com/owner/fork.git", "https://bitbucket.org/workspace/repo.git")
+	multi := route("https://github.com/owner/fork.git", "https://github.com/org/work.git")
+	base, other := []string{"owner/fork"}, []string{"other/repo"}
+	both := []string{"owner/fork", "other/repo"}
+	for _, tc := range []struct {
+		tool  string
+		args  []string
+		want  []string
+		code  int
+		route *cliRoute
+	}{
+		// The reported command and the other gh repository arguments.
+		{"gh", []string{"repo", "fork", "other/repo", "--clone=false", "--default-branch-only"}, other, 0, nil},
+		{"gh", []string{"repo", "fork", "--remote-name", "upstream", "--org", "an-org", "other/repo"}, other, 0, nil},
+		{"gh", []string{"repo", "fork", "--", "other/repo"}, other, 0, nil},
+		{"gh", []string{"repo", "view", "other/repo", "--json", "name"}, other, 0, nil},
+		{"gh", []string{"repo", "view", "-b", "main", "github.com/other/repo"}, other, 0, nil},
+		{"gh", []string{"repo", "view", "HTTPS://GitHub.com/other/repo.git"}, other, 0, nil},
+		{"gh", []string{"repo", "clone", "git@github.com:other/repo.git", "dir", "--", "--depth", "1"}, other, 0, nil},
+		{"gh", []string{"repo", "clone", "-uup", "other/repo"}, other, 0, nil},
+		{"gh", []string{"repo", "sync", "other/repo"}, other, 0, nil},
+		{"gh", []string{"repo", "edit", "other/repo", "-d", "text"}, other, 0, nil},
+		{"gh", []string{"repo", "delete", "other/repo", "--yes"}, other, 0, nil},
+		{"gh", []string{"repo", "archive", "-y", "other/repo"}, other, 0, nil},
+		{"gh", []string{"repo", "unarchive", "other/repo"}, other, 0, nil},
+		{"gh", []string{"repo", "set-default", "other/repo"}, other, 0, nil},
+		{"gh", []string{"repo", "create", "other/repo", "--private", "-s", "."}, other, 0, nil},
+		{"gh", []string{"extension", "install", "other/repo", "--pin", "v1"}, other, 0, nil},
+		{"gh", []string{"ext", "install", "other/repo"}, other, 0, nil},
+		{"gh", []string{"skills", "add", "other/repo", "a-skill", "--scope", "user"}, other, 0, nil},
+		{"gh", []string{"skill", "show", "other/repo"}, other, 0, nil},
+		{"gh", []string{"-R", "other/repo", "pr", "list"}, other, 0, nil},
+		{"gh", []string{"pr", "list", "-R", "owner/fork", "--repo", "other/repo"}, other, 0, nil},
+		{"gh", []string{"api", "repos/other/repo/issues"}, other, 0, nil},
+		{"gh", []string{"api", "-X", "POST", "/repos/other/repo/forks", "-f", "name=x"}, other, 0, nil},
+		{"gh", []string{"api", "https://api.github.com/repos/other/repo/pulls?state=all"}, other, 0, nil},
+		// Repositories that a command uses beside its base repository.
+		{"gh", []string{"repo", "sync", "owner/fork", "-s", "other/repo"}, both, 0, nil},
+		{"gh", []string{"repo", "sync", "--source=other/repo"}, both, 0, nil},
+		{"gh", []string{"-s", "other/repo", "repo", "sync"}, both, 0, nil},
+		{"gh", []string{"repo", "create", "owner/new", "--template", "other/repo"}, []string{"owner/new", "other/repo"}, 0, nil},
+		{"gh", []string{"issue", "transfer", "3", "other/repo"}, both, 0, nil},
+		{"gh", []string{"issue", "develop", "3", "--branch-repo", "other/repo"}, both, 0, nil},
+		{"gh", []string{"label", "clone", "other/repo", "--force"}, both, 0, nil},
+		{"gh", []string{"pr", "view", "https://github.com/other/repo/pull/7"}, both, 0, nil},
+		{"gh", []string{"co", "https://github.com/other/repo/pull/7"}, both, 0, nil},
+		{"gh", []string{"issue", "comment", "https://www.github.com/other/repo/issues/3#issuecomment-1", "--body", "text"}, both, 0, nil},
+		{"gh", []string{"issue", "edit", "1", "--", "https://github.com/other/repo/issues/2"}, both, 0, nil},
+		{"gh", []string{"pr", "comment", "7", "--body", "https://github.com/other/repo/issues/1"}, both, 0, nil},
+		{"gh", []string{"issue", "transfer", "3", "owner/fork", "-R", "owner/fork"}, base, 0, nil},
+		{"gh", []string{"pr", "view", "https://github.com/owner/fork/pull/7"}, base, 0, nil},
+		// Forms that name no repository keep the checkout's.
+		{"gh", []string{"repo", "view", "--json", "name"}, base, 0, nil},
+		{"gh", []string{"pr", "comment", "7", "--body", "See https://github.com/other/repo/issues/1"}, base, 0, nil},
+		{"gh", []string{"pr", "comment", "7", "--body", "https://example.com/%zz"}, base, 0, nil},
+		{"gh", []string{"pr", "view", "https://github.com/settings"}, base, 0, nil},
+		{"gh", []string{"pr", "list", "--", "--repo", "other/repo"}, base, 0, nil},
+		{"gh", []string{"api", "repos/{owner}/{repo}/pulls"}, base, 0, nil},
+		{"gh", []string{"api", "graphql", "-f", "query=query { viewer { login } }"}, base, 0, nil},
+		{"gh", []string{"skill", "install", "./skills", "--from-local"}, base, 0, nil},
+		{"gh", []string{"extension", "install", "."}, base, 0, nil},
+		// A named target that cannot be read never becomes the checkout's.
+		{"gh", []string{"repo", "fork", "repo-without-owner"}, nil, 77, nil},
+		{"gh", []string{"repo", "view", "https://gitlab.com/other/repo"}, nil, 77, nil},
+		{"gh", []string{"repo", "view", "owner/fork", "extra"}, nil, 77, nil},
+		{"gh", []string{"pr", "view", "https://github.com/other/re%2Fpo/pull/7"}, nil, 77, nil},
+		{"gh", []string{"api", "repos/{owner}/other/issues"}, nil, 77, nil},
+		// A named target disambiguates a checkout with several repositories.
+		{"gh", []string{"repo", "view", "org/work"}, []string{"org/work"}, 0, &multi},
+		{"gh", []string{"pr", "view", "https://github.com/org/work/pull/7"}, nil, 64, &multi},
+		{"bkt", []string{"repo", "view", "denied"}, []string{"workspace/denied"}, 0, nil},
+		{"bkt", []string{"repo", "clone", "--dest", "dir", "denied"}, []string{"workspace/denied"}, 0, nil},
+		{"bkt", []string{"repo", "create", "denied", "--description", "text"}, []string{"workspace/denied"}, 0, nil},
+		{"bkt", []string{"repo", "browse", "-c", "ctx", "denied", "--workspace", "other"}, []string{"other/denied"}, 0, nil},
+		{"bkt", []string{"variable", "list", "-R", "denied"}, []string{"workspace/denied"}, 0, nil},
+		{"bkt", []string{"variable", "list", "-Rdenied"}, []string{"workspace/denied"}, 0, nil},
+		{"bkt", []string{"--repo", "denied", "pr", "list"}, []string{"workspace/denied"}, 0, nil},
+		{"bkt", []string{"skill", "install", "other/denied", "a-skill"}, []string{"other/denied"}, 0, nil},
+		{"bkt", []string{"skills", "show", "https://bitbucket.org/other/denied"}, []string{"other/denied"}, 0, nil},
+		{"bkt", []string{"api", "/repositories/other/denied/pullrequests"}, []string{"other/denied"}, 0, nil},
+		{"bkt", []string{"api", "-X", "GET", "https://api.bitbucket.org/2.0/repositories/other/denied"}, []string{"other/denied"}, 0, nil},
+		{"bkt", []string{"api", "/user"}, []string{"workspace/repo"}, 0, nil},
+		{"bkt", []string{"skill", "install", "./skills", "--from-local"}, []string{"workspace/repo"}, 0, nil},
+		{"bkt", []string{"repo", "view", "other/repo"}, nil, 77, nil},
+		{"bkt", []string{"skill", "install", "slug-without-workspace"}, nil, 77, nil},
+	} {
+		host, r := "github.com", single
+		if tc.tool == "bkt" {
+			host = "bitbucket.org"
+		}
+		if tc.route != nil {
+			r = *tc.route
+		}
+		got, code := cliTargets(tc.tool, host, parseCLIArgs(tc.tool, tc.args), r, "")
+		if code != tc.code || !slices.Equal(got, tc.want) {
+			t.Errorf("%s %q: %d %q; want %d %q", tc.tool, tc.args, code, got, tc.code, tc.want)
+		}
+	}
+}
+
+// The wrapper requests a credential for each target and starts the CLI only
+// with one credential that grants them all. The fixture broker refuses
+// other/repo and */denied and gives each owner or repository its own token.
+func TestProviderCLINamedTargetSelectsTheCredential(t *testing.T) {
+	f := newCLIFixture(t)
+	f.route(t, f.cwd, "routed", "https://github.com/owner/fork.git", "https://bitbucket.org/workspace/repo.git")
+	for _, tc := range []struct {
+		tool, msg string
+		args      []string
+		code      int
+		requests  []string // in order; the CLI starts only when code is 0
+	}{
+		{"gh", cliCredentialUpstream, []string{"repo", "fork", "other/repo", "--clone=false", "--default-branch-only"}, 77, []string{"other/repo"}},
+		{"gh", cliCredentialUpstream, []string{"repo", "fork", "repo-without-owner"}, 77, nil},
+		{"gh", cliTargetsDiffer, []string{"issue", "transfer", "3", "org/work"}, 77, []string{"owner/fork", "org/work"}},
+		{"gh", "", []string{"issue", "transfer", "3", "owner/other"}, 0, []string{"owner/fork", "owner/other"}},
+		{"gh", "", []string{"repo", "view", "org/work"}, 0, []string{"org/work"}},
+		{"bkt", gitCredentialNotGranted, []string{"repo", "view", "denied"}, 77, []string{"workspace/denied"}},
+	} {
+		t.Run(tc.tool+"/"+strings.Join(tc.args, " "), func(t *testing.T) {
+			code, out := f.run(t, f.cwd, f.state, tc.tool, "", "0", tc.args...)
+			want := tc.msg + "\n"
+			if tc.code == 0 {
+				want = "fixture stdin\n"
+			}
+			if code != tc.code || out != want {
+				t.Fatalf("exit=%d output=%q; want %d %q", code, out, tc.code, want)
+			}
+			f.mu.Lock()
+			var got []string
+			for _, r := range f.requests {
+				got = append(got, r.Repository)
+			}
+			f.mu.Unlock()
+			if !slices.Equal(got, tc.requests) {
+				t.Fatalf("credential requests %v; want %v", got, tc.requests)
+			}
+			if _, err := os.Stat(filepath.Join(f.record, "runs")); tc.code != 0 {
+				if !os.IsNotExist(err) {
+					t.Fatal("a refused command started the provider CLI")
+				}
+				return
+			}
+			env := "\n" + string(f.read(t, "env"))
+			if string(f.read(t, "runs")) != "one\n" || !strings.Contains(env, "\nGH_TOKEN="+fixtureProviderToken(tc.requests[0])+"\n") ||
+				!strings.Contains(env, "\nGH_REPO="+tc.requests[0]+"\n") {
+				t.Fatal("expected one CLI start with the named target's credential")
+			}
+		})
+	}
+}
+
 func TestGHAuthStatusRunsWithAnyFlags(t *testing.T) {
 	f := newCLIFixture(t)
 	f.route(t, f.cwd, "routed", "https://github.com/owner/fork.git")
@@ -435,7 +601,11 @@ type cliFixture struct {
 	requests                 []cliCredentialRequest
 }
 
+// One identity grants every repository of the fixture login "owner".
 func fixtureProviderToken(repo string) string {
+	if owner, _, _ := strings.Cut(strings.ToLower(repo), "/"); owner == "owner" {
+		return "fixture-token-for-owner"
+	}
 	return "fixture-token-for-" + strings.ToLower(repo)
 }
 
