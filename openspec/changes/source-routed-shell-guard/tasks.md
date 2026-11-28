@@ -10,4 +10,4 @@
 
 - [x] 2.1 Run `bun run test`, `bun run build`, `bun run openchamber-guest-check .`, `node tools/check-doc-links.mjs`, and `openspec validate source-routed-shell-guard --strict`.
 - [x] 2.2 Install into a scratch prefix with `bun run install-extension -- --prefix DIR`, then run `node tools/check-install.mjs DIR`.
-- [ ] 2.3 Live (owner): after reinstalling the extension in OpenChamber, run `gh pr list` in a new agent shell in a routed checkout. Confirm that the shown command starts with the single `. '…/current/bin/routed-shell.sh' || exit 64` line and that `gh` reaches the broker.
+- [x] 2.3 Live (owner): after reinstalling the extension in OpenChamber, run `gh pr list` in a new agent shell in a routed checkout. Confirm that the shown command starts with the single `. '…/current/bin/routed-shell.sh' || exit 64` line and that `gh` reaches the broker.
