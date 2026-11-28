@@ -337,6 +337,7 @@ test('locator inputs retain spaces but never send secret-shaped values', async t
     ['ops_fixture-not-a-secret', /form of a 1Password service account token/],
     ['-----BEGIN PRIVATE KEY-----fixture', /form of a private key/],
     ['https://keepersecurity.com/vault/share/#fixture', /form of a Keeper One-Time Share link/],
+    ['ATATT3xFfSyntheticFixtureOnly', /form of a Bitbucket credential/],
     [Buffer.from('reader@example.test:fixture-only').toString('base64'), /form of a Bitbucket credential/],
   ]) {
     await locator.fill(value);
@@ -352,7 +353,7 @@ test('locator inputs retain spaces but never send secret-shaped values', async t
   await button(page, 'Save config.json').click();
   const calls = await draftCalls(page);
   assert.equal(calls[0][1].stores.keeper.isles.work.fields['work.github'], 'Fixture corrected ');
-  assert.doesNotMatch(JSON.stringify(calls), /fixture-not-a-secret|PRIVATE KEY-----|\/vault\/share\//);
+  assert.doesNotMatch(JSON.stringify(calls), /fixture-not-a-secret|PRIVATE KEY-----|\/vault\/share\/|ATATT3xFfSyntheticFixtureOnly/);
   assert.equal(JSON.stringify(calls).includes(Buffer.from('reader@example.test:fixture-only').toString('base64')), false);
 });
 

@@ -82,15 +82,15 @@ The panel SHALL let a user add, change, and remove an isle of a store and its ma
 - **AND** the draft keeps the space unless the user removes it
 
 ### Requirement: The panel takes locators, never secrets
-The panel SHALL refuse a locator that has the form of a secret: a GitHub token, a 1Password service account token, a PEM private key, a Keeper One-Time Share link, or a base64-encoded Bitbucket Basic credential. The refusal SHALL say what the value looks like and what to enter instead. The refused value SHALL NOT enter the draft or leave the page.
+The panel SHALL refuse a locator that has the form of a secret: a GitHub token, a 1Password service account token, a PEM private key, a Keeper One-Time Share link, or a Bitbucket credential in raw Atlassian API token or base64-encoded Basic form. The refusal SHALL say what the value looks like and what to enter instead. The refused value SHALL NOT enter the draft or leave the page.
 
 #### Scenario: A token is pasted as a field label
 - **WHEN** a user pastes a value that starts with `ghp_` as a Keeper field label
 - **THEN** the panel states that the value has the form of a GitHub token and asks for the label of the field that holds the token
 - **AND** the draft does not hold the value
 
-#### Scenario: A Bitbucket Basic credential is pasted as a field label
-- **WHEN** a user pastes a base64-encoded Bitbucket Basic credential as a locator
+#### Scenario: A Bitbucket credential is pasted as a field label
+- **WHEN** a user pastes an Atlassian API token or a base64-encoded Bitbucket Basic credential as a locator
 - **THEN** the panel asks for the locator of the field that holds the credential
 - **AND** the value does not enter the draft or leave the page
 

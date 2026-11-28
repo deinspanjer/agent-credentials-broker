@@ -133,7 +133,7 @@ test('config save checks private temporary bytes, then replaces only the loaded 
 
 test('configuration routes withhold secret-shaped values even when the broker accepts the shape', async t => {
   const { call, path, directory } = await configFixture(t);
-  for (const value of ['ghp_placeholder-value', Buffer.from('reader@example.test:fixture-only').toString('base64')]) {
+  for (const value of ['ghp_placeholder-value', 'ATATT3xFfSyntheticFixtureOnly', Buffer.from('reader@example.test:fixture-only').toString('base64')]) {
     const draft = { stores: { keeper: { isles: { fixture: { fields: { one: value } } } } } };
     await writeFile(path, JSON.stringify(draft));
     const loaded = await call();

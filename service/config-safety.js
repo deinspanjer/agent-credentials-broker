@@ -6,6 +6,7 @@ export function secretKind(value) {
   if (/^ops_/i.test(text)) return 'onepassword';
   if (/-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----/i.test(text)) return 'pem';
   if (/^https:\/\/[^/]+\/vault\/share\/#/i.test(text)) return 'keeper';
+  if (/^ATATT[A-Za-z0-9_+/=-]+$/.test(text)) return 'bitbucket';
   if (/^[A-Za-z0-9+/]+={0,2}$/.test(text) && text.length % 4 === 0) {
     const decoded = atob(text);
     if (btoa(decoded) === text && /^[^:\r\n\x00]+@[^:\r\n\x00]+:[^\r\n\x00]+$/.test(decoded)) return 'bitbucket';
