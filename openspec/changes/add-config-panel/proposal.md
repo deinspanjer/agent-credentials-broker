@@ -12,7 +12,7 @@ A user configures the broker by writing `config.json` by hand, or by asking an a
 - **Credential pickers.** A route selects its credential from the names that the draft's isles map. An option that the credential roles forbid is disabled and states the reason.
 - **Repository suggestions.** The panel can suggest repositories from the Git remotes of the open project. The user accepts each one.
 - **Review, then save.** The panel lists each change and when it takes effect. A save runs the broker's check first and replaces the file only if the file is unchanged since the panel read it.
-- **A published schema.** The broker validates `config.json` against a JSON Schema at load and prints that schema with `agent-credentials-broker config-schema`. The shape rules of the file live only in the schema. Each schema failure reports fixed text, and every configuration that the broker accepts today stays accepted. Each diagnostic also carries a stable rule identifier, which the panel uses to find the setting to change.
+- **A published schema.** The broker validates `config.json` against a JSON Schema at load and prints that schema with `agent-credentials-broker config-schema`. The shape rules of the file live only in the schema. Each schema failure reports fixed text, and every canonical configuration that the broker accepts today stays accepted. Each diagnostic also carries a stable rule identifier, which the panel uses to find the setting to change.
 
 The change adds no `config.json` key. The words store and isle keep their meaning.
 
@@ -31,7 +31,7 @@ Today only the public key, sealed input, and an allowlist of lease state cross b
 
 ### Modified Capabilities
 
-None. Configuration that the broker accepts today stays accepted, and its diagnostics stay fixed text.
+None. Configuration diagnostics stay fixed text.
 
 ## Impact
 

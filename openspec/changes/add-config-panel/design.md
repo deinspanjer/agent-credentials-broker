@@ -73,14 +73,15 @@ The validator's messages quote keys, values, and paths from the file, so the bro
 
 When several rules fail, the diagnostic can differ from the one the earlier decoder reported first. Each is still one fixed text.
 
-The Go checks that the schema covers are deleted in the same change, so each shape rule lives only in the schema. The existing tests for those rules keep their inputs and their expected diagnostics and now exercise the schema. Every configuration that the broker accepted before stays accepted. These rules stay in Go because JSON Schema cannot state them:
+The Go checks that the schema covers are deleted in the same change, so each shape rule lives only in the schema. The existing tests for those rules keep their inputs and their expected diagnostics and now exercise the schema. Every canonical configuration that the broker accepted before stays accepted. These rules stay in Go because JSON Schema cannot state them:
 
 - A route's credential is mapped by an isle, and by one isle only.
 - The credential roles, by credential name and by store locator.
 - One `gistGitCredential` grant across the GitHub routes.
 - A repository's owner equals the route's login or owner. Grants do not overlap across identities and Apps. An App's repositories have one owner.
 - A signing key pairs with one credential, and a work signer differs from the personal signer.
-- Duplicate keys, and the order of stores and isles, which the decoder reads before the JSON becomes an object.
+
+The decoder rejects repeated object keys before parsing collapses them. The schema identifies the fixed settings, so a spelling that differs only by case gets a distinct diagnostic. User-chosen map keys still match exactly. The decoder preserves store and isle order for Work Status.
 
 ### 3a. Every diagnostic has a rule identifier
 
@@ -181,7 +182,7 @@ Starting text for the messages:
 
 ## Risks / Trade-offs
 
-- [The schema rejects a configuration that the Go checks accepted] → A test validates every fixture and every case of the existing configuration tests against the schema before the Go checks are deleted.
+- [The schema rejects a canonical configuration that the Go checks accepted] → Test every fixture and the existing configuration cases. Test duplicate keys and noncanonical setting case separately.
 - [The panel's role rules drift from the broker's] → The broker's check decides every save.
 - [`preact/compat` fails under editing] → The first task decides. React is the fallback and costs 185 KB.
 - [A hash comparison then a rename leaves a short window] → The service compares immediately before the rename. A hand edit inside that window is lost, as it would be with two hand editors.

@@ -19,7 +19,7 @@ Defines the JSON Schema that describes `config.json`: how a user or a program ob
 - **THEN** every one of them is valid
 
 ### Requirement: The broker validates configuration against the published schema
-The daemon and `config-check` SHALL reject a `config.json` that does not match the published schema. A configuration that matches the schema SHALL still pass every rule that the schema cannot state, such as a route that names an unmapped credential, before the broker accepts it.
+The daemon and `config-check` SHALL reject a `config.json` that does not match the published schema. A configuration SHALL use unique keys within each object and the canonical spelling of each fixed setting. A configuration that matches the schema SHALL still pass every rule that the schema cannot state, such as a route that names an unmapped credential, before the broker accepts it.
 
 #### Scenario: A setting has the wrong type
 - **WHEN** `config.json` gives `leaseHours` as a string
@@ -31,8 +31,16 @@ The daemon and `config-check` SHALL reject a `config.json` that does not match t
 - **THEN** `config-check` exits 69 with the diagnostic for that route
 
 #### Scenario: A valid configuration stays valid
-- **WHEN** a configuration that the broker accepted before this requirement is checked
+- **WHEN** a canonical configuration that the broker accepted before this requirement is checked
 - **THEN** `config-check` prints `config.json is valid` and exits 0
+
+#### Scenario: A key appears twice in one object
+- **WHEN** a configuration repeats an object key
+- **THEN** `config-check` exits 69 with `config.json repeats an object key; remove the duplicate [duplicate-key]`
+
+#### Scenario: A setting uses noncanonical case
+- **WHEN** a configuration uses a fixed setting name that differs from the published schema only by case
+- **THEN** `config-check` exits 69 with `config.json uses a different case for a setting; use the spelling in config-schema [setting-case]`
 
 ### Requirement: A schema failure reports fixed text
 For a configuration that does not match the schema, the broker SHALL report one diagnostic from a fixed set of texts. The diagnostic SHALL contain no key, value, or path taken from the file.
