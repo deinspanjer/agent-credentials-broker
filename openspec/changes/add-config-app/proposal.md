@@ -34,7 +34,7 @@ Not in this change:
 ## Rules this change touches
 
 - **A credential outside the daemon. Decided: allowed, in memory.** `AGENTS.md` says that credentials stay in daemon memory. The app may hold a secret in its own memory while setup needs it: the token and the isle password in the Token step, until the save ends. The app writes no secret to a file or a log. `AGENTS.md` and `docs/design.md` change with the implementation.
-- **Unlock input outside Work Status. The owner is asked.** `docs/design.md` says that Work Status is the only place that takes unlock input. The Unlock step takes an isle password, a One-Time Share link, or a service account token in the app. The app is local and no chat or agent sees the field, but it is a second place.
+- **Unlock input outside Work Status. Decided: allowed in the app.** `docs/design.md` says that Work Status is the only place that takes unlock input. The Unlock step takes an isle password, a One-Time Share link, or a service account token in the app. The app is local, and no chat or agent sees the field. The input still reaches the daemon sealed, as it does from Work Status. A chat stays ruled out. `docs/design.md` and `secret-stores` change with the implementation.
 
 ## Open questions
 
@@ -66,7 +66,7 @@ Flow:
 
 ### Modified Capabilities
 
-None yet. If the owner accepts unlock input in the app, `secret-stores` gains that path in the design phase.
+None yet. `secret-stores` gains the app as a second place for unlock input in the design phase.
 
 ## Impact
 
