@@ -23,6 +23,10 @@ Not in this change:
 - Guides for a Bitbucket API token, a GitHub App private key, and a GitHub classic token. The step definition is meant to fit them: a wizard page whose step is read from its heading, and a secret that arrives as a downloaded file and is kept in memory.
 - A page in a language the guide's definition does not list. The guide then works by hand.
 
+## Design reference
+
+The mock of the guide is exported in [design/token-wizard](../../../design/token-wizard/README.md): one PNG and one description per artboard and state, the step file sheet, and the mock's source. The mock is https://claude.ai/artifact/VEmk7ivdPMn8N6kx1mQtAD (artifact id `e4ac2025-bf44-4985-8bb9-8be414eddeda`). The provider page in the mock is a labelled stand-in, not GitHub's page. Where the mock and this change disagree, this change wins.
+
 ## Depends on
 
 - `add-config-app`: the app hosts the guide window and the step list.

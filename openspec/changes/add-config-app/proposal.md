@@ -24,6 +24,10 @@ Not in this change:
 - The guided token page. `add-token-guide` adds it. This change gives the token step its by-hand path and the place where the guide starts.
 - Windows and Linux.
 
+## Design reference
+
+The approved mock of the first run is exported in [design/first-install](../../../design/first-install/README.md): one PNG and one description per screen and state, and the mock's source. The mock is https://claude.ai/artifact/EAUHGRATYdUmzMcHoZBXLB (artifact id `6a994f05-bdfd-4b07-bb43-ee2948431260`). Shared colours and type are in [design/README.md](../../../design/README.md), and the logo files in [design/logo](../../../design/logo/README.md). Where the mock and this change disagree, this change wins.
+
 ## Depends on
 
 - `add-config-api`: detection, the draft check, and the save.

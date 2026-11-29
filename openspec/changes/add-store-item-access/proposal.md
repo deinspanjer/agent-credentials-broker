@@ -19,6 +19,10 @@ Not in this change:
 - Unlocking an isle. A listing and a save use the owner's own access to the store and create no lease.
 - The screens. `add-config-app` draws them.
 
+## Design reference
+
+The pickers and the save screens are drawn in two mocks. Picking an existing item: [design/first-install](../../../design/first-install/README.md), screens 11 to 13, from https://claude.ai/artifact/EAUHGRATYdUmzMcHoZBXLB (artifact id `6a994f05-bdfd-4b07-bb43-ee2948431260`). Saving a new token to a store: [design/token-wizard](../../../design/token-wizard/README.md), screens 04 and 17 to 22, from https://claude.ai/artifact/VEmk7ivdPMn8N6kx1mQtAD (artifact id `e4ac2025-bf44-4985-8bb9-8be414eddeda`). Where a mock and this change disagree, this change wins.
+
 ## Depends on
 
 - `add-config-api`: its detection says which stores are ready, and only a ready password manager can list its contents.
