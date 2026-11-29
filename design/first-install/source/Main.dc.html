@@ -1,0 +1,531 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Broker setup</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap">
+<style>
+body{margin:0}
+.acb{--bg:#0d2230;--sf:#14303f;--sf2:#1c3d4e;--ln:#2e5466;--tx:#eef3ee;--mu:#a6bcc3;--pri:#eef3ee;--pritx:#0d2230;--ok:#8ccbd2;--warn:#f0a630;--code:#091922;font-family:Inter,system-ui,sans-serif;color:var(--tx);background:var(--bg);font-size:14px;line-height:1.45;container-type:inline-size;container-name:acb}
+.acb.light{--bg:#f6f8f7;--sf:#ffffff;--sf2:#e9f0ef;--ln:#c4d5d9;--tx:#12303f;--mu:#4a6672;--pri:#12303f;--pritx:#ffffff;--ok:#2a6672;--warn:#8f5800;--code:#eef3f2}
+.acb h1{font-size:19px;line-height:1.25;font-weight:600;margin:0}
+.acb h2{font-size:13px;font-weight:600;margin:0;color:var(--mu)}
+.acb p{margin:0}
+.acb .mu{color:var(--mu)}
+.acb .ok{color:var(--ok)}
+.acb .warn{color:var(--warn)}
+.acb .sm{font-size:13px}
+.acb button,.acb input{font-family:inherit;font-size:14px}
+.acb .btn{min-height:44px;padding:0 16px;border-radius:8px;border:1px solid var(--pri);background:var(--pri);color:var(--pritx);font-weight:600;cursor:pointer}
+.acb .btn:disabled{opacity:.4;cursor:default}
+.acb .btn2{min-height:44px;padding:0 14px;border-radius:8px;border:1px solid var(--ln);background:transparent;color:var(--tx);font-weight:500;cursor:pointer;white-space:nowrap}
+.acb .btn2:hover{border-color:var(--tx)}
+.acb .lnk{min-height:44px;padding:0 4px;border:0;background:none;color:var(--tx);text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+.acb .card{background:var(--sf);border:1px solid var(--ln);border-radius:10px;padding:12px}
+.acb .tile{width:36px;height:36px;border-radius:8px;background:var(--sf2);border:1px solid var(--ln);display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:600;flex:none}
+.acb .chip{font-size:11.5px;font-weight:600;line-height:1.4;padding:1px 8px;border-radius:999px;border:1px solid var(--ln);color:var(--mu);white-space:nowrap}
+.acb .chip.ok{color:var(--ok)}
+.acb .chip.warn{color:var(--warn);border-color:var(--warn)}
+.acb .opt{display:flex;width:100%;box-sizing:border-box;text-align:left;gap:10px;align-items:center;min-height:44px;padding:8px 12px;border-radius:8px;border:1px solid var(--ln);background:var(--sf);color:var(--tx);cursor:pointer}
+.acb .opt:hover{border-color:var(--mu)}
+.acb .opt.on{border-color:var(--tx);background:var(--sf2);box-shadow:inset 0 0 0 1px var(--tx)}
+.acb .opt.off{opacity:.55;cursor:not-allowed}
+.acb .opt.off:hover{border-color:var(--ln)}
+.acb .box{width:18px;height:18px;border-radius:4px;border:1.5px solid var(--mu);flex:none;display:flex;align-items:center;justify-content:center;color:transparent}
+.acb .on .box{background:var(--pri);border-color:var(--pri);color:var(--pritx)}
+.acb .code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px;background:var(--code);border:1px solid var(--ln);border-radius:6px;padding:8px 10px;overflow-x:auto;white-space:nowrap}
+.acb .inp{width:100%;box-sizing:border-box;min-height:44px;padding:0 12px;border-radius:8px;border:1px solid var(--ln);background:var(--code);color:var(--tx)}
+.acb .inp::placeholder{color:var(--mu)}
+.acb label{display:flex;flex-direction:column;gap:6px;font-weight:500}
+.acb summary{cursor:pointer;min-height:44px;display:flex;align-items:center;gap:6px;text-decoration:underline;text-underline-offset:3px}
+.acb ol{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:8px}
+.acb a{color:var(--tx)}
+.acb a:hover{color:var(--ok)}
+.acb :focus-visible{outline:2px solid var(--warn);outline-offset:2px}
+.acb .stp{display:flex;align-items:center;gap:10px;min-height:36px;color:var(--mu)}
+.acb .stp .num{width:22px;height:22px;border-radius:50%;border:1px solid var(--ln);display:flex;align-items:center;justify-content:center;font-size:12px;flex:none}
+.acb .stp.cur{color:var(--tx);font-weight:600}
+.acb .stp.cur .num{border-color:var(--warn);color:var(--warn)}
+.acb .stp.done .num{background:var(--sf2);color:var(--ok)}
+.sw{width:280px;flex:none;box-sizing:border-box;padding:20px 16px;font-family:Inter,system-ui,sans-serif;font-size:13px;line-height:1.4;color:#1f2a30;background:#f3f5f6;border-right:1px solid #b4c0c5;display:flex;flex-direction:column;gap:16px;overflow-y:auto}
+.sw h3{margin:0;font-size:12px;font-weight:600;color:#4a5960}
+.sw .seg{display:flex;flex-wrap:wrap;gap:4px}
+.sw .seg button{min-height:44px;padding:0 10px;border:1px solid #9aa9af;background:#fff;color:#1f2a30;border-radius:6px;font-family:inherit;font-size:13px;cursor:pointer}
+.sw .seg button.on{background:#1f2a30;color:#fff;border-color:#1f2a30}
+.sw :focus-visible{outline:2px solid #1f2a30;outline-offset:2px}
+.acb .rail{display:none}
+@container acb (min-width:860px){
+.acb .rail{display:flex}
+.acb .prog{display:none}
+}
+</style>
+</helmet>
+<div style="display: flex; width: 100%; height: 900px; background: #d5dcdf">
+<aside class="sw" aria-label="Mock switches">
+<div>
+<div style="font-weight: 600; font-size: 14px">Mock switches</div>
+<div style="color: #4a5960">What setup detects on this Mac. Not part of the product.</div>
+</div>
+<sc-for list="{{ switches }}" as="sw" hint-placeholder-count="6">
+<div style="display: flex; flex-direction: column; gap: 6px">
+<h3>{{ sw.label }}</h3>
+<div class="seg">
+<sc-for list="{{ sw.options }}" as="so" hint-placeholder-count="2">
+<button class="{{ so.cls }}" aria-pressed="{{ so.pressed }}" onClick="{{ so.pick }}">{{ so.name }}</button>
+</sc-for>
+</div>
+</div>
+</sc-for>
+<div class="seg"><button onClick="{{ resetFlow }}">Restart setup</button></div>
+</aside>
+<div style="flex: 1; min-width: 0; display: flex; justify-content: center">
+<div class="acb {{ theme }}" style="width: {{ panelW }}; flex: none; height: 900px; box-sizing: border-box; display: flex; flex-direction: column">
+
+<header style="display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-bottom: 1px solid var(--ln); flex: none">
+<sc-if value="{{ isDark }}" hint-placeholder-val="{{ true }}"><img src="/_blob/e9514e07060060b4018cace9bfd66a5f" alt="" style="width: 46px; height: 27px"></sc-if>
+<sc-if value="{{ isLight }}" hint-placeholder-val="{{ false }}"><img src="/_blob/ad85731af759f7fb9abd261a4c8e4a4e" alt="" style="width: 46px; height: 27px"></sc-if>
+<div style="font-weight: 600; flex: 1; min-width: 0">Agent Credentials Broker</div>
+<span class="prog mu sm">{{ progText }}</span>
+</header>
+
+<div style="flex: 1; min-height: 0; display: flex">
+
+<nav class="rail" aria-label="Setup steps" style="width: 240px; box-sizing: border-box; flex: none; flex-direction: column; gap: 4px; padding: 24px 20px; border-right: 1px solid var(--ln)">
+<sc-for list="{{ steps }}" as="sp" hint-placeholder-count="4">
+<div class="stp {{ sp.cls }}"><span class="num">{{ sp.n }}</span><span>{{ sp.name }}</span></div>
+</sc-for>
+</nav>
+
+<main style="flex: 1; min-width: 0; overflow-y: auto">
+<div style="max-width: 600px; margin: 0 auto; box-sizing: border-box; padding: 20px 16px 28px; display: flex; flex-direction: column; gap: 16px">
+
+<sc-if value="{{ isStore }}" hint-placeholder-val="{{ true }}">
+<div style="display: flex; flex-direction: column; gap: 8px">
+<h1>Set up agent credentials</h1>
+<p>The broker hands agents credentials you made for them, and only until a deadline.</p>
+</div>
+<h2>Credential store</h2>
+<div style="display: flex; flex-direction: column; gap: 8px">
+<sc-for list="{{ stores }}" as="st" hint-placeholder-count="2">
+<div class="card" style="display: flex; flex-direction: column; gap: 12px">
+<div style="display: flex; gap: 12px; align-items: center; flex-wrap: wrap">
+<div class="tile" aria-hidden="true">{{ st.tile }}</div>
+<div style="flex: 1 1 200px; min-width: 0">
+<div style="display: flex; gap: 8px; align-items: center"><span style="font-weight: 600">{{ st.name }}</span><span class="chip {{ st.chipCls }}">{{ st.chip }}</span></div>
+<sc-if value="{{ st.hasStatus }}" hint-placeholder-val="{{ true }}"><div class="sm mu">{{ st.status }}</div></sc-if>
+</div>
+<div style="display: flex; gap: 8px; margin-left: auto">
+<sc-if value="{{ st.ready }}" hint-placeholder-val="{{ true }}"><button class="{{ st.useCls }}" onClick="{{ st.use }}">Use</button></sc-if>
+<sc-if value="{{ st.notReady }}" hint-placeholder-val="{{ false }}"><button class="btn2" aria-expanded="{{ st.open }}" onClick="{{ st.toggle }}">{{ st.fixLabel }}</button></sc-if>
+</div>
+</div>
+<sc-if value="{{ st.open }}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-direction: column; gap: 10px; border-top: 1px solid var(--ln); padding-top: 12px">
+<ol>
+<sc-for list="{{ st.fix }}" as="fx" hint-placeholder-count="2">
+<li>
+<div>{{ fx.text }}</div>
+<sc-if value="{{ fx.hasCode }}" hint-placeholder-val="{{ false }}"><div class="code" style="margin-top: 6px">{{ fx.code }}</div></sc-if>
+</li>
+</sc-for>
+</ol>
+<div style="display: flex; gap: 8px; flex-wrap: wrap">
+<button class="btn" onClick="{{ st.recheck }}">Check again</button>
+<sc-if value="{{ st.hasOpen }}" hint-placeholder-val="{{ false }}"><button class="btn2">{{ st.openLabel }}</button></sc-if>
+<sc-if value="{{ st.hasDoc }}" hint-placeholder-val="{{ false }}"><a class="sm mu" href="{{ st.docUrl }}" style="align-self: center; margin-left: auto">{{ st.docLabel }}</a></sc-if>
+</div>
+</div>
+</sc-if>
+</div>
+</sc-for>
+</div>
+<sc-if value="{{ noStores }}" hint-placeholder-val="{{ false }}"><p class="warn">Setup needs one usable credential store.</p></sc-if>
+<sc-if value="{{ hasOthers }}" hint-placeholder-val="{{ false }}">
+<details>
+<summary class="sm">Other supported credential stores</summary>
+<div class="card sm" style="display: flex; flex-direction: column; gap: 8px">
+<sc-for list="{{ others }}" as="ot" hint-placeholder-count="2">
+<div style="display: flex; gap: 8px; align-items: center"><span style="flex: 1; min-width: 0">{{ ot.name }}</span><span class="chip">Not installed</span></div>
+</sc-for>
+</div>
+</details>
+</sc-if>
+<details>
+<summary class="sm">What was checked on this Mac</summary>
+<div class="card sm" style="display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 12px; row-gap: 6px">
+<span>Git</span><span class="mu">2.47, /opt/homebrew/bin/git</span>
+<span>GitHub CLI</span><span class="mu">/opt/homebrew/bin/gh</span>
+<span>Bitbucket CLI</span><span class="mu">Not found. Only Bitbucket needs it.</span>
+<span>Open project</span><span class="mu">octo-dev/harbor-app on github.com</span>
+</div>
+</details>
+</sc-if>
+
+<sc-if value="{{ isCred }}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-direction: column; gap: 8px">
+<h1>Git token for agents</h1>
+<p>A GitHub fine-grained personal access token, limited to the repositories agents work in.</p>
+</div>
+<a class="btn2" href="https://claude.ai/artifact/VEmk7ivdPMn8N6kx1mQtAD#play-Main" style="display: flex; align-items: center; justify-content: center; text-decoration: none">Create a token with the guide</a>
+<details>
+<summary class="sm">Create it by hand</summary>
+<div class="card sm" style="display: flex; flex-direction: column; gap: 10px">
+<ol>
+<li><a href="https://github.com/settings/personal-access-tokens/new">Open the GitHub token page</a></li>
+<li>Repository access: All repositories. Narrow it on that page if you want.</li>
+<li>Permissions: Contents, Issues and Pull requests, read and write.</li>
+<li>{{ saveStep }}</li>
+</ol>
+</div>
+</details>
+
+<sc-if value="{{ isKeychain }}" hint-placeholder-val="{{ false }}">
+<label>Token<input class="inp" type="password" autocomplete="off" placeholder="github_pat_…"></label>
+<label>Isle password<input class="inp" type="password" autocomplete="off" placeholder="New password"><span class="mu sm" style="font-weight: 400">An isle is a set of credentials that unlock and lock together.</span></label>
+<sc-if value="{{ hasTouch }}" hint-placeholder-val="{{ true }}">
+<button class="opt {{ touchCls }}" aria-pressed="{{ touch }}" onClick="{{ toggleTouch }}">
+<span class="box" aria-hidden="true"><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 6.5l2.5 2.5 4.5-5.5"/></svg></span>
+<span>Unlock with Touch ID on this Mac</span>
+</button>
+</sc-if>
+<sc-if value="{{ noTouch }}" hint-placeholder-val="{{ false }}">
+<button class="opt off" aria-disabled="true" title="This Mac has no Touch ID sensor.">
+<span class="box" aria-hidden="true"></span>
+<span>Unlock with Touch ID on this Mac</span>
+</button>
+</sc-if>
+</sc-if>
+
+<sc-if value="{{ isManager }}" hint-placeholder-val="{{ false }}">
+<sc-for list="{{ groups }}" as="g" hint-placeholder-count="1">
+<div style="display: flex; flex-direction: column; gap: 6px">
+<h2>{{ g.label }}</h2>
+<sc-if value="{{ g.hasSearch }}" hint-placeholder-val="{{ false }}"><input class="inp" type="search" aria-label="{{ g.searchLabel }}" placeholder="{{ g.searchLabel }}"></sc-if>
+<sc-for list="{{ g.options }}" as="o" hint-placeholder-count="3">
+<button class="opt {{ o.cls }}" aria-pressed="{{ o.pressed }}" onClick="{{ o.pick }}">
+<span style="flex: 1; min-width: 0">{{ o.name }}</span>
+<span class="mu sm">{{ o.meta }}</span>
+</button>
+</sc-for>
+<sc-if value="{{ g.empty }}" hint-placeholder-val="{{ false }}"><p class="warn sm">{{ g.emptyText }}</p></sc-if>
+</div>
+</sc-for>
+<sc-if value="{{ picked }}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-direction: column; gap: 6px">
+<h2>Saved reference</h2>
+<div class="code">{{ locator }}</div>
+<p class="mu sm">{{ locatorNote }}</p>
+</div>
+</sc-if>
+</sc-if>
+
+<div style="display: flex; justify-content: space-between; align-items: center; gap: 8px">
+<button class="lnk" onClick="{{ back }}">Back</button>
+<button class="btn" disabled="{{ credBlocked }}" onClick="{{ next }}">Continue</button>
+</div>
+</sc-if>
+
+<sc-if value="{{ isUnlock }}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-direction: column; gap: 8px">
+<h1>Unlock and check</h1>
+<sc-if value="{{ hasUnlockHint }}" hint-placeholder-val="{{ false }}"><p>{{ unlockHint }}</p></sc-if>
+</div>
+<sc-if value="{{ unlockIdle }}" hint-placeholder-val="{{ false }}"><button class="btn" onClick="{{ unlock }}">{{ unlockLabel }}</button></sc-if>
+<sc-if value="{{ unlockBusy }}" hint-placeholder-val="{{ false }}"><button class="btn" disabled="{{ true }}">Unlocking…</button></sc-if>
+<sc-if value="{{ unlocked }}" hint-placeholder-val="{{ false }}">
+<div class="card" role="status" style="display: flex; flex-direction: column; gap: 10px">
+<sc-for list="{{ checks }}" as="c" hint-placeholder-count="3">
+<div style="display: flex; gap: 10px; align-items: flex-start">
+<svg class="ok" aria-hidden="true" width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex: none; margin-top: 1px"><path d="M4 9.5l3.5 3.5L14 5.5"/></svg>
+<div style="min-width: 0"><div>{{ c.text }}</div><div class="mu sm">{{ c.sub }}</div></div>
+</div>
+</sc-for>
+</div>
+</sc-if>
+<div style="display: flex; justify-content: space-between; align-items: center; gap: 8px">
+<button class="lnk" onClick="{{ back }}">Back</button>
+<button class="btn" disabled="{{ unlockBlocked }}" onClick="{{ next }}">Finish</button>
+</div>
+</sc-if>
+
+<sc-if value="{{ isRepo }}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-direction: column; gap: 8px">
+<h1>Repositories</h1>
+<p>Agents get the checked repositories.</p>
+</div>
+<div style="display: flex; flex-direction: column; gap: 6px">
+<sc-for list="{{ repos }}" as="r" hint-placeholder-count="3">
+<button class="opt {{ r.cls }}" aria-pressed="{{ r.on }}" onClick="{{ r.toggle }}">
+<span class="box" aria-hidden="true"><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 6.5l2.5 2.5 4.5-5.5"/></svg></span>
+<span style="flex: 1; min-width: 0; overflow-wrap: anywhere">{{ r.name }}</span>
+<span class="mu sm">{{ r.tag }}</span>
+</button>
+</sc-for>
+</div>
+<div style="display: flex; justify-content: space-between; align-items: center; gap: 8px">
+<button class="lnk" onClick="{{ back }}">Back</button>
+<button class="btn" disabled="{{ repoBlocked }}" onClick="{{ next }}">Save and finish</button>
+</div>
+</sc-if>
+
+<sc-if value="{{ isDone }}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-direction: column; gap: 8px">
+<h1>{{ doneTitle }}</h1>
+<p>As octo-dev, until 22:15. New agent shells pick it up.</p>
+</div>
+<div class="card" style="display: flex; flex-direction: column; gap: 8px">
+<div>To check, run this in a new agent shell in harbor-app:</div>
+<div class="code">git fetch</div>
+</div>
+<h2>Add when needed</h2>
+<div style="display: flex; flex-direction: column; gap: 6px">
+<sc-for list="{{ extras }}" as="x" hint-placeholder-count="6">
+<div class="card" style="padding: 0">
+<button class="opt" aria-expanded="{{ x.open }}" onClick="{{ x.toggle }}" style="border: 0; background: none">
+<span style="flex: 1; min-width: 0">{{ x.title }}</span>
+<svg class="mu" aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex: none; transform: rotate({{ x.turn }})"><path d="M6 3.5l4.5 4.5L6 12.5"/></svg>
+</button>
+<sc-if value="{{ x.open }}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-direction: column; gap: 10px; align-items: flex-start; padding: 0 12px 12px">
+<p class="mu sm">{{ x.why }}</p>
+<button class="btn2">{{ x.cta }}</button>
+</div>
+</sc-if>
+</div>
+</sc-for>
+</div>
+<div style="display: flex; gap: 12px; flex-wrap: wrap">
+<button class="lnk">Open configuration</button>
+<button class="lnk" onClick="{{ restart }}">Run setup again</button>
+</div>
+</sc-if>
+
+</div>
+</main>
+</div>
+</div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1360,"height":900}}'>
+class Component extends DCLogic {
+renderVals() {
+const s = Object.assign({
+mk: 'missing', mo: 'missing', kc: true, touchSw: true, themeSw: 'dark', wide: false,
+step: 0, store: null, open: null, fixedKeeper: false, fixedOp: false,
+pick: [], touch: true, unlock: 'idle', repos: [true, false, false], extra: null
+}, this.state || {});
+const set = (v) => this.setState(v);
+const theme = s.themeSw === 'light' ? 'light' : 'dark';
+const hasTouch = !!s.touchSw;
+const fresh = { step: 0, store: null, open: null, pick: [], unlock: 'idle', extra: null };
+const seg = (label, key, opts, keep) => ({
+label: label,
+options: opts.map((o) => ({
+name: o[1], cls: s[key] === o[0] ? 'on' : '', pressed: s[key] === o[0],
+pick: () => set(Object.assign({}, keep ? {} : fresh, { [key]: o[0] }))
+}))
+});
+const levelsOf = [['missing', 'Not installed'], ['partial', 'Partly set up'], ['ready', 'Ready']];
+const switches = [
+seg('Keeper', 'mk', levelsOf),
+seg('1Password', 'mo', levelsOf),
+seg('macOS Keychain', 'kc', [[true, 'Built in'], [false, 'Unavailable']]),
+seg('Touch ID', 'touchSw', [[true, 'Detected'], [false, 'None']]),
+seg('Theme', 'themeSw', [['dark', 'Dark'], ['light', 'Light']], true),
+seg('Width', 'wide', [[false, 'Panel'], [true, 'Window']], true)
+];
+
+const order = ['Store', 'Token', 'Unlock'];
+const steps = order.map((name, i) => ({
+name: name,
+n: i < s.step ? '✓' : String(i + 1),
+cls: i < s.step ? 'done' : (i === s.step ? 'cur' : '')
+}));
+
+const keeperReady = s.mk === 'ready';
+const opReady = s.mo === 'ready';
+const defs = [];
+{
+defs.push({
+id: 'keeper', name: 'Keeper', tile: 'Ke', ready: keeperReady, missing: s.mk === 'missing',
+status: 'Unlocks with a One-Time Share link each time. Keeper Commander makes it one step.',
+docUrl: 'https://docs.keeper.io', docLabel: 'Keeper docs',
+fix: [
+{ text: 'Install Keeper Commander.', code: 'brew install keeper-commander' },
+{ text: 'Log in once.', code: 'keeper shell' },
+{ text: 'At the My Vault prompt, register this Mac so it stays logged in.', code: 'this-device register' }
+].concat(hasTouch ? [{ text: 'Let Commander use Touch ID.', code: 'biometric register --name "Mac Touch ID"' }] : []),
+alt: 'Without Commander, Keeper still works with a One-Time Share link at each unlock.',
+done: () => set({ mk: 'ready', open: null })
+});
+}
+{
+defs.push({
+id: 'onepassword', name: '1Password', tile: '1P', ready: opReady, missing: s.mo === 'missing',
+status: 'Unlocks with a service account token each time. App integration makes it one step.',
+docUrl: 'https://developer.1password.com', docLabel: '1Password docs',
+fix: [
+{ text: 'In 1Password, open Settings, then Developer.' },
+{ text: 'Under Integrate with 1Password SDKs, turn on Integrate with other apps.' }
+],
+alt: 'A service account token also works.',
+openLabel: 'Open 1Password',
+done: () => set({ mo: 'ready', open: null })
+});
+}
+defs.push({
+id: 'keychain', name: 'macOS Keychain', tile: 'Kc', ready: !!s.kc, builtin: !!s.kc, off: !s.kc,
+status: 'This build of the broker is not signed for Keychain access. Install a signed build to use it.'
+});
+defs.sort((a, b) => (a.missing ? 1 : 0) - (b.missing ? 1 : 0));
+const readyManagers = defs.filter((d) => d.ready && d.id !== 'keychain');
+const present = defs.filter((d) => !d.missing && !d.off);
+const lead = readyManagers.length === 1 ? readyManagers[0].id : (present.length === 1 ? present[0].id : null);
+const stores = defs.filter((d) => !d.missing).map((d) => ({
+name: d.name, tile: d.tile, status: d.ready ? '' : d.status, hasStatus: !d.ready && !d.missing,
+chip: d.missing ? 'Not installed' : (d.off ? 'Unavailable' : (d.builtin ? 'Built in' : (d.ready ? 'Ready' : 'Partly set up'))),
+chipCls: d.missing ? '' : (d.ready ? 'ok' : 'warn'),
+ready: !d.off, notReady: !d.ready && !d.off,
+useCls: d.id === lead ? 'btn' : 'btn2',
+open: s.open === d.id && !d.ready,
+fixLabel: s.open === d.id ? 'Close' : 'Set up',
+fix: (d.fix || []).map((f) => ({ text: f.text, code: f.code || '', hasCode: !!f.code })),
+alt: d.alt || '',
+hasDoc: !!d.docUrl, docUrl: d.docUrl || '', docLabel: d.docLabel || '',
+hasOpen: !!d.openLabel, openLabel: d.openLabel || '',
+use: () => set({ store: d.id, step: 1, pick: [] }),
+toggle: () => set({ open: s.open === d.id ? null : d.id }),
+recheck: d.done || (() => {})
+}));
+const others = defs.filter((d) => d.missing).map((d) => ({ name: d.name }));
+
+const store = s.store || 'keychain';
+const storeName = store === 'keeper' ? 'Keeper' : (store === 'onepassword' ? '1Password' : 'the Keychain');
+
+const opTree = [
+{ name: 'Agents', meta: '3 items', children: [
+{ name: 'GitHub agent token', meta: 'API credential', children: [{ name: 'credential', meta: 'concealed' }] },
+{ name: 'Agent signing key', meta: 'Password', children: [{ name: 'password', meta: 'concealed' }] },
+{ name: 'Bitbucket agent token', meta: 'API credential', children: [{ name: 'credential', meta: 'concealed' }] }
+] },
+{ name: 'Private', meta: '41 items', children: [
+{ name: 'GitHub', meta: 'Login', children: [{ name: 'password', meta: 'concealed' }, { name: 'recovery codes', meta: 'concealed' }] },
+{ name: 'Home router', meta: 'Login', children: [{ name: 'password', meta: 'concealed' }] }
+] },
+{ name: 'Work', meta: '12 items', children: [
+{ name: 'Staging database', meta: 'Database', children: [{ name: 'password', meta: 'concealed' }] }
+] }
+];
+const keeperTree = [
+{ name: 'Agent credentials', meta: '3 fields', children: [
+{ name: 'GitHub agent token', meta: 'custom field' },
+{ name: 'Signing passphrase', meta: 'custom field' },
+{ name: 'Bitbucket token', meta: 'custom field' }
+] },
+{ name: 'Work agents', meta: 'Login, 3 fields', children: [
+{ name: 'Password', meta: 'standard field' },
+{ name: 'Org GitHub token', meta: 'custom field' },
+{ name: 'Work signing passphrase', meta: 'custom field' }
+] },
+{ name: 'GitHub login', meta: 'Login, 1 field', children: [
+{ name: 'Password', meta: 'standard field' }
+] }
+];
+const levels = store === 'onepassword' ? ['Vault', 'Item', 'Field'] : ['Record', 'Field'];
+const searchAt = store === 'onepassword' ? 1 : 0;
+const groups = [];
+const names = [];
+let picked = false;
+let nodes = store === 'onepassword' ? opTree : keeperTree;
+for (let d = 0; d < levels.length; d++) {
+const depth = d;
+const list = nodes;
+const sel = s.pick[d];
+groups.push({
+label: levels[d],
+hasSearch: d === searchAt,
+searchLabel: 'Search ' + levels[d].toLowerCase() + 's',
+empty: list.length === 0,
+emptyText: 'This record has no field that holds a secret. Add one in Keeper, or pick another record.',
+options: list.map((o, i) => ({
+name: o.name, meta: o.meta, cls: sel === i ? 'on' : '', pressed: sel === i,
+pick: () => set({ pick: s.pick.slice(0, depth).concat([i]) })
+}))
+});
+if (sel == null || !list[sel]) break;
+names.push(list[sel].name);
+if (d === levels.length - 1) { picked = true; break; }
+nodes = list[sel].children || [];
+}
+const locator = store === 'onepassword' ? 'op://' + names.join('/') : names.join('  ›  ');
+const locatorNote = store === 'onepassword'
+? ''
+: 'A share link for this record exposes every field in it. Keep the record for agents only.';
+const saveStep = store === 'keychain' ? 'Generate the token and paste it below.'
+: 'Generate the token, save it in ' + storeName + ', then pick it below.';
+
+const repoNames = ['octo-dev/harbor-app', 'octo-dev/tide-tables', 'octo-dev/dotfiles'];
+const repos = repoNames.map((name, i) => ({
+name: name, tag: i === 0 ? 'open project' : '', on: !!s.repos[i], cls: s.repos[i] ? 'on' : '',
+toggle: () => set({ repos: s.repos.map((v, j) => (j === i ? !v : v)) })
+}));
+const chosen = repoNames.filter((_, i) => s.repos[i]);
+const doneTitle = 'Agents can use every octo-dev repository';
+
+const partial = (store === 'keeper' && !keeperReady) || (store === 'onepassword' && !opReady);
+const unlockLabel = store === 'keeper' ? (partial ? 'Paste a One-Time Share link' : 'Unlock with Keeper')
+: (store === 'onepassword' ? (partial ? 'Paste a service account token' : 'Unlock with 1Password') : (hasTouch && s.touch ? 'Unlock with Touch ID' : 'Unlock with isle password'));
+const unlockHint = partial ? '' : (store === 'onepassword' ? '1Password asks you to approve.' : (store === 'keeper' ? 'Keeper asks you to approve.' : ''));
+const checks = [
+{ text: 'Token read from ' + storeName, sub: '' },
+{ text: 'GitHub account: octo-dev', sub: '' },
+{ text: 'Locks at 22:15', sub: '' }
+];
+
+const phoneWhy = 'Approve an unlock from a phone or another device when agents need it and you are not at the desk.';
+const extraDefs = [
+{ title: 'Limit credentials to specific projects', why: 'This token now serves every octo-dev repository it can reach. Assign an isle or a credential to chosen projects instead.', cta: 'Choose projects' },
+{ title: 'Sign agent commits', why: 'Commits show as Verified, signed with an SSH key that only agents use. The key needs a passphrase.', cta: 'Set up signing' },
+{ title: 'Add another isle', why: 'A separate set of credentials that unlocks and locks on its own. Divide them by account, employer or project, whichever fits.', cta: 'Add an isle' },
+{ title: 'Issues and pull requests in other owners’ repositories', why: 'A second, narrow token for public repositories you do not own. Each write asks you first.', cta: 'Add the token' },
+{ title: 'Bitbucket Cloud', why: 'Git and the Bitbucket CLI with an Atlassian API token. The CLI was not found on this Mac.', cta: 'Add Bitbucket' },
+{ title: 'Work as a GitHub App bot', why: 'Agents act as a bot account. GitHub revokes its tokens when the isle locks.', cta: 'Add an App' },
+{ title: 'Unlock when away from this Mac', why: phoneWhy, cta: 'Set up remote unlock' },
+{ title: 'Change the lock deadline', why: 'Eight hours now. Each isle can have its own.', cta: 'Change' }
+];
+const extras = extraDefs.map((x, i) => ({
+title: x.title, why: x.why, cta: x.cta, open: s.extra === i, turn: s.extra === i ? '90deg' : '0deg',
+toggle: () => set({ extra: s.extra === i ? null : i })
+}));
+
+return {
+switches: switches, panelW: s.wide ? '100%' : '400px', noStores: present.length === 0, resetFlow: () => set(fresh),
+theme: theme, isDark: theme === 'dark', isLight: theme === 'light',
+progText: s.step > 2 ? 'Set up' : 'Step ' + (s.step + 1) + ' of 3',
+steps: steps,
+isStore: s.step === 0, isCred: s.step === 1, isUnlock: s.step === 2, isRepo: false, isDone: s.step > 2,
+stores: stores, hasOthers: others.length > 0, others: others,
+isKeychain: store === 'keychain', isManager: store !== 'keychain',
+hasTouch: hasTouch, noTouch: !hasTouch, touch: s.touch, touchCls: s.touch ? 'on' : '', toggleTouch: () => set({ touch: !s.touch }),
+groups: groups, picked: picked, locator: locator, locatorNote: locatorNote, saveStep: saveStep,
+credBlocked: store !== 'keychain' && !picked,
+unlockIdle: s.unlock === 'idle', unlockBusy: s.unlock === 'busy', unlocked: s.unlock === 'ok',
+unlockBlocked: s.unlock !== 'ok', unlockLabel: unlockLabel, unlockHint: unlockHint, hasUnlockHint: unlockHint !== '', checks: checks,
+unlock: () => { set({ unlock: 'busy' }); setTimeout(() => set({ unlock: 'ok' }), 900); },
+repos: repos, repoBlocked: chosen.length === 0, doneTitle: doneTitle,
+extras: extras,
+back: () => set({ step: Math.max(0, s.step - 1) }),
+next: () => set({ step: s.step + 1 }),
+restart: () => set({ step: 0, store: null, open: null, fixedKeeper: false, fixedOp: false, pick: [], unlock: 'idle', repos: [true, false, false], extra: null })
+};
+}
+}
+</script>
+</body>
+</html>

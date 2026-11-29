@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>One definition per step</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="width: 1200px; height: 1240px; box-sizing: border-box; padding: 32px; display: flex; gap: 32px; background: #0d2230; color: #eef3ee; font-family: Inter, system-ui, sans-serif; font-size: 14px; line-height: 1.45">
+
+<div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 12px">
+<h1 style="margin: 0; font-size: 19px; font-weight: 600">One definition per step</h1>
+<p style="margin: 0; color: #a6bcc3">The GitHub fine-grained token guide, written once. Selectors are in plain words here. The real ones come from a capture of GitHub's page, which has not been made yet.</p>
+<pre style="margin: 0; padding: 16px; background: #091922; border: 1px solid #2e5466; border-radius: 10px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; line-height: 1.5; color: #eef3ee; white-space: pre-wrap">provider: github
+credential: fine-grained token
+
+page:
+  origin: https://github.com
+  route: /settings/personal-access-tokens/new
+  session: isolated        # no cookie store of its own: do not open
+  languages: [en]          # any other: by-hand mode, said in words
+
+inputs:                    # set in the panel, typed only by the host
+  name: text, 40 max
+  expires: date, 366 days max
+  permissions: map of name to level
+
+secret:
+  prefix: github_pat_
+  holder: unprintable      # no debug, no serialize; the UI gets "held"
+
+states:                    # not steps; the page can show them any time
+  sign_in: "Sign in to GitHub on the page."
+  other_page: "Go back to the token page."
+
+steps:
+  - id: name
+    label: Name and expiry
+    detect: one input "Token name"
+    observe: [name_filled, expires_date]    # flags and dates, never text
+    done: name_filled and expires_date = inputs.expires
+    fill: [set name, pick expires]
+    by_hand: "Type {name}. Set Expiration to {expires}."
+
+  - id: repositories
+    label: Repository access
+    detect: one radio "All repositories"
+    observe: [access_mode]
+    done: access_mode = all, or specific ones the user picked
+    fill: [choose All repositories]
+    by_hand: "Choose All repositories, or pick specific ones."
+
+  - id: permissions
+    label: Permissions
+    detect: one section "Permissions"
+    observe: [levels]
+    done: levels = inputs.permissions
+    fill: [each permission: add, set level]
+    progress: per item
+    by_hand: "Set the open permissions on the page yourself."
+
+  - id: generate
+    label: Generate token
+    review: observe = inputs
+    press: "Generate token"    # relay: the user's click, exact label
+    by_hand: "Press Generate token on the page."
+
+  - id: token
+    label: Use the token
+    detect: one field holding the new token
+    take: field value          # secret step: one read, on the user's
+                               # click, own parser, never in observe
+    by_hand: "Press Copy on the page, then I copied it myself."</pre>
+</div>
+
+<div style="width: 380px; flex: none; display: flex; flex-direction: column; gap: 20px; padding-top: 4px">
+
+<div style="display: flex; flex-direction: column; gap: 8px">
+<h2 style="margin: 0; font-size: 13px; font-weight: 600; color: #a6bcc3">Generated from each step</h2>
+<div style="background: #14303f; border: 1px solid #2e5466; border-radius: 10px; padding: 12px; display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 12px; row-gap: 8px; font-size: 13px">
+<span style="font-weight: 600">Page script</span><span style="color: #a6bcc3">Step detection, the actions allowed in each step, button labels.</span>
+<span style="font-weight: 600">Host</span><span style="color: #a6bcc3">Step names, typed actions, which reply fields are valid in which step.</span>
+<span style="font-weight: 600">Strip</span><span style="color: #a6bcc3">Title, Fill button, progress, the by-hand sentence.</span>
+<span style="font-weight: 600">Panel</span><span style="color: #a6bcc3">The step list and the values to set.</span>
+<span style="font-weight: 600">Tests</span><span style="color: #a6bcc3">One page fixture per step, a check that no forbidden button was clicked, a canary that only observes the live page.</span>
+</div>
+</div>
+
+<div style="display: flex; flex-direction: column; gap: 8px">
+<h2 style="margin: 0; font-size: 13px; font-weight: 600; color: #a6bcc3">Rules every provider keeps</h2>
+<ul style="margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; font-size: 13px">
+<li>Fill never presses a button that moves the flow on.</li>
+<li>Exactly one match on the page, or the step stops.</li>
+<li>The current step is read from the page, never assumed.</li>
+<li>The secret is read once, on the user's click.</li>
+<li>Every stop ends in a by-hand sentence.</li>
+</ul>
+</div>
+
+<div style="display: flex; flex-direction: column; gap: 8px">
+<h2 style="margin: 0; font-size: 13px; font-weight: 600; color: #a6bcc3">Bitbucket API token</h2>
+<div style="background: #14303f; border: 1px solid #2e5466; border-radius: 10px; padding: 12px; font-size: 13px; display: flex; flex-direction: column; gap: 6px">
+<div>Steps: open create, name and expiry, app, scopes, review, token.</div>
+<div style="color: #a6bcc3">Same step kinds. The page is a wizard, so detect reads its heading. Atlassian shows other languages, so languages decides between guided and by-hand.</div>
+</div>
+</div>
+
+<div style="display: flex; flex-direction: column; gap: 8px">
+<h2 style="margin: 0; font-size: 13px; font-weight: 600; color: #a6bcc3">GitHub App private key</h2>
+<div style="background: #14303f; border: 1px solid #2e5466; border-radius: 10px; padding: 12px; font-size: 13px; display: flex; flex-direction: column; gap: 6px">
+<div>Steps: open the App's settings, generate a private key, take the key.</div>
+<div style="color: #a6bcc3">The secret arrives as a downloaded .pem file, not a field. The token step becomes take: download. The host receives the file in memory and nothing lands in Downloads.</div>
+</div>
+</div>
+
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1200,"height":1240}}'>
+class Component extends DCLogic {
+renderVals() {
+return {};
+}
+}
+</script>
+</body>
+</html>
