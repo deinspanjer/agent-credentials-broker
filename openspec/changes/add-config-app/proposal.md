@@ -33,18 +33,16 @@ Not in this change:
 
 ## Rules this change touches
 
-The owner is asked to decide each.
-
-- **Unlock input outside Work Status.** `docs/design.md` says that Work Status is the only place that takes unlock input. The Unlock step takes an isle password, a One-Time Share link, or a service account token in the app. The app is local and no chat or agent sees the field, but it is a second place.
-- **A credential outside the daemon.** `AGENTS.md` says that credentials stay in daemon memory. In the Token step with the Keychain, the user types the token and the isle password into the app, which passes them on to be saved. The app holds them until the save ends.
+- **A credential outside the daemon. Decided: allowed, in memory.** `AGENTS.md` says that credentials stay in daemon memory. The app may hold a secret in its own memory while setup needs it: the token and the isle password in the Token step, until the save ends. The app writes no secret to a file or a log. `AGENTS.md` and `docs/design.md` change with the implementation.
+- **Unlock input outside Work Status. The owner is asked.** `docs/design.md` says that Work Status is the only place that takes unlock input. The Unlock step takes an isle password, a One-Time Share link, or a service account token in the app. The app is local and no chat or agent sees the field, but it is a second place.
 
 ## Open questions
 
 Architecture:
 
-- **What the app is built with**, and whether it lives in this repository. The reference for the guide window is a Tauri app with a Rust host. The broker is Go. A Swift shell around a web view is a third option.
+- **What the app is built with.** The leaning is Go, in this repository: the broker's stores, checks, and 1Password SDK are Go, and the build already compiles Objective-C through cgo for the Keychain. The guide window of `add-token-guide` needs four things from WebKit: two web views in one window, a data store of its own for one of them, a script call that returns a value, and a navigation filter. Each is a short call to WebKit's own API. The draft leans toward a thin Objective-C layer of the project's own for those, because a general Go desktop framework hides them: in Wails v3, several web views in one window is an [open pull request](https://github.com/wailsapp/wails/pull/4880), and a per-view data store is not offered. Tauri is the other candidate. It is the stack of the reference this design follows, which also needed its own Objective-C for the data store, and it would add Rust beside Go and a second copy of the store code. The thin layer is macOS only, so another platform later needs its own.
 - **Signing and distribution.** The Keychain store already needs a signed build with a provisioning profile. Does the app share that signing identity and access group, and how does a user get the app?
-- **Who starts the daemon.** Today a harness's extension service starts it. With no harness, does the app start it, or does a launch agent?
+- **Who starts the daemon.** Decided in outline: it depends on the installation. A harness that integrates the broker starts and stops the daemon itself, as the OpenChamber extension does. A standalone installation registers a launch agent. Open: whether the app registers that agent during setup, and what the app does when it finds no running daemon.
 - **Where unlock lives after first run.** The first run unlocks in the app. Day to day, does unlock stay in the harness, move to the app, or both?
 - **One window or two layouts.** The mock draws a 400 px panel and a full window. If configuration lives in its own app, is the narrow layout still needed?
 - **Theme.** The mock has a dark and a light theme. Does the app follow the system setting?

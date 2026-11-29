@@ -27,7 +27,7 @@ Nothing. `add-store-item-access`, `add-config-app`, `add-token-guide`, and `add-
 
 ## Open questions
 
-- **Transport.** Commands of the broker binary that print JSON, like `config-check`, would work with no daemon running and add nothing to the socket. Socket actions would give one writer and one place for live state. The draft leans toward commands for read, check, save, and detect, with lease state taken from the existing `status` action. Not decided.
+- **Transport.** The daemon already serves HTTP with JSON bodies on its private Unix socket: `POST /command` takes one action and returns one reply, and the Go clients and the extension service both use it. The draft leans toward adding the configuration operations there, because it is the one contract every client already speaks, it gives one writer for `config.json`, and the summary needs the daemon's lease state anyway. The operations then need a running daemon, so setup starts the daemon before its first step. `config-check` stays for use with no daemon. The alternative is commands of the broker binary that print JSON, which work with no daemon and leave two contracts. A request to `/command` is limited to 32 KiB and most replies to 4 KiB today, so a draft and a list of failed rules need larger limits. Not decided.
 - **A published JSON Schema.** The approved mocks use screens built for each task and no generated form. Is a schema still wanted, for third-party editors or for validation, or is the draft check enough?
 - **Detection depth.** A store is *ready* when its one-step unlock method works: Keeper Commander logged in with this device registered, or the 1Password desktop app with app integration on. Can the broker know that without running the tool and without raising an approval prompt? If not, what does detection run, and does it run only when the user asks?
 - **Why a Keychain is unavailable.** One cause is known: a build that is not signed for Keychain access. Which other causes can the broker tell apart, and what does it report for one it cannot name?
@@ -47,6 +47,6 @@ None yet. `config-diagnostics` keeps `config-check` and its one fixed diagnostic
 
 - **Daemon and CLI:** a check that collects every failed rule with an identifier and a setting, in place of stopping at the first. A writer for `config.json`. Detection of stores, tools, and Mac capabilities.
 - **Credentials:** no operation in this change uses a credential, opens a store, or reads a lease value. Detection reads the Mac and reports names, paths, and states.
-- **Who can trigger it:** any process that runs as the owner. Such a process can already edit `config.json`, so the operations add no access. A save that fails the check, or that finds the file changed, leaves the file as it was.
+- **Who can trigger it:** any process that runs as the owner, since the socket does not authenticate callers. Such a process can already edit `config.json`, so the operations add no access. A save that fails the check, or that finds the file changed, leaves the file as it was.
 - **Invariants:** fixed error text stays. A diagnostic names a rule and a setting and never echoes a value from the draft. No invariant in `AGENTS.md` is weakened.
 - **Documentation:** `docs/reference.md` gains the operations and their replies.

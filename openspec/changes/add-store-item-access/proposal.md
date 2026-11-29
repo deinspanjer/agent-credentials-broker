@@ -27,14 +27,16 @@ Not in this change:
 
 ## Two rules are widened
 
-The owner is asked to decide both.
+The owner wants integration with each password manager where the manager allows it, which accepts both in principle. `design.md` sets the limits per store.
 
 - **The broker reads more of a store.** Today the broker asks a store only for the mapped locators. A listing reads the names of every vault, item, and field that the method can reach. With Keeper Commander that is the whole vault. No value is read, and names are not secrets, but they are more than the broker sees today.
 - **The broker writes to a store.** Today only the Keychain commands write, from a terminal. This change lets setup pass a new secret to Keeper and 1Password as well. The secret travels from where setup holds it to the store. It is never written to a file, a log, or a command argument, and no reply holds it.
 
 ## Open questions
 
-- **Can each store take a write under these rules?** Not verified. For 1Password, whether the desktop app integration can create and edit items, and what a service account needs. For Keeper, whether Commander can add a record or set a field without the value in a command argument.
+- **1Password.** The Go SDK that the broker already uses lists vaults and items and creates and edits items ([supported functionality](https://developer.1password.com/docs/sdks/functionality), [manage items](https://developer.1password.com/docs/sdks/manage-items)). With the desktop app it reaches every vault the user can read. A service account reaches only the vaults granted to it and needs read and write access there. Not yet tried against these rules.
+- **Keeper needs its own design.** Keeper's SDKs for a user's whole vault are Python, .NET, and PowerShell. The Go SDKs are for Keeper Secrets Manager and for Keeper's Terraform provider ([vault SDKs](https://docs.keeper.io/keeperpam/secrets-manager/developer-sdk-library/vault-sdks)). The broker's Go code therefore cannot call a vault SDK directly. The options: keep running Keeper Commander as a child process, as the unlock does today; a small helper on the Python Commander SDK that takes values over a pipe; Commander's [Service Mode](https://docs.keeper.io/keeperpam/commander-cli/service-mode-rest-api), a local REST server over a Commander session, which needs its login in a config file; or Keeper Secrets Manager, which `docs/design.md` set aside because it needs an extra license. Commander's `record-add` and `record-update` take `FIELD=VALUE` on the command line ([record commands](https://docs.keeper.io/keeperpam/commander-cli/command-reference/record-commands)), which the no-secret-in-an-argument rule forbids, so a save needs another way in.
+- **Other stores.** KeePass is named as a later store. Nothing here has been checked for it.
 - **Which process lists and saves?** The daemon's socket answers any process that runs as the owner. If listing is a socket action, any such process can ask for the names in a vault, behind only the store's own approval prompt. The alternative is that the configuration app calls the store itself, and the daemon never lists.
 - **1Password locators by name or by ID.** A reference by ID survives a rename. A reference by name can be read by a person. Which does a pick store?
 - **The config shape for a Keeper standard field.** `fields` holds custom field labels today. A standard field needs a way to be told apart from a custom field with the same label.

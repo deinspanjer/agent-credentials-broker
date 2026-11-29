@@ -126,6 +126,21 @@ The page SHALL use a session of its own: its cookies and storage SHALL be separa
 - **WHEN** the owner's browser is signed in to the provider and the guide opens for the first time
 - **THEN** the page asks for a sign-in
 
+### Requirement: The sign-in is kept only when the owner chooses
+The page's session SHALL end when the guide closes, unless the owner chose to keep the sign-in between runs. A kept sign-in SHALL be held where another program that runs as the owner cannot read it as a plain file. The owner SHALL be able to turn the choice off, which SHALL remove the kept sign-in.
+
+#### Scenario: The default
+- **WHEN** the owner has not chosen to keep the sign-in, signs in, finishes the guide, and opens it again
+- **THEN** the page asks for a sign-in
+
+#### Scenario: The owner keeps the sign-in
+- **WHEN** the owner chose to keep the sign-in, signs in, finishes the guide, and opens it again
+- **THEN** the page shows the token page without a sign-in
+
+#### Scenario: The owner turns the choice off
+- **WHEN** the owner turns off keeping the sign-in
+- **THEN** the next guide run asks for a sign-in
+
 ### Requirement: The guide acts only on the provider's token page
 The guide SHALL run its page script only when the page's address has the exact origin and route of the guide's definition, checked by the host before the script runs and again inside the page. The page SHALL be able to load only HTTPS addresses. The page SHALL NOT be able to call any command of the app, and the strip SHALL be able to call only the guide's commands. A navigation SHALL cancel any action in flight.
 
@@ -152,7 +167,7 @@ While the guide is open, the app SHALL offer **Cancel**, **I have a token**, and
 - **THEN** the window closes, no further action reaches the page, and no token is held
 
 ### Requirement: A held token is saved to the store or discarded
-After the guide, the app SHALL offer to save the held token to the chosen store, as a new item or in place of an existing field, and SHALL offer **Discard token**. A save SHALL show where the token was saved and its expiry date. **Discard token** SHALL clear the held value. After a save, the app SHALL say whether the guide's window stays signed in to the provider and SHALL offer to sign out there.
+After the guide, the app SHALL offer to save the held token to the chosen store, as a new item or in place of an existing field, and SHALL offer **Discard token**. A save SHALL show where the token was saved and its expiry date. **Discard token** SHALL clear the held value. After a save with a kept sign-in, the app SHALL say that the guide's window stays signed in to the provider and SHALL offer to sign out there.
 
 #### Scenario: Save as a new item
 - **WHEN** a token is held and the owner saves it as a new item
@@ -164,7 +179,7 @@ After the guide, the app SHALL offer to save the held token to the chosen store,
 - **THEN** the host holds nothing and the token step starts again
 
 #### Scenario: Sign out
-- **WHEN** the owner chooses to sign out after a save
+- **WHEN** the owner keeps the sign-in and chooses to sign out after a save
 - **THEN** the next guide run shows the provider's sign-in page
 
 ### Requirement: The GitHub fine-grained token guide
