@@ -27,7 +27,7 @@ Each `githubIdentities` entry and `bitbucketGit` SHALL accept `signingCredential
 - **THEN** the broker rejects `config.json` with the unknown-setting diagnostic and offers no unlock method
 
 ### Requirement: A route signs with its own key
-When the route that grants a checkout's remotes sets `signingCredential`, commits in a new OpenCode shell there SHALL be signed by the broker with the key at `signingKey`, and the route SHALL name that path plus `.pub` as the public key. A leading `~/` SHALL resolve against the user's home directory. When the route does not set `signingCredential`, the route SHALL set no signing settings, and commits SHALL follow the checkout's own Git configuration. A change of `signingKey` SHALL take effect at the next unlock or renewal of the isle that maps `signingCredential`, and in a checkout at its next agent shell.
+When the route that grants a checkout's remotes sets `signingCredential`, commits in a new OpenCode shell there SHALL be signed by the broker with the key at `signingKey`, and the route SHALL name that path plus `.pub` as the public key. A leading `~/` SHALL resolve against the user's home directory. When the route does not set `signingCredential`, the route SHALL set no signing settings, and commits SHALL follow the checkout's own Git configuration.
 
 #### Scenario: A routed work checkout with a work key
 - **WHEN** `bitbucketGit` has `signingCredential` `work.signing` and `signingKey` `~/.ssh/WORK_SIGNING_KEY`, the checkout's own configuration names `EXAMPLE_SIGNER` as `gpg.ssh.program`, the isle that maps `work.signing` is unlocked, and a user commits in a new OpenCode shell in a checkout routed through `bitbucketGit`
@@ -43,10 +43,6 @@ When the route that grants a checkout's remotes sets `signingCredential`, commit
 - **WHEN** `githubIdentities.LOGIN.signingKey` names a file that does not exist and a user commits during a lease in a checkout routed through `githubIdentities.LOGIN`
 - **THEN** `git commit` fails and creates no commit
 - **AND** `agent-credentials-broker signing-status` reports that signer as `not-loaded`
-
-#### Scenario: The key path changes
-- **WHEN** a checkout is routed through `githubIdentities.LOGIN`, the owner changes its `signingKey` to `~/.ssh/OTHER_KEY` and renews the isle that holds the signing passphrase, and an agent commits in a new OpenCode shell there
-- **THEN** the commit carries a signature that verifies against `~/.ssh/OTHER_KEY.pub`
 
 ### Requirement: Each route signs only with its own signer
 Each signer SHALL hold only its own key, in its own private agent. A commit in a checkout SHALL be signed only by the signer that the checkout's route names.
@@ -84,6 +80,13 @@ The broker SHALL load a route's signing key into that signer's private agent onl
 **Migration**: None beyond the route's own `signingCredential` and `signingKey`. Routes that name the same pair share one signer.
 
 ## ADDED Requirements
+
+### Requirement: A changed signing key takes effect at the next unlock and shell
+A change of a route's `signingKey` SHALL take effect at the next unlock or renewal of the isle that maps `signingCredential`, and in a checkout at its next agent shell.
+
+#### Scenario: The key path changes
+- **WHEN** a checkout is routed through `githubIdentities.LOGIN`, the owner changes its `signingKey` to `~/.ssh/OTHER_KEY` and renews the isle that holds the signing passphrase, and an agent commits in a new OpenCode shell there
+- **THEN** the commit carries a signature that verifies against `~/.ssh/OTHER_KEY.pub`
 
 ### Requirement: A signing credential and a signing key belong to one signer
 A signer SHALL be the pair of a signing credential and a resolved key path. Routes that name the same pair SHALL share one signer. The broker SHALL reject a `config.json` in which a signing credential appears with two key paths or a key path appears with two signing credentials.
