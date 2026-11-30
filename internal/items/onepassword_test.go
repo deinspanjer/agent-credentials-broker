@@ -201,6 +201,53 @@ func sdkMethods(t *testing.T, api OnePasswordAPI) *[]string {
 	return &methods
 }
 
+// unconfirming returns what put would have saved, changed by alter.
+type unconfirming struct {
+	*stubOnePassword
+	alter func(*op.Item)
+}
+
+func (u unconfirming) Put(ctx context.Context, item op.Item) (op.Item, error) {
+	saved, err := u.stubOnePassword.Put(ctx, item)
+	u.alter(&saved)
+	return saved, err
+}
+
+func (u unconfirming) Create(ctx context.Context, p op.ItemCreateParams) (op.Item, error) {
+	saved, err := u.stubOnePassword.Create(ctx, p)
+	u.alter(&saved)
+	return saved, err
+}
+
+func TestOnePasswordSaveNeedsTheSavedFieldInTheReply(t *testing.T) {
+	for name, alter := range map[string]func(*op.Item){
+		"another value": func(i *op.Item) {
+			for n := range i.Fields {
+				i.Fields[n].Value = "EXAMPLE-OTHER"
+			}
+		},
+		"no field":       func(i *op.Item) { i.Fields = nil },
+		"another item":   func(i *op.Item) { i.ID = "otheritemexampleid00000000" },
+		"another vault":  func(i *op.Item) { i.VaultID = "othervaultexampleid0000000" },
+		"a second match": func(i *op.Item) { i.Fields = append(i.Fields, i.Fields...) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := exampleStore()
+			c := NewOnePassword(unconfirming{s, alter}, true)
+			fields, _ := c.Fields(t.Context(), "examplevaultid000000000000", "exampleitemid0000000000000")
+			if _, err := c.SaveField(t.Context(), fields[1], []byte("EXAMPLE-NEW-TOKEN")); err != OnePasswordSaveUnconfirmed {
+				t.Fatalf("field save gave %v", err)
+			}
+			if name == "another item" {
+				return // A new item's ID is whatever 1Password returns.
+			}
+			if _, err := c.SaveNewItem(t.Context(), "examplevaultid000000000000", "EXAMPLE-NEW", []byte("EXAMPLE-NEW-TOKEN")); err != OnePasswordSaveUnconfirmed {
+				t.Fatalf("new item gave %v", err)
+			}
+		})
+	}
+}
+
 func TestOnePasswordRefusalKeepsTheItemAndTriesNoOtherMethod(t *testing.T) {
 	s := exampleStore()
 	methods := sdkMethods(t, s)
@@ -213,11 +260,17 @@ func TestOnePasswordRefusalKeepsTheItemAndTriesNoOtherMethod(t *testing.T) {
 	s.refuse = &op.DesktopSessionExpiredError{}
 	held := []byte("EXAMPLE-NEW-TOKEN")
 	if _, err := c.SaveField(t.Context(), fields[1], held); err != OnePasswordDeclined {
-		t.Fatalf("refused save gave %v", err)
+		t.Fatalf("refused save gave %v", err) // The item read before the write was declined.
 	}
-	if _, err := c.SaveNewItem(t.Context(), "examplevaultid000000000000", "EXAMPLE-NEW", held); err != OnePasswordDeclined {
+	s.refuse = nil
+	s.readOnly = map[string]bool{"examplevaultid000000000000": true}
+	if _, err := c.SaveField(t.Context(), fields[1], held); err != OnePasswordSaveFailed {
+		t.Fatalf("refused write gave %v", err)
+	}
+	if _, err := c.SaveNewItem(t.Context(), "examplevaultid000000000000", "EXAMPLE-NEW", held); err != OnePasswordSaveFailed {
 		t.Fatalf("refused new item gave %v", err)
 	}
+	s.refuse = &op.DesktopSessionExpiredError{}
 	if vaults, err := c.Vaults(t.Context()); vaults != nil || err != OnePasswordDeclined {
 		t.Fatalf("refused listing gave %v, %v", vaults, err)
 	}

@@ -16,8 +16,8 @@ const (
 	OnePasswordRateLimited     Failure = "1Password is limiting requests. Try again later."
 	OnePasswordListFailed      Failure = "1Password could not list this vault."
 	OnePasswordNotFound        Failure = "1Password has no such vault, item, or field."
-	OnePasswordSaveFailed      Failure = "1Password did not save the item."
-	OnePasswordReadOnly        Failure = "1Password did not save the item. Check that the service account can write to this vault."
+	OnePasswordSaveFailed      Failure = "1Password did not confirm the save. Check its prompt, then check the vault before you try again."
+	OnePasswordReadOnly        Failure = "1Password did not confirm the save. Check that the service account can write to this vault, then check the vault before you try again."
 	OnePasswordSaveUnconfirmed Failure = "1Password did not confirm the save. Check the vault before you try again."
 )
 
@@ -221,12 +221,9 @@ func (c *OnePassword) SaveNewItem(ctx context.Context, vaultID, title string, se
 	if err != nil {
 		return OnePasswordField{}, c.saveFailure(err)
 	}
-	for _, f := range created.Fields {
-		if f.ID == newItemField && (f.SectionID == nil || *f.SectionID == "") && f.FieldType == op.ItemFieldTypeConcealed {
-			if picked, ok := secretField(created, f, nil); ok && created.VaultID == vaultID {
-				return picked, nil
-			}
-		}
+	want := OnePasswordField{VaultID: vaultID, ItemID: created.ID, ID: newItemField}
+	if picked, ok := savedField(created, want, secret); ok && created.VaultID == vaultID && picked.Concealed {
+		return picked, nil
 	}
 	return OnePasswordField{}, OnePasswordSaveUnconfirmed
 }
@@ -261,14 +258,41 @@ func (c *OnePassword) SaveField(ctx context.Context, field OnePasswordField, sec
 	if err != nil {
 		return OnePasswordField{}, c.saveFailure(err)
 	}
+	if _, ok := savedField(saved, field, secret); !ok || saved.ID != field.ItemID || saved.VaultID != field.VaultID {
+		return OnePasswordField{}, OnePasswordSaveUnconfirmed
+	}
 	return field, nil
 }
 
-func (c *OnePassword) saveFailure(err error) Failure {
-	if c.desktop {
-		return onePasswordFailure(err, true, OnePasswordSaveFailed)
+// savedField confirms that the item that 1Password returned after a save
+// holds secret in exactly one field at want's reference.
+func savedField(item op.Item, want OnePasswordField, secret []byte) (OnePasswordField, bool) {
+	var found []OnePasswordField
+	for _, f := range item.Fields {
+		if picked, ok := secretField(item, f, nil); ok && picked.Reference() == want.Reference() {
+			if f.Value != string(secret) {
+				return OnePasswordField{}, false
+			}
+			found = append(found, picked)
+		}
 	}
-	return onePasswordFailure(err, false, OnePasswordReadOnly)
+	if len(found) != 1 {
+		return OnePasswordField{}, false
+	}
+	return found[0], true
+}
+
+// saveFailure maps a failed write. Only a rate limit proves that 1Password
+// refused the request; any other failure may follow a write that it kept.
+func (c *OnePassword) saveFailure(err error) Failure {
+	var rate *op.RateLimitExceededError
+	switch {
+	case errors.As(err, &rate):
+		return OnePasswordRateLimited
+	case c.desktop:
+		return OnePasswordSaveFailed
+	}
+	return OnePasswordReadOnly
 }
 
 // clearItem drops the field values that the SDK returned. Go strings cannot

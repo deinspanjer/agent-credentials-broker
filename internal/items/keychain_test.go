@@ -47,6 +47,19 @@ func TestKeychainFailedItemSaveWritesNoUserPresenceItem(t *testing.T) {
 	}
 }
 
+func TestKeychainSavedItemWithoutTouchIDItemSaysSo(t *testing.T) {
+	stub := &keychaintest.Stub{TouchIDStatus: keychain.BadResult}
+	err := SaveKeychainItem(stub, "agents", "github.daily", []byte(islePassword), []byte("EXAMPLE-TOKEN"), true)
+	if err != KeychainTouchIDNotSet || stub.Items[agentsItem].Value != "EXAMPLE-TOKEN" {
+		t.Fatalf("partial save: %v, items %v", err, stub.Items)
+	}
+	stub.TouchIDStatus = keychain.OK
+	if err := SaveKeychainItem(stub, "agents", "github.daily", []byte(islePassword), []byte("EXAMPLE-TOKEN"), true); err != nil ||
+		stub.Items[presence].Value != islePassword || len(stub.Items) != 2 {
+		t.Fatalf("saving again: %v, items %v", err, stub.Items)
+	}
+}
+
 func TestKeychainLaterItemNeedsTheIslePassword(t *testing.T) {
 	stub := &keychaintest.Stub{Items: map[keychain.Item]keychaintest.Entry{agentsItem: {Password: islePassword, Value: "EXAMPLE-TOKEN"}}}
 	err := SaveKeychainItem(stub, "agents", "github.upstream", []byte("EXAMPLE-WRONG"), []byte("EXAMPLE-CLASSIC"), true)

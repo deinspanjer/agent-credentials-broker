@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -184,6 +185,10 @@ func (k *Keeper) save(ctx context.Context, request map[string]any, secret []byte
 		return KeeperLocator{}, KeeperFailed
 	}
 	reply, err := k.call(ctx, request, secret)
+	if err == KeeperFailed {
+		// The helper may have sent the write before it failed or stopped.
+		return KeeperLocator{}, KeeperSaveUnconfirmed
+	}
 	if err != nil {
 		return KeeperLocator{}, err
 	}
@@ -266,6 +271,9 @@ func (k *Keeper) launch(ctx context.Context, line, secret []byte) ([]byte, error
 }
 
 func parseKeeperReply(data []byte) (*keeperReply, error) {
+	if !exactKeys(data) {
+		return nil, KeeperFailed
+	}
 	d := json.NewDecoder(bytes.NewReader(data))
 	d.DisallowUnknownFields()
 	var reply keeperReply
@@ -283,6 +291,47 @@ func parseKeeperReply(data []byte) (*keeperReply, error) {
 		return nil, KeeperFailed
 	}
 	return &reply, nil
+}
+
+// exactKeys reports whether every key in the reply is one that design.md
+// names, written as it names it. encoding/json matches keys without regard
+// to case.
+func exactKeys(data []byte) bool {
+	var reply map[string]json.RawMessage
+	if json.Unmarshal(data, &reply) != nil {
+		return false
+	}
+	entries := map[string][]string{"records": {"uid", "title", "type"}, "fields": {"kind", "type", "label", "concealed"}}
+	for key, raw := range reply {
+		switch key {
+		case "status", "record":
+		case "records", "fields":
+			var list []map[string]json.RawMessage
+			if json.Unmarshal(raw, &list) != nil {
+				return false
+			}
+			for _, entry := range list {
+				for name := range entry {
+					if !slices.Contains(entries[key], name) {
+						return false
+					}
+				}
+			}
+		case "field":
+			var mapping map[string]json.RawMessage
+			if json.Unmarshal(raw, &mapping) != nil {
+				return false
+			}
+			for name := range mapping {
+				if name != "custom" && name != "standard" {
+					return false
+				}
+			}
+		default:
+			return false
+		}
+	}
+	return true
 }
 
 // pipeWith returns the read end of a pipe that holds head and then secret,

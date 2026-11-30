@@ -306,6 +306,41 @@ func TestKeeperSaveNeedsTheSavedLocator(t *testing.T) {
 	}
 }
 
+func TestKeeperRepliesMatchKeysExactly(t *testing.T) {
+	const uid = "RVhBTVBMRS1SRUNPUkQtMQ"
+	for _, reply := range []string{
+		`{"STATUS": "ok", "records": []}`,
+		`{"status": "ok", "Records": []}`,
+		`{"status": "ok", "records": [{"UID": "` + uid + `", "title": "T", "type": "login"}]}`,
+	} {
+		if _, err := replying(reply).Records(t.Context()); err != KeeperFailed {
+			t.Fatalf("reply accepted: %s", reply)
+		}
+	}
+	if _, err := replying(`{"status": "ok", "record": "`+uid+`", "field": {"Custom": "L"}}`).
+		SaveField(t.Context(), uid, KeeperMapping{Custom: "L"}, []byte("EXAMPLE-SECRET")); err == nil {
+		t.Fatal("a case variant of a mapping key was accepted")
+	}
+}
+
+func TestKeeperSaveWithAnUnknownOutcomeSaysToCheck(t *testing.T) {
+	const uid = "RVhBTVBMRS1SRUNPUkQtMQ"
+	stopped := &Keeper{run: func(context.Context, []byte, []byte) ([]byte, error) { return nil, errors.New("signal: killed") }}
+	for name, k := range map[string]*Keeper{"failed": replying(`{"status": "failed"}`), "stopped": stopped, "garbled": replying(`{"status"`)} {
+		if _, err := k.SaveField(t.Context(), uid, KeeperMapping{Custom: "L"}, []byte("EXAMPLE-SECRET")); err != KeeperSaveUnconfirmed {
+			t.Fatalf("%s field save gave %v", name, err)
+		}
+		if _, err := k.AddRecord(t.Context(), "EXAMPLE-RECORD", []byte("EXAMPLE-SECRET")); err != KeeperSaveUnconfirmed {
+			t.Fatalf("%s new record gave %v", name, err)
+		}
+	}
+	for status, want := range map[string]Failure{"denied": KeeperDenied, "login-required": KeeperLoginRequired, "not-found": KeeperNotFound} {
+		if _, err := replying(`{"status": "`+status+`"}`).SaveField(t.Context(), uid, KeeperMapping{Custom: "L"}, []byte("S")); err != want {
+			t.Fatalf("%s gave %v", status, err)
+		}
+	}
+}
+
 func TestKeeperSaveRefusesBeforeRunning(t *testing.T) {
 	runs := 0
 	k := &Keeper{run: func(context.Context, []byte, []byte) ([]byte, error) { runs++; return nil, errors.New("ran") }}

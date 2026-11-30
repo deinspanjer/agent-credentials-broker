@@ -16,6 +16,8 @@ type Stub struct {
 	Calls       []string
 	Inputs      [][]byte // retain aliases to observe cleanup, not password copies
 	WriteStatus keychain.Status
+	// TouchIDStatus fails adding a user-presence item alone.
+	TouchIDStatus keychain.Status
 }
 
 type password struct {
@@ -74,6 +76,10 @@ func (s *Stub) TouchID(_ context.Context, item keychain.Item) ([]byte, keychain.
 }
 
 func (s *Stub) AddTouchID(item keychain.Item, password []byte) keychain.Status {
+	if s.TouchIDStatus != keychain.OK {
+		s.Calls = append(s.Calls, "add "+item.Service+"/"+item.Account)
+		return s.TouchIDStatus
+	}
 	return s.add(item, Entry{Value: string(password)})
 }
 
