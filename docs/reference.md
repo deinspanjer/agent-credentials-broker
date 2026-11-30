@@ -10,6 +10,7 @@ This document describes the broker's files, configuration, commands, exit codes,
 | `STATE/config.json` | Configuration. |
 | `STATE/broker.sock` | The daemon's Unix socket, mode `0600`. |
 | `STATE/daemon.lock` | Lock file. One daemon runs at a time. |
+| `STATE/config.lock` | Lock file. Programs that save `config.json` through the configuration package take turns, and each saves only over the file that it read. |
 | `STATE/routes/default/` | Route results (`.json`), Git includes (`.gitconfig`), and exclusion markers (`.exclude`), named by the SHA-256 of the checkout's real Git common directory. |
 | `STATE/cli/` | Private configuration directories for `gh` and `bkt`. Neither stores a login token. |
 | `STATE/sign-*/` | Socket directory of a private SSH agent. It exists only while that signer runs. |
@@ -34,7 +35,7 @@ A signed build puts the executable in `AgentCredentialsBroker.app`, and `agent-c
 
 ## config.json
 
-The file is one JSON object. The broker reads it at each unlock, renewal, and status request, and at each new agent shell. It rejects unknown keys and routes that name a credential that no isle maps. While the file is invalid, Work Status shows the first diagnostic and offers no unlock method. Every unlocked isle keeps its lease.
+The file is one JSON object. The broker reads it at each unlock, renewal, and status request, and at each new agent shell. It rejects unknown keys and routes that name a credential that no isle maps. While the file is invalid, Work Status shows the text of the first failure and offers no unlock method; [`config-check`](#config-check) lists every failure. Every unlocked isle keeps its lease.
 
 A valid change to routes takes effect at the next successful unlock or renewal. To move a credential to another isle, or to change which secret a route uses, lock every isle before the edit, then unlock the isles that you need.
 
@@ -215,7 +216,7 @@ agent-credentials-broker github-app run NAME SET -- git|gh ARGS...
 
 Unlock and renew isles in Work Status. There is no command for either.
 
-`config-check [FILE]` validates the file without a daemon or store. Without `FILE` it reads `STATE/config.json`. It prints `config.json is valid` and exits 0, or prints the first fixed diagnostic on standard error and exits 69.
+`config-check [FILE]` validates the file without a daemon or store. Without `FILE` it reads `STATE/config.json`. It prints `config.json is valid` and exits 0, or prints [every failure](#config-check) on standard error and exits 69.
 
 The commands in the next table send one request to the daemon and print one JSON object. On failure, a command prints one line to standard error and exits with an [exit code](#exit-codes).
 
@@ -229,6 +230,72 @@ The commands in the next table send one request to the daemon and print one JSON
 | `bitbucket-read` | Confirms that Bitbucket reports the `bitbucketRead` repository as private and readable, and prints `repository`. |
 | `signing-status` | Prints `signers`, one `{ signingKey, signingState }` per configured signer, with the resolved private key path. `loaded` means the signer's agent holds the key. `not-loaded` means its isle is locked or nothing has signed since the unlock. `unavailable` means its isle is unlocked, but the signer waits for a renewal after a `config.json` change. |
 | `signing-agent PUBLIC_KEY` | Prints `signingSocket` of the signer whose public key path is `PUBLIC_KEY`, and starts its agent if needed. Without `PUBLIC_KEY`, it exits 64. |
+
+### config-check
+
+`config-check [FILE]` checks the file in three tiers. A tier runs only when every tier before it passes:
+
+1. **Parse.** The file is one JSON value with no trailing text, and no object repeats a key.
+2. **Schema.** Shapes, types, ranges, names, and each store's settings. The tier ends with the daemon's own decode, so a whole number written as `8.0` or `1e5` fails under its setting's rule.
+3. **Relations.** Cross-references, uniqueness, overlaps, [credential roles](#credential-roles), and signing pairs.
+
+For each failure, the command prints one line on standard error and then exits 69:
+
+```text
+RULE-ID PATH TEXT
+```
+
+`RULE-ID` is a stable identifier from the table below, and `TEXT` is that rule's fixed text. `PATH` is the keys from the top of the file to the setting, joined with `.`, such as `stores.keeper.isles.work.leaseHours`. A list entry's key is its index, starting at 0. A key that holds anything other than ASCII letters, digits, `_`, and `-` is written as a JSON string with spaces and control characters escaped, such as `fields."github.daily"`. A failure of the whole file has the path `.`. Lines follow the order of the file.
+
+A path holds keys from the file, including a misspelled or unknown key, and never a value. A key written as a secret therefore appears in the output.
+
+| Rule | Tier | Text |
+| --- | --- | --- |
+| `config-open` | File | cannot open broker config.json |
+| `account-home` | File | cannot locate account home |
+| `invalid-config` | Parse | invalid broker config.json |
+| `duplicate-key` | Parse | config.json repeats an object key; remove the duplicate |
+| `unknown-setting` | Schema | config.json has an unknown setting |
+| `setting-case` | Schema | config.json uses a different case for a setting |
+| `stores-required` | Schema | config.json needs a stores object |
+| `stores-object` | Schema | stores and isles must be objects |
+| `unsupported-store` | Schema | unsupported secret store type |
+| `store-settings` | Schema | invalid secret store settings |
+| `isles-required` | Schema | a secret store needs at least one isle |
+| `isle-name` | Schema | invalid isle name |
+| `lease-hours` | Schema | leaseHours must be a whole number from 1 to 2562047 |
+| `keeper-mapping-required` | Schema | Keeper needs at least one field mapping |
+| `keeper-mapping` | Schema | invalid Keeper field mapping |
+| `keychain-mapping-required` | Schema | Keychain needs at least one item mapping |
+| `keychain-mapping` | Schema | invalid Keychain item mapping |
+| `onepassword-account` | Schema | 1Password account must be a non-empty string |
+| `onepassword-service-account` | Schema | 1Password serviceAccount must be a boolean |
+| `onepassword-method` | Schema | 1Password needs an account or serviceAccount enabled |
+| `onepassword-mapping-required` | Schema | 1Password needs at least one reference mapping |
+| `onepassword-mapping` | Schema | invalid 1Password field mapping |
+| `tool-path` | Schema | a tool path must be absolute |
+| `github-route` | Schema | a GitHub route needs a login and a credential name |
+| `github-grant` | Schema | a GitHub grant must be OWNER/REPO or OWNER/* |
+| `github-upstream` | Schema | upstreamRepositories and gistGitCredential need upstreamCredential; gistGitCredential is true or false |
+| `github-app` | Schema | invalid GitHub App route |
+| `github-app-set` | Schema | each GitHub App set needs a valid name and metadata: read |
+| `github-app-permission` | Schema | invalid GitHub App repository permission or level |
+| `bitbucket-read` | Schema | bitbucketRead needs an account email, workspace/repository and credential name |
+| `bitbucket-git` | Schema | bitbucketGit needs a credential name, workspace grants and an email for openchamber-basic |
+| `signing-pair` | Schema | signingCredential and signingKey go together; signingKey must be absolute or start with ~/ |
+| `mapping-duplicate` | Relations | a credential is mapped by more than one isle |
+| `unmapped-credential` | Relations | no isle maps this credential |
+| `grant-owner` | Relations | GitHub App repositories must be exact repositories of one owner |
+| `github-identity-overlap` | Relations | GitHub repository grants overlap across routes |
+| `github-upstream-grant` | Relations | an upstream repository is granted by the same route |
+| `github-gist-overlap` | Relations | gistGitCredential can be enabled for only one GitHub route |
+| `github-app-overlap` | Relations | GitHub App repository grants overlap |
+| `github-app-identity-overlap` | Relations | GitHub App repository overlaps an exact route grant |
+| `signing-pair-conflict` | Relations | each signing key and credential must name only one signer |
+| `credential-role-conflict` | Relations | a credential name cannot be shared between these routes or signing roles |
+| `locator-role-conflict` | Relations | a store locator cannot be shared between these routes or signing roles |
+
+[Troubleshooting](troubleshooting.md#configuration) says what to do for each rule.
 
 ### credential
 
