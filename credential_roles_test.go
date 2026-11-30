@@ -38,6 +38,8 @@ func TestSetupExampleWithConfiguredLogin(t *testing.T) {
 	}
 }
 
+func keeperCustom(label string) map[string]any { return map[string]any{"custom": label} }
+
 func TestConfigRejectsIncompatibleCredentialRoles(t *testing.T) {
 	const diagnostic = "a credential name cannot be shared between these routes or signing roles"
 	const (
@@ -64,7 +66,7 @@ func TestConfigRejectsIncompatibleCredentialRoles(t *testing.T) {
 			}
 			delete(isles, "personal")
 			for _, name := range []string{"upstream", "upstream-work", "app-one", "app-two", "bb-read"} {
-				fields[name] = "Fixture " + name
+				fields[name] = keeperCustom("Fixture " + name)
 			}
 			routes := c["githubIdentities"].(map[string]any)
 			routes["owner"].(map[string]any)["upstreamCredential"] = "upstream"
@@ -80,7 +82,7 @@ func TestConfigRejectsIncompatibleCredentialRoles(t *testing.T) {
 			}
 			c["githubApps"] = map[string]any{"one": appRoute("app-one"), "two": appRoute("app-two")}
 			if destination != "" {
-				fields["bitbucket.signing"] = "Fixture Bitbucket signing passphrase"
+				fields["bitbucket.signing"] = keeperCustom("Fixture Bitbucket signing passphrase")
 				bitbucket := c["bitbucketGit"].(map[string]any)
 				bitbucket["signingCredential"] = "bitbucket.signing"
 				bitbucket["signingKey"] = "~/.ssh/fixture-other-work"
@@ -109,10 +111,13 @@ func TestConfigRejectsIncompatibleCredentialRoles(t *testing.T) {
 			}
 			switch store {
 			case "keychain":
+				for name, value := range fields {
+					fields[name] = value.(map[string]any)["custom"]
+				}
 				c["stores"] = map[string]any{store: map[string]any{"isles": map[string]any{"work": map[string]any{"fields": fields}}}}
 			case "onepassword":
 				for name, value := range fields {
-					fields[name] = "op://Fixture Vault/Fixture Item/" + value.(string)
+					fields[name] = "op://Fixture Vault/Fixture Item/" + value.(map[string]any)["custom"].(string)
 				}
 				c["stores"] = map[string]any{store: map[string]any{"isles": map[string]any{"work": map[string]any{"account": "Fixture", "fields": fields}}}}
 			case "keeper-share":
@@ -217,8 +222,12 @@ func TestCredentialLocatorScopes(t *testing.T) {
 				if tc.store == "onepassword" {
 					field = opRef
 				}
-				tc.first["fields"] = map[string]string{"daily": field}
-				tc.second["fields"] = map[string]string{"upstream": field}
+				var mapping any = field
+				if tc.store == "keeper" {
+					mapping = keeperCustom(field)
+				}
+				tc.first["fields"] = map[string]any{"daily": mapping}
+				tc.second["fields"] = map[string]any{"upstream": mapping}
 				c["stores"] = map[string]any{tc.store: map[string]any{"isles": map[string]any{
 					"daily": tc.first, "upstream": tc.second,
 				}}}

@@ -19,6 +19,19 @@ func TestStoreConstructorsMatchRegisteredStoreTypes(t *testing.T) {
 	}
 }
 
+func TestConfigCheckAcceptsEveryFixture(t *testing.T) {
+	paths, err := filepath.Glob("testdata/*/config.json")
+	if err != nil || len(paths) == 0 {
+		t.Fatal("no fixture configurations", err)
+	}
+	for _, path := range append(paths, "config.example.json") {
+		var out, errOut bytes.Buffer
+		if code := runConfigCheck(path, &out, &errOut); code != 0 || errOut.Len() != 0 {
+			t.Fatalf("%s: config-check exit %d: %s", path, code, errOut.String())
+		}
+	}
+}
+
 func writeConfig(t *testing.T, data string) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "config.json")
@@ -28,7 +41,7 @@ func writeConfig(t *testing.T, data string) string {
 	return path
 }
 
-const checkFixture = `{"stores":{"keeper":{"isles":{"work":{"record":"AAAAAAAAAAAAAAAAAAAAAA","fields":{"daily":"Fixture"}}}}},
+const checkFixture = `{"stores":{"keeper":{"isles":{"work":{"record":"AAAAAAAAAAAAAAAAAAAAAA","fields":{"daily":{"custom":"Fixture"}}}}}},
 	"githubIdentities":{"own":{"login":"fixture-user","credential":"daily"}}`
 
 func TestConfigCheckOutput(t *testing.T) {
@@ -72,7 +85,7 @@ func TestLoadRefusesWholeNumbersWithAFractionOrExponent(t *testing.T) {
 		{strings.Replace(checkFixture, `"record"`, `"leaseHours":8.0,"record"`, 1) + `}`, "lease-hours"},
 		{strings.Replace(checkFixture, `"record"`, `"leaseHours":8e0,"record"`, 1) + `}`, "lease-hours"},
 		{strings.Replace(checkFixture, `"record"`, `"leaseHours":8.5,"record"`, 1) + `}`, "lease-hours"},
-		{`{"stores":{"keeper":{"isles":{"work":{"fields":{"daily":"Fixture"}}}}},` + strings.Replace(app, "APP", "1e5", 1) + `}`, "github-app"},
+		{`{"stores":{"keeper":{"isles":{"work":{"fields":{"daily":{"custom":"Fixture"}}}}}},` + strings.Replace(app, "APP", "1e5", 1) + `}`, "github-app"},
 	} {
 		path := writeConfig(t, tc.input)
 		_, err := loadConfig(path, storeTypes)
@@ -86,7 +99,7 @@ func TestLoadRefusesWholeNumbersWithAFractionOrExponent(t *testing.T) {
 			t.Fatalf("the daemon offered an unlock method for %s", tc.input)
 		}
 	}
-	path := writeConfig(t, `{"stores":{"keeper":{"isles":{"work":{"fields":{"daily":"Fixture"}}}}},`+strings.Replace(app, "APP", "100000", 1)+`}`)
+	path := writeConfig(t, `{"stores":{"keeper":{"isles":{"work":{"fields":{"daily":{"custom":"Fixture"}}}}}},`+strings.Replace(app, "APP", "100000", 1)+`}`)
 	if cfg, err := loadConfig(path, storeTypes); err != nil || cfg.GitHubApps["bot"].AppID != 100000 {
 		t.Fatalf("a plain integer was refused: %v", err)
 	}

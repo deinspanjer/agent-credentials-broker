@@ -25,11 +25,40 @@ type Config struct {
 
 // Isle is one isle of one store.
 type Isle struct {
-	Store      string            `json:"-"`
-	Name       string            `json:"-"`
-	LeaseHours int               `json:"leaseHours"` // 0: the configuration's lease length
-	Fields     map[string]string `json:"fields"`     // credential name → the store's locator text
-	Settings   json.RawMessage   `json:"-"`          // the isle's object, for its store's constructor
+	Store      string          `json:"-"`
+	Name       string          `json:"-"`
+	LeaseHours int             `json:"leaseHours"` // 0: the configuration's lease length
+	Fields     Locators        `json:"fields"`
+	Settings   json.RawMessage `json:"-"` // the isle's object, for its store's constructor
+}
+
+// Locators maps each credential name to the store's locator text: a string
+// as written, or a Keeper mapping such as {"custom":"LABEL"} as canonical
+// JSON, so two mappings of one field compare equal.
+type Locators map[string]string
+
+func (l *Locators) UnmarshalJSON(data []byte) error {
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+	*l = make(Locators, len(raw))
+	for name, value := range raw {
+		var text string
+		if json.Unmarshal(value, &text) != nil {
+			var mapping map[string]string
+			if err := json.Unmarshal(value, &mapping); err != nil {
+				return err
+			}
+			canonical, err := json.Marshal(mapping)
+			if err != nil {
+				return err
+			}
+			text = string(canonical)
+		}
+		(*l)[name] = text
+	}
+	return nil
 }
 
 func (i *Isle) ID() string { return i.Store + "/" + i.Name }

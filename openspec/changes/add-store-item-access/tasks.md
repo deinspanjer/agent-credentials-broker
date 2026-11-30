@@ -4,9 +4,9 @@ Run `bun install --frozen-lockfile` once before the first test. Each task ends w
 
 ## 1. Keeper object mappings
 
-- [ ] 1.1 Change the Keeper isle schema and decoding so each `fields` value is `{"custom": "LABEL"}` or `{"standard": "TYPE"}`, and a string or another shape fails `keeper-mapping`. Verify with fixtures for each form, a string, an object with both keys, and an object with an unknown key.
-- [ ] 1.2 Change `service/keeper-recipient.cjs` to select standard fields by type and custom fields by exact label, for both the Commander and the share path, with exactly one non-empty value. Verify with record fixtures: a Password and a custom field labelled `Password` select different values; an empty Password fails; a share record's Password is selected.
-- [ ] 1.3 Rewrite every Keeper fixture under `testdata/` and `config.example.json` to the object form. Verify that `config-check` accepts each.
+- [x] 1.1 Change the Keeper isle schema and decoding so each `fields` value is `{"custom": "LABEL"}` or `{"standard": "TYPE"}`, and a string or another shape fails `keeper-mapping`. Verify with fixtures for each form, a string, an object with both keys, and an object with an unknown key.
+- [x] 1.2 Change `service/keeper-recipient.cjs` to select standard fields by type and custom fields by exact label, for both the Commander and the share path, with exactly one non-empty value. Verify with record fixtures: a Password and a custom field labelled `Password` select different values; an empty Password fails; a share record's Password is selected.
+- [x] 1.3 Rewrite every Keeper fixture under `testdata/` and `config.example.json` to the object form. Verify that `config-check` accepts each.
 
 ## 2. Keeper helper
 

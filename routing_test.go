@@ -67,7 +67,7 @@ func TestGitHubAppGrantPrecedence(t *testing.T) {
 		t.Run(kind, func(t *testing.T) {
 			c, a := appJSON(t)
 			fields := c["stores"].(map[string]any)["keeper"].(map[string]any)["isles"].(map[string]any)["work"].(map[string]any)["fields"].(map[string]any)
-			fields["other"] = "Other fixture secret"
+			fields["other"] = keeperCustom("Other fixture secret")
 			switch kind {
 			case "wildcard", "exact":
 				grant := "EXAMPLE-ORG/*"
@@ -356,7 +356,7 @@ func TestIdentityRoutesOneCredential(t *testing.T) {
 
 func TestIslesUnlockRenewAndLockIndependently(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.json")
-	const cfg = `{"stores":{"keeper":{"isles":{"work":{"fields":{"bb":"label"}},"personal":{"fields":{"daily":"label"}}}}},
+	const cfg = `{"stores":{"keeper":{"isles":{"work":{"fields":{"bb":{"custom":"label"}}},"personal":{"fields":{"daily":{"custom":"label"}}}}}},
 		"githubIdentities":{"own":{"login":"fixture-user","credential":"daily"}},
 		"bitbucketRead":{"credential":"bb","email":"reader@example.org","repository":"team/tool"}}`
 	if err := os.WriteFile(path, []byte(cfg), 0600); err != nil {
@@ -372,7 +372,7 @@ func TestIslesUnlockRenewAndLockIndependently(t *testing.T) {
 				return nil, err
 			}
 			name := slices.Collect(maps.Keys(settings.Fields))[0]
-			return stubStore{method: unlockMethod{ID: "local", Failure: "store unavailable"}, fields: settings.Fields,
+			return stubStore{method: unlockMethod{ID: "local", Failure: "store unavailable"}, fields: map[string]string{name: name},
 				read: func(context.Context, string) (map[string]string, error) {
 					reads = append(reads, name)
 					if err := loadErrors[name]; err != nil {
@@ -460,7 +460,7 @@ func TestIslesUnlockRenewAndLockIndependently(t *testing.T) {
 }
 
 func TestIsleConfig(t *testing.T) {
-	const valid = `{"stores":{"keeper":{"isles":{"one":{"fields":{"daily":"Label"}},"two":{"leaseHours":2,"fields":{"other":"Label"}}}}}}`
+	const valid = `{"stores":{"keeper":{"isles":{"one":{"fields":{"daily":{"custom":"Label"}}},"two":{"leaseHours":2,"fields":{"other":{"custom":"Label"}}}}}}}`
 	for _, tc := range []struct {
 		name, input string
 		first       time.Duration
@@ -476,9 +476,9 @@ func TestIsleConfig(t *testing.T) {
 		{"no isles key", `{"stores":{"keeper":{}}}`, 0},
 		{"empty isles", `{"stores":{"keeper":{"isles":{}}}}`, 0},
 		{"null isles", `{"stores":{"keeper":{"isles":null}}}`, 0},
-		{"empty mapping", strings.Replace(valid, `"daily":"Label"`, "", 1), 0},
+		{"empty mapping", strings.Replace(valid, `"daily":{"custom":"Label"}`, "", 1), 0},
 		{"duplicate within store", strings.Replace(valid, `"other"`, `"daily"`, 1), 0},
-		{"duplicate across stores", `{"stores":{"keeper":{"isles":{"one":{"fields":{"daily":"Label"}}}},"keychain":{"isles":{"two":{"fields":{"daily":"Other"}}}}}}`, 0},
+		{"duplicate across stores", `{"stores":{"keeper":{"isles":{"one":{"fields":{"daily":{"custom":"Label"}}}}},"keychain":{"isles":{"two":{"fields":{"daily":"Other"}}}}}}`, 0},
 		{"unmapped GitHub route", `{"githubIdentities":{"own":{"login":"fixture-user","credential":"missing"}},` + valid[1:], 0},
 		{"unmapped Bitbucket route", `{"bitbucketRead":{"email":"reader@example.org","repository":"team/tool","credential":"missing"},` + valid[1:], 0},
 		{"unmapped upstream", `{"githubIdentities":{"own":{"login":"fixture-user","credential":"daily","upstreamCredential":"missing"}},` + valid[1:], 0},
@@ -621,10 +621,10 @@ func TestWorkRouteConfig(t *testing.T) {
 					isles := cfg["stores"].(map[string]any)["keeper"].(map[string]any)["isles"].(map[string]any)
 					personalFields := isles["personal"].(map[string]any)["fields"].(map[string]any)
 					workFields := isles["work"].(map[string]any)["fields"].(map[string]any)
-					personalFields["github.upstream"] = "Fixture personal classic token"
-					workFields["work.upstream"] = "Fixture work classic token"
+					personalFields["github.upstream"] = keeperCustom("Fixture personal classic token")
+					workFields["work.upstream"] = keeperCustom("Fixture work classic token")
 					if tc.value == "work.other-signing" {
-						workFields["work.other-signing"] = "Fixture other signing passphrase"
+						workFields["work.other-signing"] = keeperCustom("Fixture other signing passphrase")
 					}
 					keys := strings.Split(tc.path, ".")
 					for _, key := range keys[:len(keys)-1] {
@@ -699,7 +699,7 @@ func TestNamedGitHubIdentityCheck(t *testing.T) {
 func TestStatusOffersKeeperAndKeychainMethods(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.json")
 	const config = `{"stores":{
-		"keeper":{"isles":{"work":{"fields":{"work.daily":"Token"}}}},
+		"keeper":{"isles":{"work":{"fields":{"work.daily":{"custom":"Token"}}}}},
 		"keychain":{"isles":{"personal":{"fields":{"personal.daily":"Token"},"touchID":true}}}
 	}}`
 	if err := os.WriteFile(path, []byte(config), 0600); err != nil {

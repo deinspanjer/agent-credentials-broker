@@ -143,15 +143,54 @@ test('Work Status refuses an unsafe socket directory before dialing', async t =>
 test('a missing or ambiguous binding cannot substitute another credential', () => {
   const classic = {label:'Upstream',value:['fixture-classic']};
   const daily = {label:'Daily',value:['fixture-daily']};
-  const mapping = {daily:'Daily',upstream:'Upstream'};
+  const mapping = {daily:{custom:'Daily'},upstream:{custom:'Upstream'}};
+  assert.deepEqual(selectFields({custom:[classic,daily]},mapping), {daily:'fixture-daily',upstream:'fixture-classic'});
   for (const custom of [[classic], [classic,daily,daily], [classic,{...daily,label:'Daily '}], [classic,{...daily,value:[]}],
                         [classic,{...daily,value:['one','two']}]]) {
     assert.throws(() => selectFields({custom},mapping));
   }
 });
 
+// A login record as `keeper get --format=json` prints it and as a share's
+// record data holds it: standard fields by type, custom fields by label.
+const loginRecord = {
+  title: 'EXAMPLE-RECORD', type: 'login',
+  fields: [
+    { type: 'login', value: ['fixture-user'] },
+    { type: 'password', value: ['fixture-standard-password'] },
+  ],
+  custom: [
+    { type: 'secret', label: 'Password', value: ['fixture-custom-password'] },
+    { type: 'secret', label: 'EXAMPLE LABEL', value: ['fixture-custom'] },
+  ],
+};
+
+test('a standard mapping selects by type and a custom mapping by exact label', async () => {
+  assert.deepEqual(selectFields(loginRecord, { standard: { standard: 'password' }, custom: { custom: 'Password' } }),
+    { standard: 'fixture-standard-password', custom: 'fixture-custom-password' });
+  assert.deepEqual(selectFields(loginRecord, { daily: { custom: 'EXAMPLE LABEL' } }), { daily: 'fixture-custom' });
+  const empty = { ...loginRecord, fields: [{ type: 'password', value: [] }] };
+  const blank = { ...loginRecord, fields: [{ type: 'password', value: [' '] }] };
+  const twice = { ...loginRecord, fields: [...loginRecord.fields, { type: 'password', value: ['fixture-other'] }] };
+  for (const record of [empty, blank, twice]) {
+    assert.throws(() => selectFields(record, { daily: { standard: 'password' } }));
+  }
+  for (const mapping of [{ standard: 'Password' }, { custom: 'password' }, { standard: 'password', custom: 'Password' },
+                         { label: 'Password' }, {}, 'Password', ['password'], null, { custom: '' }]) {
+    assert.throws(() => selectFields(loginRecord, { daily: mapping }));
+  }
+  // The Commander path and the share path select from the record alike.
+  const fields = { standard: { standard: 'password' }, custom: { custom: 'Password' } };
+  const want = { standard: 'fixture-standard-password', custom: 'fixture-custom-password' };
+  const share = { link: 'https://keepersecurity.com/vault/share/#' + 'a'.repeat(43), fields };
+  const deny = async () => { throw Error(); };
+  assert.deepEqual(await readFields(share, deny, async () => loginRecord), want);
+  const commander = { uid: 'B'.repeat(22), commanderPath: '/fixture/keeper', fields };
+  assert.deepEqual(await readFields(commander, async () => loginRecord, deny), want);
+});
+
 test('Commander receives only an absolute configured executable', async () => {
-  const input = { uid: 'B'.repeat(22), fields: { daily: 'Daily' } };
+  const input = { uid: 'B'.repeat(22), fields: { daily: { custom: 'Daily' } } };
   const paths = [];
   const read = async (_uid, path) => {
     paths.push(path);

@@ -4,7 +4,7 @@
       "isles": {
         "work": {
           "record": "AAAAAAAAAAAAAAAAAAAAAA",
-          "fields": {"work.app-key": "KEY_FIELD_LABEL"}
+          "fields": {"work.app-key": {"custom": "KEY_FIELD_LABEL"}}
         }
       }
     }

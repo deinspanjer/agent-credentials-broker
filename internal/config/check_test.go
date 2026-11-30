@@ -21,7 +21,7 @@ const private = "EXAMPLE-PRIVATE-TEXT"
 // draft builds a configuration from one Keeper isle that maps daily, other,
 // sign, and more, plus the given top-level settings.
 func draft(settings string) string {
-	const stores = `"stores":{"keeper":{"isles":{"work":{"fields":{"daily":"Daily","other":"Other","sign":"Signer","more":"More"}}}}}`
+	const stores = `"stores":{"keeper":{"isles":{"work":{"fields":{"daily":{"custom":"Daily"},"other":{"custom":"Other"},"sign":{"custom":"Signer"},"more":{"custom":"More"}}}}}}`
 	if settings == "" {
 		return "{" + stores + "}"
 	}
@@ -37,18 +37,18 @@ const app = `{"credential":"other","appId":1,"installationId":1,"repositories":[
 // One draft per rule in the catalogue. Each breaks that rule alone.
 var ruleFixtures = map[string]string{
 	"invalid-config":               `{}]`,
-	"duplicate-key":                isle("keeper", `{"fields":{"daily":"A","daily":"B"}}`),
+	"duplicate-key":                isle("keeper", `{"fields":{"daily":{"custom":"A"},"daily":{"custom":"B"}}}`),
 	"unknown-setting":              draft(`"EXAMPLE_KEY":"` + private + `"`),
-	"setting-case":                 isle("keeper", `{"FIELDS":{"daily":"A"}}`),
+	"setting-case":                 isle("keeper", `{"FIELDS":{"daily":{"custom":"A"}}}`),
 	"stores-required":              `{}`,
 	"stores-object":                `{"stores":[]}`,
 	"unsupported-store":            `{"stores":{"keepass":{"isles":{"work":{}}}}}`,
 	"store-settings":               isle("keeper", `[]`),
 	"isles-required":               `{"stores":{"keeper":{"isles":{}}}}`,
-	"isle-name":                    strings.Replace(isle("keeper", `{"fields":{"daily":"A"}}`), `"work"`, `"a/b"`, 1),
+	"isle-name":                    strings.Replace(isle("keeper", `{"fields":{"daily":{"custom":"A"}}}`), `"work"`, `"a/b"`, 1),
 	"lease-hours":                  draft(`"leaseHours":0`),
 	"keeper-mapping-required":      isle("keeper", `{"fields":{}}`),
-	"keeper-mapping":               isle("keeper", `{"fields":{"daily":""}}`),
+	"keeper-mapping":               isle("keeper", `{"fields":{"daily":"A"}}`),
 	"keychain-mapping-required":    isle("keychain", `{"fields":{}}`),
 	"keychain-mapping":             isle("keychain", `{"fields":{"daily":"\u007f"}}`),
 	"onepassword-account":          isle("onepassword", `{"account":"","fields":{"daily":"op://V/I/F"}}`),
@@ -66,7 +66,7 @@ var ruleFixtures = map[string]string{
 	"bitbucket-read":               draft(`"bitbucketRead":{"credential":"daily","email":"a@example.test"}`),
 	"bitbucket-git":                draft(`"bitbucketGit":{"credential":"daily","repositories":[]}`),
 	"signing-pair":                 draft(`"bitbucketGit":{"credential":"daily","repositories":["ws/*"],"signingKey":"~/k"}`),
-	"mapping-duplicate":            `{"stores":{"keeper":{"isles":{"a":{"fields":{"daily":"A"}},"b":{"fields":{"daily":"B"}}}}}}`,
+	"mapping-duplicate":            `{"stores":{"keeper":{"isles":{"a":{"fields":{"daily":{"custom":"A"}}},"b":{"fields":{"daily":{"custom":"B"}}}}}}}`,
 	"unmapped-credential":          draft(`"githubIdentities":{"work":{"login":"owner","credential":"missing"}}`),
 	"grant-owner":                  draft(`"githubApps":{"bot":` + strings.Replace(app, `"org/repo"`, `"org/repo","another/repo"`, 1) + `}`),
 	"github-identity-overlap":      draft(`"githubIdentities":{"one":{"login":"owner","credential":"daily","gitRepositories":["org/*"]},"two":{"login":"owner","credential":"daily","gitRepositories":["org/repo"]}}`),
@@ -240,7 +240,7 @@ func TestParseTierStopsTheCheck(t *testing.T) {
 	}{
 		{"invalid JSON", `{"stores":`, []string{"invalid-config ."}},
 		{"trailing text", draft("") + `}`, []string{"invalid-config ."}},
-		{"two repeated keys beside an unknown key", `{"leaseHours":1,"leaseHours":2,"stores":{"keeper":{"isles":{"work":{"record":"A","record":"B","fields":{"daily":"A"}}}}},"EXAMPLE_KEY":1}`,
+		{"two repeated keys beside an unknown key", `{"leaseHours":1,"leaseHours":2,"stores":{"keeper":{"isles":{"work":{"record":"A","record":"B","fields":{"daily":{"custom":"A"}}}}}},"EXAMPLE_KEY":1}`,
 			[]string{"duplicate-key leaseHours", "duplicate-key stores.keeper.isles.work.record"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -252,7 +252,7 @@ func TestParseTierStopsTheCheck(t *testing.T) {
 }
 
 func TestSchemaTierReportsEveryFailure(t *testing.T) {
-	input := `{"stores":{"keeper":{"isles":{"work":{"leaseHours":0,"fields":{"daily":"A"}}}}},"tools":{"gh":"gh"},"EXAMPLE_KEY":"` + private + `"}`
+	input := `{"stores":{"keeper":{"isles":{"work":{"leaseHours":0,"fields":{"daily":{"custom":"A"}}}}}},"tools":{"gh":"gh"},"EXAMPLE_KEY":"` + private + `"}`
 	want := []string{"lease-hours stores.keeper.isles.work.leaseHours", "tool-path tools.gh", "unknown-setting EXAMPLE_KEY"}
 	if got := lines(Check([]byte(input))); !slices.Equal(got, want) {
 		t.Fatalf("got %v, want %v", got, want)
@@ -284,11 +284,51 @@ func TestRelationsRunOnlyAfterTheSchemaPasses(t *testing.T) {
 	}
 }
 
+func TestKeeperMappingsAreObjects(t *testing.T) {
+	const at = "stores.keeper.isles.work.fields.\"github.daily\""
+	for _, tc := range []struct {
+		name, mapping string
+		want          []string // config-check lines; none for a valid mapping
+	}{
+		{"custom", `{"custom":"EXAMPLE LABEL "}`, nil},
+		{"standard", `{"standard":"password"}`, nil},
+		{"string", `"EXAMPLE LABEL"`, []string{"keeper-mapping " + at}},
+		{"both keys", `{"custom":"EXAMPLE LABEL","standard":"password"}`, []string{"keeper-mapping " + at}},
+		{"unknown key", `{"label":"EXAMPLE LABEL"}`, []string{"keeper-mapping " + at + ".label"}},
+		{"custom and an unknown key", `{"custom":"EXAMPLE LABEL","EXAMPLE_KEY":"x"}`,
+			[]string{"keeper-mapping " + at, "keeper-mapping " + at + ".EXAMPLE_KEY"}},
+		{"no key", `{}`, []string{"keeper-mapping " + at}},
+		{"empty label", `{"custom":""}`, []string{"keeper-mapping " + at + ".custom"}},
+		{"standard type with a space", `{"standard":"password "}`, []string{"keeper-mapping " + at + ".standard"}},
+		{"label not a string", `{"custom":["EXAMPLE LABEL"]}`, []string{"keeper-mapping " + at + ".custom"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			input := isle("keeper", `{"record":"AAAAAAAAAAAAAAAAAAAAAA","fields":{"github.daily":`+tc.mapping+`}}`)
+			if got := lines(Check([]byte(input))); !slices.Equal(got, tc.want) {
+				t.Fatalf("got %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestKeeperMappingLocatorsTellStandardFromCustom(t *testing.T) {
+	cfg, failures := parse([]byte(isle("keeper", `{"record":"AAAAAAAAAAAAAAAAAAAAAA","fields":{
+		"a":{"custom":"Password"},"b":{"standard":"password"},"c":{ "custom" : "Password" }}}`)))
+	if len(failures) != 0 {
+		t.Fatal(failures)
+	}
+	work := cfg.Isles[0]
+	a, b, c := work.Locator("a"), work.Locator("b"), work.Locator("c")
+	if a == b || a != c || a.Field != `{"custom":"Password"}` || b.Field != `{"standard":"password"}` {
+		t.Fatalf("locators %v %v %v", a, b, c)
+	}
+}
+
 func TestWholeNumbersFailUnderTheirOwnRule(t *testing.T) {
 	for _, tc := range []struct{ input, want string }{
-		{isle("keeper", `{"leaseHours":8.0,"fields":{"daily":"A"}}`), "lease-hours stores.keeper.isles.work.leaseHours"},
-		{isle("keeper", `{"leaseHours":8e0,"fields":{"daily":"A"}}`), "lease-hours stores.keeper.isles.work.leaseHours"},
-		{isle("keeper", `{"leaseHours":8.5,"fields":{"daily":"A"}}`), "lease-hours stores.keeper.isles.work.leaseHours"},
+		{isle("keeper", `{"leaseHours":8.0,"fields":{"daily":{"custom":"A"}}}`), "lease-hours stores.keeper.isles.work.leaseHours"},
+		{isle("keeper", `{"leaseHours":8e0,"fields":{"daily":{"custom":"A"}}}`), "lease-hours stores.keeper.isles.work.leaseHours"},
+		{isle("keeper", `{"leaseHours":8.5,"fields":{"daily":{"custom":"A"}}}`), "lease-hours stores.keeper.isles.work.leaseHours"},
 		{draft(`"leaseHours":8.5`), "lease-hours leaseHours"},
 		{draft(`"githubApps":{"bot":` + strings.Replace(app, `"appId":1`, `"appId":1e5`, 1) + `}`), "github-app githubApps.bot.appId"},
 		{draft(`"githubApps":{"bot":` + strings.Replace(app, `"installationId":1`, `"installationId":2.0`, 1) + `}`), "github-app githubApps.bot.installationId"},
@@ -331,7 +371,7 @@ func TestNoFailureHoldsAValue(t *testing.T) {
 		draft(`"githubIdentities":{"work":{"login":"owner","credential":"` + private + `"}}`),
 		draft(`"bitbucketRead":{"credential":"daily","email":"","repository":"` + private + `"}`),
 		isle("onepassword", `{"account":"Fixture","fields":{"daily":"`+private+`"}}`),
-		isle("keeper", `{"fields":{"daily":"A","daily":"`+private+`"}}`),
+		isle("keeper", `{"fields":{"daily":{"custom":"A"},"daily":{"custom":"`+private+`"}}}`),
 	} {
 		failures := Check([]byte(input))
 		if len(failures) == 0 {

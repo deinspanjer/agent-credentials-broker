@@ -1,7 +1,12 @@
 {
   "title": "Git credentials",
+  "type": "login",
+  "fields": [
+    {"type": "login", "value": ["fixture-user"]},
+    {"type": "password", "value": ["fixture-personal-classic"]}
+  ],
   "custom": [
-    {"label": "Public contributions", "value": ["fixture-personal-classic"]},
+    {"label": "Password", "value": ["fixture-not-the-standard-password"]},
     {"label": "My own repositories", "value": ["fixture-personal-fine"]},
     {"label": "Inbox", "value": ["fixture-work-classic"]},
     {"label": "Day job", "value": ["fixture-work-fine"]}

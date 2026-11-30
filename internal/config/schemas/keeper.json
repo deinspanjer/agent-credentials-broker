@@ -11,7 +11,14 @@
       "x-rule": "keeper-mapping",
       "x-rules": {"minProperties": "keeper-mapping-required", "type": "keeper-mapping-required"},
       "propertyNames": {"$ref": "#/$defs/nonBlank"},
-      "additionalProperties": {"type": "string", "minLength": 1}
+      "additionalProperties": {
+        "type": "object", "minProperties": 1, "maxProperties": 1,
+        "propertyNames": {"enum": ["custom", "standard"]},
+        "properties": {
+          "custom": {"type": "string", "minLength": 1},
+          "standard": {"type": "string", "pattern": "^[A-Za-z][A-Za-z0-9]*$"}
+        }
+      }
     }
   }
 }

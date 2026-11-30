@@ -577,7 +577,7 @@ func TestGistGitCredentialRejectsTwoGrants(t *testing.T) {
 // Give a route of the work fixture its own classic token in the work isle.
 func addUpstreamFixture(cfg map[string]any, route, credential string, gist bool) {
 	isles := cfg["stores"].(map[string]any)["keeper"].(map[string]any)["isles"].(map[string]any)
-	isles["work"].(map[string]any)["fields"].(map[string]any)[credential] = "Fixture " + credential
+	isles["work"].(map[string]any)["fields"].(map[string]any)[credential] = keeperCustom("Fixture " + credential)
 	r := cfg["githubIdentities"].(map[string]any)[route].(map[string]any)
 	r["upstreamCredential"], r["gistGitCredential"] = credential, gist
 }

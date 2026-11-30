@@ -69,10 +69,10 @@ func TestRenewingAnotherIsleCannotRebindAnOldValue(t *testing.T) {
 				if updated && change == "account" {
 					login = "different-owner"
 				}
-				fields := map[string]any{"record": "AAAAAAAAAAAAAAAAAAAAAA", "fields": map[string]string{"rebound": label, "kept": "Fixture kept field"}}
+				fields := map[string]any{"record": "AAAAAAAAAAAAAAAAAAAAAA", "fields": map[string]any{"rebound": keeperCustom(label), "kept": keeperCustom("Fixture kept field")}}
 				cfg := map[string]any{
 					"stores": map[string]any{"keeper": map[string]any{"isles": map[string]any{
-						"personal": fields, "work": map[string]any{"record": "BBBBBBBBBBBBBBBBBBBBBB", "fields": map[string]string{"other": "Fixture other field"}},
+						"personal": fields, "work": map[string]any{"record": "BBBBBBBBBBBBBBBBBBBBBB", "fields": map[string]any{"other": keeperCustom("Fixture other field")}},
 					}}},
 					"githubIdentities": map[string]any{"unchanged": map[string]string{"credential": "kept", "login": "kept-owner"}},
 				}
@@ -242,7 +242,7 @@ func TestIsleLeaseOverPrivateSocket(t *testing.T) {
 
 func TestInvalidSettingsKeepAnUnlockedIsleWithoutOfferingMethods(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.json")
-	const good = `{"stores":{"keeper":{"isles":{"default":{"record":"AAAAAAAAAAAAAAAAAAAAAA","fields":{"daily":"Fixture"}}}}},"githubIdentities":{"own":{"login":"fixture-user","credential":"daily"}}}`
+	const good = `{"stores":{"keeper":{"isles":{"default":{"record":"AAAAAAAAAAAAAAAAAAAAAA","fields":{"daily":{"custom":"Fixture"}}}}}},"githubIdentities":{"own":{"login":"fixture-user","credential":"daily"}}}`
 	write := func(data string) {
 		t.Helper()
 		if err := os.WriteFile(path, []byte(data), 0600); err != nil {
