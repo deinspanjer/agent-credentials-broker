@@ -7,6 +7,9 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/deinspanjer/agent-credentials-broker/internal/keychain"
+	"github.com/deinspanjer/agent-credentials-broker/internal/keychain/keychaintest"
 )
 
 type fakeSecretTerminal struct {
@@ -42,11 +45,11 @@ func TestKeychainCLINeedsTerminalBeforeCallingStore(t *testing.T) {
 	} {
 		t.Run(args[0]+strings.Join(args[2:], ""), func(t *testing.T) {
 			var out bytes.Buffer
-			store := &stubKeychain{}
+			store := &keychaintest.Stub{}
 			cli := keychainCLI{store: store, input: stdinTerminal{pipe, &out}, out: &out, errOut: &out,
 				mapped: func(string) (map[string]string, error) { t.Fatal("read config from a pipe"); return nil, nil }}
-			if code := cli.run(args); code != 64 || len(store.calls) != 0 {
-				t.Fatalf("pipe reached the store: code=%d calls=%v", code, store.calls)
+			if code := cli.run(args); code != 64 || len(store.Calls) != 0 {
+				t.Fatalf("pipe reached the store: code=%d calls=%v", code, store.Calls)
 			}
 		})
 	}
@@ -57,10 +60,10 @@ func TestKeychainCLISetupKeepsOnePassword(t *testing.T) {
 		password = "fixture-password"
 		newValue = "fixture-new-value"
 	)
-	item := keychainItem{"agent-credentials-broker/default", "EXAMPLE ITEM"}
-	stored := keychainItem{item.service, "ALREADY THERE"}
-	touch := keychainItem{"agent-credentials-broker.touchid", "default"}
-	others := keychainItem{"agent-credentials-broker.touchid", "other"}
+	item := keychain.Item{Service: "agent-credentials-broker/default", Account: "EXAMPLE ITEM"}
+	stored := keychain.Item{Service: item.Service, Account: "ALREADY THERE"}
+	touch := keychain.Item{Service: "agent-credentials-broker.touchid", Account: "default"}
+	others := keychain.Item{Service: "agent-credentials-broker.touchid", Account: "other"}
 	for _, tc := range []struct {
 		name   string
 		args   []string
@@ -68,43 +71,43 @@ func TestKeychainCLISetupKeepsOnePassword(t *testing.T) {
 		exists bool
 		code   int
 	}{
-		{"first mismatch", []string{"keychain-set", "default", item.account}, []string{password, "mismatch"}, false, 64},
-		{"first too long", []string{"keychain-set", "default", item.account}, []string{strings.Repeat("é", 96)}, false, 64},
-		{"wrong password to set", []string{"keychain-set", "default", item.account}, []string{"fixture-wrong-password"}, true, 69},
+		{"first mismatch", []string{"keychain-set", "default", item.Account}, []string{password, "mismatch"}, false, 64},
+		{"first too long", []string{"keychain-set", "default", item.Account}, []string{strings.Repeat("é", 96)}, false, 64},
+		{"wrong password to set", []string{"keychain-set", "default", item.Account}, []string{"fixture-wrong-password"}, true, 69},
 		{"wrong password to enable touch", []string{"keychain-touchid", "default", "on"}, []string{"fixture-wrong-password"}, true, 69},
-		{"first clears stale touch", []string{"keychain-set", "default", item.account}, []string{password, password, newValue}, false, 0},
-		{"more items share password", []string{"keychain-set", "default", item.account}, []string{password, newValue}, true, 0},
-		{"replace existing", []string{"keychain-set", "default", stored.account}, []string{password, newValue}, true, 0},
+		{"first clears stale touch", []string{"keychain-set", "default", item.Account}, []string{password, password, newValue}, false, 0},
+		{"more items share password", []string{"keychain-set", "default", item.Account}, []string{password, newValue}, true, 0},
+		{"replace existing", []string{"keychain-set", "default", stored.Account}, []string{password, newValue}, true, 0},
 		{"enable touch with checked password", []string{"keychain-touchid", "default", "on"}, []string{password}, true, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			items := map[keychainItem]stubKeychainItem{touch: {value: "fixture-stale-password"}, others: {value: "fixture-other-password"}}
+			items := map[keychain.Item]keychaintest.Entry{touch: {Value: "fixture-stale-password"}, others: {Value: "fixture-other-password"}}
 			if tc.exists {
-				items[stored] = stubKeychainItem{password, "fixture-old-value"}
+				items[stored] = keychaintest.Entry{Password: password, Value: "fixture-old-value"}
 			}
 			want := maps.Clone(items)
 			if tc.code == 0 {
 				if tc.args[0] == "keychain-touchid" {
-					want[touch] = stubKeychainItem{value: password}
+					want[touch] = keychaintest.Entry{Value: password}
 				} else {
 					if !tc.exists {
 						delete(want, touch)
 					}
-					want[keychainItem{item.service, tc.args[2]}] = stubKeychainItem{password, newValue}
+					want[keychain.Item{Service: item.Service, Account: tc.args[2]}] = keychaintest.Entry{Password: password, Value: newValue}
 				}
 			}
-			stub := &stubKeychain{items: items}
+			stub := &keychaintest.Stub{Items: items}
 			terminal := &fakeSecretTerminal{answers: tc.input}
 			var out bytes.Buffer
 			cli := keychainCLI{store: stub, input: terminal, out: &out, errOut: &out}
 			if code := cli.run(tc.args); code != tc.code || !maps.Equal(items, want) || len(terminal.answers) != 0 {
-				t.Fatalf("unexpected setup outcome: code=%d calls=%v prompts=%v", code, stub.calls, terminal.prompts)
+				t.Fatalf("unexpected setup outcome: code=%d calls=%v prompts=%v", code, stub.Calls, terminal.prompts)
 			}
 			if tc.code == 69 && out.String() != "The password did not open this isle.\n" {
 				t.Fatalf("wrong password gave an unexpected error: %q", out.String())
 			}
 			if tc.code != 0 {
-				for _, call := range stub.calls {
+				for _, call := range stub.Calls {
 					if strings.HasPrefix(call, "add ") || strings.HasPrefix(call, "delete ") {
 						t.Fatal("invalid setup attempted a Keychain write")
 					}
@@ -121,37 +124,37 @@ func TestKeychainCLISetupKeepsOnePassword(t *testing.T) {
 }
 
 func TestKeychainCLIDeleteAndTouchOffNeedNoPassword(t *testing.T) {
-	item := keychainItem{"agent-credentials-broker/default", "EXAMPLE ITEM"}
-	touch := keychainItem{"agent-credentials-broker.touchid", "default"}
-	keep := keychainItem{"agent-credentials-broker/other", "EXAMPLE ITEM"}
-	store := &stubKeychain{items: map[keychainItem]stubKeychainItem{item: {"fixture-password", "fixture-value"}, touch: {value: "fixture-password"}, keep: {"fixture-other-password", "fixture-other-value"}}}
+	item := keychain.Item{Service: "agent-credentials-broker/default", Account: "EXAMPLE ITEM"}
+	touch := keychain.Item{Service: "agent-credentials-broker.touchid", Account: "default"}
+	keep := keychain.Item{Service: "agent-credentials-broker/other", Account: "EXAMPLE ITEM"}
+	store := &keychaintest.Stub{Items: map[keychain.Item]keychaintest.Entry{item: {Password: "fixture-password", Value: "fixture-value"}, touch: {Value: "fixture-password"}, keep: {Password: "fixture-other-password", Value: "fixture-other-value"}}}
 	terminal := &fakeSecretTerminal{}
 	var out bytes.Buffer
 	cli := keychainCLI{store: store, input: terminal, out: &out, errOut: &out}
-	for _, args := range [][]string{{"keychain-delete", "default", item.account}, {"keychain-touchid", "default", "off"}} {
+	for _, args := range [][]string{{"keychain-delete", "default", item.Account}, {"keychain-touchid", "default", "off"}} {
 		if code := cli.run(args); code != 0 {
 			t.Fatalf("delete returned %d", code)
 		}
 	}
-	if len(terminal.prompts) != 0 || len(store.items) != 1 || store.items[keep].value != "fixture-other-value" || out.Len() != 0 {
+	if len(terminal.prompts) != 0 || len(store.Items) != 1 || store.Items[keep].Value != "fixture-other-value" || out.Len() != 0 {
 		t.Fatal("deletion prompted, wrote output, or changed the wrong item")
 	}
 }
 
 func TestKeychainCLIFailedReplacementKeepsOldItem(t *testing.T) {
-	item := keychainItem{keychainService("default"), "FIXTURE ITEM"}
-	old := stubKeychainItem{"fixture-password", "fixture-old-value"}
-	store := &stubKeychain{
-		items: map[keychainItem]stubKeychainItem{item: old}, writeStatus: keychainBadResult,
+	item := keychain.Item{Service: keychain.Service("default"), Account: "FIXTURE ITEM"}
+	old := keychaintest.Entry{Password: "fixture-password", Value: "fixture-old-value"}
+	store := &keychaintest.Stub{
+		Items: map[keychain.Item]keychaintest.Entry{item: old}, WriteStatus: keychain.BadResult,
 	}
 	var diag bytes.Buffer
 	cli := keychainCLI{store: store, errOut: &diag, input: &fakeSecretTerminal{
-		answers: []string{old.password, "fixture-replacement"},
+		answers: []string{old.Password, "fixture-replacement"},
 	}}
-	if code := cli.run([]string{"keychain-set", "default", item.account}); code != 69 || diag.String() != keychainReadFailed+"\n" {
+	if code := cli.run([]string{"keychain-set", "default", item.Account}); code != 69 || diag.String() != keychain.ReadFailed+"\n" {
 		t.Fatalf("replacement exit %d, diagnostic %q", code, diag.String())
 	}
-	if got, exists := store.items[item]; !exists || got != old {
+	if got, exists := store.Items[item]; !exists || got != old {
 		t.Fatal("rejected replacement did not preserve the old item and its access control")
 	}
 	assertKeychainInputsCleared(t, store)
@@ -160,9 +163,9 @@ func TestKeychainCLIFailedReplacementKeepsOldItem(t *testing.T) {
 func TestKeychainCLICheckReportsNamesNotValues(t *testing.T) {
 	const password = "fixture-password"
 	const itemValue = "fixture-item-value"
-	stub := &stubKeychain{items: map[keychainItem]stubKeychainItem{
-		{"agent-credentials-broker/default", "REAL ITEM"}: {password, itemValue},
-		{"agent-credentials-broker/default", "EMPTY"}:     {password, ""},
+	stub := &keychaintest.Stub{Items: map[keychain.Item]keychaintest.Entry{
+		{Service: "agent-credentials-broker/default", Account: "REAL ITEM"}: {Password: password, Value: itemValue},
+		{Service: "agent-credentials-broker/default", Account: "EMPTY"}:     {Password: password, Value: ""},
 	}}
 	for _, tc := range []struct {
 		name, password, out, err string

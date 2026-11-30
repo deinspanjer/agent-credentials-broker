@@ -21,7 +21,7 @@ Run `bun install --frozen-lockfile` once before the first test. Each task ends w
 
 ## 4. Keychain
 
-- [ ] 4.1 Move the Keychain code that `keychain-set` and `keychain-touchid` use into `internal/keychain`, which the daemon, the CLI, and `internal/items` use, with no change in behavior. Verify that the existing Keychain tests pass unchanged.
+- [x] 4.1 Move the Keychain code that `keychain-set` and `keychain-touchid` use into `internal/keychain`, which the daemon, the CLI, and `internal/items` use, with no change in behavior. Verify that the existing Keychain tests pass unchanged.
 - [ ] 4.2 In `internal/items`, save the first item of a new isle under the chosen password, and save the user-presence item when the Touch ID option is on, whether or not Touch ID is available now. Verify with the Keychain stub that the item and the user-presence item are written, and that a failed item write leaves no user-presence item.
 
 ## 5. Search and documentation
