@@ -105,12 +105,19 @@ In a routed agent shell that runs `sh`, `bash`, `zsh`, `dash`, or `ksh`, the com
 - **THEN** the owner's `gh` function and login run as before
 
 ### Requirement: gh and bkt leave the owner's own setup unchanged
-In a routed agent shell, `gh` and `bkt` SHALL use a configuration directory that belongs to the broker and holds no credential. Under `auth`, only `status` SHALL reach the real CLI. The wrapped `gh` SHALL handle the exact `auth git-credential get`, `auth git-credential store`, and `auth git-credential erase` forms through the broker's Git helper protocol. Other `auth` forms SHALL exit with code 64 before the real CLI starts. No command in a routed shell SHALL change the owner's own `gh` login, `bkt` Keychain login, contexts, or global Git configuration. A command that edits the checkout's own Git configuration SHALL work as the real CLI does.
+In a routed agent shell, `gh` and `bkt` SHALL use a configuration directory that belongs to the broker and holds no credential. Under `auth`, only `status` SHALL reach the real CLI. The wrapped `gh` SHALL handle the exact `auth git-credential get`, `auth git-credential store`, and `auth git-credential erase` forms through the broker's Git helper protocol. Other `auth` forms SHALL exit with code 64 before the real CLI starts.
 
 #### Scenario: gh auth setup-git
 - **WHEN** an agent in a routed checkout runs `gh auth setup-git`
 - **THEN** the command exits with code 64
 - **AND** the owner's global Git configuration is unchanged
+
+#### Scenario: A status check that shows the token
+- **WHEN** an agent in a routed checkout with an unlocked isle runs `gh auth status --show-token`
+- **THEN** the real CLI runs with the selected route's token
+
+### Requirement: A routed shell changes only the checkout's own configuration
+No command in a routed shell SHALL change the owner's own `gh` login, `bkt` Keychain login, contexts, or global Git configuration. A command that edits the checkout's own Git configuration SHALL work as the real CLI does.
 
 #### Scenario: A command that edits the checkout's own configuration
 - **WHEN** an agent in a routed checkout runs `gh repo set-default OWNER/REPO`
@@ -120,10 +127,6 @@ In a routed agent shell, `gh` and `bkt` SHALL use a configuration directory that
 #### Scenario: A configuration change in a routed shell
 - **WHEN** an agent in a routed checkout runs `gh config set editor vim` or `bkt context create EXAMPLE --host bitbucket.org`
 - **THEN** a later `gh config get editor` or `bkt context list` in the owner's terminal shows the owner's earlier value
-
-#### Scenario: A status check that shows the token
-- **WHEN** an agent in a routed checkout with an unlocked isle runs `gh auth status --show-token`
-- **THEN** the real CLI runs with the selected route's token
 
 ### Requirement: The Bitbucket CLI authenticates with the account email
 `bkt` SHALL authenticate to Bitbucket Cloud with the Atlassian account email and the API token. The email SHALL be the one in `bitbucketGit.email`; with `openchamber-basic`, it SHALL equal the stored email. When `bitbucketGit` has no `email`, `bkt` SHALL exit with code 77 and name `bitbucketGit.email`, and Git SHALL keep working.

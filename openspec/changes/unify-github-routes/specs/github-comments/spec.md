@@ -17,7 +17,7 @@
 - **THEN** the command exits with code 77 and posts nothing
 
 ### Requirement: A comment uses the route's own credential and checks
-An `upstream` comment SHALL use the selected route's `upstreamCredential` and SHALL be posted only after GitHub confirms the route's `login`, that the token meets the upstream write scope policy, that the repository is public, that the route's `gitCredentialRepositories` do not grant it, and that the route's `upstreamRepositories` allow it. Comments in granted repositories SHALL use routed `gh` with the credential selected by `gitCredentialRepositories` or `githubApps`. After a denial the broker SHALL stop without trying another credential.
+An `upstream` comment SHALL use the selected route's `upstreamCredential` and SHALL be posted only after GitHub confirms the route's `login`, that the token meets the upstream write scope policy, that the repository is public, that the route's `gitCredentialRepositories` do not grant it, and that the route's `upstreamRepositories` allow it. After a denial the broker SHALL stop without trying another credential.
 
 #### Scenario: The repository is private
 - **WHEN** GitHub reports `OTHER_OWNER/REPO` as private and an agent runs `gh-agent upstream issue comment 12 --repo OTHER_OWNER/REPO --body 'Example text'`
@@ -57,3 +57,12 @@ For an upstream create, comment, or edit, the broker SHALL require `public_repo`
 #### Scenario: The upstream token is too broad
 - **WHEN** GitHub reports a scope other than `public_repo`, `notifications`, or `gist` for a classic token
 - **THEN** the command exits with code 69 before posting, even with the gist grant enabled
+
+## ADDED Requirements
+
+### Requirement: A comment in a granted repository uses the routed gh
+Comments in granted repositories SHALL use routed `gh` with the credential selected by `gitCredentialRepositories` or `githubApps`.
+
+#### Scenario: A repository that a GitHub App route grants
+- **WHEN** `githubApps.bot.repositories` lists `LOGIN/REPO` and an agent runs `gh issue comment 3 --body 'Example text'` in a routed checkout of `LOGIN/REPO`
+- **THEN** `gh` gets the token of `githubApps.bot`, not an `upstreamCredential`
