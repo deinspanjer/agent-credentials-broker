@@ -64,11 +64,13 @@ model {
     service = container 'Extension service' 'Starts the daemon and relays public keys, sealed input, and allowlisted state.' 'Node.js'
     status = container 'Work Status' 'Shows isle state and seals unlock input before it leaves the page.' 'HTML and JavaScript'
     plugin = container 'OpenCode plugin' 'Applies checkout routing to agent shells.' 'JavaScript'
+    configApp = container 'Configuration app' 'Sets up and configures the broker in one window.' 'Go, Objective-C, HTML and JavaScript'
   }
 
   owner -> codingAgent 'Assigns repository work'
   owner -> openchamber 'Works with agents and answers permission prompts'
   owner -> broker.status 'Unlocks and locks isles'
+  owner -> broker.configApp 'Sets up the broker'
   openchamber -> opencode 'Serves sessions'
   openchamber -> broker.status 'Hosts the status page'
   openchamber -> broker.service 'Runs the extension service'

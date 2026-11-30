@@ -1,0 +1,104 @@
+/* The mock's palettes (design/README.md, Tokens). The system appearance picks one. */
+:root {
+  color-scheme: dark light;
+  --bg: #0d2230;
+  --sf: #14303f;
+  --sf2: #1c3d4e;
+  --ln: #2e5466;
+  --tx: #eef3ee;
+  --mu: #a6bcc3;
+  --pri: #eef3ee;
+  --pritx: #0d2230;
+  --ok: #8ccbd2;
+  --warn: #f0a630;
+  --code: #091922;
+}
+
+@media (prefers-color-scheme: light) {
+  :root {
+    color-scheme: light;
+    --bg: #f6f8f7;
+    --sf: #ffffff;
+    --sf2: #e9f0ef;
+    --ln: #c4d5d9;
+    --tx: #12303f;
+    --mu: #4a6672;
+    --pri: #12303f;
+    --pritx: #ffffff;
+    --ok: #2a6672;
+    --warn: #8f5800;
+    --code: #eef3f2;
+  }
+}
+
+html, body { height: 100%; }
+
+body {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  font-family: Inter, system-ui, sans-serif;
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--tx);
+  background: var(--bg);
+}
+
+h1 { font-size: 19px; line-height: 1.25; font-weight: 600; margin: 0; }
+h2 { font-size: 13px; font-weight: 600; margin: 0; color: var(--mu); }
+p { margin: 0; }
+.mu { color: var(--mu); }
+.ok { color: var(--ok); }
+.warn { color: var(--warn); }
+.sm { font-size: 13px; }
+:focus-visible { outline: 2px solid var(--warn); outline-offset: 2px; }
+
+.bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--ln);
+  flex: none;
+}
+.bar img { display: block; }
+.bar .name { font-weight: 600; flex: 1; min-width: 0; }
+
+.frame { flex: 1; min-height: 0; display: flex; }
+
+.rail {
+  display: flex;
+  width: 240px;
+  box-sizing: border-box;
+  flex: none;
+  flex-direction: column;
+  gap: 4px;
+  padding: 24px 20px;
+  border-right: 1px solid var(--ln);
+}
+.stp { display: flex; align-items: center; gap: 10px; min-height: 36px; color: var(--mu); }
+.stp .num {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 1px solid var(--ln);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  flex: none;
+}
+.stp.cur { color: var(--tx); font-weight: 600; }
+.stp.cur .num { border-color: var(--warn); color: var(--warn); }
+.stp.done .num { background: var(--sf2); color: var(--ok); }
+
+main { flex: 1; min-width: 0; overflow-y: auto; }
+.step {
+  max-width: 600px;
+  margin: 0 auto;
+  box-sizing: border-box;
+  padding: 20px 16px 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
