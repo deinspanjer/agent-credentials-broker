@@ -186,15 +186,18 @@ def holds_secret(kind, field):
 
 
 def secret_fields(data):
-    """Yield (kind, index, field) for each field that a mapping selects unambiguously."""
+    """Yield (kind, index, field) for each field that a mapping selects unambiguously.
+
+    An unlock matches a custom field by label and a standard field by type,
+    whatever the other fields' types, so a name must be unique among them all.
+    """
     for kind, key, name_of in (('standard', 'fields', 'type'), ('custom', 'custom', 'label')):
         fields = data.get(key)
         if not isinstance(fields, list):
             continue
-        candidates = [(i, f) for i, f in enumerate(fields) if holds_secret(kind, f)]
-        names = [text(f.get(name_of)) for _, f in candidates]
-        for index, field in candidates:
-            if names.count(text(field.get(name_of))) == 1:
+        names = [text(f.get(name_of)) if isinstance(f, dict) else '' for f in fields]
+        for index, field in enumerate(fields):
+            if holds_secret(kind, field) and names.count(names[index]) == 1:
                 yield kind, index, field
 
 
@@ -241,7 +244,7 @@ def save_field(params, request, secret):
     extract = vault_extensions.extract_typed_record_data
     vault_extensions.extract_typed_record_data = lambda r: changed if r is record else extract(r)
     try:
-        record_management.update_record(params, record)
+        write_once(params, 'vault/records_update', uid, lambda: record_management.update_record(params, record))
     finally:
         vault_extensions.extract_typed_record_data = extract
         getattr(record, key)[index].value = []
@@ -250,17 +253,61 @@ def save_field(params, request, secret):
 
 
 def add_record(params, request, secret):
-    from keepercommander import record_management, vault
+    from keepercommander import record_management, utils, vault
     record = vault.TypedRecord()
+    record.record_uid = utils.generate_uid()
     record.type_name = 'login'
     record.title = request['title']
     password = vault.TypedField.new_field('password', secret.decode('utf-8'))
     record.fields.append(password)
     try:
-        record_management.add_record_to_folder(params, record)
+        write_once(params, 'vault/records_add', record.record_uid,
+                   lambda: record_management.add_record_to_folder(params, record))
     finally:
         password.value = []
     return {'status': 'ok', 'record': record.record_uid, 'field': {'standard': 'password'}}
+
+
+def write_once(params, endpoint, uid, write):
+    """Run Commander's write with one request to `endpoint` and confirm it.
+
+    Commander resends a request after a throttle, a key error, or, with
+    quantum-resistant encryption, any 400 or 500 reply, and `requests` follows
+    redirects. A second request to the write endpoint fails the save instead.
+    The save is confirmed only by Keeper's success status for `uid`, and stays
+    confirmed when Commander's later steps, such as BreachWatch, fail.
+    """
+    import requests
+    from keepercommander import api, utils
+    from keepercommander.proto import record_pb2
+    post, communicate = requests.post, api.communicate_rest
+    sent, confirmed = [], []
+
+    def post_once(url, *args, **kwargs):
+        if url.endswith(endpoint):
+            if sent:
+                raise Reply('failed')
+            sent.append(url)
+        return post(url, *args, **dict(kwargs, allow_redirects=False))
+
+    def communicate_once(context, request, path, *args, **kwargs):
+        response = communicate(context, request, path, *args, **kwargs)
+        if path == endpoint:
+            confirmed.append(any(utils.base64_url_encode(r.record_uid) == uid and r.status == record_pb2.RS_SUCCESS
+                                 for r in getattr(response, 'records', ())))
+        return response
+
+    params.rest_context.fail_on_throttle = True
+    requests.post, api.communicate_rest = post_once, communicate_once
+    try:
+        write()
+    except Exception:
+        if confirmed != [True]:
+            raise
+    finally:
+        requests.post, api.communicate_rest = post, communicate
+    if confirmed != [True]:
+        raise Reply('failed')
 
 
 OPERATIONS = {

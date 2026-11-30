@@ -39,6 +39,7 @@ import keyring  # noqa: E402  Commander's dependency; its macOS backend is the K
 keyring.get_password = keyring.set_password = keyring.delete_password = refuse
 
 import keepercommander  # noqa: E402
+import keepercommander.params  # noqa: E402
 from keepercommander import api, biometric, crypto, loginv3, utils  # noqa: E402
 from keepercommander.proto import APIRequest_pb2, record_pb2  # noqa: E402
 
@@ -70,6 +71,8 @@ FIXTURES = {
             {'type': 'text', 'label': 'TWICE', 'value': ['EXAMPLE-SECRET-TWICE-1']},
             {'type': 'text', 'label': 'TWICE', 'value': ['EXAMPLE-SECRET-TWICE-2']},
             {'type': 'text', 'value': ['EXAMPLE-SECRET-UNLABELLED']},
+            {'type': 'text', 'label': 'MIXED', 'value': ['EXAMPLE-SECRET-MIXED']},
+            {'type': 'date', 'label': 'MIXED', 'value': [0]},
         ],
     }),
     NOTES_UID: (3, {
@@ -96,9 +99,12 @@ SAVED_LOGIN = {'user': USER, 'server': 'keepersecurity.com', 'config_storage': '
 class Server:
     """Stands in for Keeper: records each request and answers from fixtures."""
 
-    def __init__(self, test, login_state=None, modify_status=record_pb2.RS_SUCCESS):
+    def __init__(self, test, login_state=None, modify_status=record_pb2.RS_SUCCESS, confirm=True,
+                 sync_fails_after_write=False):
         self.requests = []
         self.modify_status = modify_status
+        self.confirm = confirm
+        self.sync_fails_after_write = sync_fails_after_write
         self.keys = {uid: os.urandom(32) for uid in FIXTURES}
         self.data_key = os.urandom(32)
         test.patch(loginv3.LoginV3API, 'startLoginMessage', staticmethod(self.start_login))
@@ -127,6 +133,8 @@ class Server:
         return response
 
     def sync_down(self, params, record_types=False):
+        if self.sync_fails_after_write and self.writes('vault/records_update'):
+            raise ConnectionError('EXAMPLE sync failure')
         self.requests.append('sync_down')
         if params.record_cache:
             return
@@ -143,9 +151,10 @@ class Server:
             raise AssertionError(f'unexpected request {endpoint}')
         response = record_pb2.RecordsModifyResponse()
         response.revision = 11
-        status = response.records.add()
-        status.record_uid = request.records[0].record_uid
-        status.status = self.modify_status
+        if self.confirm:
+            status = response.records.add()
+            status.record_uid = request.records[0].record_uid
+            status.status = self.modify_status
         return response
 
     def communicate(self, params, request, **kwargs):
@@ -262,7 +271,7 @@ class HelperTest(unittest.TestCase):
         self.check_save({'standard': 'password'}, 'fields', 1)
 
     def test_save_field_refuses_a_field_that_a_mapping_cannot_select(self):
-        for field in ({'custom': 'TWICE'}, {'custom': 'Phone'}, {'custom': 'SPACED'},
+        for field in ({'custom': 'TWICE'}, {'custom': 'MIXED'}, {'custom': 'Phone'}, {'custom': 'SPACED'},
                       {'standard': 'login'}, {'standard': 'secret'}):
             server = Server(self)
             reply = self.ask({'op': 'save-field', 'record': LOGIN_UID, 'field': field}, NEW_SECRET)
@@ -274,6 +283,34 @@ class HelperTest(unittest.TestCase):
         reply = self.ask({'op': 'save-field', 'record': LOGIN_UID, 'field': {'custom': 'EXAMPLE LABEL'}},
                          NEW_SECRET)
         self.assertEqual(reply, {'status': 'denied'})
+
+    def test_an_unconfirmed_save_fails(self):
+        for op, secret_request in (('save-field', {'op': 'save-field', 'record': LOGIN_UID,
+                                                   'field': {'custom': 'EXAMPLE LABEL'}}),
+                                   ('add-record', {'op': 'add-record', 'title': 'EXAMPLE-ITEM'})):
+            Server(self, confirm=False)
+            self.assertEqual(self.ask(secret_request, NEW_SECRET), {'status': 'failed'}, op)
+
+    def test_a_confirmed_save_stays_ok_when_a_later_step_fails(self):
+        server = Server(self, sync_fails_after_write=True)
+        reply = self.ask({'op': 'save-field', 'record': LOGIN_UID, 'field': {'standard': 'password'}}, NEW_SECRET)
+        self.assertEqual(reply, {'status': 'ok', 'record': LOGIN_UID, 'field': {'standard': 'password'}})
+        self.assertEqual(len(server.writes('vault/records_update')), 1)
+
+    def test_a_write_sends_one_request_without_redirects(self):
+        import requests
+        posts = []
+        recorder = lambda url, *args, **kwargs: posts.append((url, kwargs))
+        self.patch(requests, 'post', recorder)
+        url = 'https://keepersecurity.com/api/rest/vault/records_add'
+        resend = lambda: [requests.post(url, data=b'1'), requests.post(url, data=b'1')]
+        params = keepercommander.params.KeeperParams()
+        with self.assertRaises(self.helper.Reply) as raised:
+            self.helper.write_once(params, 'vault/records_add', LOGIN_UID, resend)
+        self.assertEqual(raised.exception.status, 'failed')
+        self.assertEqual(posts, [(url, {'data': b'1', 'allow_redirects': False})])
+        self.assertTrue(params.rest_context.fail_on_throttle)
+        self.assertIs(requests.post, recorder)
 
     def test_add_record_saves_a_login_record_with_the_secret_as_its_password(self):
         server = Server(self)
