@@ -43,7 +43,7 @@ func TestReadAValidFile(t *testing.T) {
 	if !got.Exists || len(got.Failures) != 0 || got.Hash != Hash([]byte(valid)) || string(got.Data) != valid {
 		t.Fatalf("unexpected read: %+v", got)
 	}
-	if len(got.Config.Isles) != 1 || got.Config.Isles[0].ID() != "keeper/work" || got.Config.Isles[0].Fields["daily"] != "Daily" ||
+	if len(got.Config.Isles) != 1 || got.Config.Isles[0].ID() != "keeper/work" || got.Config.Isles[0].Fields["daily"] != `{"custom":"Daily"}` ||
 		got.Config.GitHubIdentities["work"].Credential != "daily" {
 		t.Fatalf("unexpected configuration: %+v", got.Config)
 	}
@@ -52,7 +52,7 @@ func TestReadAValidFile(t *testing.T) {
 func TestReadKeepsIsleOrder(t *testing.T) {
 	_, path := stateFixture(t)
 	write(t, path, `{"stores":{"onepassword":{"isles":{"z":{"serviceAccount":true,"fields":{"c":"op://V/I/F"}}}},
-		"keeper":{"isles":{"b":{"fields":{"a":"A"}},"a":{"leaseHours":2,"fields":{"b":"B"}}}}}}`)
+		"keeper":{"isles":{"b":{"fields":{"a":{"custom":"A"}}},"a":{"leaseHours":2,"fields":{"b":{"custom":"B"}}}}}}}`)
 	got := Read(path)
 	var ids []string
 	for _, isle := range got.Config.Isles {

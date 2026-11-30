@@ -34,8 +34,8 @@ Find the message that you see, then follow its row. Many messages from Git and f
 | `isles-required` | `a secret store needs at least one isle` | Add a named isle under `isles`, or remove the store. |
 | `isle-name` | `invalid isle name` | Choose a non-empty name without slashes or control characters. |
 | `lease-hours` | `leaseHours must be a whole number from 1 to 2562047` | Set `leaseHours` to an integer in that range, written without a fraction or exponent, or remove it to use the default. |
-| `keeper-mapping-required` | `Keeper needs at least one field mapping` | Set `fields` to at least one credential name and an exact, non-empty Keeper label. |
-| `keeper-mapping` | `invalid Keeper field mapping` | Use a non-blank credential name and an exact, non-empty Keeper label. |
+| `keeper-mapping-required` | `Keeper needs at least one field mapping` | Map at least one credential name to `{"custom": "LABEL"}` or `{"standard": "TYPE"}`. |
+| `keeper-mapping` | `invalid Keeper field mapping` | Use a non-blank credential name and one object with exactly one key: `{"custom": "LABEL"}` with the exact label, or `{"standard": "TYPE"}` such as `{"standard": "password"}`. A string label from an earlier version fails here: write it as `{"custom": "LABEL"}`. |
 | `keychain-mapping-required` | `Keychain needs at least one item mapping` | Map at least one credential to an exact item name. |
 | `keychain-mapping` | `invalid Keychain item mapping` | Use a non-blank credential name and an item name without control characters. |
 | `onepassword-account` | `1Password account must be a non-empty string` | Set `account` to the desktop account name or ID, or remove it. |
@@ -75,7 +75,7 @@ An unlock can also refuse a valid file:
 
 | Message | Cause | What to do |
 | --- | --- | --- |
-| **Keeper Commander could not read the configured fields. Check the Mac login and record.** | Commander cannot log in without a terminal, or a label does not match. | Follow [Let Keeper Commander log in without a terminal](setup.md#let-keeper-commander-log-in-without-a-terminal). Compare each label in `fields` with Keeper, including spaces. |
+| **Keeper Commander could not read the configured fields. Check the Mac login and record.** | Commander cannot log in without a terminal, or a label does not match. | Follow [Let Keeper Commander log in without a terminal](setup.md#let-keeper-commander-log-in-without-a-terminal). Compare each `custom` label in `fields` with Keeper, including spaces, and check that each `standard` field has one value. |
 | **Keeper Commander needs a record UID.** | The isle has no `record`. | Set `record`, or unlock with a share link. |
 | **Keeper Commander not found; set tools.keeper.** | Commander is not in the configured or the standard locations. | Set [`tools.keeper`](reference.md#tools) to its absolute path and unlock again. |
 | **Paste a Keeper One-Time Share link.** | The input does not have the link form, or it names an unsupported host. | Copy a fresh link in the [supported form](reference.md#keeper-one-time-share-links). |

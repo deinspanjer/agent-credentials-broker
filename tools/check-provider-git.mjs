@@ -123,7 +123,7 @@ export async function checkProviderGit(bin, routeShell = sourceRoute, { bundle =
       const configPath = join(state, 'config.json');
       const config = JSON.parse(readFileSync(configPath, 'utf8'));
       // The gist grant releases only the route's classic token.
-      config.stores.keeper.isles.personal.fields['github.upstream'] = 'Fixture upstream GitHub token';
+      config.stores.keeper.isles.personal.fields['github.upstream'] = { custom: 'Fixture upstream GitHub token' };
       Object.assign(config.githubIdentities.owner, { upstreamCredential: 'github.upstream', gistGitCredential: true });
       writeFileSync(configPath, JSON.stringify(config));
       writeFileSync(join(home, '.netrc'), 'machine gist.github.com login fixture-desktop password fixture-netrc\n', { mode: 0o600 });

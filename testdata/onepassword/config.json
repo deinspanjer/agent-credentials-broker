@@ -5,7 +5,7 @@
         "work": {
           "record": "BBBBBBBBBBBBBBBBBBBBBB",
           "fields": {
-            "work.bitbucket": "Fixture Bitbucket token"
+            "work.bitbucket": {"custom": "Fixture Bitbucket token"}
           }
         }
       }

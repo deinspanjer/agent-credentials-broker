@@ -12,12 +12,25 @@ async function receive(link) {
   return records[0].data;
 }
 
+// A mapping is {custom: LABEL}, matched by exact label among the custom
+// fields, or {standard: TYPE}, matched by type among the standard fields.
+function matchingFields(record, field) {
+  const keys = field !== null && typeof field === 'object' && !Array.isArray(field) ? Object.keys(field) : [];
+  if (keys.length !== 1) throw Error();
+  const [kind] = keys;
+  const name = field[kind];
+  if (typeof name !== 'string' || name === '') throw Error();
+  if (kind === 'custom') return record.custom?.filter(f => f?.label === name);
+  if (kind === 'standard') return record.fields?.filter(f => f?.type === name);
+  throw Error();
+}
+
 function selectFields(record, mapping) {
   const entries = Object.entries(mapping);
   if (!entries.length) throw Error();
-  const fields = entries.map(([name, label]) => {
-    if (!name.trim() || typeof label !== 'string' || label === '') throw Error();
-    const matches = record.custom?.filter(f => f.label === label);
+  const fields = entries.map(([name, field]) => {
+    if (!name.trim()) throw Error();
+    const matches = matchingFields(record, field);
     const values = matches?.[0]?.value;
     if (matches?.length !== 1 || !Array.isArray(values) || values.length !== 1 ||
         typeof values[0] !== 'string' || !values[0].trim()) throw Error();

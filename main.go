@@ -18,6 +18,7 @@ import (
 	"time"
 
 	brokerconfig "github.com/deinspanjer/agent-credentials-broker/internal/config"
+	"github.com/deinspanjer/agent-credentials-broker/internal/keychain"
 )
 
 const timeout = 2 * time.Minute
@@ -279,7 +280,7 @@ func run() int {
 		switch os.Args[1] {
 		case "keychain-set", "keychain-delete", "keychain-check", "keychain-touchid":
 			cli := keychainCLI{
-				store: nativeKeychain{}, input: stdinTerminal{os.Stdin, os.Stderr},
+				store: keychain.Native{}, input: stdinTerminal{os.Stdin, os.Stderr},
 				out: os.Stdout, errOut: os.Stderr, mapped: readKeychainMappings,
 			}
 			return cli.run(os.Args[1:])

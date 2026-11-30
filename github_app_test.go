@@ -138,7 +138,7 @@ func TestGitHubAppKeyCredentialCannotBeShared(t *testing.T) {
 		t.Run(route, func(t *testing.T) {
 			c, a := appJSON(t)
 			fields := c["stores"].(map[string]any)["keeper"].(map[string]any)["isles"].(map[string]any)["work"].(map[string]any)["fields"].(map[string]any)
-			fields["daily"] = "Other value"
+			fields["daily"] = map[string]any{"custom": "Other value"}
 			named := map[string]any{"credential": "daily", "login": "owner"}
 			bb := map[string]any{"credential": "daily", "repositories": []string{"ws/repo"}}
 			switch route {
@@ -477,7 +477,7 @@ func TestGitHubAppLocatorChangeStopsCachedAndNewTokensUntilRenewal(t *testing.T)
 			t.Fatal(err)
 		}
 		text := strings.Replace(string(raw), `"KEY_FIELD_LABEL"`, `"`+label+`"`, 1)
-		text = strings.Replace(text, `"work": {`, `"other": {"record":"BBBBBBBBBBBBBBBBBBBBBB","fields":{"other":"Fixture other"}}, "work": {`, 1)
+		text = strings.Replace(text, `"work": {`, `"other": {"record":"BBBBBBBBBBBBBBBBBBBBBB","fields":{"other":{"custom":"Fixture other"}}}, "work": {`, 1)
 		text = strings.Replace(text, `"githubApps": {`, `"tools":{"gh":"/usr/bin/true"}, "githubApps": {`, 1)
 		if err := os.WriteFile(path, []byte(text), 0600); err != nil {
 			t.Fatal(err)
@@ -486,8 +486,8 @@ func TestGitHubAppLocatorChangeStopsCachedAndNewTokensUntilRenewal(t *testing.T)
 	old, next := fixtureRSA(t, 2048), fixtureRSA(t, 2048)
 	b := &broker{now: appNow, loadStores: keeperFixture(path, func(_ context.Context, in keeperInput) (map[string]string, error) {
 		result := make(map[string]string, len(in.Fields))
-		for name, label := range in.Fields {
-			switch label {
+		for name, field := range in.Fields {
+			switch field.Custom {
 			case "Fixture old App key":
 				result[name] = fixturePEM(old)
 			case "Fixture new App key":

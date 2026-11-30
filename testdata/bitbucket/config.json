@@ -1,4 +1,4 @@
 {
-  "stores": { "keeper": { "isles": { "default": { "record": "BBBBBBBBBBBBBBBBBBBBBB", "fields": { "daily": "Equipo — repos" } } } } },
+  "stores": { "keeper": { "isles": { "default": { "record": "BBBBBBBBBBBBBBBBBBBBBB", "fields": { "daily": {"custom": "Equipo — repos"} } } } } },
   "bitbucketRead": { "credential": "daily", "email": "reader@example.org", "repository": "team/private-repo" }
 }

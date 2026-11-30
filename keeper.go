@@ -22,8 +22,15 @@ var shareHosts = []string{
 }
 
 type keeperSettings struct {
-	Record string            `json:"record"`
-	Fields map[string]string `json:"fields"`
+	Record string                 `json:"record"`
+	Fields map[string]keeperField `json:"fields"`
+}
+
+// A mapping names one field of the record: a custom field by its exact
+// label, or a standard field by its type. The schema allows exactly one.
+type keeperField struct {
+	Custom   string `json:"custom,omitempty"`
+	Standard string `json:"standard,omitempty"`
 }
 
 type keeperIsle struct {
@@ -75,10 +82,10 @@ func (k keeperIsle) load(ctx context.Context, method string, input []byte, tools
 }
 
 type keeperInput struct {
-	Link          string            `json:"link,omitempty"`
-	UID           string            `json:"uid,omitempty"`
-	CommanderPath string            `json:"commanderPath,omitempty"`
-	Fields        map[string]string `json:"fields"`
+	Link          string                 `json:"link,omitempty"`
+	UID           string                 `json:"uid,omitempty"`
+	CommanderPath string                 `json:"commanderPath,omitempty"`
+	Fields        map[string]keeperField `json:"fields"`
 }
 
 func keeperHelper(ctx context.Context, input keeperInput) (map[string]string, error) {

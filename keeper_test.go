@@ -74,8 +74,8 @@ func TestKeeperShareRegions(t *testing.T) {
 func TestStatusReadsConfiguredMethodsWithoutChangingLease(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.json")
 	const data = `{"stores":{"keeper":{"isles":{
-		"work":{"record":"BBBBBBBBBBBBBBBBBBBBBB","leaseHours":2,"fields":{"daily":"Work token"}},
-		"personal":{"fields":{"personal":"Personal token"}}
+		"work":{"record":"BBBBBBBBBBBBBBBBBBBBBB","leaseHours":2,"fields":{"daily":{"custom":"Work token"}}},
+		"personal":{"fields":{"personal":{"custom":"Personal token"}}}
 	}}}}`
 	write := func(data []byte) {
 		t.Helper()

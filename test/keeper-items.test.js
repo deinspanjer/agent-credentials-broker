@@ -24,13 +24,15 @@ for (const version of supportedVersions()) {
   });
 
   test(`keeper-items.py with Commander ${version} replies one line on standard output`, async t => {
-    // As the app starts it: -I and a minimal environment. With no saved login,
-    // the helper replies before it would contact Keeper.
+    // As internal/items starts it: -I, the helper read from a pipe on
+    // descriptor 3, and a minimal environment. With no saved login, the helper
+    // replies before it would contact Keeper.
     const python = await commanderPython(version);
     const env = { HOME: await scratchHome(t), PATH: '/usr/bin:/bin' };
     const input = '{"op": "save-field", "record": "RVhBTVBMRS1SRUNPUkQtMQ", "field": {"standard": "password"}}\n' +
       'EXAMPLE-NEW-TOKEN-VALUE';
-    const result = spawnSync(python, ['-I', helper], { env, input, encoding: 'utf8', timeout: 60_000 });
+    const viaPipe = 'exec 4<&0; /bin/cat "$1" | "$0" -I /dev/fd/3 3<&0 0<&4 4<&-';
+    const result = spawnSync('/bin/sh', ['-c', viaPipe, python, helper], { env, input, encoding: 'utf8', timeout: 60_000 });
     assert.equal(result.status, 0, result.stderr);
     assert.equal(result.stdout, '{"status": "login-required"}\n');
   });

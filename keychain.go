@@ -5,99 +5,16 @@ import (
 	"encoding/json"
 	"maps"
 	"slices"
-	"strings"
-	"unicode/utf8"
+
+	"github.com/deinspanjer/agent-credentials-broker/internal/keychain"
 )
 
-type keychainItem struct{ service, account string }
-
-func keychainService(isle string) string { return "agent-credentials-broker/" + isle }
-
-func presenceItem(isle string) keychainItem {
-	return keychainItem{"agent-credentials-broker.touchid", isle}
+func keychainFailure(status keychain.Status, presence bool) storeFailure {
+	return storeFailure(keychain.FailureFor(status, presence))
 }
 
-type keychain interface {
-	password([]byte) (keychainPassword, keychainStatus)
-	touchID(context.Context, keychainItem) ([]byte, keychainStatus)
-	addTouchID(keychainItem, []byte) keychainStatus
-	delete(keychainItem) keychainStatus
-}
-
-// One authentication context per password entry, not one per item.
-type keychainPassword interface {
-	list(service string) ([]string, keychainStatus)
-	read(keychainItem) ([]byte, keychainStatus)
-	add(keychainItem, []byte) keychainStatus
-	update(keychainItem, []byte) keychainStatus
-	close()
-}
-
-type keychainStatus int32
-
-const keychainNoSession keychainStatus = 1 // classified at the native boundary
-
-const (
-	keychainReadFailed    = "The Keychain store could not read this isle."
-	keychainWrongPassword = "The password did not open this isle."
-	keychainMissingItem   = "An item in this isle is missing or empty. Run agent-credentials-broker keychain-check."
-	keychainTouchCanceled = "Touch ID was cancelled."
-	keychainTouchMissing  = "Touch ID is not set up for this isle. Run agent-credentials-broker keychain-touchid."
-	keychainNeedsSigning  = "The Keychain store needs the signed build."
-	keychainNeedsSession  = "The Keychain store needs a logged-in user session."
-)
-
-func classifyKeychainStatus(status keychainStatus, inSession bool) keychainStatus {
-	if !inSession && (status == keychainNotInteractive || status == keychainUnavailable) {
-		return keychainNoSession
-	}
-	return status
-}
-
-func keychainFailure(status keychainStatus, presence bool) storeFailure {
-	switch status {
-	case keychainNoSession:
-		return keychainNeedsSession
-	case keychainNoEntitlement:
-		return keychainNeedsSigning
-	case keychainNotFound:
-		if presence {
-			return keychainTouchMissing
-		}
-		return keychainMissingItem
-	case keychainCanceled, keychainNotInteractive:
-		if presence {
-			return keychainTouchCanceled
-		}
-	case keychainAuthFailed:
-		// SecItem converts LAErrorAuthenticationFailed and other LA failures
-		// to errSecAuthFailed, and LAErrorUserCancel to errSecUserCanceled.
-		if presence {
-			return keychainTouchCanceled
-		}
-		return keychainWrongPassword
-	}
-	return keychainReadFailed
-}
-
-func keychainPasswordFailure(status keychainStatus) storeFailure {
-	// In a user session, an incorrect application password can cause
-	// LocalAuthentication to ask for another password. The noninteractive
-	// context forbids the prompt, so SecItem returns errSecInteractionNotAllowed.
-	if status == keychainNotInteractive {
-		return keychainWrongPassword
-	}
-	return keychainFailure(status, false)
-}
-
-func validKeychainPassword(p []byte) bool {
-	return len(p) >= 1 && len(p) <= 190 && utf8.Valid(p)
-}
-
-func validKeychainName(name string) bool {
-	return name != "" && utf8.ValidString(name) && !strings.ContainsFunc(name, func(r rune) bool {
-		return r < 0x20 || r == 0x7f
-	})
+func keychainPasswordFailure(status keychain.Status) storeFailure {
+	return storeFailure(keychain.PasswordFailureFor(status))
 }
 
 type keychainSettings struct {
@@ -108,7 +25,7 @@ type keychainSettings struct {
 type keychainIsle struct {
 	keychainSettings
 	name     string
-	keychain keychain
+	keychain keychain.Store
 }
 
 func newKeychainIsle(name string, raw json.RawMessage) (isle, error) {
@@ -116,15 +33,15 @@ func newKeychainIsle(name string, raw json.RawMessage) (isle, error) {
 	if err := json.Unmarshal(raw, &settings); err != nil {
 		return nil, err
 	}
-	return keychainIsle{settings, name, nativeKeychain{}}, nil
+	return keychainIsle{settings, name, keychain.Native{}}, nil
 }
 
 func (k keychainIsle) names() []string { return slices.Sorted(maps.Keys(k.Fields)) }
 
 func (k keychainIsle) methods() []unlockMethod {
-	password := unlockMethod{ID: "password", Label: "Keychain password", Input: true, Prompt: "Isle password", Failure: keychainReadFailed}
+	password := unlockMethod{ID: "password", Label: "Keychain password", Input: true, Prompt: "Isle password", Failure: keychain.ReadFailed}
 	if k.TouchID {
-		return []unlockMethod{{ID: "touchid", Label: "Touch ID", Failure: keychainReadFailed}, password}
+		return []unlockMethod{{ID: "touchid", Label: "Touch ID", Failure: keychain.ReadFailed}, password}
 	}
 	return []unlockMethod{password}
 }
@@ -132,38 +49,38 @@ func (k keychainIsle) methods() []unlockMethod {
 func (k keychainIsle) load(ctx context.Context, method string, password []byte, _ toolPaths) (map[string]string, error) {
 	switch method {
 	case "touchid":
-		var status keychainStatus
-		password, status = k.keychain.touchID(ctx, presenceItem(k.name))
-		if status != keychainOK {
+		var status keychain.Status
+		password, status = k.keychain.TouchID(ctx, keychain.PresenceItem(k.name))
+		if status != keychain.OK {
 			clear(password)
 			return nil, keychainFailure(status, true)
 		}
 	case "password":
 	default:
-		return nil, storeFailure(keychainReadFailed)
+		return nil, storeFailure(keychain.ReadFailed)
 	}
 	defer clear(password)
-	if !validKeychainPassword(password) {
-		return nil, storeFailure(keychainReadFailed)
+	if !keychain.ValidPassword(password) {
+		return nil, storeFailure(keychain.ReadFailed)
 	}
-	auth, status := k.keychain.password(password)
-	if status != keychainOK {
+	auth, status := k.keychain.Password(password)
+	if status != keychain.OK {
 		return nil, keychainFailure(status, false)
 	}
-	defer auth.close()
-	service := keychainService(k.name)
+	defer auth.Close()
+	service := keychain.Service(k.name)
 	values := make(map[string]string, len(k.Fields))
 	for _, name := range k.names() {
 		if ctx.Err() != nil {
 			clear(values)
-			return nil, storeFailure(keychainReadFailed)
+			return nil, storeFailure(keychain.ReadFailed)
 		}
-		value, status := auth.read(keychainItem{service, k.Fields[name]})
-		if status != keychainOK || len(value) == 0 {
+		value, status := auth.Read(keychain.Item{Service: service, Account: k.Fields[name]})
+		if status != keychain.OK || len(value) == 0 {
 			clear(value)
 			clear(values)
-			if status == keychainOK {
-				status = keychainNotFound
+			if status == keychain.OK {
+				status = keychain.NotFound
 			}
 			return nil, keychainPasswordFailure(status)
 		}

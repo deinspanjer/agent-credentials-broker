@@ -5,10 +5,10 @@
         "default": {
           "record": "BBBBBBBBBBBBBBBBBBBBBB",
           "fields": {
-            "work.daily": "Day job",
-            "work.notifications": "Inbox",
-            "personal.daily": "My own repositories",
-            "personal.upstream": "Public contributions"
+            "work.daily": {"custom": "Day job"},
+            "work.notifications": {"custom": "Inbox"},
+            "personal.daily": {"custom": "My own repositories"},
+            "personal.upstream": {"standard": "password"}
           }
         }
       }

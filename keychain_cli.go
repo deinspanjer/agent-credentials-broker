@@ -15,6 +15,7 @@ import (
 	"golang.org/x/term"
 
 	brokerconfig "github.com/deinspanjer/agent-credentials-broker/internal/config"
+	"github.com/deinspanjer/agent-credentials-broker/internal/keychain"
 )
 
 type secretTerminal interface {
@@ -37,7 +38,7 @@ func (t stdinTerminal) readSecret(prompt string) ([]byte, error) {
 }
 
 type keychainCLI struct {
-	store  keychain
+	store  keychain.Store
 	input  secretTerminal
 	out    io.Writer
 	errOut io.Writer
@@ -75,55 +76,50 @@ func (c keychainCLI) run(args []string) int {
 		return c.fail(64, keychainUsage)
 	}
 	cmd, isle := args[0], args[1]
-	item := keychainItem{service: keychainService(isle)}
+	var account string
 	switch cmd {
 	case "keychain-set", "keychain-delete":
-		if len(args) != 3 || !validKeychainName(args[2]) {
+		if len(args) != 3 || !keychain.ValidName(args[2]) {
 			return c.fail(64, keychainUsage)
 		}
-		item.account = args[2]
+		account = args[2]
 		if cmd == "keychain-delete" {
-			return c.remove(item)
+			return c.remove(keychain.Item{Service: keychain.Service(isle), Account: account})
 		}
 	case "keychain-touchid":
 		if len(args) != 3 || args[2] != "on" && args[2] != "off" {
 			return c.fail(64, keychainUsage)
 		}
 		if args[2] == "off" {
-			return c.remove(presenceItem(isle))
+			return c.remove(keychain.PresenceItem(isle))
 		}
 	case "keychain-check":
 		return c.check(isle, args[2:])
 	default:
 		return c.fail(64, keychainUsage)
 	}
-	return c.set(isle, item, cmd == "keychain-touchid")
+	return c.set(isle, account, cmd == "keychain-touchid")
 }
 
-func (c keychainCLI) remove(item keychainItem) int {
-	status := c.store.delete(item)
-	if status == keychainOK || status == keychainNotFound {
-		return 0
+func (c keychainCLI) remove(item keychain.Item) int {
+	if err := keychain.Remove(c.store, item); err != nil {
+		return c.fail(69, err.Error())
 	}
-	return c.fail(69, string(keychainFailure(status, false)))
+	return 0
 }
 
-func (c keychainCLI) set(isle string, item keychainItem, touchID bool) int {
+func (c keychainCLI) set(isle, account string, touchID bool) int {
 	password, err := c.input.readSecret("Isle password: ")
 	defer clear(password)
-	if err != nil || !validKeychainPassword(password) {
+	if err != nil || !keychain.ValidPassword(password) {
 		return c.fail(64, "Use an isle password of 1 to 190 UTF-8 bytes.")
 	}
-	auth, status := c.store.password(password)
-	if status != keychainOK {
-		return c.fail(69, string(keychainFailure(status, false)))
+	w, err := keychain.Open(c.store, isle, password)
+	if err != nil {
+		return c.fail(69, err.Error())
 	}
-	defer auth.close()
-	items, status := auth.list(item.service)
-	if status != keychainOK {
-		return c.fail(69, string(keychainPasswordFailure(status)))
-	}
-	if len(items) == 0 {
+	defer w.Close()
+	if w.Empty() {
 		if touchID {
 			return c.fail(69, "Set an item in this isle before turning on Touch ID.")
 		}
@@ -133,21 +129,10 @@ func (c keychainCLI) set(isle string, item keychainItem, touchID bool) int {
 		if err != nil || !same {
 			return c.fail(64, "The isle passwords did not match.")
 		}
-	} else {
-		// The isle already has a password. Prove it before any change.
-		value, status := auth.read(keychainItem{item.service, slices.Min(items)})
-		clear(value)
-		if status != keychainOK {
-			return c.fail(69, string(keychainPasswordFailure(status)))
-		}
 	}
 	if touchID {
-		item := presenceItem(isle)
-		if code := c.remove(item); code != 0 {
-			return code
-		}
-		if status := c.store.addTouchID(item, password); status != keychainOK {
-			return c.fail(69, string(keychainFailure(status, false)))
+		if err := w.SetPresence(password); err != nil {
+			return c.fail(69, err.Error())
 		}
 		return 0
 	}
@@ -156,19 +141,8 @@ func (c keychainCLI) set(isle string, item keychainItem, touchID bool) int {
 	if err != nil || len(value) == 0 {
 		return c.fail(64, "Enter a non-empty item value.")
 	}
-	if len(items) == 0 {
-		if code := c.remove(presenceItem(isle)); code != 0 {
-			return code
-		}
-	}
-	if slices.Contains(items, item.account) {
-		if status := auth.update(item, value); status != keychainOK {
-			return c.fail(69, string(keychainPasswordFailure(status)))
-		}
-		return 0
-	}
-	if status := auth.add(item, value); status != keychainOK {
-		return c.fail(69, string(keychainFailure(status, false)))
+	if err := w.Set(account, value); err != nil {
+		return c.fail(69, err.Error())
 	}
 	return 0
 }
@@ -185,7 +159,7 @@ func (c keychainCLI) check(isle string, args []string) int {
 		names = slices.Sorted(maps.Keys(items))
 	} else {
 		for _, name := range args {
-			if !validKeychainName(name) {
+			if !keychain.ValidName(name) {
 				return c.fail(64, keychainUsage)
 			}
 			items[name] = name
@@ -193,26 +167,26 @@ func (c keychainCLI) check(isle string, args []string) int {
 	}
 	password, err := c.input.readSecret("Isle password: ")
 	defer clear(password)
-	if err != nil || !validKeychainPassword(password) {
+	if err != nil || !keychain.ValidPassword(password) {
 		return c.fail(64, "Use an isle password of 1 to 190 UTF-8 bytes.")
 	}
-	auth, status := c.store.password(password)
-	if status != keychainOK {
-		return c.fail(69, string(keychainFailure(status, false)))
+	auth, status := c.store.Password(password)
+	if status != keychain.OK {
+		return c.fail(69, string(keychain.FailureFor(status, false)))
 	}
-	defer auth.close()
+	defer auth.Close()
 	code := 0
-	service := keychainService(isle)
+	service := keychain.Service(isle)
 	for _, name := range names {
-		value, status := auth.read(keychainItem{service, items[name]})
+		value, status := auth.Read(keychain.Item{Service: service, Account: items[name]})
 		empty := len(value) == 0
 		clear(value)
 		var result string
 		switch {
-		case status == keychainNotFound:
+		case status == keychain.NotFound:
 			result, code = "missing", 69
-		case status != keychainOK:
-			return c.fail(69, string(keychainPasswordFailure(status)))
+		case status != keychain.OK:
+			return c.fail(69, string(keychain.PasswordFailureFor(status)))
 		case empty:
 			result, code = "empty", 69
 		default:

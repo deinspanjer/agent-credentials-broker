@@ -5,17 +5,17 @@
         "personal": {
           "record": "AAAAAAAAAAAAAAAAAAAAAA",
           "fields": {
-            "github.daily": "Fixture personal GitHub token",
-            "git.signing": "Fixture personal signing passphrase"
+            "github.daily": {"custom": "Fixture personal GitHub token"},
+            "git.signing": {"custom": "Fixture personal signing passphrase"}
           }
         },
         "work": {
           "record": "BBBBBBBBBBBBBBBBBBBBBB",
           "leaseHours": 2,
           "fields": {
-            "work.github": "Fixture work GitHub token",
-            "work.bitbucket": "Fixture work Bitbucket token",
-            "work.signing": "Fixture work signing passphrase"
+            "work.github": {"custom": "Fixture work GitHub token"},
+            "work.bitbucket": {"custom": "Fixture work Bitbucket token"},
+            "work.signing": {"custom": "Fixture work signing passphrase"}
           }
         }
       }

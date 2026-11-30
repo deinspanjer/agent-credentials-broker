@@ -5,9 +5,9 @@
         "default": {
           "record": "KEEPER_RECORD_UID",
           "fields": {
-            "github.daily": "EXACT LABEL OF THE FINE-GRAINED TOKEN FIELD",
-            "github.upstream": "EXACT LABEL OF THE CLASSIC TOKEN FIELD",
-            "git.signing": "EXACT LABEL OF THE SIGNING PASSPHRASE FIELD"
+            "github.daily": {"custom": "EXACT LABEL OF THE FINE-GRAINED TOKEN FIELD"},
+            "github.upstream": {"custom": "EXACT LABEL OF THE CLASSIC TOKEN FIELD"},
+            "git.signing": {"custom": "EXACT LABEL OF THE SIGNING PASSPHRASE FIELD"}
           }
         }
       }
