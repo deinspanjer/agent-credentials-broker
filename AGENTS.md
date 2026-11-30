@@ -42,4 +42,4 @@ A Go daemon that leases credentials from supported secret stores, packaged as an
 ## Architecture model
 
 - The LikeC4 model in [docs/architecture](docs/architecture/) shows the current structure. Update it in the same change that adds or removes a system, container, component, or relationship. Keep rationale in `docs/design.md` and the ADRs.
-- Check model edits with `npx --yes likec4@1.61.1 validate docs/architecture --max-warnings 0` and `npx --yes likec4@1.61.1 format docs/architecture --check`. Preview with `npx --yes likec4@1.61.1 start docs/architecture`.
+- Check model edits with `npx --yes likec4@1.61.1 validate docs/architecture --max-warnings 0` and `npx --yes likec4@1.61.1 format docs/architecture --check`. Preview with `BROWSER=none npx --yes likec4@1.61.1 start docs/architecture`; without `BROWSER=none` it opens the default browser.

@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "projectActions": [
+    {
+      "id": "architecture",
+      "name": "Architecture diagrams",
+      "command": "BROWSER=none likec4 start docs/architecture",
+      "icon": "stack",
+      "autoOpenUrl": true,
+      "platforms": [
+        "macos"
+      ]
+    }
+  ]
+}
