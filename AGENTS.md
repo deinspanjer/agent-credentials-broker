@@ -23,7 +23,7 @@ A Go daemon that leases credentials from supported secret stores, packaged as an
 
 - **One credential per operation.** Configuration selects it before the call. After a denial or a failure, stop. Never retry with another token, another Git helper, or desktop credentials.
 - **Exact locators.** A store resolves each locator as defined by its type. For example, a Keeper label matches as written. A missing, duplicate, empty, or multi-value field fails the unlock and leaves the active lease.
-- **Fixed error text.** Errors and diagnostics are constant strings. Never forward an SDK or provider payload, and never print a process environment. Give each child process a constructed, minimal environment.
+- **Fixed error text.** Errors are constant strings. A diagnostic's text is constant; its location may hold config keys and never a value. Never forward an SDK or provider payload, and never print a process environment. Give each child process a constructed, minimal environment.
 - **Configuration owns identity.** Accounts, repositories, and Keeper labels come from `config.json`. Every provider is optional.
 - **A write happens once.** One request, no redirect, no retry. Confirm the result, or say to check the target before another attempt.
 - **No secret at rest.** Credentials stay in daemon memory. Nothing writes one to a file, a log, a reply to the panel, or a command argument.

@@ -6,6 +6,8 @@ import (
 	"io"
 	"os"
 	"strings"
+
+	brokerconfig "github.com/deinspanjer/agent-credentials-broker/internal/config"
 )
 
 const refusedMessage = "agent-credentials-broker: checkout refused; granted remotes need different signers"
@@ -17,7 +19,7 @@ func refuseCheckout(out io.Writer) int {
 		Targets []struct {
 			Route          string
 			Signing        bool
-			CommitIdentity *commitIdentity
+			CommitIdentity *brokerconfig.CommitIdentity
 		}
 	}
 	var details []string

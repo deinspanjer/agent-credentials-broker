@@ -17,42 +17,58 @@ Find the message that you see, then follow its row. Many messages from Git and f
 
 ### Configuration
 
-Work Status and [`config-check`](reference.md#agent-credentials-broker) show the first rule that fails. Fix it and check again. You do not need to restart the daemon. An invalid edit does not end an existing lease.
+[`config-check`](reference.md#config-check) prints every failure as `RULE-ID PATH TEXT`, and Work Status shows the text of the first. Find the rule below and fix the setting at the path. You do not need to restart the daemon. An invalid edit does not end an existing lease.
+
+| Rule | Text | What to do |
+| --- | --- | --- |
+| `config-open` | `cannot open broker config.json` | Check that [the file](reference.md#files) exists and that you can read it. |
+| `account-home` | `cannot locate account home` | A signing key starts with `~/` and macOS did not report your home directory. Write the key as an absolute path, or check the account. |
+| `invalid-config` | `invalid broker config.json` | Check that the file holds one JSON object and nothing after it. |
+| `duplicate-key` | `config.json repeats an object key; remove the duplicate` | Remove the repeated key at the path. Only one value can stay. |
+| `unknown-setting` | `config.json has an unknown setting` | Compare the key at the path with [config.json](reference.md#configjson) and remove keys not listed there. An older file with `githubIdentity`, `githubUpstream`, `gitSigningCredential`, `gitSigningKey`, or a route's `owner` needs rewriting: move each GitHub account to a route under [`githubIdentities`](reference.md#githubidentities), its classic token to that route's `upstreamCredential`, and its signer to that route's `signingCredential` and `signingKey`. Lock every isle before the edit, then unlock. |
+| `setting-case` | `config.json uses a different case for a setting` | Write the key at the path with the spelling in [config.json](reference.md#configjson). |
+| `stores-required` | `config.json needs a stores object` | Add `stores` at the top level. |
+| `stores-object` | `stores and isles must be objects` | Use objects for `stores` and for each store's `isles`. |
+| `unsupported-store` | `unsupported secret store type` | Use `keeper`, `onepassword`, or `keychain`. |
+| `store-settings` | `invalid secret store settings` | Compare the setting at the path with the section for its [store](reference.md#stores). |
+| `isles-required` | `a secret store needs at least one isle` | Add a named isle under `isles`, or remove the store. |
+| `isle-name` | `invalid isle name` | Choose a non-empty name without slashes or control characters. |
+| `lease-hours` | `leaseHours must be a whole number from 1 to 2562047` | Set `leaseHours` to an integer in that range, written without a fraction or exponent, or remove it to use the default. |
+| `keeper-mapping-required` | `Keeper needs at least one field mapping` | Set `fields` to at least one credential name and an exact, non-empty Keeper label. |
+| `keeper-mapping` | `invalid Keeper field mapping` | Use a non-blank credential name and an exact, non-empty Keeper label. |
+| `keychain-mapping-required` | `Keychain needs at least one item mapping` | Map at least one credential to an exact item name. |
+| `keychain-mapping` | `invalid Keychain item mapping` | Use a non-blank credential name and an item name without control characters. |
+| `onepassword-account` | `1Password account must be a non-empty string` | Set `account` to the desktop account name or ID, or remove it. |
+| `onepassword-service-account` | `1Password serviceAccount must be a boolean` | Set `serviceAccount` to `true` or `false`. |
+| `onepassword-method` | `1Password needs an account or serviceAccount enabled` | Set `account`, set `serviceAccount` to `true`, or do both. |
+| `onepassword-mapping-required` | `1Password needs at least one reference mapping` | Map at least one credential to an `op://` reference. |
+| `onepassword-mapping` | `invalid 1Password field mapping` | Use a reference of the form `op://Vault/Item/Field` or `op://Vault/Item/Section/Field`. |
+| `tool-path` | `a tool path must be absolute` | Use only the keys in [`tools`](reference.md#tools). Set each to an absolute path. |
+| `github-route` | `a GitHub route needs a login and a credential name` | Check the [GitHub route](reference.md#githubidentities) at the path: a valid name, a `login`, and a `credential`. |
+| `github-grant` | `a GitHub grant must be OWNER/REPO or OWNER/*` | Write each grant as one repository or every repository of one owner. Patterns such as `*/*` or `OWNER/api-*` are invalid. `upstreamRepositories` takes exact repositories only. |
+| `github-upstream` | `upstreamRepositories and gistGitCredential need upstreamCredential; gistGitCredential is true or false` | Add the route's classic token as `upstreamCredential`, or remove `upstreamRepositories` and `gistGitCredential`. Set `gistGitCredential` to `true` or `false`. |
+| `github-app` | `invalid GitHub App route` | Check the required keys, the whole-number IDs, and the repository list in [`githubApps`](reference.md#githubapps). |
+| `github-app-set` | `each GitHub App set needs a valid name and metadata: read` | Check the set name and `metadata: read`. |
+| `github-app-permission` | `invalid GitHub App repository permission or level` | Check the permission names and levels. |
+| `bitbucket-read` | `bitbucketRead needs an account email, workspace/repository and credential name` | Fill in the [read route](reference.md#bitbucketread). |
+| `bitbucket-git` | `bitbucketGit needs a credential name, workspace grants and an email for openchamber-basic` | Check the [Git route](reference.md#bitbucketgit), including grant form, email, and `format`. |
+| `signing-pair` | `signingCredential and signingKey go together; signingKey must be absolute or start with ~/` | Set both [signing keys](reference.md#githubidentities) of the route, or remove both. |
+| `mapping-duplicate` | `a credential is mapped by more than one isle` | Give each mapped credential name to one isle across all stores. |
+| `unmapped-credential` | `no isle maps this credential` | Map the credential name at the path in an isle, or correct the name. |
+| `grant-owner` | `GitHub App repositories must be exact repositories of one owner` | List repositories of one owner in each App route. |
+| `github-identity-overlap` | `GitHub repository grants overlap across routes` | Grant the repository through one route in each list. Check wildcards as well as exact entries. |
+| `github-upstream-grant` | `an upstream repository is granted by the same route` | Remove the entry. The route's daily token serves its own grants through `gh`. |
+| `github-gist-overlap` | `gistGitCredential can be enabled for only one GitHub route` | Keep the gist grant on one route. |
+| `github-app-overlap` | `GitHub App repository grants overlap` | Grant an exact repository through one App. |
+| `github-app-identity-overlap` | `GitHub App repository overlaps an exact route grant` | Grant an exact repository through one App or GitHub route. An App can overlap a route's wildcard. |
+| `signing-pair-conflict` | `each signing key and credential must name only one signer` | Give each signer its own combination of key and passphrase. Routes can share a signer by using the same pair. |
+| `credential-role-conflict` | `a credential name cannot be shared between these routes or signing roles` | Check the [credential role rules](reference.md#credential-roles) and give conflicting roles different credential names. |
+| `locator-role-conflict` | `a store locator cannot be shared between these routes or signing roles` | Check the [credential role rules](reference.md#credential-roles) and give conflicting roles different store locators. |
+
+An unlock can also refuse a valid file:
 
 | Message | What to do |
 | --- | --- |
-| `cannot open broker config.json` | Check that [the file](reference.md#files) exists and you can read it. |
-| `invalid broker config.json` | Check that the file contains one JSON object and that settings have the declared types. |
-| `config.json has an unknown setting` | Compare spelling and nesting with [config.json](reference.md#configjson). Remove settings not listed there. An older file with `githubIdentity`, `githubUpstream`, `gitSigningCredential`, `gitSigningKey`, or a route's `owner` needs rewriting: move each GitHub account to a route under [`githubIdentities`](reference.md#githubidentities), its classic token to that route's `upstreamCredential`, and its signer to that route's `signingCredential` and `signingKey`. Lock every isle before the edit, then unlock. |
-| `config.json needs a stores object` or `stores and isles must be objects` | Add `stores` at the top level. Use objects for `stores` and for each store's `isles`. |
-| `duplicate store type or isle name` | Keep one entry per store type and one entry per isle name within a store. |
-| `unsupported secret store type` | Use `keeper`, `onepassword`, or `keychain`. |
-| `a secret store needs at least one isle` | Add a named isle under `isles` or remove the store. |
-| `invalid isle name` | Choose a non-empty name without slashes or control characters. |
-| `invalid isle settings` or `invalid secret store settings` | Compare the isle's settings and types with the section for its [store](reference.md#stores). |
-| `leaseHours must be a whole number from 1 to 2562047` | Set the top-level or isle `leaseHours` to an integer in that range, or remove it to use the default. |
-| `a credential is mapped by more than one isle` | Give each mapped credential name to one isle across all stores. |
-| `Keeper needs at least one field mapping` or `invalid Keeper field mapping` | Set `fields` to at least one credential name and an exact, non-empty Keeper label. |
-| `1Password account must be a non-empty string`, `1Password serviceAccount must be a boolean`, or `1Password needs an account or serviceAccount enabled` | Set `account` to the desktop account name or ID, set `serviceAccount` to `true`, or do both. |
-| `1Password needs at least one reference mapping` or `invalid 1Password field mapping` | Map at least one credential to a valid `op://` reference. |
-| `Keychain needs at least one item mapping` or `invalid Keychain item mapping` | Map at least one credential to an exact, non-empty item name. |
-| `unknown broker tools key` or `tools.gh must be an absolute path` (also `tools.bkt` and `tools.keeper`) | Use only the keys in [`tools`](reference.md#tools). Set each to an absolute path. |
-| `githubIdentities needs valid names, GitHub logins and mapped credentials` | Check each [GitHub route](reference.md#githubidentities): a valid name, a `login`, and a `credential` that an isle maps. |
-| `githubIdentities grants must be OWNER/REPO or OWNER/*` | Write each grant as one repository or every repository of one owner. Patterns such as `*/*` or `OWNER/api-*` are invalid. |
-| `GitHub repository grants overlap across routes` | Grant the repository through one route in each list. Check wildcards as well as exact entries. |
-| `upstreamRepositories and gistGitCredential need upstreamCredential on the same route` | Add the route's classic token as `upstreamCredential`, or remove both settings. |
-| `upstreamCredential needs a configured credential` | Map the classic token's credential name in an isle. |
-| `upstreamRepositories must be OWNER/REPO` | List exact public repositories. |
-| `upstreamRepositories cannot list a repository that the route's gitCredentialRepositories grant` | Remove the entry. The route's daily token serves its own grants through `gh`. |
-| `gistGitCredential can be enabled for only one GitHub route` | Keep the gist grant on one route. |
-| `invalid GitHub App route` or `GitHub App repositories must be exact repositories of one owner` | Check the required keys and repository list in [`githubApps`](reference.md#githubapps). |
-| `a credential name cannot be shared between these routes or signing roles` or `a store locator cannot be shared between these routes or signing roles` | Check the [credential role rules](reference.md#credential-roles) and give conflicting roles different names and store locators. |
-| `each GitHub App set needs a valid name and metadata: read` or `invalid GitHub App repository permission or level` | Check the set name, permission names and levels, and `metadata: read`. |
-| `GitHub App repository grants overlap` or `GitHub App repository overlaps an exact route grant` | Grant an exact repository through one App or GitHub route. An App can overlap a route's wildcard. |
-| `bitbucketRead needs an account email, workspace/repository and configured credential` | Fill in the [read route](reference.md#bitbucketread) and map its credential. |
-| `bitbucketGit needs a mapped credential, workspace grants and an email for openchamber-basic` | Check the [Git route](reference.md#bitbucketgit), including grant form, email, and `format`. |
-| `signing needs a mapped signingCredential and an absolute signingKey or one starting with ~/` | Set both [signing keys](reference.md#githubidentities) of the route or remove both. Map the passphrase in an isle. |
-| `each signing key and credential must name only one signer` | Give each signer its own combination of key and mapped passphrase. Routes can share a signer by using the same pair. |
 | `a route's upstreamCredential needs a separate value from its credential` | The unlock found the same token in a route's `credential` and `upstreamCredential`. Store the classic token in its own field. Every isle keeps its earlier lease. |
 
 ### Keeper

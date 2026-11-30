@@ -6,6 +6,8 @@ import (
 	"io"
 	"net/http"
 	"strings"
+
+	brokerconfig "github.com/deinspanjer/agent-credentials-broker/internal/config"
 )
 
 const cliCredentialInvalid = "invalid CLI credential request"
@@ -52,9 +54,9 @@ func (b *broker) cliCredential(ctx context.Context, r cliCredentialRequest) cliC
 	cfg := b.operationRoutes()
 	var name, account, path string
 	denied := gitCredentialNotGranted
-	var bb *bitbucketGitRoute
+	var bb *brokerconfig.BitbucketGit
 	switch {
-	case r.Host == "github.com" && r.Tool == "gh" && validTarget(r.Repository):
+	case r.Host == "github.com" && r.Tool == "gh" && brokerconfig.ValidRepo(r.Repository):
 		app := cfg.appForRepo(r.Repository)
 		if r.App != "" && r.App != app {
 			return cliCredentialReply{Code: 77, Error: appNotGranted}
@@ -70,10 +72,10 @@ func (b *broker) cliCredential(ctx context.Context, r cliCredentialRequest) cliC
 			}
 			return cliCredentialReply{Token: token.value, Account: a.Commit.Name, Path: b.active[cfg.byName[a.Credential]].tools.gh}
 		}
-		name, account = cfg.gitIdentity(r.Repository, gitCredential)
+		name, account = cfg.gitIdentity(r.Repository, brokerconfig.GitCredential)
 		denied = cliCredentialUpstream
-	case r.Host == "bitbucket.org" && r.Tool == "bkt" && r.App == "" && bbRepo.MatchString(r.Repository):
-		if bb = cfg.BitbucketGit; bb != nil && bb.permits(r.Repository) {
+	case r.Host == "bitbucket.org" && r.Tool == "bkt" && r.App == "" && brokerconfig.BitbucketRepo.MatchString(r.Repository):
+		if bb = cfg.BitbucketGit; bb != nil && bb.Permits(r.Repository) {
 			name, account = bb.Credential, string(bb.Email)
 		}
 	default:
@@ -93,7 +95,7 @@ func (b *broker) cliCredential(ctx context.Context, r cliCredentialRequest) cliC
 			return cliCredentialReply{Code: 77, Error: bitbucketEmailRequired}
 		}
 		var err error
-		if token, err = bb.token(token); err != nil {
+		if token, err = bitbucketGitToken(bb, token); err != nil {
 			return cliCredentialReply{Code: 77, Error: denied}
 		}
 		path, missing = l.tools.bkt, bktNotFound

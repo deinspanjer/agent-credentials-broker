@@ -39,7 +39,7 @@ func testResolveTool(t *testing.T, name, missing string) {
 		{"configured wins", custom, custom, "", dirs},
 		{"first standard match", "", arm, "", dirs},
 		{"second standard match", "", intel, "", []string{filepath.Join(root, "absent"), dirs[1]}},
-		{"relative override rejected", name, "", "tools." + name + " must be an absolute path", dirs},
+		{"relative override is not found", name, "", missing, dirs},
 		{"configured missing does not fall back", filepath.Join(root, "absent", name), "", missing, dirs},
 		{"missing never searches PATH", "", "", missing, []string{filepath.Join(root, "absent")}},
 	} {

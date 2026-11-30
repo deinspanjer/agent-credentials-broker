@@ -14,11 +14,13 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	brokerconfig "github.com/deinspanjer/agent-credentials-broker/internal/config"
 )
 
 const fixtureLogin = "configured-fixture-login"
 
-var fixtureRoutes = map[string]*githubRoute{"own": {Login: fixtureLogin, Credential: "daily"}}
+var fixtureRoutes = map[string]*brokerconfig.GitHubRoute{"own": {Login: fixtureLogin, Credential: "daily"}}
 
 func fixture(now func() time.Time) *broker {
 	return &broker{now: now, loadStores: fixtureStores(config{GitHubIdentities: fixtureRoutes}, map[string]string{"daily": "fixture-own-pat"}),
@@ -257,20 +259,21 @@ func TestInvalidSettingsKeepAnUnlockedIsleWithoutOfferingMethods(t *testing.T) {
 	r := selectUnlock("keeper/default", "commander", "")
 	unlockFixture(t, b, r)
 	active := b.active[r.Isle]
-	for _, invalid := range []struct{ text, diagnostic string }{
-		{`{"account":"retired",` + good[1:], "config.json has an unknown setting"},
-		{`{"bootstrap":"retired",` + good[1:], "config.json has an unknown setting"},
-		{`{"own":"retired",` + good[1:], "config.json has an unknown setting"},
-		{`{"secret-key-fixture":"secret-value-fixture",` + good[1:], "config.json has an unknown setting"},
-		{strings.Replace(good, `"fields":`, `"secret-key-fixture":"secret-value-fixture","fields":`, 1), "config.json has an unknown setting"},
-		{strings.Replace(good, `"keeper"`, `"example"`, 1), "unsupported secret store type"},
-		{strings.Replace(good, `,"credential":"daily"`, "", 1), "githubIdentities needs valid names, GitHub logins and mapped credentials"},
-		{strings.Replace(good, `fixture-user`, `not a login`, 1), "githubIdentities needs valid names, GitHub logins and mapped credentials"},
-		{`{"leaseHours":"secret-value-fixture",` + good[1:], "leaseHours must be a whole number from 1 to 2562047"},
+	for _, invalid := range []struct{ text, rule, path, diagnostic string }{
+		{`{"account":"retired",` + good[1:], "unknown-setting", "account", "config.json has an unknown setting"},
+		{`{"bootstrap":"retired",` + good[1:], "unknown-setting", "bootstrap", "config.json has an unknown setting"},
+		{`{"own":"retired",` + good[1:], "unknown-setting", "own", "config.json has an unknown setting"},
+		{`{"secret-key-fixture":"secret-value-fixture",` + good[1:], "unknown-setting", "secret-key-fixture", "config.json has an unknown setting"},
+		{strings.Replace(good, `"fields":`, `"secret-key-fixture":"secret-value-fixture","fields":`, 1), "unknown-setting", "stores.keeper.isles.default.secret-key-fixture", "config.json has an unknown setting"},
+		{strings.Replace(good, `"keeper"`, `"example"`, 1), "unsupported-store", "stores.example", "unsupported secret store type"},
+		{strings.Replace(good, `,"credential":"daily"`, "", 1), "github-route", "githubIdentities.own", "a GitHub route needs a login and a credential name"},
+		{strings.Replace(good, `fixture-user`, `not a login`, 1), "github-route", "githubIdentities.own.login", "a GitHub route needs a login and a credential name"},
+		{`{"leaseHours":"secret-value-fixture",` + good[1:], "lease-hours", "leaseHours", "leaseHours must be a whole number from 1 to 2562047"},
 	} {
 		write(invalid.text)
 		var out, stderr bytes.Buffer
-		if code := runConfigCheck(path, &out, &stderr); code != 69 || out.Len() != 0 || stderr.String() != invalid.diagnostic+"\n" {
+		if code := runConfigCheck(path, &out, &stderr); code != 69 || out.Len() != 0 ||
+			stderr.String() != invalid.rule+" "+invalid.path+" "+invalid.diagnostic+"\n" || strings.Contains(stderr.String(), "secret-value") {
 			t.Fatalf("config-check returned %d, stdout %q, stderr %q", code, &out, &stderr)
 		}
 		if got := b.handle(t.Context(), r); got.Code != 69 || got.ConfigError != invalid.diagnostic {
@@ -322,13 +325,13 @@ func TestLockedOperationsNameOnlyTheOwningIsle(t *testing.T) {
 	home := t.TempDir()
 	signingKey := "~/.ssh/fixture-sign"
 	cfg := config{
-		GitHubIdentities: map[string]*githubRoute{
+		GitHubIdentities: map[string]*brokerconfig.GitHubRoute{
 			"owner": {Login: "owner", Credential: "daily", UpstreamCredential: "upstream", UpstreamRepositories: []string{"elsewhere/repo"}},
 			"work": {Login: "work", Credential: "work-gh", GitRepositories: []string{"org/*"},
-				signingRoute: signingRoute{SigningCredential: "sign", SigningKey: &signingKey}},
+				Signing: brokerconfig.Signing{SigningCredential: "sign", SigningKey: signingKey}},
 		},
-		BitbucketRead: &bitbucketRoute{Credential: "bb", Repository: "ws/repo", Email: "fixture@example.com"},
-		BitbucketGit:  &bitbucketGitRoute{Credential: "bb", Repositories: []string{"ws/*"}},
+		BitbucketRead: &brokerconfig.BitbucketRead{Credential: "bb", Repository: "ws/repo", Email: "fixture@example.com"},
+		BitbucketGit:  &brokerconfig.BitbucketGit{Credential: "bb", Repositories: []string{"ws/*"}},
 	}
 	b := broker{
 		home: home,
@@ -412,7 +415,7 @@ func TestUnlockRefusesAClassicTokenEqualToItsRouteDailyToken(t *testing.T) {
 		return s
 	}
 	now := time.Now()
-	cfg := config{GitHubIdentities: map[string]*githubRoute{
+	cfg := config{GitHubIdentities: map[string]*brokerconfig.GitHubRoute{
 		"owner": {Login: "owner", Credential: "owner-daily", UpstreamCredential: "owner-classic"},
 		"work":  {Login: "work-user", Credential: "work-daily", UpstreamCredential: "work-classic"},
 	}}
@@ -452,11 +455,11 @@ func TestUnlockRefusesAClassicTokenEqualToItsRouteDailyToken(t *testing.T) {
 // the config that its values will be activated with.
 func TestEqualValueCheckFollowsTheConfigPublishedDuringAnUnlock(t *testing.T) {
 	const classicIsle, dailyIsle = "fixture/classic", "fixture/daily"
-	route := func(daily, classic string) *githubRoute {
-		return &githubRoute{Login: "owner", Credential: daily, UpstreamCredential: classic}
+	route := func(daily, classic string) *brokerconfig.GitHubRoute {
+		return &brokerconfig.GitHubRoute{Login: "owner", Credential: daily, UpstreamCredential: classic}
 	}
-	older := config{GitHubIdentities: map[string]*githubRoute{"one": route("daily-one", "classic"), "two": route("daily-two", "")}}
-	newer := config{GitHubIdentities: map[string]*githubRoute{"one": route("daily-one", ""), "two": route("daily-two", "classic")}}
+	older := config{GitHubIdentities: map[string]*brokerconfig.GitHubRoute{"one": route("daily-one", "classic"), "two": route("daily-two", "")}}
+	newer := config{GitHubIdentities: map[string]*brokerconfig.GitHubRoute{"one": route("daily-one", ""), "two": route("daily-two", "classic")}}
 	current := older
 	started, finish := make(chan struct{}), make(chan struct{})
 	slow := localStub(map[string]string{"classic": "fixture-shared"})

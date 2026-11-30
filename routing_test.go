@@ -15,6 +15,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	brokerconfig "github.com/deinspanjer/agent-credentials-broker/internal/config"
 )
 
 type stubStore struct {
@@ -23,10 +25,7 @@ type stubStore struct {
 	read   func(context.Context, string) (map[string]string, error)
 }
 
-func (s stubStore) names() []string { return slices.Collect(maps.Keys(s.fields)) }
-func (s stubStore) locator(name, id string) storeLocator {
-	return storeLocator{"fixture", id, name}
-}
+func (s stubStore) names() []string         { return slices.Collect(maps.Keys(s.fields)) }
 func (s stubStore) methods() []unlockMethod { return []unlockMethod{s.method} }
 func (s stubStore) load(ctx context.Context, _ string, input []byte, _ toolPaths) (map[string]string, error) {
 	return s.read(ctx, string(input))
@@ -96,7 +95,7 @@ func TestGitHubAppGrantPrecedence(t *testing.T) {
 func TestGitHubAppGitAndCLICredentialsNeverFallBack(t *testing.T) {
 	const work = "fixture/work"
 	cfg := fixtureAppConfig(t)
-	cfg.GitHubIdentities = map[string]*githubRoute{"work": {
+	cfg.GitHubIdentities = map[string]*brokerconfig.GitHubRoute{"work": {
 		Login: "worker", Credential: "work", GitCredentialRepositories: []string{"EXAMPLE-ORG/*"},
 	}}
 	value := fixturePEM(fixtureRSA(t, 2048))
@@ -271,10 +270,13 @@ func fixtureIsles(cfg config, isles map[string]stubStore) storeConfig {
 	c := storeConfig{config: cfg, isles: make(map[string]configuredIsle), byName: make(map[string]string),
 		order: slices.Sorted(maps.Keys(isles))}
 	for id, s := range isles {
-		c.isles[id] = configuredIsle{s, defaultLease}
-		for name := range s.fields {
-			c.byName[name] = id
+		store, name, _ := strings.Cut(id, "/")
+		fields := map[string]string{}
+		for credential := range s.fields {
+			c.byName[credential] = id
+			fields[credential] = credential
 		}
+		c.isles[id] = configuredIsle{s, &brokerconfig.Isle{Store: store, Name: name, Fields: fields}, defaultLease}
 	}
 	return c
 }
@@ -354,7 +356,7 @@ func TestIdentityRoutesOneCredential(t *testing.T) {
 
 func TestIslesUnlockRenewAndLockIndependently(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.json")
-	const cfg = `{"stores":{"stub":{"isles":{"work":{"fields":{"bb":"label"}},"personal":{"fields":{"daily":"label"}}}}},
+	const cfg = `{"stores":{"keeper":{"isles":{"work":{"fields":{"bb":"label"}},"personal":{"fields":{"daily":"label"}}}}},
 		"githubIdentities":{"own":{"login":"fixture-user","credential":"daily"}},
 		"bitbucketRead":{"credential":"bb","email":"reader@example.org","repository":"team/tool"}}`
 	if err := os.WriteFile(path, []byte(cfg), 0600); err != nil {
@@ -364,9 +366,9 @@ func TestIslesUnlockRenewAndLockIndependently(t *testing.T) {
 	loadErrors := map[string]error{}
 	var reads []string
 	constructors := map[string]storeConstructor{
-		"stub": func(_ string, raw json.RawMessage) (isle, error) {
+		"keeper": func(_ string, raw json.RawMessage) (isle, error) {
 			var settings keeperSettings
-			if err := decodeStoreSettings(raw, &settings); err != nil {
+			if err := json.Unmarshal(raw, &settings); err != nil {
 				return nil, err
 			}
 			name := slices.Collect(maps.Keys(settings.Fields))[0]
@@ -388,14 +390,14 @@ func TestIslesUnlockRenewAndLockIndependently(t *testing.T) {
 			received = append(received, token)
 			return nil
 		},
-		bitbucketRead: func(_ context.Context, _ bitbucketRoute, token string) error {
+		bitbucketRead: func(_ context.Context, _ brokerconfig.BitbucketRead, token string) error {
 			received = append(received, token)
 			return nil
 		}}
 	defer b.handle(t.Context(), request{Action: "lock"})
 	run := func(action string) reply { return b.handle(t.Context(), request{Action: action}) }
 	unlock := func(id string) reply { return b.handle(t.Context(), selectUnlock(id, "local", "")) }
-	const work, personal = "stub/work", "stub/personal"
+	const work, personal = "keeper/work", "keeper/personal"
 	expires := func() string { return now.Add(defaultLease).UTC().Format(time.RFC3339) }
 	workDeadline := expires()
 	if got := unlock(work); got.Expires != workDeadline || !slices.Equal(reads, []string{"bb"}) {
@@ -476,7 +478,7 @@ func TestIsleConfig(t *testing.T) {
 		{"null isles", `{"stores":{"keeper":{"isles":null}}}`, 0},
 		{"empty mapping", strings.Replace(valid, `"daily":"Label"`, "", 1), 0},
 		{"duplicate within store", strings.Replace(valid, `"other"`, `"daily"`, 1), 0},
-		{"duplicate across stores", `{"stores":{"keeper":{"isles":{"one":{"fields":{"daily":"Label"}}}},"stub":{"isles":{"two":{"fields":{"daily":"Other"}}}}}}`, 0},
+		{"duplicate across stores", `{"stores":{"keeper":{"isles":{"one":{"fields":{"daily":"Label"}}}},"keychain":{"isles":{"two":{"fields":{"daily":"Other"}}}}}}`, 0},
 		{"unmapped GitHub route", `{"githubIdentities":{"own":{"login":"fixture-user","credential":"missing"}},` + valid[1:], 0},
 		{"unmapped Bitbucket route", `{"bitbucketRead":{"email":"reader@example.org","repository":"team/tool","credential":"missing"},` + valid[1:], 0},
 		{"unmapped upstream", `{"githubIdentities":{"own":{"login":"fixture-user","credential":"daily","upstreamCredential":"missing"}},` + valid[1:], 0},
@@ -492,7 +494,7 @@ func TestIsleConfig(t *testing.T) {
 			if err := os.WriteFile(path, []byte(tc.input), 0600); err != nil {
 				t.Fatal(err)
 			}
-			got, err := loadConfig(path, map[string]storeConstructor{"keeper": newKeeperIsle, "stub": newKeeperIsle})
+			got, err := loadConfig(path, storeTypes)
 			if tc.first == 0 {
 				if err == nil {
 					t.Fatal("invalid config was accepted")
@@ -524,8 +526,8 @@ func TestWorkRouteConfig(t *testing.T) {
 		return route
 	}
 	classic := map[string]any{"upstreamCredential": "github.upstream"}
-	const badGrant = "grants must be OWNER/REPO or OWNER/*"
-	const needsClassic = "need upstreamCredential on the same route"
+	const badGrant = "github-grant"
+	const needsClassic = "github-upstream"
 	for _, tc := range []struct {
 		name, path string
 		value      any
@@ -535,18 +537,18 @@ func TestWorkRouteConfig(t *testing.T) {
 		{"a route grants its login and an organization", "githubIdentities.work", map[string]any{
 			"credential": "work.github", "login": "work-user", "gitCredentialRepositories": []string{"WORK-USER/*", "OTHER-ORG/REPO"},
 		}, ""},
-		{"unknown route key", "githubIdentities.work.ghRepositories", []string{"EXAMPLE-ORG/repo"}, "has an unknown setting"},
-		{"removed owner key", "githubIdentities.work.owner", "EXAMPLE-ORG", "has an unknown setting"},
-		{"removed unnamed route", "githubIdentity", validIdentity, "has an unknown setting"},
-		{"removed upstream route", "githubUpstream", map[string]any{"credential": "github.upstream"}, "has an unknown setting"},
-		{"removed signing credential", "gitSigningCredential", "git.signing", "has an unknown setting"},
-		{"removed signing key", "gitSigningKey", "~/.ssh/agent_credentials_broker_signing", "has an unknown setting"},
-		{"empty name", "githubIdentities.", validIdentity, "githubIdentities needs"},
-		{"slash in name", "githubIdentities.bad/name", validIdentity, "githubIdentities needs"},
-		{"control in name", "githubIdentities.bad\nname", validIdentity, "githubIdentities needs"},
-		{"null route entry", "githubIdentities.work", nil, "githubIdentities needs"},
-		{"missing login", "githubIdentities.work.login", nil, "githubIdentities needs"},
-		{"unmapped credential", "githubIdentities.work.credential", "missing", "githubIdentities needs"},
+		{"unknown route key", "githubIdentities.work.ghRepositories", []string{"EXAMPLE-ORG/repo"}, "unknown-setting"},
+		{"removed owner key", "githubIdentities.work.owner", "EXAMPLE-ORG", "unknown-setting"},
+		{"removed unnamed route", "githubIdentity", validIdentity, "unknown-setting"},
+		{"removed upstream route", "githubUpstream", map[string]any{"credential": "github.upstream"}, "unknown-setting"},
+		{"removed signing credential", "gitSigningCredential", "git.signing", "unknown-setting"},
+		{"removed signing key", "gitSigningKey", "~/.ssh/agent_credentials_broker_signing", "unknown-setting"},
+		{"empty name", "githubIdentities.", validIdentity, "github-route"},
+		{"slash in name", "githubIdentities.bad/name", validIdentity, "github-route"},
+		{"control in name", "githubIdentities.bad\nname", validIdentity, "github-route"},
+		{"null route entry", "githubIdentities.work", nil, "github-route"},
+		{"missing login", "githubIdentities.work.login", nil, "github-route"},
+		{"unmapped credential", "githubIdentities.work.credential", "missing", "unmapped-credential"},
 		{"any owner exact", "githubIdentities.work.gitCredentialRepositories", []string{"OTHER-ORG/repo"}, ""},
 		{"any owner wildcard", "githubIdentities.work.gitCredentialRepositories", []string{"OTHER-ORG/*"}, ""},
 		{"all owners wildcard", "githubIdentities.work.gitRepositories", []string{"*/*"}, badGrant},
@@ -558,57 +560,57 @@ func TestWorkRouteConfig(t *testing.T) {
 		{"owner is case insensitive", "githubIdentities.owner.gitRepositories", []string{"OwNeR/repo"}, ""},
 		{"two routes grant one repository", "githubIdentities.other", map[string]any{
 			"credential": "work.github", "login": "work-user", "gitCredentialRepositories": []string{"OWNER/REPO"},
-		}, "grants overlap"},
+		}, "github-identity-overlap"},
 		{"wildcard over another route's exact grant", "githubIdentities.other", map[string]any{
 			"credential": "work.github", "login": "work-user", "gitCredentialRepositories": []string{"OWNER/*"},
-		}, "grants overlap"},
+		}, "github-identity-overlap"},
 		{"exact grant under another route's wildcard", "githubIdentities.other", map[string]any{
 			"credential": "work.github", "login": "work-user", "gitRepositories": []string{"EXAMPLE-ORG/other"},
-		}, "grants overlap"},
+		}, "github-identity-overlap"},
 		{"wildcard duplicate", "githubIdentities.other", map[string]any{
 			"credential": "work.github", "login": "work-user", "gitCredentialRepositories": []string{"example-org/*"},
-		}, "grants overlap"},
+		}, "github-identity-overlap"},
 		{"same repo in separate lists", "githubIdentities.other", map[string]any{
 			"credential": "work.github", "login": "work-user", "gitCredentialRepositories": []string{"owner/read-only"},
 		}, ""},
 		{"a classic token", "githubIdentities.owner.upstreamCredential", "github.upstream", ""},
-		{"unmapped classic token", "githubIdentities.owner.upstreamCredential", "missing", "upstreamCredential needs a configured credential"},
+		{"unmapped classic token", "githubIdentities.owner.upstreamCredential", "missing", "unmapped-credential"},
 		{"upstream repositories without a classic token", "githubIdentities.owner.upstreamRepositories", []string{"community/tool"}, needsClassic},
 		{"empty upstream repositories without a classic token", "githubIdentities.owner.upstreamRepositories", []string{}, needsClassic},
 		{"gist grant without a classic token", "githubIdentities.owner.gistGitCredential", true, needsClassic},
 		{"disabled gist grant without a classic token", "githubIdentities.owner.gistGitCredential", false, needsClassic},
-		{"gist grant that is not a boolean", "githubIdentities.owner", owner(map[string]any{"upstreamCredential": "github.upstream", "gistGitCredential": "true"}), "invalid broker config.json"},
+		{"gist grant that is not a boolean", "githubIdentities.owner", owner(map[string]any{"upstreamCredential": "github.upstream", "gistGitCredential": "true"}), "github-upstream"},
 		{"gist grant with a classic token", "githubIdentities.owner", owner(map[string]any{"upstreamCredential": "github.upstream", "gistGitCredential": true}), ""},
 		{"upstream repositories with a classic token", "githubIdentities.owner", owner(map[string]any{"upstreamCredential": "github.upstream", "upstreamRepositories": []string{"community/tool", "OTHER-ORG/REPO"}}), ""},
-		{"upstream repository the route grants", "githubIdentities.owner", owner(map[string]any{"upstreamCredential": "github.upstream", "upstreamRepositories": []string{"OWNER/REPO"}}), "cannot list a repository"},
+		{"upstream repository the route grants", "githubIdentities.owner", owner(map[string]any{"upstreamCredential": "github.upstream", "upstreamRepositories": []string{"OWNER/REPO"}}), "github-upstream-grant"},
 		{"upstream repository under the route's wildcard", "githubIdentities.owner", owner(map[string]any{"gitCredentialRepositories": []string{"owner/*"},
-			"upstreamCredential": "github.upstream", "upstreamRepositories": []string{"owner/tool"}}), "cannot list a repository"},
-		{"upstream repository wildcard", "githubIdentities.owner", owner(map[string]any{"upstreamCredential": "github.upstream", "upstreamRepositories": []string{"community/*"}}), "upstreamRepositories must be OWNER/REPO"},
+			"upstreamCredential": "github.upstream", "upstreamRepositories": []string{"owner/tool"}}), "github-upstream-grant"},
+		{"upstream repository wildcard", "githubIdentities.owner", owner(map[string]any{"upstreamCredential": "github.upstream", "upstreamRepositories": []string{"community/*"}}), "github-grant"},
 		{"two routes with classic tokens", "githubIdentities", map[string]any{"owner": owner(classic), "work": work(map[string]any{"upstreamCredential": "work.upstream"})}, ""},
 		{"two gist grants", "githubIdentities", map[string]any{
 			"owner": owner(map[string]any{"upstreamCredential": "github.upstream", "gistGitCredential": true}),
 			"work":  work(map[string]any{"upstreamCredential": "work.upstream", "gistGitCredential": true}),
-		}, "only one GitHub route"},
-		{"Bitbucket email missing", "bitbucketGit.email", nil, "bitbucketGit needs"},
-		{"Bitbucket format unknown", "bitbucketGit.format", "other", "bitbucketGit needs"},
-		{"Bitbucket empty format", "bitbucketGit.format", "", "bitbucketGit needs"},
-		{"Bitbucket credential unmapped", "bitbucketGit.credential", "missing", "bitbucketGit needs"},
-		{"Bitbucket empty list", "bitbucketGit.repositories", []string{}, "bitbucketGit needs"},
-		{"Bitbucket invalid repository", "bitbucketGit.repositories", []string{"WORKSPACE/../repo"}, "bitbucketGit needs"},
-		{"Bitbucket broad wildcard", "bitbucketGit.repositories", []string{"*/*"}, "bitbucketGit needs"},
-		{"Bitbucket prefix wildcard", "bitbucketGit.repositories", []string{"WORKSPACE/rep*"}, "bitbucketGit needs"},
-		{"signing key missing", "bitbucketGit.signingKey", nil, "signing needs"},
-		{"signing credential missing", "githubIdentities.work.signingCredential", nil, "signing needs"},
+		}, "github-gist-overlap"},
+		{"Bitbucket email missing", "bitbucketGit.email", nil, "bitbucket-git"},
+		{"Bitbucket format unknown", "bitbucketGit.format", "other", "bitbucket-git"},
+		{"Bitbucket empty format", "bitbucketGit.format", "", "bitbucket-git"},
+		{"Bitbucket credential unmapped", "bitbucketGit.credential", "missing", "unmapped-credential"},
+		{"Bitbucket empty list", "bitbucketGit.repositories", []string{}, "bitbucket-git"},
+		{"Bitbucket invalid repository", "bitbucketGit.repositories", []string{"WORKSPACE/../repo"}, "bitbucket-git"},
+		{"Bitbucket broad wildcard", "bitbucketGit.repositories", []string{"*/*"}, "bitbucket-git"},
+		{"Bitbucket prefix wildcard", "bitbucketGit.repositories", []string{"WORKSPACE/rep*"}, "bitbucket-git"},
+		{"signing key missing", "bitbucketGit.signingKey", nil, "signing-pair"},
+		{"signing credential missing", "githubIdentities.work.signingCredential", nil, "signing-pair"},
 		{"empty signing key without credential", "githubIdentities.work", map[string]any{
 			"credential": "work.github", "login": "work-user", "signingKey": "",
-		}, "signing needs"},
-		{"signing credential unmapped", "githubIdentities.work.signingCredential", "missing", "signing needs"},
-		{"relative key", "githubIdentities.work.signingKey", "relative", "signing needs"},
+		}, "signing-pair"},
+		{"signing credential unmapped", "githubIdentities.work.signingCredential", "missing", "unmapped-credential"},
+		{"relative key", "githubIdentities.work.signingKey", "relative", "signing-pair"},
 		{"route without a signer", "githubIdentities.owner", owner(map[string]any{"signingCredential": nil, "signingKey": nil}), ""},
-		{"one credential with two paths", "bitbucketGit.signingKey", "~/.ssh/other", "must name only one signer"},
-		{"one path with two credentials", "bitbucketGit.signingCredential", "work.other-signing", "must name only one signer"},
-		{"one GitHub credential with two paths", "githubIdentities.owner.signingCredential", "work.signing", "must name only one signer"},
-		{"one GitHub path with two credentials", "githubIdentities.owner.signingKey", "~/.ssh/fixture-work", "must name only one signer"},
+		{"one credential with two paths", "bitbucketGit.signingKey", "~/.ssh/other", "signing-pair-conflict"},
+		{"one path with two credentials", "bitbucketGit.signingCredential", "work.other-signing", "signing-pair-conflict"},
+		{"one GitHub credential with two paths", "githubIdentities.owner.signingCredential", "work.signing", "signing-pair-conflict"},
+		{"one GitHub path with two credentials", "githubIdentities.owner.signingKey", "~/.ssh/fixture-work", "signing-pair-conflict"},
 		{"two GitHub routes share a pair", "githubIdentities.owner", owner(map[string]any{"signingCredential": "work.signing", "signingKey": "~/.ssh/./fixture-work"}), ""},
 		{"shared resolved work signer", "bitbucketGit.signingKey", filepath.Join(u.HomeDir, ".ssh", "fixture-work"), ""},
 	} {
@@ -639,11 +641,25 @@ func TestWorkRouteConfig(t *testing.T) {
 				if err != nil || status.Methods == nil || len(*status.Methods) != 4 {
 					t.Fatalf("valid configuration was refused or offered no unlocks: %v", err)
 				}
-			} else if err == nil || !strings.Contains(err.Error(), tc.wantError) || status.Methods == nil || len(*status.Methods) != 0 {
-				t.Fatalf("expected refusal and no unlock methods, got error=%v methods=%v", err, status.Methods)
+			} else if err == nil || !slices.Contains(configRules(t, path), tc.wantError) || status.Methods == nil || len(*status.Methods) != 0 {
+				t.Fatalf("expected refusal and no unlock methods, got error=%v rules=%v methods=%v", err, configRules(t, path), status.Methods)
 			}
 		})
 	}
+}
+
+// configRules lists the rules that the check reports for a file.
+func configRules(t *testing.T, path string) []string {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rules []string
+	for _, f := range brokerconfig.Check(data) {
+		rules = append(rules, f.Rule)
+	}
+	return rules
 }
 
 func TestNamedGitHubIdentityCheck(t *testing.T) {

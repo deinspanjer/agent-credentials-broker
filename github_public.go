@@ -12,6 +12,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	brokerconfig "github.com/deinspanjer/agent-credentials-broker/internal/config"
 )
 
 const githubPublicUsage = `usage:
@@ -77,7 +79,7 @@ func parseGitHubPublic(args []string) (githubPublicRead, bool) {
 	for len(args) > 0 {
 		switch args[0] {
 		case "--repo":
-			if read.repo != "" || len(args) < 2 || !validTarget(args[1]) {
+			if read.repo != "" || len(args) < 2 || !brokerconfig.ValidRepo(args[1]) {
 				return read, false
 			}
 			read.repo, args = args[1], args[2:]

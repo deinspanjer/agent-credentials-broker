@@ -14,6 +14,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	brokerconfig "github.com/deinspanjer/agent-credentials-broker/internal/config"
 )
 
 func TestExampleStoreConfig(t *testing.T) {
@@ -247,7 +249,7 @@ func TestKeeperOnlyProfiles(t *testing.T) {
 				t.Fatal("wrong lease or credential mapping")
 			}
 			if tc.profile == "bitbucket" {
-				b.bitbucketRead = func(_ context.Context, r bitbucketRoute, token string) error {
+				b.bitbucketRead = func(_ context.Context, r brokerconfig.BitbucketRead, token string) error {
 					if token != "fixture-bitbucket" || r.Repository != "team/private-repo" || r.Email != "reader@example.org" {
 						return errors.New("wrong credential or target")
 					}

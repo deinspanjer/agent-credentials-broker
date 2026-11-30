@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	brokerconfig "github.com/deinspanjer/agent-credentials-broker/internal/config"
 )
 
 type githubTransport func(*http.Request) (*http.Response, error)
@@ -26,7 +28,7 @@ func TestUpstreamRequiresClassicTokenWhenGitHubReportsNoScopes(t *testing.T) {
 		}
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"login":"owner"}`))}, nil
 	})}
-	cfg := config{GitHubIdentities: map[string]*githubRoute{"owner": {
+	cfg := config{GitHubIdentities: map[string]*brokerconfig.GitHubRoute{"owner": {
 		Login: "owner", Credential: "daily", UpstreamCredential: "up", UpstreamRepositories: []string{"project/tool"},
 	}}}
 	b := broker{now: time.Now, upstream: upstreamWithClient(client),
@@ -97,8 +99,8 @@ func TestUpstreamOnlyPostsTheReviewedPublicPR(t *testing.T) {
 				}
 				return &http.Response{StatusCode: status, Header: h, Body: io.NopCloser(strings.NewReader(data))}, nil
 			})}
-			cfg := config{GitHubIdentities: map[string]*githubRoute{"owner": {Login: "owner", Credential: "daily",
-				UpstreamCredential: "up", UpstreamRepositories: []string{"project/tool"}, GistGitCredential: &tc.gistGrant}}}
+			cfg := config{GitHubIdentities: map[string]*brokerconfig.GitHubRoute{"owner": {Login: "owner", Credential: "daily",
+				UpstreamCredential: "up", UpstreamRepositories: []string{"project/tool"}, GistGitCredential: tc.gistGrant}}}
 			b := broker{now: time.Now, upstream: upstreamWithClient(client), loadStores: fixtureStores(cfg, map[string]string{"daily": "fixture-daily", "up": "fixture-upstream"})}
 			b.handle(t.Context(), stubUnlock)
 			defer b.handle(t.Context(), request{Action: "lock"})
@@ -193,7 +195,7 @@ func TestUpstreamSelectsOneRoute(t *testing.T) {
 		}
 		return &http.Response{StatusCode: status, Header: h, Body: io.NopCloser(strings.NewReader(data))}, nil
 	})}
-	routes := map[string]*githubRoute{
+	routes := map[string]*brokerconfig.GitHubRoute{
 		"owner": {Login: "owner", Credential: "owner-daily", UpstreamCredential: "owner-classic", GitCredentialRepositories: []string{"owner/*"}},
 		"work":  {Login: "work-user", Credential: "work-daily", UpstreamCredential: "work-classic", GitCredentialRepositories: []string{"community/granted"}},
 		"plain": {Login: "plain", Credential: "plain-daily"},
@@ -310,7 +312,7 @@ func TestCommentSendsOnePostAndConfirmsGitHubResponse(t *testing.T) {
 
 func TestCommentRouteDenialNeverTriesTheOtherCredential(t *testing.T) {
 	const personal, upstream = "fixture/personal", "fixture/upstream"
-	cfg := config{GitHubIdentities: map[string]*githubRoute{"owner": {Login: "owner", Credential: "daily",
+	cfg := config{GitHubIdentities: map[string]*brokerconfig.GitHubRoute{"owner": {Login: "owner", Credential: "daily",
 		GitCredentialRepositories: []string{"owner/*"}, UpstreamCredential: "classic", UpstreamRepositories: []string{"community/tool"}}}}
 	var attempts []string
 	b := broker{

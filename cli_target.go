@@ -4,6 +4,8 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+
+	brokerconfig "github.com/deinspanjer/agent-credentials-broker/internal/config"
 )
 
 // cliCommand records how one gh or bkt command names a repository other than
@@ -383,7 +385,7 @@ func cliTargets(tool, host string, args cliArgs, route cliRoute, ghRepo string) 
 			return nil, 64
 		}
 		for _, repo := range picks {
-			if len(named) == 0 && (tool == "bkt" && bbRepo.MatchString(repo) || tool == "gh" && validTarget(repo)) {
+			if len(named) == 0 && (tool == "bkt" && brokerconfig.BitbucketRepo.MatchString(repo) || tool == "gh" && brokerconfig.ValidRepo(repo)) {
 				named = []string{repo}
 			}
 		}

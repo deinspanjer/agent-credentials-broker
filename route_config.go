@@ -7,18 +7,20 @@ import (
 	"maps"
 	"slices"
 	"strings"
+
+	brokerconfig "github.com/deinspanjer/agent-credentials-broker/internal/config"
 )
 
 // The shell generator gets only the public routing projection of the daemon's
 // validated config. Loading it neither opens a store nor resolves tools.
 type shellGrant struct {
-	Host              string          `json:"host"`
-	Route             string          `json:"route"`
-	Repositories      []string        `json:"repositories"`
-	GistGitCredential bool            `json:"gistGitCredential,omitempty"`
-	PublicKey         string          `json:"publicKey,omitempty"`
-	Commit            *commitIdentity `json:"commitIdentity,omitempty"`
-	Overrides         []string        `json:"overrides,omitempty"`
+	Host              string                       `json:"host"`
+	Route             string                       `json:"route"`
+	Repositories      []string                     `json:"repositories"`
+	GistGitCredential bool                         `json:"gistGitCredential,omitempty"`
+	PublicKey         string                       `json:"publicKey,omitempty"`
+	Commit            *brokerconfig.CommitIdentity `json:"commitIdentity,omitempty"`
+	Overrides         []string                     `json:"overrides,omitempty"`
 }
 
 func printShellGrants(path, home string, out, stderr io.Writer) int {
@@ -44,7 +46,7 @@ func printShellGrants(path, home string, out, stderr io.Writer) int {
 	for _, name := range slices.Sorted(maps.Keys(cfg.GitHubIdentities)) {
 		r := cfg.GitHubIdentities[name]
 		grants = append(grants, shellGrant{Host: "github.com", Route: "githubIdentities." + name,
-			Repositories: r.GitCredentialRepositories, GistGitCredential: r.gist(), PublicKey: pub(r.SigningCredential)})
+			Repositories: r.GitCredentialRepositories, GistGitCredential: r.GistGitCredential, PublicKey: pub(r.SigningCredential)})
 	}
 	if r := cfg.BitbucketGit; r != nil {
 		grants = append(grants, shellGrant{Host: "bitbucket.org", Route: "bitbucketGit", Repositories: r.Repositories, PublicKey: pub(r.SigningCredential)})

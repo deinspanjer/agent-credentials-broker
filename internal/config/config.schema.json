@@ -1,0 +1,166 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["stores"],
+  "x-rules": {"required": "stores-required"},
+  "properties": {
+    "stores": {
+      "type": "object", "additionalProperties": false, "properties": {},
+      "x-rule": "stores-object", "x-rules": {"additionalProperties": "unsupported-store"}
+    },
+    "leaseHours": {"$ref": "#/$defs/leaseHours"},
+    "tools": {
+      "type": ["object", "null"], "additionalProperties": false, "x-rule": "tool-path",
+      "properties": {
+        "gh": {"$ref": "#/$defs/toolPath"},
+        "bkt": {"$ref": "#/$defs/toolPath"},
+        "keeper": {"$ref": "#/$defs/toolPath"}
+      }
+    },
+    "githubIdentities": {
+      "type": ["object", "null"], "x-rules": {"type": "github-route"},
+      "propertyNames": {"$ref": "#/$defs/name", "x-rule": "github-route"},
+      "additionalProperties": {
+        "type": "object", "additionalProperties": false, "required": ["login", "credential"],
+        "x-rules": {"required": "github-route", "type": "github-route", "dependentRequired": "github-upstream"},
+        "properties": {
+          "credential": {"$ref": "#/$defs/credential", "x-rule": "github-route"},
+          "login": {"$ref": "#/$defs/login", "x-rule": "github-route"},
+          "gitRepositories": {"$ref": "#/$defs/githubGrants"},
+          "gitCredentialRepositories": {"$ref": "#/$defs/githubGrants"},
+          "upstreamCredential": {"$ref": "#/$defs/credential", "x-rule": "github-upstream"},
+          "upstreamRepositories": {
+            "type": "array", "x-rule": "github-upstream",
+            "items": {"$ref": "#/$defs/githubRepo", "x-rule": "github-grant"}
+          },
+          "gistGitCredential": {"type": "boolean", "x-rule": "github-upstream"},
+          "signingCredential": {"$ref": "#/$defs/signingCredential"},
+          "signingKey": {"$ref": "#/$defs/signingKey"}
+        },
+        "dependentRequired": {"upstreamRepositories": ["upstreamCredential"], "gistGitCredential": ["upstreamCredential"]},
+        "allOf": [{"$ref": "#/$defs/signingPair"}]
+      }
+    },
+    "githubApps": {
+      "type": "object", "x-rule": "github-app",
+      "propertyNames": {"$ref": "#/$defs/name"},
+      "additionalProperties": {
+        "type": "object", "additionalProperties": false,
+        "required": ["credential", "appId", "installationId", "repositories", "permissionSets", "commitIdentity"],
+        "properties": {
+          "credential": {"$ref": "#/$defs/credential"},
+          "appId": {"$ref": "#/$defs/githubID"},
+          "clientId": {"type": ["string", "null"], "anyOf": [{"const": ""}, {"type": "null"}, {"$ref": "#/$defs/commitText"}]},
+          "installationId": {"$ref": "#/$defs/githubID"},
+          "repositories": {
+            "type": "array", "minItems": 1, "maxItems": 500,
+            "items": {"$ref": "#/$defs/githubRepo"}
+          },
+          "permissionSets": {
+            "type": "object", "required": ["default"],
+            "propertyNames": {"$ref": "#/$defs/name", "x-rule": "github-app-set"},
+            "properties": {"default": {"$ref": "#/$defs/permissions"}},
+            "additionalProperties": {"$ref": "#/$defs/permissions"}
+          },
+          "commitIdentity": {
+            "type": "object", "additionalProperties": false, "required": ["name", "email"],
+            "properties": {
+              "name": {"$ref": "#/$defs/commitText"},
+              "email": {"$ref": "#/$defs/commitText"}
+            }
+          }
+        }
+      }
+    },
+    "bitbucketRead": {
+      "type": ["object", "null"], "additionalProperties": false, "required": ["credential", "email", "repository"],
+      "x-rule": "bitbucket-read",
+      "properties": {
+        "credential": {"$ref": "#/$defs/credential"},
+        "email": {"$ref": "#/$defs/email"},
+        "repository": {"$ref": "#/$defs/bitbucketRepo"},
+        "format": {"enum": ["", "openchamber-basic", null]}
+      }
+    },
+    "bitbucketGit": {
+      "type": ["object", "null"], "additionalProperties": false, "required": ["credential", "repositories"],
+      "dependentRequired": {"format": ["email"]}, "x-rule": "bitbucket-git",
+      "properties": {
+        "credential": {"$ref": "#/$defs/credential"},
+        "repositories": {
+          "type": "array", "minItems": 1,
+          "items": {"type": "string", "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.-]*/([a-zA-Z0-9][a-zA-Z0-9_.-]*|\\*)$"}
+        },
+        "email": {"$ref": "#/$defs/email"},
+        "format": {"type": "string", "enum": ["openchamber-basic"]},
+        "signingCredential": {"$ref": "#/$defs/signingCredential"},
+        "signingKey": {"$ref": "#/$defs/signingKey"}
+      },
+      "allOf": [{"$ref": "#/$defs/signingPair"}]
+    }
+  },
+  "$defs": {
+    "leaseHours": {"type": "integer", "minimum": 1, "maximum": 2562047, "x-rule": "lease-hours"},
+    "name": {"type": "string", "pattern": "^[^/\\x00-\\x1f\\x7f]+$"},
+    "nonBlank": {"type": "string", "pattern": "[^\\x09-\\x0d \u0085   -     　]"},
+    "toolPath": {"type": "string", "pattern": "^/", "x-rule": "tool-path"},
+    "credential": {"type": "string", "minLength": 1},
+    "login": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,38}$"},
+    "githubRepo": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9-]*/([A-Za-z0-9_-][A-Za-z0-9_.-]*|\\.[A-Za-z0-9_-][A-Za-z0-9_.-]*|\\.\\.[A-Za-z0-9_.-]+)$"},
+    "githubGrants": {
+      "type": ["array", "null"], "x-rule": "github-grant",
+      "items": {"type": "string", "anyOf": [{"$ref": "#/$defs/githubRepo"}, {"pattern": "^[A-Za-z0-9][A-Za-z0-9-]*/\\*$"}], "x-rule": "github-grant"}
+    },
+    "signingCredential": {"type": ["string", "null"], "x-rule": "signing-pair"},
+    "signingKey": {"type": ["string", "null"], "pattern": "^(/|~/)[^\\x00\\r\\n]*$", "x-rule": "signing-pair"},
+    "signingPair": {
+      "if": {"anyOf": [
+        {"required": ["signingCredential"], "properties": {"signingCredential": {"type": "string", "minLength": 1}}},
+        {"required": ["signingKey"], "properties": {"signingKey": {"type": "string"}}}
+      ]},
+      "then": {"required": ["signingCredential", "signingKey"], "properties": {"signingCredential": {"type": "string", "minLength": 1}, "signingKey": {"type": "string"}}, "x-rule": "signing-pair"}
+    },
+    "githubID": {"type": "integer", "minimum": 1, "maximum": 9223372036854775807},
+    "commitText": {"$ref": "#/$defs/nonBlank", "pattern": "^[^\\x00-\\x1f\\x7f-\u009f]*$"},
+    "email": {"type": "string", "minLength": 1},
+    "permissions": {
+      "type": "object", "required": ["metadata"], "additionalProperties": false,
+      "x-rule": "github-app-permission", "x-rules": {"required": "github-app-set", "type": "github-app-set"},
+      "properties": {
+        "metadata": {"type": "string", "const": "read", "x-rule": "github-app-set"},
+        "actions": {"$ref": "#/$defs/permission"},
+        "administration": {"$ref": "#/$defs/permission"},
+        "artifact_metadata": {"$ref": "#/$defs/permission"},
+        "attestations": {"$ref": "#/$defs/permission"},
+        "checks": {"$ref": "#/$defs/permission"},
+        "code_quality": {"$ref": "#/$defs/permission"},
+        "codespaces": {"$ref": "#/$defs/permission"},
+        "contents": {"$ref": "#/$defs/permission"},
+        "dependabot_secrets": {"$ref": "#/$defs/permission"},
+        "deployments": {"$ref": "#/$defs/permission"},
+        "discussions": {"$ref": "#/$defs/permission"},
+        "environments": {"$ref": "#/$defs/permission"},
+        "interaction_limits": {"$ref": "#/$defs/permission"},
+        "issue_fields": {"$ref": "#/$defs/permission"},
+        "issues": {"$ref": "#/$defs/permission"},
+        "merge_queues": {"$ref": "#/$defs/permission"},
+        "packages": {"$ref": "#/$defs/permission"},
+        "pages": {"$ref": "#/$defs/permission"},
+        "pull_requests": {"$ref": "#/$defs/permission"},
+        "repository_custom_properties": {"$ref": "#/$defs/permission"},
+        "repository_hooks": {"$ref": "#/$defs/permission"},
+        "repository_projects": {"type": "string", "enum": ["read", "write", "admin"]},
+        "secret_scanning_alerts": {"$ref": "#/$defs/permission"},
+        "secrets": {"$ref": "#/$defs/permission"},
+        "security_events": {"$ref": "#/$defs/permission"},
+        "single_file": {"$ref": "#/$defs/permission"},
+        "statuses": {"$ref": "#/$defs/permission"},
+        "vulnerability_alerts": {"$ref": "#/$defs/permission"},
+        "workflows": {"type": "string", "enum": ["write"]}
+      }
+    },
+    "permission": {"type": "string", "enum": ["read", "write"]},
+    "bitbucketRepo": {"type": "string", "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.-]*/[a-zA-Z0-9][a-zA-Z0-9_.-]*$"}
+  }
+}

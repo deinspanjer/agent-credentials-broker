@@ -16,6 +16,8 @@ import (
 	"strings"
 	"time"
 	"unicode"
+
+	brokerconfig "github.com/deinspanjer/agent-credentials-broker/internal/config"
 )
 
 const appKeyFailure = "GitHub App key must be one unencrypted RSA private key of at least 2048 bits in PKCS#1 or PKCS#8 PEM."
@@ -73,10 +75,10 @@ func parseAppKey(value string) *rsa.PrivateKey {
 	return key
 }
 
-func appJWT(a *appRoute, key *rsa.PrivateKey, now time.Time) (string, error) {
+func appJWT(a *brokerconfig.AppRoute, key *rsa.PrivateKey, now time.Time) (string, error) {
 	issuer := a.ClientID
 	if issuer == "" {
-		issuer = strconv.FormatInt(a.AppID, 10)
+		issuer = strconv.Itoa(a.AppID)
 	}
 	claims, _ := json.Marshal(struct {
 		Issuer string `json:"iss"`
@@ -138,7 +140,7 @@ func validAppToken(token string) bool {
 	return token != "" && strings.IndexFunc(token, unicode.IsControl) < 0
 }
 
-func (api appAPI) mint(a *appRoute, set string, key *rsa.PrivateKey, now func() time.Time) (appToken, reply) {
+func (api appAPI) mint(a *brokerconfig.AppRoute, set string, key *rsa.PrivateKey, now func() time.Time) (appToken, reply) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	started := now()
@@ -155,7 +157,7 @@ func (api appAPI) mint(a *appRoute, set string, key *rsa.PrivateKey, now func() 
 		Repositories []string          `json:"repositories"`
 		Permissions  map[string]string `json:"permissions"`
 	}{names, a.Permissions[set]})
-	resp, err := api.request(ctx, "POST", "/app/installations/"+strconv.FormatInt(a.Installation, 10)+"/access_tokens", jwt, body)
+	resp, err := api.request(ctx, "POST", "/app/installations/"+strconv.Itoa(a.Installation)+"/access_tokens", jwt, body)
 	if err != nil {
 		return appToken{}, failure(69, appMintFailed)
 	}
@@ -200,7 +202,7 @@ func (api appAPI) mint(a *appRoute, set string, key *rsa.PrivateKey, now func() 
 		valid = valid && level != 0 && level <= permissionLevel(a.Permissions[set][k])
 	}
 	for _, repo := range answer.Repositories {
-		valid = valid && a.permits(repo.FullName)
+		valid = valid && a.Permits(repo.FullName)
 	}
 	if !valid {
 		return t, failure(77, appTooBroad)

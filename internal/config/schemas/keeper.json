@@ -1,0 +1,17 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["fields"],
+  "x-rule": "store-settings",
+  "x-rules": {"required": "keeper-mapping-required"},
+  "properties": {
+    "record": {"type": ["string", "null"]},
+    "fields": {
+      "type": "object", "minProperties": 1,
+      "x-rule": "keeper-mapping",
+      "x-rules": {"minProperties": "keeper-mapping-required", "type": "keeper-mapping-required"},
+      "propertyNames": {"$ref": "#/$defs/nonBlank"},
+      "additionalProperties": {"type": "string", "minLength": 1}
+    }
+  }
+}

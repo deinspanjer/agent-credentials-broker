@@ -90,6 +90,14 @@ The OpenChamber host delivers both the page and the public key, so the host is t
 
 The service uses the Go clients' [directory rule](reference.md#files) before each connection. Checking before both the key request and submission prevents an unsafe socket directory from supplying its own key or receiving an unlock. An absent default directory still permits first startup.
 
+## One check for config.json
+
+The daemon, the CLI, and the configuration app link one package for configuration. It reads, checks, and saves `config.json` in the caller's process, so every program applies the same rules and the daemon accepts exactly the files that `config-check` accepts. A save replaces the file only after the check and only if the file is unchanged since the program read it. [ADR 2](architecture/0002-check-configuration-in-one-package-that-every-program-links.md) records the alternatives.
+
+`config-check` reports every failure, not just the first, so one run shows all that needs fixing. The check runs in tiers, the parse, the schema, and the relations between settings, and stops after a tier that fails, because a later rule on a malformed value reports only noise. Work Status still shows the first failure's text.
+
+Each failure names its rule and the path of keys to the setting. A path may hold any key from the file, including an unknown one, and never a value. This narrows the earlier rule that every diagnostic is a constant string. The owner approved it on 2026-11-30: a misspelled key is the commonest unknown key, and the user must see which one it is. A user who writes a secret as a key sees it in their own output. [ADR 3](architecture/0003-diagnostics-name-configuration-keys-and-never-values.md) records the decision.
+
 ## Route by operation, never by retry
 
 Each operation selects its credential before the call, from configuration. A denial ends the operation. The broker never tries a second, broader token to make a failed call succeed, because the fallback would make every grant as wide as the widest token.

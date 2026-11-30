@@ -1,0 +1,17 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["fields"],
+  "x-rule": "store-settings",
+  "x-rules": {"required": "keychain-mapping-required"},
+  "properties": {
+    "touchID": {"type": ["boolean", "null"]},
+    "fields": {
+      "type": "object", "minProperties": 1,
+      "x-rule": "keychain-mapping",
+      "x-rules": {"minProperties": "keychain-mapping-required", "type": "keychain-mapping-required"},
+      "propertyNames": {"$ref": "#/$defs/nonBlank", "pattern": "^[^\\x00-\\x1f\\x7f]+$"},
+      "additionalProperties": {"type": "string", "pattern": "^[^\\x00-\\x1f\\x7f]+$"}
+    }
+  }
+}

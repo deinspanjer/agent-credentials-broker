@@ -9,6 +9,8 @@ import (
 	"slices"
 	"sync"
 	"time"
+
+	brokerconfig "github.com/deinspanjer/agent-credentials-broker/internal/config"
 )
 
 type request struct {
@@ -65,7 +67,7 @@ type broker struct {
 	now           func() time.Time
 	check         func(context.Context, string, string) error
 	remoteHead    func(context.Context, string, string) (string, error)
-	bitbucketRead func(context.Context, bitbucketRoute, string) error
+	bitbucketRead func(context.Context, brokerconfig.BitbucketRead, string) error
 	upstream      upstreamRequest
 	startSigner   func(context.Context, string, string, time.Time) (*signingAgent, error)
 	input         *inputOpener
@@ -479,12 +481,12 @@ func (b *broker) handle(ctx context.Context, r request) reply {
 	case "identity", "remote-head", "bitbucket-read", "gh-upstream":
 		cfg := b.operationRoutes()
 		var name, login string
-		var route *githubRoute
+		var route *brokerconfig.GitHubRoute
 		bb := cfg.BitbucketRead
 		var write *githubWrite
 		switch r.Action {
 		case "remote-head":
-			name, _ = cfg.gitIdentity(r.Repository, gitRead)
+			name, _ = cfg.gitIdentity(r.Repository, brokerconfig.GitRead)
 			if name == "" {
 				return failure(77, "repository not enabled for Git remote HEAD")
 			}
@@ -517,10 +519,10 @@ func (b *broker) handle(ctx context.Context, r request) reply {
 			if route.UpstreamCredential == "" {
 				return failure(77, "this GitHub route has no upstreamCredential")
 			}
-			if route.grants(c.repo, gitCredential) {
+			if route.Grants(c.repo, brokerconfig.GitCredential) {
 				return failure(77, "this route grants the repository; use gh in a routed checkout")
 			}
-			if !route.permitsUpstream(c.repo) || !c.headOwnedBy(route.Login) {
+			if !route.PermitsUpstream(c.repo) || !c.headOwnedBy(route.Login) {
 				return failure(77, "upstream target is not enabled")
 			}
 			name, login, write = route.UpstreamCredential, route.Login, &c
@@ -535,7 +537,7 @@ func (b *broker) handle(ctx context.Context, r request) reply {
 		var result reply
 		var err error
 		if write != nil {
-			result.Output, err = b.upstream.write(callCtx, token, login, *write, route.gist())
+			result.Output, err = b.upstream.write(callCtx, token, login, *write, route.GistGitCredential)
 		} else if r.Action == "bitbucket-read" {
 			err = b.bitbucketRead(callCtx, *bb, token)
 			result.Repository = bb.Repository
