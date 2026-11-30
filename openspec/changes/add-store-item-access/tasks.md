@@ -10,7 +10,7 @@ Run `bun install --frozen-lockfile` once before the first test. Each task ends w
 
 ## 2. Keeper helper
 
-- [ ] 2.1 Add `keeper-items.py` with the operations `list-records`, `list-fields`, `save-field`, and `add-record`, the request and reply shapes of design.md, and a pinned supported range of `keepercommander` versions. Verify with a test that runs the helper against the supported Commander modules with the server calls stubbed: replies hold only the allowed keys and no field value; `save-field` changes only the picked field; an out-of-range version replies `unsupported-version`; a login that needs input replies `login-required`.
+- [x] 2.1 Add `keeper-items.py` with the operations `list-records`, `list-fields`, `save-field`, and `add-record`, the request and reply shapes of design.md, and a pinned supported range of `keepercommander` versions. Verify with a test that runs the helper against the supported Commander modules with the server calls stubbed: replies hold only the allowed keys and no field value; `save-field` changes only the picked field; an out-of-range version replies `unsupported-version`; a login that needs input replies `login-required`.
 - [ ] 2.2 In `internal/items`, the package that the configuration app links for listing and saving, find Commander's interpreter from the `#!` line of the resolved `keeper` script, start the helper with `-I` and a minimal environment, write the request and the secret on standard input, discard standard error, and accept only the reply keys of design.md. Verify with a stub interpreter that records its arguments and environment: no argument holds the secret, the environment holds only `HOME` and `PATH`, and an interpreter outside the script's directory is refused.
 
 ## 3. 1Password

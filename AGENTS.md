@@ -6,7 +6,7 @@ A Go daemon that leases credentials from supported secret stores, packaged as an
 
 - Use macOS, Go 1.24+ with cgo, Bun, and Node.js. Run `bun install --frozen-lockfile` first: the Go suite runs `service/keeper-recipient.cjs` under Node.
 - Daemon: `go test -race ./...` and `go vet ./...`.
-- Service, panel bridge, and checkout routing: `bun run test`.
+- Service, panel bridge, checkout routing, and the Keeper helper: `bun run test`. The helper's test needs `python3` 3.10+ with a C compiler. Its first run installs each Keeper Commander version in the helper's `SUPPORTED_VERSIONS` from PyPI into `.keeper-test-env/`; `node tools/keeper-test-env.mjs` does that ahead of time.
 - Extension package: `bun run build`, then `bun run openchamber-guest-check .`.
 - Tests use the fixtures in `testdata/`, stub providers, and a temporary socket. A test never opens Keeper or 1Password and never contacts GitHub or Bitbucket.
 - Prove denial, lock, and no-fallback behavior with a stub that records which credential it received. Do not probe the live Mac or a live provider to show that something is refused.
