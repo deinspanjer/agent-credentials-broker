@@ -64,7 +64,8 @@ model {
     service = container 'Extension service' 'Starts the daemon and relays public keys, sealed input, and allowlisted state.' 'Node.js'
     status = container 'Work Status' 'Shows isle state and seals unlock input before it leaves the page.' 'HTML and JavaScript'
     plugin = container 'OpenCode plugin' 'Applies checkout routing to agent shells.' 'JavaScript'
-    configApp = container 'Configuration app' 'Sets up and configures the broker in one window.' 'Go, Objective-C, HTML and JavaScript'
+    configApp = container 'Configuration app' 'Sets up and configures the broker in one window, and lists and saves store items.' 'Go, Objective-C, HTML and JavaScript'
+    keeperHelper = container 'Keeper helper' 'Lists records and fields without values, and saves one secret, with Keeper Commander’s own Python and login.' 'Python'
   }
 
   owner -> codingAgent 'Assigns repository work'
@@ -102,6 +103,11 @@ model {
   broker.daemon -> sshAgent 'Starts a private agent and adds the key with a lifetime' 'OpenSSH'
   broker.daemon -> github 'Checks identities, manages App tokens, and sends upstream writes' 'HTTPS REST'
   broker.daemon -> bitbucket 'Runs the read check' 'HTTPS REST'
+
+  broker.configApp -> broker.keeperHelper 'Starts the helper with a request and the secret to save' 'Process and private pipes'
+  broker.keeperHelper -> keeper 'Lists record and field names and saves a new secret' 'Keeper Commander modules'
+  broker.configApp -> onePassword 'Lists vault, item, and field names and saves a new secret' '1Password SDK'
+  broker.configApp -> keychain 'Saves an isle’s items' 'Security framework'
 }
 
 views {
@@ -114,7 +120,7 @@ views {
       }
     include
       broker -> keeper with {
-        title 'Reads mapped fields through Commander or a one-time share'
+        title 'Reads mapped fields, and lists and saves records for setup'
       }
   }
 

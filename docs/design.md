@@ -46,7 +46,7 @@ No provider is required. A user with only Bitbucket can map one field and config
 
 The hard requirement is a cold start from a phone: the Mac or the daemon restarted, the person is away, and five to ten credentials must come back with one action.
 
-One Keeper record with one custom field per credential meets it. On the Mac, Keeper Commander reads the record by UID. On the phone, a Keeper One-Time Share link carries the whole record, and the broker redeems the link as its first and only recipient.
+One Keeper record with one field per credential meets it. On the Mac, Keeper Commander reads the record by UID. On the phone, a Keeper One-Time Share link carries the whole record, and the broker redeems the link as its first and only recipient.
 
 The alternatives lost for these reasons:
 
@@ -57,9 +57,11 @@ The alternatives lost for these reasons:
 - **A Self-Destruct share** deletes the source record when it expires. A One-Time Share only expires.
 - **An encrypted bundle on disk**, opened by a secret from the phone, is a second copy of every credential to refresh at each rotation.
 
-Two properties of this choice need care. First, a Keeper folder organizes records and limits nothing: Commander, logged in as you, can read your whole vault. The broker asks for one record and keeps only the mapped fields. Second, a share grants every field in the record, so the record must hold only credentials that you intend to unlock together.
+Two properties of this choice need care. First, a Keeper folder organizes records and limits nothing: Commander, logged in as you, can read your whole vault. The daemon asks for one record and keeps only the mapped fields. The configuration app reads more; [the app lists and saves store items](#the-configuration-app-lists-and-saves-store-items) explains why. Second, a share grants every field in the record, so the record must hold only credentials that you intend to unlock together.
 
-A share returns a record UID that differs from the UID in the owner's vault, so the broker selects fields by label and does not filter a shared record by UID. Labels match exactly. A stray space belongs fixed in Keeper, not tolerated in the lookup, because a tolerant match could pick the wrong field. Notes in the record are for people, and the broker does not read them.
+A share returns a record UID that differs from the UID in the owner's vault, so the broker selects fields by what the mapping names and does not filter a shared record by UID. A mapping names the field's kind: `{"custom": "LABEL"}` matches a custom field by its exact label, and `{"standard": "TYPE"}` matches a standard field, such as a login record's Password, by its type. The kind keeps a standard Password and a custom field labelled `Password` apart. A shared record carries its standard fields too, so both unlock methods read both kinds. The earlier string form, a custom label only, was removed without a compatibility path because the broker is prerelease.
+
+Labels match exactly. A stray space belongs fixed in Keeper, not tolerated in the lookup, because a tolerant match could pick the wrong field. Notes in the record are for people, and the broker does not read them.
 
 ## The 1Password store
 
@@ -79,6 +81,36 @@ Updating the value in place keeps the existing access control. Deleting and addi
 The CLI tests verify replacement with a stub and verify that a failed replacement leaves the old value intact. They do not verify replacement in the signed macOS Keychain.
 
 The Keychain cannot offer an application password and Touch ID as alternatives on the same item. Instead, the optional Touch ID item holds the isle's password behind `userPresence`. After macOS confirms the user's presence, the broker uses the recovered password to read the same items. `userPresence` accepts Touch ID, a paired Apple Watch, or the Mac login password, and adding a fingerprint does not invalidate the saved password.
+
+## The configuration app lists and saves store items
+
+Copying a record UID, an exact label, or an `op://` reference by hand is where setup goes wrong, and a user who has just created a token must otherwise move it into a store by hand. The configuration app therefore lists what a store holds, as names, and saves a new token into the store. Its picks become the locators that the isles store: a Keeper record UID with a mapping, or a 1Password reference by IDs, which survives a rename.
+
+The app does this, not the daemon. The daemon's socket answers any process that runs as you, so a listing action there would hand the names in a vault to any such process behind only the store's prompt. In the app, each listing and each save follows a click, and the store's own approval prompt stays in front of it. The daemon does not link the listing code, and its socket has no such action. A listing or a save uses your own store access and creates no lease.
+
+The app lists each level once and filters the names in memory as you type. Keeper Commander and the 1Password SDK list without a server-side name filter, so a store-side search would still read the whole level.
+
+The owner approved four narrowings of earlier rules for this on 2026-11-29 and 2026-11-30:
+
+- **The app reads more of a store.** A listing reads the names of every vault, item, record, and field that your access reaches; with Keeper Commander that is the whole vault. No value leaves the store program or the Keeper helper, and the names stay in the app's memory.
+- **The app writes to a store.** Before, only the Keychain commands wrote, from a terminal. Setup now saves a new secret to Keeper and 1Password too.
+- **A secret passes through a helper process.** The secret to save is held in the app's memory and passes once to the Keeper helper on standard input, or to the 1Password SDK in the app's process. It is never written to a file, a log, a command argument, or a reply.
+- **A 1Password service account token in the app.** Without the desktop app, listing and saving use a service account token that you enter in the app. The app holds it in memory for the SDK client and for the first unlock, and clears it when that unlock ends.
+
+### The Keeper helper
+
+Keeper's SDKs for a user's whole vault are Python, .NET, and PowerShell; the Go SDKs serve Keeper Secrets Manager and Terraform. The app therefore embeds a short Python helper and runs it with the interpreter of the installed Keeper Commander, so the helper uses Commander's own modules, its version, and its existing login, as `keeper get` does for the unlock.
+
+The app finds the interpreter from the `#!` line of the resolved `keeper` script: an absolute path to `python`, `python3`, or `python3.N` in the script's own directory, as a virtualenv such as Homebrew's writes it. It starts the interpreter with `-I`, a minimal environment with `HOME` and `PATH`, and the helper on a pipe as `/dev/fd/3`, so no copy of the helper lies on disk for another process to change. The request and the secret arrive on standard input. Each reply is one JSON object with a fixed status and value-free metadata, and the app accepts no other key. The helper checks Commander's version against the versions that its tests cover, and a save sends one request and follows no redirect, as [a write happens once](#a-write-happens-once) requires.
+
+The alternatives lost for these reasons:
+
+- **`record-add` and `record-update`** take `FIELD=VALUE` on the command line, which puts the secret in a process argument that other processes can read.
+- **Piping commands into `keeper shell`** keeps each command line in an in-memory history and logs commands at INFO, so the secret would be kept and logged.
+- **Commander's Service Mode** binds a REST server on `0.0.0.0` and logs request bodies, so the secret would reach the network interface and the log.
+- **Keeper Secrets Manager** needs an extra license, as [the Keeper store](#the-keeper-store-one-record-two-unlock-methods) explains.
+
+Without Commander, the user types the label. A One-Time Share link opens one record once, for the unlock that redeems it, so spending a link to list fields would cost the user a second link.
 
 ## Private input travels sealed
 

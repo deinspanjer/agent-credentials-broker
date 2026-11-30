@@ -27,7 +27,7 @@ Run `bun install --frozen-lockfile` once before the first test. Each task ends w
 ## 5. Search and documentation
 
 - [x] 5.1 In `internal/items`, filter the in-memory listing by name as the user types, with no request to the store. Verify with a stub that counts store calls during a search.
-- [ ] 5.2 In `docs/reference.md`, describe the Keeper object mapping and the 1Password ID references. In `docs/setup.md`, describe picking and saving, and typing a Keeper label without Commander. In `docs/design.md`, record the approved narrowings of proposal.md with their date, and the Keeper helper and its rejected alternatives. Verify with `node tools/check-doc-links.mjs`.
+- [x] 5.2 In `docs/reference.md`, describe the Keeper object mapping and the 1Password ID references. In `docs/setup.md`, describe picking and saving, and typing a Keeper label without Commander. In `docs/design.md`, record the approved narrowings of proposal.md with their date, and the Keeper helper and its rejected alternatives. Verify with `node tools/check-doc-links.mjs`.
 
 ## 6. Live check
 

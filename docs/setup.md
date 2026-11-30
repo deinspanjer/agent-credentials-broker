@@ -66,11 +66,22 @@ Create credentials that are meant for agent work, separate from the ones that yo
 
 Each store holds one or more isles. An isle is a set of credentials that you unlock, renew, and lock together, with one deadline. A single isle is usually named `default`. To unlock work and personal credentials separately, make one isle for each.
 
+### Pick or save in the configuration app
+
+The configuration app fills in each locator, so you do not copy record UIDs, labels, or references by hand.
+
+- **Pick an existing field.** The app lists what a store holds, as names: vaults, items, and fields in 1Password, and records and fields in Keeper. Each level is listed after you pick the level above it. Type in the search box to narrow a long list of items or records. A record or item with no field that can hold a secret is listed, but you cannot pick it. The app stores your pick: for 1Password, an `op://` reference by IDs, which survives a rename; for Keeper, the record UID and a `{"custom": "LABEL"}` or `{"standard": "TYPE"}` mapping.
+- **Save a new credential.** The app saves a token that you created during setup as a new item: a 1Password API Credential item with one concealed field, or a Keeper login record with the token as its Password. It can also save the token in place of a field that you picked, and leaves the other fields of that item as they were. For the Keychain, it saves the item under the isle's password and, when you leave the Touch ID option on, the Touch ID item.
+
+Listing and saving use your own access to the store: Keeper Commander's login, the 1Password desktop app with its approval prompt, a 1Password service account token that you enter in the app, or the Keychain isle's password. They unlock no isle. A listing shows names, never a value. If the store declines, the list stays empty and the app tries no other method. If a save fails, the field keeps its earlier value and the app keeps the token, so you can try again.
+
+Keeper listing needs Keeper Commander installed with Python, such as from Homebrew, and logged in as [Let Keeper Commander log in without a terminal](#let-keeper-commander-log-in-without-a-terminal) describes. Without Commander, or with a Commander version that the app does not support, type the field's exact label, or choose a standard field and its type. A One-Time Share link cannot list a record: it opens the record once, for the unlock that redeems it.
+
 ### Keeper
 
 1. Create one Keeper record for each isle.
-2. Add one custom field per credential. Give each field a unique label and a single value.
-3. Check each label for leading or trailing spaces. The broker matches labels exactly.
+2. Add one field per credential: a custom field with a unique label, or the record's standard Password field. Give each field a single value.
+3. Check each custom label for leading or trailing spaces. The broker matches labels exactly.
 
 A One-Time Share grants every field in the record, not only the fields that the isle maps. Keep only credentials that you unlock together in one record, and keep work credentials in a work-only record.
 
@@ -131,12 +142,12 @@ To add Touch ID as an unlock method on the Mac, run `"$BROKER_BIN/agent-credenti
 	```
 
 2. Copy [`config.example.json`](../config.example.json) to `~/.local/state/agent-credentials-broker/config.json`. The example configures one Keeper isle, your own GitHub repositories, upstream posts, and commit signing.
-3. Configure your isle under `stores`. For Keeper, set `record` to the record UID and replace the placeholder field labels under `fields`. Keep the credential names, such as `github.daily`, unless you also change the routes that reference them. For 1Password or the Keychain, replace the `keeper` entry as [`stores`](reference.md#stores) describes, and map each name to a secret reference or an item name.
+3. Configure your isle under `stores`. For Keeper, set `record` to the record UID and replace the placeholder labels in each `{"custom": "LABEL"}` mapping under `fields`. To map a standard field, such as the record's Password, write `{"standard": "password"}`. Keep the credential names, such as `github.daily`, unless you also change the routes that reference them. For 1Password or the Keychain, replace the `keeper` entry as [`stores`](reference.md#stores) describes, and map each name to a secret reference or an item name.
 4. Under `githubIdentities`, rename the route `your-login` to a name of your choice, such as your login. Replace its `login` and the placeholder entries in `gitCredentialRepositories`. See [the GitHub route settings](reference.md#githubidentities) before adding any other grant. If you have no classic token or signing key, delete `upstreamCredential`, or `signingCredential` and `signingKey`.
 5. Delete the routes that you do not use and remove their unused mappings from `fields`. Check [which roles need separate credentials](reference.md#credential-roles).
 6. Run `"$BROKER_BIN/agent-credentials-broker" config-check`. Fix any reported rule and run it again. You do not need to restart the broker.
 
-The file holds names, labels, and repository lists. Never put a token, a passphrase, or a share link in it. [`testdata/onepassword/config.json`](../testdata/onepassword/config.json) shows a Keeper and a 1Password isle side by side.
+The file holds names, labels, field mappings, and repository lists. Never put a token, a passphrase, or a share link in it. [`testdata/onepassword/config.json`](../testdata/onepassword/config.json) shows a Keeper and a 1Password isle side by side.
 
 ## Unlock for the first time
 
@@ -220,7 +231,7 @@ If the stored value is the `accessToken` of the OpenChamber Bitbucket extension,
 ### GitHub App
 
 1. Grant the App every repository permission that its sets use, including `metadata: read`. Install the App and grant it the repositories.
-2. Put the RSA private key PEM in a Keeper field that keeps line breaks, such as a `secret` field, and map its label in the isle. Never paste the PEM into `config.json`.
+2. Put the RSA private key PEM in a Keeper field that keeps line breaks, such as a `secret` field, and map it in the isle as `{"custom": "LABEL"}`. Never paste the PEM into `config.json`.
 3. Add [`githubApps.NAME`](reference.md#githubapps) with the App and installation IDs, the repositories, the permission sets, and the bot's commit identity. [`testdata/github-app/config.json`](../testdata/github-app/config.json) shows the shape.
 4. Unlock the isle, then check the route with `"$BROKER_BIN/agent-credentials-broker" github-app status NAME`.
 

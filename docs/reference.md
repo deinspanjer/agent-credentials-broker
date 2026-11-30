@@ -64,10 +64,22 @@ Each locator must resolve to exactly one non-empty value. Otherwise the unlock f
 | Key | Type | Meaning |
 | --- | --- | --- |
 | `record` | string | The 22-character record UID from your vault. Required for the Keeper Commander method. A One-Time Share does not use it. |
-| `fields` | object | Credential names mapped to exact custom field labels. At least one. |
+| `fields` | object | Credential names mapped to field mappings. At least one. |
 | `leaseHours` | integer | Optional lease length for this isle. |
 
-Each label must match exactly one custom field with one non-empty text value.
+Each mapping is an object with exactly one key:
+
+- `{"custom": "LABEL"}` selects the custom field with that label. The label matches exactly as written, including case and spaces.
+- `{"standard": "TYPE"}` selects the record's standard field of that type, such as `password` for the Password of a login record.
+
+```json
+"fields": {
+  "github.daily": {"custom": "EXACT LABEL OF THE TOKEN FIELD"},
+  "github.upstream": {"standard": "password"}
+}
+```
+
+Each mapping must select exactly one field with one non-empty value. A standard field and a custom field with the same label stay distinct. Both unlock methods read both kinds. A string, an object with both keys or with no key, and any other key fail [`keeper-mapping`](troubleshooting.md#configuration).
 
 ### stores.onepassword.isles.NAME
 
@@ -78,7 +90,7 @@ Each label must match exactly one custom field with one non-empty text value.
 | `fields` | object | Credential names mapped to secret references. At least one. |
 | `leaseHours` | integer | Optional lease length for this isle. |
 
-The isle needs `account`, `serviceAccount`, or both. A reference has the form `op://VAULT/ITEM/FIELD` or `op://VAULT/ITEM/SECTION/FIELD`, where each part is a non-empty name or ID. Queries, fragments, and control characters are not accepted. The broker sends the reference as written. 1Password matches names without regard to case, and IDs survive a rename.
+The isle needs `account`, `serviceAccount`, or both. A reference has the form `op://VAULT/ITEM/FIELD` or `op://VAULT/ITEM/SECTION/FIELD`, where each part is a non-empty name or ID. Queries, fragments, and control characters are not accepted. The broker sends the reference as written. 1Password matches names without regard to case, and IDs survive a rename. A field that you pick in the configuration app is stored by IDs: `op://VAULT_ID/ITEM_ID/FIELD_ID`, or `op://VAULT_ID/ITEM_ID/SECTION_ID/FIELD_ID` for a field in a section.
 
 | References in | **1Password** on the Mac | **service account token** |
 | --- | --- | --- |
@@ -107,7 +119,7 @@ GitHub routes can share a `credential` only for the same login. Bitbucket Git an
 
 The broker compares locators without reading the store:
 
-- **Keeper:** the same record UID and exact field label. Without a record UID, an exact label identifies a locator only within its isle.
+- **Keeper:** the same record UID and the same mapping: a custom field's exact label, or a standard field's type. Without a record UID, a mapping identifies a locator only within its isle.
 - **1Password:** the same exact `op://` reference, even across isles. Different references to the same field, such as a title and an ID, are not detected offline.
 - **Keychain:** the same exact item name within the same isle.
 
