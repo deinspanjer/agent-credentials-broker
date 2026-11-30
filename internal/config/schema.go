@@ -118,6 +118,7 @@ func (s *brokerSchema) check(value any) []Failure {
 		found[key] = candidate{rule, priority}
 	}
 	settingCase(s.schema, value, nil, add)
+	s.propertyNames(s.schema, value, nil, add)
 	var verr *jsonschema.ValidationError
 	if err := s.schema.Validate(value); errors.As(err, &verr) {
 		s.collect(verr, "", value, add)
@@ -133,9 +134,12 @@ func (s *brokerSchema) check(value any) []Failure {
 	return failures
 }
 
-func (s *brokerSchema) collect(e *jsonschema.ValidationError, inherited string, value any, add func(path, string, int)) {
-	_, pointer, _ := strings.Cut(e.SchemaURL, "#")
-	rule := inherited
+// ruleAt returns the rule that a failure of the schema at location breaks:
+// the nearest x-rule at or above it, else inherited, and the rule for
+// keyword, if the schema names one, with its priority.
+func (s *brokerSchema) ruleAt(location, inherited, keyword string) (rule, own string, priority int) {
+	_, pointer, _ := strings.Cut(location, "#")
+	rule = inherited
 	for p := pointer; ; {
 		if r := s.rules[p].rule; r != "" {
 			rule = r
@@ -147,13 +151,19 @@ func (s *brokerSchema) collect(e *jsonschema.ValidationError, inherited string, 
 		}
 		p = p[:i]
 	}
-	at := path(e.InstanceLocation)
-	own, priority := rule, 0
-	if keywords := e.ErrorKind.KeywordPath(); len(keywords) > 0 {
-		if r := s.rules[pointer].keywords[keywords[0]]; r != "" {
-			own, priority = r, 2
-		}
+	if r := s.rules[pointer].keywords[keyword]; keyword != "" && r != "" {
+		return rule, r, 2
 	}
+	return rule, rule, 0
+}
+
+func (s *brokerSchema) collect(e *jsonschema.ValidationError, inherited string, value any, add func(path, string, int)) {
+	keyword := ""
+	if keywords := e.ErrorKind.KeywordPath(); len(keywords) > 0 {
+		keyword = keywords[0]
+	}
+	rule, own, priority := s.ruleAt(e.SchemaURL, inherited, keyword)
+	at := path(e.InstanceLocation)
 	switch k := e.ErrorKind.(type) {
 	case *kind.AdditionalProperties:
 		// An unknown key is its own failure, except a permission that the
@@ -166,7 +176,8 @@ func (s *brokerSchema) collect(e *jsonschema.ValidationError, inherited string, 
 		}
 		return
 	case *kind.PropertyNames:
-		add(at.with(k.Property), own, priority)
+		// propertyNames reports these at their own paths: this error's
+		// location can hold another sibling's keys.
 		return
 	case *kind.Required:
 		// A key written with another case is reported as setting-case.
@@ -216,6 +227,40 @@ func hasFold(obj map[string]any, name string) bool {
 		}
 	}
 	return false
+}
+
+// propertyNames reports each key that its object's propertyNames schema
+// rejects, at the key's path. jsonschema v6.0.3 gives such a failure the
+// validator's location slice without a copy (validator.go, objValidate), so
+// a later sibling's key can overwrite it, and collect skips those failures.
+// Every propertyNames in the broker's schema lies under properties,
+// additionalProperties, items, or $ref, which this walk follows.
+func (s *brokerSchema) propertyNames(sch *jsonschema.Schema, value any, p path, add func(path, string, int)) {
+	if sch == nil {
+		return
+	}
+	s.propertyNames(sch.Ref, value, p, add)
+	switch v := value.(type) {
+	case map[string]any:
+		for name, child := range v {
+			if names := sch.PropertyNames; names != nil && names.Validate(name) != nil {
+				_, own, priority := s.ruleAt(names.Location, "", "propertyNames")
+				if own == "" {
+					own = ruleInvalidConfig
+				}
+				add(p.with(name), own, priority)
+			}
+			setting := sch.Properties[name]
+			if setting == nil {
+				setting, _ = sch.AdditionalProperties.(*jsonschema.Schema)
+			}
+			s.propertyNames(setting, child, p.with(name), add)
+		}
+	case []any:
+		for i, item := range v {
+			s.propertyNames(sch.Items2020, item, p.with(strconv.Itoa(i)), add)
+		}
+	}
 }
 
 // settingCase reports a key that differs from a fixed setting only in case.

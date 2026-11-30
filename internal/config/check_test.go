@@ -311,6 +311,25 @@ func TestKeeperMappingsAreObjects(t *testing.T) {
 	}
 }
 
+// A rejected key keeps its own path when a sibling object is checked after
+// it. The JSON Schema library's location for such a failure can be changed by
+// a later sibling, in whatever order it walks the map, so check many times.
+func TestRejectedKeysKeepTheirPaths(t *testing.T) {
+	for _, tc := range []struct{ input, want string }{
+		{`{"stores":{"keeper":{"isles":{"a/b":{"fields":{"x":{"custom":"A"}}}}},"keychain":{"isles":{"k":{"fields":{"y":"Y"}}}}}}`,
+			`isle-name stores.keeper.isles."a/b"`},
+		{isle("keeper", `{"record":"A","fields":{"daily":{"custom":"A","EXAMPLE_KEY":"x"}}}`),
+			"keeper-mapping stores.keeper.isles.work.fields.daily.EXAMPLE_KEY"},
+		{isle("keychain", `{"touchID":true,"fields":{" ":"A"}}`), `keychain-mapping stores.keychain.isles.work.fields."\u0020"`},
+	} {
+		for range 50 {
+			if got := lines(Check([]byte(tc.input))); !slices.Contains(got, tc.want) {
+				t.Fatalf("got %v, want %s", got, tc.want)
+			}
+		}
+	}
+}
+
 func TestKeeperMappingLocatorsTellStandardFromCustom(t *testing.T) {
 	cfg, failures := parse([]byte(isle("keeper", `{"record":"AAAAAAAAAAAAAAAAAAAAAA","fields":{
 		"a":{"custom":"Password"},"b":{"standard":"password"},"c":{ "custom" : "Password" }}}`)))
