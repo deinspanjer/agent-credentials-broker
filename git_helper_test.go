@@ -13,6 +13,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	brokerconfig "github.com/deinspanjer/agent-credentials-broker/internal/config"
 )
 
 func fixtureSocket(t *testing.T, handler http.Handler) string {
@@ -40,8 +42,8 @@ func TestUpstreamGistGrantRequiresRenewingTheUpstreamIsle(t *testing.T) {
 		now: time.Now,
 		loadStores: func() (storeConfig, error) {
 			gist := enabled
-			return fixtureIsles(config{GitHubIdentities: map[string]*githubRoute{"owner": {
-				Login: "owner", Credential: "daily", UpstreamCredential: "classic", GistGitCredential: &gist,
+			return fixtureIsles(config{GitHubIdentities: map[string]*brokerconfig.GitHubRoute{"owner": {
+				Login: "owner", Credential: "daily", UpstreamCredential: "classic", GistGitCredential: gist,
 			}}}, map[string]stubStore{
 				personal: localStub(map[string]string{"daily": "fixture-daily"}),
 				upstream: localStub(map[string]string{"classic": "ghp_fixture-upstream"}),
@@ -132,8 +134,8 @@ func TestGitCredentialFill(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r := &githubRoute{Login: "owner", Credential: "daily", GitCredentialRepositories: []string{"owner/fork"}}
-	b := broker{now: time.Now, loadStores: fixtureStores(config{GitHubIdentities: map[string]*githubRoute{"owner": r}}, map[string]string{"daily": "fixture-only"})}
+	r := &brokerconfig.GitHubRoute{Login: "owner", Credential: "daily", GitCredentialRepositories: []string{"owner/fork"}}
+	b := broker{now: time.Now, loadStores: fixtureStores(config{GitHubIdentities: map[string]*brokerconfig.GitHubRoute{"owner": r}}, map[string]string{"daily": "fixture-only"})}
 	server := &http.Server{Handler: &b}
 	defer server.Close()
 	go server.Serve(l)

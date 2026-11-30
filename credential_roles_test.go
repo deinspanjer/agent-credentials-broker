@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	brokerconfig "github.com/deinspanjer/agent-credentials-broker/internal/config"
 )
 
 func TestSetupExampleWithConfiguredLogin(t *testing.T) {
@@ -151,7 +153,8 @@ func TestConfigRejectsIncompatibleCredentialRoles(t *testing.T) {
 				}
 				var out, errOut bytes.Buffer
 				code := runConfigCheck(path, &out, &errOut)
-				if code != 69 || out.Len() != 0 || errOut.String() != want+"\n" {
+				first, reported := checkReports(errOut.String(), want)
+				if code != 69 || out.Len() != 0 || !reported {
 					t.Errorf("config-check exit %d, stderr %q, want diagnostic %q", code, &errOut, want)
 				}
 				now := time.Now()
@@ -160,7 +163,7 @@ func TestConfigRejectsIncompatibleCredentialRoles(t *testing.T) {
 				b.activate(isle, map[string]string{"fixture": "retained"}, time.Hour, toolPaths{}, nil)
 				t.Cleanup(func() { b.handle(t.Context(), request{Action: "lock"}) })
 				state := b.handle(t.Context(), request{Action: "status"})
-				if state.ConfigError != want || state.Methods == nil || len(*state.Methods) != 0 {
+				if state.ConfigError != first || state.Methods == nil || len(*state.Methods) != 0 {
 					t.Errorf("Work Status got diagnostic %q or did not offer zero methods", state.ConfigError)
 				}
 				if state.State != "unlocked" || state.Expires != now.Add(time.Hour).UTC().Format(time.RFC3339) ||
@@ -173,12 +176,14 @@ func TestConfigRejectsIncompatibleCredentialRoles(t *testing.T) {
 					path := configPath(t, protected, target, kind)
 					var out, errOut bytes.Buffer
 					want := "a store locator cannot be shared between these routes or signing roles"
-					if code := runConfigCheck(path, &out, &errOut); code != 69 || out.Len() != 0 || errOut.String() != want+"\n" {
+					code := runConfigCheck(path, &out, &errOut)
+					first, reported := checkReports(errOut.String(), want)
+					if code != 69 || out.Len() != 0 || !reported {
 						t.Errorf("config-check exit %d, stderr %q, want %q", code, &errOut, want)
 					}
 					b := broker{now: time.Now, loadStores: func() (storeConfig, error) { return loadConfig(path, storeTypes) }}
 					state := b.handle(t.Context(), request{Action: "status"})
-					if state.ConfigError != want || state.Methods == nil || len(*state.Methods) != 0 {
+					if state.ConfigError != first || state.Methods == nil || len(*state.Methods) != 0 {
 						t.Errorf("Work Status got diagnostic %q or did not offer zero methods", state.ConfigError)
 					}
 				})
@@ -221,7 +226,7 @@ func TestCredentialLocatorScopes(t *testing.T) {
 					"login": "fixture-login", "credential": "daily", "upstreamCredential": "upstream"}}
 			})
 			_, err := loadConfig(path, storeTypes)
-			if tc.conflict && (err == nil || err.Error() != incompatibleStoreLocators.Error()) || !tc.conflict && err != nil {
+			if tc.conflict && (err == nil || err.(brokerconfig.Failure).Rule != "locator-role-conflict") || !tc.conflict && err != nil {
 				t.Fatalf("unexpected config validation: %v", err)
 			}
 		})
@@ -261,4 +266,20 @@ func TestGitHubRoutesForOneLoginCanShareACredential(t *testing.T) {
 			}
 		})
 	}
+}
+
+// checkReports returns the text of config-check's first line, and whether a
+// line of the form RULE-ID PATH TEXT carries want as its text.
+func checkReports(stderr, want string) (first string, reported bool) {
+	for i, line := range strings.Split(strings.TrimSuffix(stderr, "\n"), "\n") {
+		fields := strings.SplitN(line, " ", 3)
+		if len(fields) != 3 {
+			return "", false
+		}
+		if i == 0 {
+			first = fields[2]
+		}
+		reported = reported || fields[2] == want
+	}
+	return first, reported
 }

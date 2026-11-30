@@ -53,9 +53,6 @@ type recordingInputIsle struct {
 }
 
 func (*recordingInputIsle) names() []string { return []string{"fixture"} }
-func (*recordingInputIsle) locator(name, id string) storeLocator {
-	return storeLocator{"fixture", id, name}
-}
 func (*recordingInputIsle) methods() []unlockMethod {
 	return []unlockMethod{{ID: "input", Input: true, Failure: string(inputFailure)}}
 }

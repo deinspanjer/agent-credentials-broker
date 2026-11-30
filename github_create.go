@@ -9,24 +9,12 @@ import (
 	"io"
 	"net/http"
 	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
+
+	brokerconfig "github.com/deinspanjer/agent-credentials-broker/internal/config"
 )
-
-// A route's own grants go through its daily token, never its classic token.
-func (r githubRoute) permitsUpstream(repo string) bool {
-	if r.UpstreamRepositories == nil {
-		return true // Any verified public repository that the route does not grant.
-	}
-	return slices.ContainsFunc(r.UpstreamRepositories, func(s string) bool { return strings.EqualFold(s, repo) })
-}
-
-func validTarget(repo string) bool {
-	p := githubRepo.FindStringSubmatch(repo)
-	return p != nil && p[2] != "." && p[2] != ".."
-}
 
 type githubWrite struct {
 	kind, verb, repo, title, body, head, base string
@@ -79,7 +67,7 @@ func parseUpstreamWrite(args []string) (c githubWrite, route string, ok bool) {
 	}
 	route, named := m["--route"]
 	delete(m, "--route")
-	if named && !validIsleName(route) || len(m) != len(required) {
+	if named && !brokerconfig.ValidName(route) || len(m) != len(required) {
 		return c, "", false
 	}
 	for _, k := range required {
@@ -88,7 +76,7 @@ func parseUpstreamWrite(args []string) (c githubWrite, route string, ok bool) {
 		}
 	}
 	c.repo, c.title, c.body, c.head, c.base = m["--repo"], m["--title"], m["--body"], m["--head"], m["--base"]
-	if !validTarget(c.repo) {
+	if !brokerconfig.ValidRepo(c.repo) {
 		return c, "", false
 	}
 	if c.kind == "pr" && c.verb == "create" {

@@ -17,6 +17,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	brokerconfig "github.com/deinspanjer/agent-credentials-broker/internal/config"
 )
 
 const publicFixtureRepo = "OTHER-OWNER/REPO"
@@ -199,7 +201,7 @@ func TestGitHubPublicDoesNotReachTheBrokerOrSendTokens(t *testing.T) {
 		t.Fatal(err)
 	}
 	b := &broker{now: time.Now, loadStores: fixtureStores(config{
-		GitHubIdentities: map[string]*githubRoute{"other-owner": {Login: "other-owner", Credential: "daily", GitCredentialRepositories: []string{publicFixtureRepo}}},
+		GitHubIdentities: map[string]*brokerconfig.GitHubRoute{"other-owner": {Login: "other-owner", Credential: "daily", GitCredentialRepositories: []string{publicFixtureRepo}}},
 		Tools:            map[string]string{"gh": "/usr/bin/false"},
 	}, map[string]string{"daily": leasedToken})}
 	unlockFixture(t, b, stubUnlock)

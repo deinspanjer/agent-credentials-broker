@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	brokerconfig "github.com/deinspanjer/agent-credentials-broker/internal/config"
 )
 
 const (
@@ -166,7 +168,7 @@ func TestUpstreamEditNeverRetriesAnUnconfirmedWrite(t *testing.T) {
 
 func upstreamEditBroker(t *testing.T, transport githubTransport) *broker {
 	t.Helper()
-	cfg := config{GitHubIdentities: map[string]*githubRoute{
+	cfg := config{GitHubIdentities: map[string]*brokerconfig.GitHubRoute{
 		"owner": {Login: "owner", Credential: "daily", GitCredentialRepositories: []string{"owner/*"},
 			UpstreamCredential: "classic", UpstreamRepositories: []string{editRepo}},
 		"work": {Login: "work-user", Credential: "work-daily"},

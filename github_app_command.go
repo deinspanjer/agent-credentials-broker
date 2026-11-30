@@ -13,6 +13,8 @@ import (
 	"path/filepath"
 	"syscall"
 	"time"
+
+	brokerconfig "github.com/deinspanjer/agent-credentials-broker/internal/config"
 )
 
 const appUsage = "usage: agent-credentials-broker github-app status NAME | github-app run NAME SET -- git|gh ARGS..."
@@ -30,16 +32,16 @@ type appCommandRequest struct {
 }
 
 type appCommandReply struct {
-	Code         int            `json:"code,omitempty"`
-	Error        string         `json:"error,omitempty"`
-	Isle         string         `json:"isle,omitempty"`
-	Operation    string         `json:"operation,omitempty"`
-	Status       *appStatus     `json:"status,omitempty"`
-	Repository   string         `json:"repository,omitempty"`
-	Repositories []string       `json:"repositories,omitempty"`
-	Commit       commitIdentity `json:"commitIdentity,omitempty"`
-	Path         string         `json:"path,omitempty"`
-	Token        string         `json:"token,omitempty"`
+	Code         int                         `json:"code,omitempty"`
+	Error        string                      `json:"error,omitempty"`
+	Isle         string                      `json:"isle,omitempty"`
+	Operation    string                      `json:"operation,omitempty"`
+	Status       *appStatus                  `json:"status,omitempty"`
+	Repository   string                      `json:"repository,omitempty"`
+	Repositories []string                    `json:"repositories,omitempty"`
+	Commit       brokerconfig.CommitIdentity `json:"commitIdentity,omitempty"`
+	Path         string                      `json:"path,omitempty"`
+	Token        string                      `json:"token,omitempty"`
 }
 
 func appCommandFailure(r reply) appCommandReply {
@@ -53,7 +55,7 @@ func (b *broker) serveApp(w http.ResponseWriter, h *http.Request) {
 	d := json.NewDecoder(http.MaxBytesReader(w, h.Body, 4096))
 	d.DisallowUnknownFields()
 	var r appCommandRequest
-	if d.Decode(&r) != nil || d.Decode(new(any)) != io.EOF || !validIsleName(r.Name) {
+	if d.Decode(&r) != nil || d.Decode(new(any)) != io.EOF || !brokerconfig.ValidName(r.Name) {
 		_ = encode(appCommandFailure(failure(64, appUsage)))
 		return
 	}
@@ -93,7 +95,7 @@ func (b *broker) appCommand(ctx context.Context, cfg storeConfig, r appCommandRe
 	refuse := func(code int, msg string) (appCommandReply, *appLease, *appToken) {
 		return appCommandFailure(failure(code, msg)), nil, nil
 	}
-	if !validIsleName(r.Set) || r.Tool != "git" && r.Tool != "gh" || r.Tool == "git" && r.Repository != "" {
+	if !brokerconfig.ValidName(r.Set) || r.Tool != "git" && r.Tool != "gh" || r.Tool == "git" && r.Repository != "" {
 		return refuse(64, appUsage)
 	}
 	a := cfg.GitHubApps[r.Name]
@@ -109,7 +111,7 @@ func (b *broker) appCommand(ctx context.Context, cfg storeConfig, r appCommandRe
 			}
 			repo = a.Repositories[0]
 		}
-		if !a.permits(repo) {
+		if !a.Permits(repo) {
 			return refuse(77, appNotGranted)
 		}
 		out.Repository = repo
@@ -213,10 +215,10 @@ func runAppGitCommandHelper(action string) int {
 	data, err := io.ReadAll(io.LimitReader(os.Stdin, 32769))
 	defer clear(data)
 	token := os.Getenv(appGitTokenEnv)
-	var a appRoute
+	var a brokerconfig.AppRoute
 	host, repo := gitTarget(string(data))
 	if err != nil || len(data) > 32768 || host != "github.com" ||
-		!validAppToken(token) || json.Unmarshal([]byte(os.Getenv(appGitReposEnv)), &a.Repositories) != nil || !a.permits(repo) {
+		!validAppToken(token) || json.Unmarshal([]byte(os.Getenv(appGitReposEnv)), &a.Repositories) != nil || !a.Permits(repo) {
 		fmt.Fprint(os.Stdout, "quit=true\n\n")
 		return 0
 	}
@@ -228,7 +230,7 @@ func runAppGitCommandHelper(action string) int {
 
 func runAppCLI(dir string, argv []string) int {
 	fail := func(code int, msg string) int { fmt.Fprintln(os.Stderr, msg); return code }
-	if len(argv) == 2 && argv[0] == "status" && validIsleName(argv[1]) {
+	if len(argv) == 2 && argv[0] == "status" && brokerconfig.ValidName(argv[1]) {
 		out, body := requestAppCommand(dir, "status", appCommandRequest{Name: argv[1]})
 		if body != nil {
 			defer body.Close()
@@ -241,7 +243,7 @@ func runAppCLI(dir string, argv []string) int {
 		}
 		return fail(appCommandError(out))
 	}
-	if len(argv) < 5 || argv[0] != "run" || !validIsleName(argv[1]) || !validIsleName(argv[2]) ||
+	if len(argv) < 5 || argv[0] != "run" || !brokerconfig.ValidName(argv[1]) || !brokerconfig.ValidName(argv[2]) ||
 		argv[3] != "--" || argv[4] != "git" && argv[4] != "gh" {
 		return fail(64, appUsage)
 	}
@@ -292,14 +294,14 @@ func runAppCLI(dir string, argv []string) int {
 		return fail(64, appGitConfigInvalid)
 	}
 	if tool == "gh" {
-		if !filepath.IsAbs(path) || !validAppToken(out.Token) || !validTarget(out.Repository) {
+		if !filepath.IsAbs(path) || !validAppToken(out.Token) || !brokerconfig.ValidRepo(out.Repository) {
 			return fail(69, cliInvalidResponse)
 		}
 		// The daemon checked the base repository. Every other repository the
 		// command names must be one of the token's repositories too.
-		granted := appRoute{Repositories: out.Repositories}
+		granted := brokerconfig.AppRoute{Repositories: out.Repositories}
 		for _, repo := range append(named, beside...) {
-			if !granted.permits(repo) {
+			if !granted.Permits(repo) {
 				return fail(77, appNotGranted)
 			}
 		}

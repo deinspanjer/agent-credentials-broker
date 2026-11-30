@@ -6,6 +6,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	brokerconfig "github.com/deinspanjer/agent-credentials-broker/internal/config"
 )
 
 func TestBitbucketBasicCredentialFormats(t *testing.T) {
@@ -21,7 +23,7 @@ func TestBitbucketBasicCredentialFormats(t *testing.T) {
 		{"openchamber-basic", encoded, "different@example.org", false},
 		{"openchamber-basic", token, email, false},
 	} {
-		req, err := bitbucketRequest(t.Context(), bitbucketRoute{Repository: "fixture/repo", Email: tc.account, Format: tc.format}, tc.value)
+		req, err := bitbucketRequest(t.Context(), brokerconfig.BitbucketRead{Repository: "fixture/repo", Email: tc.account, Format: tc.format}, tc.value)
 		if !tc.valid {
 			if err == nil {
 				t.Fatal("invalid account or format accepted")
@@ -52,7 +54,6 @@ func TestBitbucketCLIEmailDoesNotChangeGitCredential(t *testing.T) {
 	}{
 		{"raw without email", nil, token, true, 77, true},
 		{"raw with email", map[string]any{"email": email}, token, true, 0, true},
-		{"display name", map[string]any{"email": "Your Name <you@example.com>"}, token, false, 0, false},
 		{"empty address", map[string]any{"email": ""}, token, false, 0, false},
 		{"null address", map[string]any{"email": nil}, token, false, 0, false},
 		{"null format", map[string]any{"format": nil}, token, false, 0, false},

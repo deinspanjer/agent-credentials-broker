@@ -13,6 +13,8 @@ import (
 	"unicode/utf8"
 
 	"golang.org/x/term"
+
+	brokerconfig "github.com/deinspanjer/agent-credentials-broker/internal/config"
 )
 
 type secretTerminal interface {
@@ -69,7 +71,7 @@ func (c keychainCLI) run(args []string) int {
 	if !c.input.isTerminal() {
 		return c.fail(64, "Keychain commands require a terminal on standard input.")
 	}
-	if len(args) < 2 || !validIsleName(args[1]) || !utf8.ValidString(args[1]) {
+	if len(args) < 2 || !brokerconfig.ValidName(args[1]) || !utf8.ValidString(args[1]) {
 		return c.fail(64, keychainUsage)
 	}
 	cmd, isle := args[0], args[1]

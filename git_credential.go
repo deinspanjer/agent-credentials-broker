@@ -10,6 +10,8 @@ import (
 	"os"
 	"strings"
 	"time"
+
+	brokerconfig "github.com/deinspanjer/agent-credentials-broker/internal/config"
 )
 
 const githubGitUser = "x-access-token"
@@ -145,7 +147,7 @@ func repositoryPath(host, path string) string {
 	if len(path) >= 4 && strings.EqualFold(path[len(path)-4:], ".git") {
 		path = path[:len(path)-4]
 	}
-	if host == "github.com" && validTarget(path) || host == "bitbucket.org" && bbRepo.MatchString(path) {
+	if host == "github.com" && brokerconfig.ValidRepo(path) || host == "bitbucket.org" && brokerconfig.BitbucketRepo.MatchString(path) {
 		return path
 	}
 	return ""
@@ -181,7 +183,7 @@ func (b *broker) serveGitCredential(w http.ResponseWriter, h *http.Request) {
 	if app != "" || erase {
 		defer b.mu.Unlock()
 		r := cfg.GitHubApps[app]
-		allowed := r != nil && host == "github.com" && r.permits(repo)
+		allowed := r != nil && host == "github.com" && r.Permits(repo)
 		if erase {
 			if s := b.apps[app]; allowed && s != nil && s.cached != nil && gitPassword(string(data)) == s.cached.value {
 				s.cached = nil // retain the issued token for revocation at isle end
@@ -214,17 +216,17 @@ func (b *broker) serveGitCredential(w http.ResponseWriter, h *http.Request) {
 		return
 	}
 	var credential, username string
-	var bb *bitbucketGitRoute
+	var bb *brokerconfig.BitbucketGit
 	switch host {
 	case "github.com":
-		if name, _ := cfg.gitIdentity(repo, gitCredential); name != "" {
+		if name, _ := cfg.gitIdentity(repo, brokerconfig.GitCredential); name != "" {
 			credential, username = name, githubGitUser
 		}
 	case githubGistHost:
 		// Git may omit the path. This grant selects by host alone.
 		credential, username = cfg.gistGitIdentity()
 	case "bitbucket.org":
-		if r := cfg.BitbucketGit; r != nil && r.permits(repo) {
+		if r := cfg.BitbucketGit; r != nil && r.Permits(repo) {
 			bb, credential, username = r, r.Credential, bitbucketGitUser
 		}
 	}
@@ -248,7 +250,7 @@ func (b *broker) serveGitCredential(w http.ResponseWriter, h *http.Request) {
 		return
 	}
 	if bb != nil {
-		token, err = bb.token(token)
+		token, err = bitbucketGitToken(bb, token)
 	}
 	invalidToken := len(token) > 32000 || strings.ContainsAny(token, "\x00\r\n")
 	if upstreamGist {

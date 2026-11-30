@@ -15,6 +15,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	brokerconfig "github.com/deinspanjer/agent-credentials-broker/internal/config"
 )
 
 func TestMain(m *testing.M) {
@@ -73,13 +75,13 @@ func TestCommitSignatureFollowsTheRouteKeyAndRenewal(t *testing.T) {
 	}
 	var cfg config
 	personalPath, workPath := "~/.ssh/configured", "~/.ssh/work"
-	workSigner := signingRoute{SigningCredential: "fixture.work", SigningKey: &workPath}
-	cfg.GitHubIdentities = map[string]*githubRoute{
-		"owner": {signingRoute: signingRoute{SigningCredential: "fixture.signing", SigningKey: &personalPath}},
-		"work":  {signingRoute: workSigner},
+	workSigner := brokerconfig.Signing{SigningCredential: "fixture.work", SigningKey: workPath}
+	cfg.GitHubIdentities = map[string]*brokerconfig.GitHubRoute{
+		"owner": {Signing: brokerconfig.Signing{SigningCredential: "fixture.signing", SigningKey: personalPath}},
+		"work":  {Signing: workSigner},
 		"plain": {},
 	}
-	cfg.BitbucketGit = &bitbucketGitRoute{signingRoute: workSigner}
+	cfg.BitbucketGit = &brokerconfig.BitbucketGit{Signing: workSigner}
 	b := broker{home: home, now: time.Now, loadStores: func() (storeConfig, error) {
 		return fixtureIsles(cfg, map[string]stubStore{
 			isle: localStub(map[string]string{"fixture.signing": pass}),
@@ -130,7 +132,7 @@ func TestCommitSignatureFollowsTheRouteKeyAndRenewal(t *testing.T) {
 		if kind == "work" {
 			target = work
 		} else {
-			personalPath = "~/.ssh/" + kind
+			cfg.GitHubIdentities["owner"].SigningKey = "~/.ssh/" + kind
 		}
 		unlockFixture(t, &b, selectUnlock(target, "local", ""))
 		publicKey := filepath.Join(keys, kind+".pub")
@@ -197,8 +199,8 @@ func TestSigningSocketEndsWithLease(t *testing.T) {
 	b := broker{home: home, now: func() time.Time { return now },
 		loadStores: func() (storeConfig, error) {
 			key := "~/.ssh/fixture-key"
-			return fixtureIsles(config{GitHubIdentities: map[string]*githubRoute{"own": {Login: "owner", Credential: "daily",
-				signingRoute: signingRoute{SigningCredential: "git-pass", SigningKey: &key}}}},
+			return fixtureIsles(config{GitHubIdentities: map[string]*brokerconfig.GitHubRoute{"own": {Login: "owner", Credential: "daily",
+				Signing: brokerconfig.Signing{SigningCredential: "git-pass", SigningKey: key}}}},
 				map[string]stubStore{signerID: localStub(map[string]string{"git-pass": "fixture-pass"}),
 					dailyID: localStub(map[string]string{"daily": "fixture-token"})}), nil
 		},

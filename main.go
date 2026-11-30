@@ -16,6 +16,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	brokerconfig "github.com/deinspanjer/agent-credentials-broker/internal/config"
 )
 
 const timeout = 2 * time.Minute
@@ -169,7 +171,7 @@ func unavailableBroker() reply {
 
 func validIsleID(id string) bool {
 	kind, name, ok := strings.Cut(id, "/")
-	return ok && validIsleName(kind) && validIsleName(name)
+	return ok && brokerconfig.ValidName(kind) && brokerconfig.ValidName(name)
 }
 
 func operationError(result reply) string {
@@ -205,9 +207,18 @@ func runBrokerCommand(dir string, r request, out, errOut io.Writer) int {
 	return 0
 }
 
+// runConfigCheck prints every failure as RULE-ID PATH TEXT, or that the file
+// is valid. It opens no store and contacts neither the daemon nor a provider.
 func runConfigCheck(path string, out, errOut io.Writer) int {
-	if _, err := loadConfig(path, storeTypes); err != nil {
-		fmt.Fprintln(errOut, configMessage(err))
+	read := brokerconfig.Read(path)
+	failures := read.Failures
+	if !read.Exists {
+		failures = []brokerconfig.Failure{brokerconfig.OpenFailure()}
+	}
+	if len(failures) > 0 {
+		for _, f := range failures {
+			fmt.Fprintln(errOut, f.Line())
+		}
 		return 69
 	}
 	if _, err := fmt.Fprintln(out, "config.json is valid"); err != nil {
