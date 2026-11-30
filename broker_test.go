@@ -447,3 +447,39 @@ func TestUnlockRefusesAClassicTokenEqualToItsRouteDailyToken(t *testing.T) {
 		values[tc.credential] = old
 	}
 }
+
+// An unlock that read its isle under an older config.json is checked under
+// the config that its values will be activated with.
+func TestEqualValueCheckFollowsTheConfigPublishedDuringAnUnlock(t *testing.T) {
+	const classicIsle, dailyIsle = "fixture/classic", "fixture/daily"
+	route := func(daily, classic string) *githubRoute {
+		return &githubRoute{Login: "owner", Credential: daily, UpstreamCredential: classic}
+	}
+	older := config{GitHubIdentities: map[string]*githubRoute{"one": route("daily-one", "classic"), "two": route("daily-two", "")}}
+	newer := config{GitHubIdentities: map[string]*githubRoute{"one": route("daily-one", ""), "two": route("daily-two", "classic")}}
+	current := older
+	started, finish := make(chan struct{}), make(chan struct{})
+	slow := localStub(map[string]string{"classic": "fixture-shared"})
+	slow.read = func(context.Context, string) (map[string]string, error) {
+		close(started)
+		<-finish
+		return map[string]string{"classic": "fixture-shared"}, nil
+	}
+	b := &broker{now: time.Now, loadStores: func() (storeConfig, error) {
+		return fixtureIsles(current, map[string]stubStore{
+			classicIsle: slow,
+			dailyIsle:   localStub(map[string]string{"daily-one": "fixture-one", "daily-two": "fixture-shared"}),
+		}), nil
+	}}
+	defer b.handle(t.Context(), request{Action: "lock"})
+	unlockFixture(t, b, selectUnlock(dailyIsle, "local", ""))
+	result := make(chan reply, 1)
+	go func() { result <- b.handle(t.Context(), selectUnlock(classicIsle, "local", "")) }()
+	<-started
+	current = newer // The classic token moves to the route whose daily token has the same value.
+	unlockFixture(t, b, selectUnlock(dailyIsle, "local", ""))
+	close(finish)
+	if got := <-result; got.Code != 69 || b.active[classicIsle] != nil {
+		t.Fatalf("a classic token equal to its route's daily token was activated: %#v", got)
+	}
+}

@@ -283,16 +283,22 @@ func (b *broker) unlock(ctx context.Context, r request) reply { // caller holds 
 		clear(values)
 		return failure(69, "unlock did not complete")
 	}
+	// Check equal values under the configuration that these values will be
+	// activated with: another unlock may have published a newer one meanwhile.
+	active, activeBindings := cfg, bindings
+	if version <= b.activeConfig {
+		active, activeBindings = b.routes, b.bindings
+	}
 	value := func(name string) string {
-		if cfg.byName[name] == r.Isle {
+		if binding := bindings[name]; binding.isle == r.Isle && binding == activeBindings[name] {
 			return values[name]
 		}
-		if l := b.credentialLease(name); l != nil && l.bindings[name] == bindings[name] {
+		if l := b.credentialLease(name); l != nil && l.bindings[name] == activeBindings[name] {
 			return l.values[name]
 		}
 		return ""
 	}
-	for _, route := range cfg.GitHubIdentities {
+	for _, route := range active.GitHubIdentities {
 		if route.UpstreamCredential == "" {
 			continue
 		}
