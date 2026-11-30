@@ -32,7 +32,8 @@ Before group 2, the owner creates the app's explicit App ID with Keychain Sharin
 - [ ] 5.1 Ask for the GitHub username and check its form. Draw the Keychain fields and the Touch ID option with its line when Touch ID is not available now, and the password manager save, pick, or type paths. Verify with interface tests for each store path and both Touch ID cases.
 - [ ] 5.2 On **Continue**, save the store item through `internal/items` and then `config.json` through `internal/config` with the names of design.md. Verify that the saved file passes `config-check`, holds `githubIdentities.LOGIN` granting `LOGIN/*`, and that a failed item save leaves no `config.json`.
 - [ ] 5.3 In `identity`, read `github-authentication-token-expiration` and print `tokenExpires`. Verify with stub GitHub replies with and without the header.
-- [ ] 5.4 Run the unlock and `identity` in the Unlock step, show account, expiry, and lock time, and show the fixed mismatch text with **Back**. Verify with a stub daemon for a match, a mismatch, and a rejected token, and that no stub provider text reaches the interface.
+- [ ] 5.4 For a 1Password isle without the desktop app, seal and submit the service account token held from the Token step as the first unlock input, and clear it when that unlock ends or the user leaves the first run. Verify with a stub daemon that the first unlock receives the sealed token with no input field shown, that the app holds no token after a success or a failure, and that a retry asks for the token.
+- [ ] 5.5 Run the unlock and `identity` in the Unlock step, show account, expiry, and lock time, and show the fixed mismatch text with **Back**. Verify with a stub daemon for a match, a mismatch, and a rejected token, and that no stub provider text reaches the interface.
 
 ## 6. Home and done screens
 

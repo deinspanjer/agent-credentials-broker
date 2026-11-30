@@ -34,7 +34,7 @@ The approved mock of the first run is exported in [design/first-install](../../.
 
 The owner approved each of these on 2026-11-29 and 2026-11-30.
 
-- **A credential outside the daemon, in memory.** `AGENTS.md` says that credentials stay in daemon memory. The app holds a secret in its own memory while setup needs it: the token, the isle password, and a 1Password service account token in the Token step, until the save ends. The app writes no secret to a file or a log. `AGENTS.md` and `docs/design.md` change with the implementation.
+- **A credential outside the daemon, in memory.** `AGENTS.md` says that credentials stay in daemon memory. The app holds a secret in its own memory while setup needs it: the token and the isle password in the Token step, until the save ends, and a 1Password service account token from the Token step until the first unlock that reuses it ends (owner, 2026-11-30). The app writes no secret to a file or a log. `AGENTS.md` and `docs/design.md` change with the implementation.
 - **Unlock input outside Work Status.** `docs/design.md` says that Work Status is the only place that takes unlock input. The app also takes an isle password, a One-Time Share link, or a service account token. The app is local, and no chat or agent sees the field. The input reaches the daemon sealed, as it does from Work Status. A chat stays ruled out. `docs/design.md` and `secret-stores` change with the implementation.
 - **A second signed program in the broker's Keychain access group.** `docs/design.md` says that the data protection keychain limits access to the broker's signed access group. The app's bundle claims the same group, so it can save items that the daemon reads. Each item still requires the isle's password.
 

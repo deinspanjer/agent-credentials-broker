@@ -42,7 +42,7 @@ A pick stores `op://VAULT_ID/ITEM_ID/FIELD_ID`, or with `SECTION_ID` when the fi
 
 A save creates an item of category API Credential with one concealed field `credential` in the chosen vault, or replaces the value of the picked field and leaves every other field unchanged. The SDK receives the secret in the app's memory.
 
-Without the desktop app, the isle unlocks with a service account token each time, and listing and saving use that same method. The user enters the service account token in the app; the app holds it in memory, creates an SDK client with it, lists the vaults that 1Password grants to the service account, and saves into a vault where the service account has write access ([service accounts](https://developer.1password.com/docs/service-accounts/)). A vault that the service account cannot write fails the save with fixed text, and the app tries no other method. The app clears the token when the setup save ends. The owner chose this path on 2026-11-30.
+Without the desktop app, the isle unlocks with a service account token each time, and listing and saving use that same method. The user enters the service account token in the app; the app holds it in memory, creates an SDK client with it, lists the vaults that 1Password grants to the service account, and saves into a vault where the service account has write access ([service accounts](https://developer.1password.com/docs/service-accounts/)). A vault that the service account cannot write fails the save with fixed text, and the app tries no other method. The app clears the token when the first run's first unlock, which reuses it, ends (`add-config-app`). The owner chose this path on 2026-11-30.
 
 ### Keeper: a helper on Commander's own Python
 

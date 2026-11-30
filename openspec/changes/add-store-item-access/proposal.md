@@ -33,7 +33,7 @@ The owner approved each of these on 2026-11-29 and 2026-11-30.
 - **The broker's app reads more of a store.** `docs/design.md` says that the broker asks Keeper for one record and keeps only the mapped fields. A listing reads the names of every vault, item, record, and field that the user's access reaches; with Keeper Commander that is the whole vault. No value leaves the store program or the helper, and the names stay in the app's memory.
 - **The broker's app writes to a store.** Today only the Keychain commands write, from a terminal. Setup now saves a new secret to Keeper and 1Password too.
 - **A secret passes through a helper process.** `AGENTS.md` says that credentials stay in daemon memory. The secret to save is held in the app's memory, as `add-config-app` decided, and passes once to the Keeper helper on standard input or to the 1Password SDK in the app's process. It is never written to a file, a log, a command argument, or a reply.
-- **A 1Password service account token in the app.** Without the desktop app, listing and saving use a service account token that the user enters in the app. The app holds it in memory for the SDK client and clears it when the setup save ends. The owner chose this path on 2026-11-30.
+- **A 1Password service account token in the app.** Without the desktop app, listing and saving use a service account token that the user enters in the app. The app holds it in memory for the SDK client and for the first unlock, and clears it when that unlock ends (`add-config-app`). The owner chose this path on 2026-11-30.
 
 ## Depends on
 

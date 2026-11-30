@@ -133,6 +133,18 @@ The Unlock step SHALL offer the unlock method of the chosen store: Touch ID or t
 - **WHEN** the store is Keeper and Keeper Commander was not found
 - **THEN** the step asks for a One-Time Share link
 
+### Requirement: A service-account-only first run reuses the held token for the first unlock
+When the store is 1Password without the desktop app, the Unlock step SHALL submit the service account token that the app holds from the Token step, sealed, as the isle's first unlock input, and SHALL NOT ask for it again. The app SHALL clear the held token once that unlock ends, whether it succeeds or fails, and when the user leaves the first run. A later unlock SHALL ask for the token.
+
+#### Scenario: The first unlock
+- **WHEN** the user entered a service account token in the Token step and presses Unlock
+- **THEN** the isle unlocks with that token, and the step shows no input field
+- **AND** after the unlock the app no longer holds the token
+
+#### Scenario: The first unlock fails
+- **WHEN** the unlock with the held token fails
+- **THEN** the app no longer holds the token, and the step asks for a service account token to retry
+
 ### Requirement: The Unlock step confirms the account and the expiry
 After a successful unlock, the Unlock step SHALL run the identity check and show the store that the token was read from, the GitHub account, the token's expiry, and the time at which the isle locks. **Finish** SHALL stay disabled until those show. A failed unlock or check SHALL name its cause in fixed text, leave the isle locked, use no other credential, and show no provider text.
 
