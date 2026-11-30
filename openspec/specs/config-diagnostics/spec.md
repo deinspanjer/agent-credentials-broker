@@ -34,18 +34,18 @@ Work Status SHALL show the current validation failure as fixed text, preserve th
 The upstream token, signing passphrases, and App keys SHALL be distinct from one another and from personal GitHub, named GitHub, Bitbucket Git, and Bitbucket read tokens. Other App keys and distinct signers SHALL also be distinct. This applies to credential names and store locators. Work grants for the same signer MAY share its passphrase.
 
 #### Scenario: One name in incompatible roles
-- **WHEN** `config.json` assigns a name to any incompatible pair of roles
-- **THEN** `config-check` exits 69 and prints `a credential name cannot be shared between these routes or signing roles`, or the signer diagnostic for a conflict between two signers
-- **AND** Work Status shows the same diagnostic, offers no unlock method, and leaves any active lease unchanged
+- **WHEN** `config.json` assigns a name to any incompatible pair of roles and has no other failure
+- **THEN** `config-check` exits 69, and standard error holds a `credential-role-conflict` line whose path names one of the conflicting roles, or a `signing-pair-conflict` line for a conflict between two signers
+- **AND** Work Status shows that rule's text, offers no unlock method, and leaves any active lease unchanged
 
 #### Scenario: Two grants for the same work signer
 - **WHEN** a named GitHub identity and Bitbucket Git select the same work signing credential and key, and their token credentials do not conflict with a protected role
 - **THEN** configuration validation accepts that signer
 
 #### Scenario: Different names resolve the same configured locator
-- **WHEN** incompatible roles name the same Keeper record UID and exact label, the same exact 1Password reference, or the same exact Keychain item within an isle
-- **THEN** `config-check` exits 69 with `a store locator cannot be shared between these routes or signing roles`
-- **AND** Work Status shows the same diagnostic with no unlock method and the broker reads no store
+- **WHEN** incompatible roles name the same Keeper record UID and exact label, the same exact 1Password reference, or the same exact Keychain item within an isle, and the file has no other failure
+- **THEN** `config-check` exits 69, and standard error holds a `locator-role-conflict` line whose path names one of the conflicting roles
+- **AND** Work Status shows that rule's text with no unlock method and the broker reads no store
 
 #### Scenario: Keeper is configured for share unlock only
 - **WHEN** an isle without a record UID maps incompatible roles to the same exact label
@@ -55,5 +55,5 @@ The upstream token, signing passphrases, and App keys SHALL be distinct from one
 Personal and named GitHub token roles SHALL NOT share a credential name or store locator with Bitbucket Git or read roles. Ordinary routes on one provider MAY share a binding when their configured accounts agree. Existing signer, App, and upstream role rules SHALL remain in force.
 
 #### Scenario: A daily GitHub token aliases a Bitbucket read token
-- **WHEN** a GitHub daily route and Bitbucket read name the same credential or store locator
-- **THEN** configuration validation exits 69 with a fixed diagnostic and reads no store
+- **WHEN** a GitHub daily route and Bitbucket read name the same credential or store locator, and the file has no other failure
+- **THEN** `config-check` exits 69 with a `credential-role-conflict` line for a shared name or a `locator-role-conflict` line for a shared locator, and reads no store
