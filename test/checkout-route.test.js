@@ -44,7 +44,7 @@ test('only a shell routed to the gist route makes Git authenticate to the gist h
     catch (err) { if (err.status === 1) return undefined; throw err; }
   };
   const withGist = gist => cfg => {
-    cfg.stores.keeper.isles.personal.fields['github.upstream'] = 'Fixture classic token';
+    cfg.stores.keeper.isles.personal.fields['github.upstream'] = { custom: 'Fixture classic token' };
     Object.assign(cfg.githubIdentities.owner, { upstreamCredential: 'github.upstream', gistGitCredential: gist });
     delete cfg.bitbucketGit.signingCredential; // Let the work checkout below route alone.
     delete cfg.bitbucketGit.signingKey;
@@ -785,7 +785,7 @@ test('first shell routes an exact grant outside HOME; linked and owner shells re
 test('App route overrides work, commits and tags unsigned as the bot, and refuses mixed signers', async t => {
   const bot = { name: 'fixture-app[bot]', email: '123+fixture-app[bot]@users.noreply.github.com' };
   const f = fixture(t, cfg => {
-    cfg.stores.keeper.isles.work.fields['work.app-key'] = 'Test key label';
+    cfg.stores.keeper.isles.work.fields['work.app-key'] = { custom: 'Test key label' };
     cfg.githubApps = { bot: {
       credential: 'work.app-key', appId: 123, installationId: 456, repositories: ['EXAMPLE-ORG/repo'],
       permissionSets: { default: { contents: 'write', metadata: 'read' } }, commitIdentity: bot,
