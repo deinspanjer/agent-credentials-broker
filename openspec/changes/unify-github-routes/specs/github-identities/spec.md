@@ -24,7 +24,7 @@
 - **THEN** the command exits with code 64 and asks for a route name
 
 ### Requirement: The upstream gist grant checks the token before release
-For each gist credential request, the broker SHALL require classic PAT format and confirm the route's `login` and the token's scopes with one authenticated `GET /user`. The token SHALL have `public_repo` and `gist`, optionally `notifications`, and no other scope. If the check fails, the helper SHALL return `quit=true` and a fixed diagnostic, without releasing a token or trying another credential.
+For each gist credential request under a `gistGitCredential` of `"upstreamCredential"`, the broker SHALL require classic PAT format and confirm the route's `login` and the token's scopes with one authenticated `GET /user`. The token SHALL have `public_repo` and `gist`, optionally `notifications`, and no other scope. If the check fails, the helper SHALL return `quit=true` and a fixed diagnostic, without releasing a token or trying another credential.
 
 #### Scenario: The upstream token lacks gist scope
 - **WHEN** GitHub reports `public_repo` but not `gist` for the classic token
@@ -57,8 +57,8 @@ For each gist credential request, the broker SHALL require classic PAT format an
 **Migration**: None beyond moving `githubIdentity` to a `githubIdentities` entry.
 
 ### Requirement: One GitHub identity can grant Git access to the gist host
-**Reason**: Replaced by "One GitHub route can grant its classic token for the gist host". The gist grant now uses the route's `upstreamCredential`; the daily-token grant and `githubUpstream` are removed.
-**Migration**: Set `gistGitCredential` on the route that holds the classic token as `upstreamCredential`.
+**Reason**: Replaced by "One GitHub route can grant one of its tokens for the gist host". `gistGitCredential` now names the route's token to release, `"credential"` or `"upstreamCredential"`, and `githubUpstream` is removed.
+**Migration**: Where an identity set `gistGitCredential` to `true`, set it to `"credential"` on that route. Where `githubUpstream` set it, set it to `"upstreamCredential"` on the route that holds the classic token.
 
 ### Requirement: The personal identity grants only its own repositories
 **Reason**: The unnamed `githubIdentity` route is removed. Every route grants `OWNER/REPO` or `OWNER/*` for any owner.
@@ -121,16 +121,25 @@ Across `githubIdentities` and its wildcards, at most one route SHALL grant a rep
 - **WHEN** `githubApps.bot` and `githubApps.other` both list `EXAMPLE-ORG/REPO`
 - **THEN** the broker rejects `config.json` and offers no unlock method
 
-### Requirement: One GitHub route can grant its classic token for the gist host
-Each `githubIdentities` entry SHALL accept the optional boolean `gistGitCredential`. A route that sets it to `true` SHALL have `upstreamCredential`, and at most one route SHALL set it to `true`. The Git helper SHALL answer HTTPS requests to `gist.github.com`, even without a path, with only that route's `upstreamCredential` and its `login` as username. Without a grant or an active lease for that credential, the helper SHALL return `quit=true` with no token.
+### Requirement: One GitHub route can grant one of its tokens for the gist host
+A `githubIdentities` entry SHALL accept an optional `gistGitCredential` of `"credential"` or `"upstreamCredential"`; the latter SHALL require `upstreamCredential`, and at most one route SHALL set it. For HTTPS requests to `gist.github.com`, even without a path, the Git helper SHALL release only the named token, after its check, with the route's `login` as username, and otherwise `quit=true` with no token. It SHALL never release the route's other token.
 
 #### Scenario: The gist clone supplies only the host
-- **WHEN** `githubIdentities.LOGIN` sets `gistGitCredential` to `true`, its `upstreamCredential` is leased, GitHub confirms the classic token's actor and scopes, and Git requests credentials for `https://gist.github.com` without a path
+- **WHEN** `githubIdentities.LOGIN` sets `gistGitCredential` to `"upstreamCredential"`, its `upstreamCredential` is leased, GitHub confirms the classic token's actor and scopes, and Git requests credentials for `https://gist.github.com` without a path
 - **THEN** Git receives the `upstreamCredential` token and `LOGIN`
 - **AND** repository credentials and ordinary `gh` commands still select their own routes
 
+#### Scenario: The daily token for gists
+- **WHEN** `githubIdentities.LOGIN` sets `gistGitCredential` to `"credential"`, its `credential` is leased, GitHub reports `LOGIN` for that token, and Git requests credentials for `https://gist.github.com`
+- **THEN** Git receives the `credential` token and `LOGIN`
+- **AND** the route's `upstreamCredential`, if any, is not released
+
 #### Scenario: A gist grant without a classic token
-- **WHEN** `githubIdentities.LOGIN` sets `gistGitCredential` to `true` and has no `upstreamCredential`
+- **WHEN** `githubIdentities.LOGIN` sets `gistGitCredential` to `"upstreamCredential"` and has no `upstreamCredential`
+- **THEN** the broker rejects `config.json` and offers no unlock method
+
+#### Scenario: A boolean gist grant
+- **WHEN** `githubIdentities.LOGIN` sets `gistGitCredential` to `true`
 - **THEN** the broker rejects `config.json` and offers no unlock method
 
 #### Scenario: The grant is not configured
@@ -142,19 +151,31 @@ Each `githubIdentities` entry SHALL accept the optional boolean `gistGitCredenti
 - **THEN** the helper returns `quit=true` without a token and names the locked isle on standard error
 
 #### Scenario: Two routes opt in
-- **WHEN** two routes set `gistGitCredential` to `true`
+- **WHEN** two routes set `gistGitCredential`
 - **THEN** the broker rejects the config without choosing either route
 
+### Requirement: The daily-token gist grant checks the login before release
+For each gist credential request under a `gistGitCredential` of `"credential"`, the broker SHALL confirm with one authenticated `GET /user` that the token belongs to the route's `login` before it releases the token. It SHALL NOT check the token's permissions; GitHub enforces them at the push. If the check fails, the helper SHALL return `quit=true` and a fixed diagnostic, without releasing a token or trying the route's `upstreamCredential`.
+
+#### Scenario: The daily token belongs to another account
+- **WHEN** GitHub reports an account other than the route's `login` for the daily token
+- **THEN** the helper refuses the request without returning a token
+- **AND** no other token is released
+
+#### Scenario: GitHub refuses the push
+- **WHEN** the daily token passes the login check and GitHub refuses the Git push to the gist
+- **THEN** Git reports GitHub's refusal, and the broker releases no other token for a retry
+
 ### Requirement: One classic token per route serves upstream writes and gist Git
-A route's `upstreamCredential` SHALL be its only classic token. It SHALL serve both the route's `gh-agent upstream` writes and, when the route sets `gistGitCredential`, its gist Git requests. With the gist grant, that one token SHALL hold `public_repo` and `gist`, optionally `notifications`. No setting SHALL name a separate token for gists.
+A route's `upstreamCredential` SHALL be its only classic token. It SHALL serve the route's `gh-agent upstream` writes and, when the route's `gistGitCredential` is `"upstreamCredential"`, its gist Git requests. With that grant, the one token SHALL hold `public_repo` and `gist`, optionally `notifications`. No setting SHALL name a second classic token for gists.
 
 #### Scenario: One token for both jobs
-- **WHEN** `githubIdentities.LOGIN` has `upstreamCredential` `github-LOGIN-classic`, whose token has `public_repo` and `gist`, and `gistGitCredential` `true`, and an agent posts an upstream comment and then pushes to an owned gist
+- **WHEN** `githubIdentities.LOGIN` has `upstreamCredential` `github-LOGIN-classic`, whose token has `public_repo` and `gist`, and `gistGitCredential` `"upstreamCredential"`, and an agent posts an upstream comment and then pushes to an owned gist
 - **THEN** both use the value of `github-LOGIN-classic`
 - **AND** `config.json` names no other classic token for `LOGIN`
 
 ### Requirement: A route can hold one classic token
-A `githubIdentities` entry SHALL accept `upstreamCredential`, a mapped credential that holds a classic personal access token, and `upstreamRepositories`, a list of public `OWNER/REPO` targets. `upstreamRepositories` and `gistGitCredential` SHALL be accepted only with `upstreamCredential`. Without `upstreamRepositories`, a route SHALL allow any public repository that its `gitCredentialRepositories` do not grant. An empty list SHALL allow none.
+A `githubIdentities` entry SHALL accept `upstreamCredential`, a mapped credential that holds a classic personal access token, and `upstreamRepositories`, a list of public `OWNER/REPO` targets. `upstreamRepositories`, and a `gistGitCredential` of `"upstreamCredential"`, SHALL be accepted only with `upstreamCredential`. Without `upstreamRepositories`, a route SHALL allow any public repository that its `gitCredentialRepositories` do not grant. An empty list SHALL allow none.
 
 #### Scenario: Upstream repositories without a classic token
 - **WHEN** `githubIdentities.LOGIN` has `upstreamRepositories` and no `upstreamCredential`

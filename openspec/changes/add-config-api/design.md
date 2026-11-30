@@ -85,7 +85,8 @@ The catalogue comes from the branch's `service/config-diagnostics.json`, reduced
 | Schema | `tool-path` | a tool path must be absolute |
 | Schema | `github-route` | a GitHub route needs a login and a credential name |
 | Schema | `github-grant` | a GitHub grant must be OWNER/REPO or OWNER/* |
-| Schema | `github-upstream` | upstreamRepositories and gistGitCredential need upstreamCredential |
+| Schema | `github-upstream` | upstreamRepositories and a gistGitCredential of "upstreamCredential" need upstreamCredential |
+| Schema | `github-gist` | gistGitCredential must be "credential" or "upstreamCredential" |
 | Schema | `github-app` | invalid GitHub App route |
 | Schema | `github-app-set` | each GitHub App set needs a valid name and metadata: read |
 | Schema | `github-app-permission` | invalid GitHub App repository permission or level |
@@ -97,7 +98,7 @@ The catalogue comes from the branch's `service/config-diagnostics.json`, reduced
 | Relations | `grant-owner` | GitHub App repositories must be exact repositories of one owner |
 | Relations | `github-identity-overlap` | GitHub repository grants overlap across routes |
 | Relations | `github-upstream-grant` | an upstream repository is granted by the same route |
-| Relations | `github-gist-overlap` | gistGitCredential can be enabled for only one GitHub route |
+| Relations | `github-gist-overlap` | gistGitCredential can be set on only one GitHub route |
 | Relations | `github-app-overlap` | GitHub App repository grants overlap |
 | Relations | `github-app-identity-overlap` | GitHub App repository overlaps an exact route grant |
 | Relations | `signing-pair-conflict` | each signing key and credential must name only one signer |

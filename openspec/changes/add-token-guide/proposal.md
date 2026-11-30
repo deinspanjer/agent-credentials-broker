@@ -19,7 +19,7 @@ Verification is part of the change. Each step has a page fixture built from a ca
 
 Not in this change:
 
-- Guides for a Bitbucket API token, a GitHub App private key, and a GitHub classic token. The step definition is meant to fit them; the Bitbucket guide is the next caller. A route's one classic token holds `public_repo`, plus `gist` when the route has the gist grant, and serves both upstream writes and gist Git; its scopes come from GitHub's `X-OAuth-Scopes` response header, which the broker's upstream check already reads, not from a page.
+- Guides for a Bitbucket API token, a GitHub App private key, and a GitHub classic token. The step definition is meant to fit them; the Bitbucket guide is the next caller. A route's one classic token holds `public_repo`, plus `gist` when the route's gist grant names it, and serves upstream writes and, in that case, gist Git; its scopes come from GitHub's `X-OAuth-Scopes` response header, which the broker's upstream check already reads, not from a page.
 - A page in a language the guide's definition does not list. The guide then works by hand.
 
 ## Design reference

@@ -44,14 +44,14 @@ For an upstream comment, the broker SHALL send one POST, follow no redirect, and
 - **AND** the message says to check the target before retrying
 
 ### Requirement: Upstream writes accept gist scope only with the upstream gist grant
-For an upstream create, comment, or edit, the broker SHALL require `public_repo` and allow optional `notifications`. It SHALL allow `gist` only when the selected route's `gistGitCredential` is `true` and SHALL refuse all other scopes.
+For an upstream create, comment, or edit, the broker SHALL require `public_repo` and allow optional `notifications`. It SHALL allow `gist` only when the selected route's `gistGitCredential` is `"upstreamCredential"` and SHALL refuse all other scopes.
 
 #### Scenario: The upstream route opts in
 - **WHEN** the route's classic token has `public_repo` and `gist`, the route grants gist Git access, and the remaining write checks pass
 - **THEN** the broker sends the approved write with the classic token
 
 #### Scenario: The upstream route does not opt in
-- **WHEN** GitHub reports `public_repo` and `gist` for the route's classic token and the route's `gistGitCredential` is omitted or `false`
+- **WHEN** GitHub reports `public_repo` and `gist` for the route's classic token and the route's `gistGitCredential` is omitted or `"credential"`
 - **THEN** the command exits with code 69 before posting
 
 #### Scenario: The upstream token is too broad
