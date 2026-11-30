@@ -1,5 +1,3 @@
-# Spec Delta
-
 ## Purpose
 
 Defines the first run: the three steps that take a new user from nothing to one unlocked credential that agents can use, and the screen that follows.
@@ -10,129 +8,150 @@ Defines the first run: the three steps that take a new user from nothing to one 
 The first run SHALL consist of the steps **Store**, **Token**, and **Unlock**, in that order. Each step after the first SHALL offer a way back to the step before it. The first run SHALL ask for no repository.
 
 #### Scenario: Going back
-- **WHEN** the owner is on the Token step and chooses Back
+- **WHEN** the user is on the Token step and chooses Back
 - **THEN** the Store step shows
 
-### Requirement: The Store step lists the stores this Mac can use
-The Store step SHALL list each store that detection reports as ready, partly set up, or unavailable. Each row SHALL show the store's name and one state: **Built in** for a usable Keychain, **Ready**, **Partly set up**, or **Unavailable**. A row SHALL show a line of text under the name only when the store is partly set up or unavailable.
-
-#### Scenario: A ready password manager
-- **WHEN** detection reports 1Password as ready
-- **THEN** its row shows **Ready**, a **Use** button, and no text under the name
-
-#### Scenario: The Keychain
-- **WHEN** detection reports the Keychain as ready
-- **THEN** its row shows **macOS Keychain** with **Built in** and a **Use** button
-
-### Requirement: Stores that are not installed stay behind a disclosure
-Stores that are not installed SHALL be listed under a closed disclosure titled **Other supported credential stores**, each marked **Not installed** and without an action. The disclosure SHALL be absent when every store is installed.
+### Requirement: The Store step lists every supported store
+The Store step SHALL list Keeper, 1Password, and macOS Keychain in every first run, each with its name and one state from detection. A row SHALL show a line of text under the name only for an each-time state, which says how the store unlocks, or for **Unavailable**, which gives the reason.
 
 #### Scenario: A Mac with no password manager
-- **WHEN** detection reports the Keychain as ready and Keeper and 1Password as not installed
-- **THEN** the list shows one row, for the Keychain
-- **AND** Keeper and 1Password appear only when the owner opens **Other supported credential stores**
+- **WHEN** detection finds no Keeper Commander and no 1Password app, and the Keychain is usable
+- **THEN** the step shows three rows: Keeper with **Link each time**, 1Password with **Token each time**, and macOS Keychain with **Built in**
+- **AND** each row offers **Use**
 
-#### Scenario: Every store is installed
-- **WHEN** detection reports no store as not installed
-- **THEN** the step shows no such disclosure
-
-### Requirement: The Store step suggests a store only when one stands out
-When exactly one password manager is ready, its **Use** button SHALL be the primary action. Otherwise, when exactly one store is usable, that store's **Use** button SHALL be the primary action. In every other case no row SHALL be primary.
-
-#### Scenario: One ready manager beside the Keychain
-- **WHEN** Keeper is ready, 1Password is not installed, and the Keychain is usable
-- **THEN** Keeper's **Use** is the primary action and the Keychain's is not
-
-#### Scenario: Two ready managers
-- **WHEN** Keeper and 1Password are both ready
-- **THEN** no **Use** button is primary
-
-### Requirement: A partly set up store offers Use and Set up
-A partly set up store's row SHALL say which method unlocks it now and what finishing setup adds. It SHALL offer **Use**, which continues with the store as it is, and **Set up**, which opens the store's setup steps with a **Check again** action. **Check again** SHALL run detection, and the row SHALL then show the store's new state.
+### Requirement: A row's state says how the store unlocks on this Mac
+Keeper's state SHALL be **One step on this Mac** when Keeper Commander is found and **Link each time** otherwise. 1Password's state SHALL be **One step through the app** when the desktop app is installed and **Token each time** otherwise. The Keychain's state SHALL be **Built in** when usable and **Unavailable** otherwise. Keeper's **Link each time** row SHALL offer **Set up**, whose steps end with **Check again**, which runs detection and redraws the row.
 
 #### Scenario: Keeper without Keeper Commander
-- **WHEN** detection reports Keeper as partly set up, with the One-Time Share link as its working method
-- **THEN** the row shows **Partly set up**, says that it unlocks with a One-Time Share link each time, and offers **Use** and **Set up**
+- **WHEN** detection does not find Keeper Commander
+- **THEN** Keeper's row says that it unlocks with a One-Time Share link each time and that Keeper Commander makes it one step
+- **AND** the row offers **Use** and **Set up**
 
-#### Scenario: Finishing the setup
-- **WHEN** the owner follows the steps and chooses **Check again**, and detection now reports the store as ready
-- **THEN** the row shows **Ready** and the steps close
+#### Scenario: Finishing Keeper's setup
+- **WHEN** the user opens **Set up**, installs Keeper Commander, and presses **Check again**
+- **THEN** Keeper's row shows **One step on this Mac** and the steps close
 
-### Requirement: An unavailable store explains itself
-An unavailable store SHALL stay in the list with **Unavailable**, the reason from detection, and no **Use** button. When no store is usable, the step SHALL say that setup needs one usable credential store and SHALL offer no way forward.
+### Requirement: The Store step suggests a store only when one stands out
+When exactly one of Keeper and 1Password has its one-step program present, that store's **Use** SHALL be the primary action. Otherwise, when exactly one store is usable, that store's **Use** SHALL be the primary action. In every other case no row SHALL be primary.
+
+#### Scenario: One one-step manager beside the Keychain
+- **WHEN** Keeper Commander is found, the 1Password app is not installed, and the Keychain is usable
+- **THEN** Keeper's **Use** is the primary action and the Keychain's is not
+
+#### Scenario: Two one-step managers
+- **WHEN** Keeper Commander is found and the 1Password app is installed
+- **THEN** no **Use** button is primary
+
+### Requirement: Use runs the store's ready check
+**Use** on a store with its one-step program SHALL run that store's ready check, which MAY raise the store's own prompt. A passed check SHALL continue to the Token step. A failed check SHALL keep the user on the Store step, name its cause in fixed text, show the store's setup steps, and offer to continue with the store's each-time method. **Use** on an each-time store or the Keychain SHALL continue without a check.
+
+#### Scenario: 1Password integration is off
+- **WHEN** the 1Password app is installed, its integration with other apps is off, and the user presses **Use** on 1Password
+- **THEN** the step says that 1Password did not allow the connection, shows 1Password's setup steps, and offers to continue with a service account token
+
+#### Scenario: The user declines the prompt
+- **WHEN** the user declines 1Password's approval prompt during the ready check
+- **THEN** the step stays on the Store step and tries no other method by itself
+
+### Requirement: An unavailable Keychain explains itself
+An unavailable Keychain SHALL stay in the list with **Unavailable**, the reason from detection, and no action.
 
 #### Scenario: A build that cannot use the Keychain
-- **WHEN** the Keychain is unavailable because the build is not signed for Keychain access, and no password manager is installed
-- **THEN** the Keychain's row shows **Unavailable** with that reason
-- **AND** the step says that setup needs one usable credential store
+- **WHEN** the app is not signed for the broker's Keychain access group
+- **THEN** the Keychain's row shows **Unavailable**, the reason, and no **Use** or **Check again**
 
 ### Requirement: The Store step shows what detection found
-The Store step SHALL offer a closed disclosure that lists what was checked on this Mac: Git with its version and path, each provider CLI with its path or as not found, and the open project's remote when the app was opened from one.
+The Store step SHALL offer a closed disclosure that lists what was checked on this Mac: Git with its version and path, and each provider CLI with its path or as not found.
 
 #### Scenario: A missing provider CLI
-- **WHEN** `bkt` is not installed and the owner opens the disclosure
+- **WHEN** `bkt` is not installed and the user opens the disclosure
 - **THEN** the Bitbucket CLI row says that it was not found and that only Bitbucket needs it
 
+### Requirement: The Token step asks for the GitHub username
+The Token step SHALL ask for the GitHub username of the account that the token is for. The first run SHALL use it as the route's `login` and as the route's name.
+
+#### Scenario: The username sets the route
+- **WHEN** the user enters `LOGIN` and finishes the first run
+- **THEN** `config.json` holds `githubIdentities.LOGIN` with `login` `LOGIN`
+
 ### Requirement: The Token step offers the guide, the steps by hand, and an existing token
-The Token step SHALL offer three ways to a GitHub fine-grained token for agents: the guide, a list of steps to follow by hand, and the use of a token that the owner already has. The by-hand list SHALL link to GitHub's token page and SHALL name the settings to choose: repository access **All repositories**, and the permissions Contents, Issues, and Pull requests, each read and write.
+The Token step SHALL offer three ways to a GitHub fine-grained token for agents: the guide, a list of settings to set by hand, and a token that the user already has. The by-hand list SHALL link to GitHub's token page and SHALL name the settings to choose: repository access **All repositories**, and the permissions Contents, Issues, and Pull requests, each read and write. The first credential SHALL be a GitHub fine-grained token.
 
 #### Scenario: The by-hand list
-- **WHEN** the owner opens **Create it by hand**
+- **WHEN** the user opens **Create it by hand**
 - **THEN** the list links to GitHub's token page and names **All repositories** and the three permissions
 
-#### Scenario: The owner already has a token
-- **WHEN** the owner has a token and does not use the guide
-- **THEN** the step lets the owner enter or pick that token and continue
+#### Scenario: The user already has a token
+- **WHEN** the user has a token and does not use the guide
+- **THEN** the step lets the user enter or pick that token and continue
 
 ### Requirement: With the Keychain, the Token step takes the token and an isle password
-When the store is the Keychain, the Token step SHALL take the token and a new isle password, and SHALL say what an isle is. It SHALL offer **Unlock with Touch ID on this Mac**. On a Mac without Touch ID, that option SHALL show disabled, with the reason available to the owner. Continue SHALL save the token as a Keychain item of the new isle.
+When the store is the Keychain, the Token step SHALL take the token and a new isle password, and SHALL say what an isle is. **Continue** SHALL save the token as a Keychain item of the new isle, and the isle's password behind the user-presence check when the Touch ID option is on.
 
-#### Scenario: A Mac with Touch ID
-- **WHEN** the Mac has Touch ID and the owner enters a token and a password and leaves the Touch ID option on
-- **THEN** Continue saves the item and the isle can unlock with Touch ID or the password
+#### Scenario: Touch ID available
+- **WHEN** Touch ID is available and the user enters a token and a password and leaves the Touch ID option on
+- **THEN** **Continue** saves the item and the isle can unlock with Touch ID or the password
 
-#### Scenario: A Mac without Touch ID
-- **WHEN** the Mac has no Touch ID sensor
-- **THEN** the option shows disabled and states that this Mac has no Touch ID sensor
-- **AND** the Unlock step offers the isle password
+### Requirement: The Touch ID option is always offered
+With the Keychain, the Token step SHALL offer **Unlock with Touch ID on this Mac**, on by default and never disabled. When Touch ID is not available now, one line under the option SHALL say so and that macOS asks for the Mac login password or Apple Watch until it is.
 
-### Requirement: With a password manager, the Token step takes a picked field
-When the store is a ready password manager, the Token step SHALL let the owner pick the field that holds the token: vault, item, and field in 1Password, and record and field in Keeper. Continue SHALL stay disabled until a field is picked. After a pick, the step SHALL show the reference that will be saved. For Keeper, it SHALL also say that a share link for the record exposes every field in it.
+#### Scenario: Touch ID not available now
+- **WHEN** Touch ID is not available now
+- **THEN** the option is on and enabled, and the line under it says that macOS asks for the Mac login password or Apple Watch until Touch ID is available
+
+### Requirement: With a password manager, the Token step saves or picks a field
+When the chosen store has its one-step program, the Token step SHALL save a held token as a new item or into a picked field, or, without a held token, let the user pick the field that holds the token. When it does not, the step SHALL let the user type the field: a Keeper label and its kind, or a 1Password reference. **Continue** SHALL stay disabled until a field is picked or typed. For Keeper, the step SHALL say that a share link for the record exposes every field in it.
 
 #### Scenario: A Keeper record and field
-- **WHEN** the owner picks the record `EXAMPLE-RECORD` and its field `EXAMPLE LABEL`
-- **THEN** the step shows that reference and the line about share links, and Continue is enabled
+- **WHEN** the user picks the record `EXAMPLE-RECORD` and its field `EXAMPLE LABEL`
+- **THEN** the step shows that location and the line about share links, and **Continue** is enabled
 
 #### Scenario: Nothing picked
-- **WHEN** the owner has picked a 1Password vault and no item
-- **THEN** Continue is disabled
+- **WHEN** the user has picked a 1Password vault and no item
+- **THEN** **Continue** is disabled
+
+### Requirement: Continue saves a valid configuration before the unlock
+**Continue** on the Token step SHALL save the store item when there is one to save, then save `config.json` with the isle `agents`, the credential `github-LOGIN`, and the route `githubIdentities.LOGIN`, which grants `LOGIN/*`. A Keychain item SHALL be named after the credential. A check failure SHALL show each failure's fixed text and save no configuration.
+
+#### Scenario: The saved configuration
+- **WHEN** the user chose the Keychain, entered `LOGIN`, and pressed **Continue**
+- **THEN** `config.json` maps `github-LOGIN` to the item `github-LOGIN` in `keychain/agents`
+- **AND** `githubIdentities.LOGIN` grants `LOGIN/*` with `github-LOGIN`
 
 ### Requirement: The Unlock step offers the chosen store's method
-The Unlock step SHALL offer the unlock method of the chosen store: Touch ID or the isle password for the Keychain, the store's approval for a ready password manager, and the store's input method for a partly set up one.
+The Unlock step SHALL offer the unlock method of the chosen store: Touch ID or the isle password for the Keychain, the one-step method for Keeper or 1Password when its program is present, and the each-time input otherwise.
 
 #### Scenario: A Keychain isle with Touch ID
-- **WHEN** the store is the Keychain and the owner left the Touch ID option on
+- **WHEN** the store is the Keychain and the user left the Touch ID option on
 - **THEN** the step offers **Unlock with Touch ID**
 
-#### Scenario: A partly set up Keeper
-- **WHEN** the store is Keeper and detection reported it as partly set up
+#### Scenario: Keeper without Keeper Commander
+- **WHEN** the store is Keeper and Keeper Commander was not found
 - **THEN** the step asks for a One-Time Share link
 
-### Requirement: The Unlock step unlocks and confirms the credential
-After a successful unlock, the Unlock step SHALL show that the token was read from the store, the GitHub account that the token belongs to, and the time at which the isle locks. **Finish** SHALL stay disabled until those show. A failed unlock or a failed account check SHALL name its cause, leave the isle locked, and use no other credential.
+### Requirement: The Unlock step confirms the account and the expiry
+After a successful unlock, the Unlock step SHALL run the identity check and show the store that the token was read from, the GitHub account, the token's expiry, and the time at which the isle locks. **Finish** SHALL stay disabled until those show. A failed unlock or check SHALL name its cause in fixed text, leave the isle locked, use no other credential, and show no provider text.
 
 #### Scenario: A successful unlock
-- **WHEN** the owner unlocks and GitHub confirms the token for the account `LOGIN`
-- **THEN** the step shows the store the token was read from, **GitHub account: LOGIN**, and the lock time
+- **WHEN** the user unlocks and GitHub confirms the token for the account `LOGIN`, with an expiry
+- **THEN** the step shows the store the token was read from, **GitHub account: LOGIN**, the expiry date, and the lock time
 - **AND** **Finish** is enabled
 
 #### Scenario: GitHub rejects the token
-- **WHEN** the owner unlocks and GitHub rejects the token
+- **WHEN** the user unlocks and GitHub rejects the token
 - **THEN** the step states that GitHub rejected the token
 - **AND** **Finish** stays disabled and the isle is locked
 
+### Requirement: A token for another account sends the user back
+When the identity check finds that the token belongs to another account than the username entered, the Unlock step SHALL show the fixed text **This token belongs to a different GitHub account than the one you entered.**, lock the isle, and offer **Back** to the Token step.
+
+#### Scenario: The token belongs to another account
+- **WHEN** the user entered `LOGIN` and the token belongs to `OTHER_LOGIN`
+- **THEN** the step shows **This token belongs to a different GitHub account than the one you entered.** and offers **Back**
+- **AND** **Finish** stays disabled and the isle is locked
+
 ### Requirement: The first route grants every repository of the account
-Finishing the first run SHALL leave a configuration in which agents can use the token for every repository owned by the account that the Unlock step confirmed. The first run SHALL NOT ask the owner to choose repositories.
+Finishing the first run SHALL leave a configuration in which agents can use the token for every repository owned by the account that the user entered and the Unlock step confirmed. The first run SHALL NOT ask the user to choose repositories.
 
 #### Scenario: After the first run
 - **WHEN** the first run finishes for the account `LOGIN`
@@ -140,20 +159,20 @@ Finishing the first run SHALL leave a configuration in which agents can use the 
 - **AND** the same holds for a checkout of `LOGIN/OTHER-REPO`
 
 ### Requirement: The done screen gives a check
-After the first run, the app SHALL show which repositories agents can use, the account, and the lock time, and SHALL give one command to run in a new agent shell as a check. The screen SHALL also offer to open configuration and to run setup again.
+After the first run, the app SHALL show which repositories agents can use, the account, and the lock time, and SHALL give one command to run in a new agent shell as a check. The screen SHALL also offer to go to the home screen and to run setup again.
 
 #### Scenario: The check
 - **WHEN** the first run finishes
 - **THEN** the screen shows `git fetch` as the command to run in a new agent shell
 
 ### Requirement: The done screen lists what can be added
-Under **Add when needed**, the done screen SHALL list the optional additions, each closed until the owner opens it, and each with one sentence and one action. The additions SHALL be: limit credentials to specific projects, sign agent commits, add another isle, issues and pull requests in other owners' repositories, Bitbucket Cloud, work as a GitHub App bot, unlock when away from this Mac, and change the lock deadline.
+Under **Add when needed**, the done screen SHALL list the optional additions, each closed until the user opens it, and each with one sentence and one action. The additions SHALL be: limit credentials to specific projects, sign agent commits, add another isle, issues and pull requests in other owners' repositories, Bitbucket Cloud, work as a GitHub App bot, unlock when away from this Mac, and change the lock deadline.
 
 #### Scenario: An addition
-- **WHEN** the owner opens **Limit credentials to specific projects**
+- **WHEN** the user opens **Limit credentials to specific projects**
 - **THEN** the row says that the token now serves every repository of the account and offers one action to choose projects
 - **AND** the other rows stay closed
 
 #### Scenario: Another isle
-- **WHEN** the owner opens **Add another isle**
+- **WHEN** the user opens **Add another isle**
 - **THEN** the row describes an isle as a separate set of credentials that unlocks and locks on its own, without naming a purpose such as work
