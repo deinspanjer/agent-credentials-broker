@@ -486,3 +486,24 @@ func TestEqualValueCheckFollowsTheConfigPublishedDuringAnUnlock(t *testing.T) {
 		t.Fatalf("a classic token equal to its route's daily token was activated: %#v", got)
 	}
 }
+
+// Listing and saving store items belong to the configuration app. A socket
+// caller cannot ask the daemon for the names in a vault.
+func TestDaemonOffersNoStoreListing(t *testing.T) {
+	b := &broker{now: time.Now, loadStores: func() (storeConfig, error) {
+		t.Fatal("a listing request reached the stores")
+		return storeConfig{}, nil
+	}}
+	for _, action := range []string{"list-items", "list-records", "list-fields", "save-field", "add-record"} {
+		if got := b.handle(t.Context(), request{Action: action}); got.Code != 64 || got.Error != "unknown broker command" {
+			t.Fatalf("%s: %+v", action, got)
+		}
+	}
+	out, err := exec.Command("go", "list", "-deps", ".").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if slices.Contains(strings.Fields(string(out)), "github.com/deinspanjer/agent-credentials-broker/internal/items") {
+		t.Fatal("the daemon links internal/items")
+	}
+}

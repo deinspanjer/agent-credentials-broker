@@ -17,6 +17,8 @@ import (
 	"time"
 
 	op "github.com/1password/onepassword-sdk-go"
+
+	"github.com/deinspanjer/agent-credentials-broker/internal/items"
 )
 
 const onePasswordFixture = "testdata/onepassword/config.json"
@@ -215,6 +217,46 @@ func TestOnePasswordAndKeeperUnlockIndependentlyWithVerbatimReferences(t *testin
 			!maps.Equal(work.values, map[string]string{"work.bitbucket": "fixture-work"}) {
 			t.Fatal("a failed renewal changed an active isle")
 		}
+	}
+}
+
+// pickItem is the item of the daemon's fixture reference, as the SDK
+// lists it to the configuration app.
+type pickItem struct{ items.OnePasswordAPI }
+
+func (pickItem) Item(_ context.Context, vault, id string) (op.Item, error) {
+	section := "abcdefghijklmnopqrstuvwxyc"
+	return op.Item{ID: id, VaultID: vault, Title: "Fixture Item",
+		Sections: []op.ItemSection{{ID: section, Title: "Fixture Section"}},
+		Fields: []op.ItemField{{ID: "abcdefghijklmnopqrstuvwxyd", Title: "token", SectionID: &section,
+			FieldType: op.ItemFieldTypeConcealed, Value: "fixture-daily"}}}, nil
+}
+
+func TestAnItemsPickIsAReferenceTheUnlockResolves(t *testing.T) {
+	fields, err := items.NewOnePassword(pickItem{}, true).Fields(t.Context(), "abcdefghijklmnopqrstuvwxya", "abcdefghijklmnopqrstuvwxyb")
+	if err != nil || len(fields) != 1 {
+		t.Fatal(fields, err)
+	}
+	picked := fields[0].Reference()
+	raw, err := os.ReadFile(onePasswordFixture)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cfg struct {
+		Stores struct {
+			Onepassword struct {
+				Isles map[string]struct{ Fields map[string]string }
+			}
+		}
+	}
+	if err := json.Unmarshal(raw, &cfg); err != nil || cfg.Stores.Onepassword.Isles["personal"].Fields["personal.daily"] != picked {
+		t.Fatalf("the pick %q is not the fixture's reference", picked)
+	}
+	s := &stubOnePassword{values: fixtureOnePasswordValues()}
+	b := newOnePasswordFixtureBroker(t, s, time.Now)
+	unlockFixture(t, b, selectUnlock(onePasswordPersonal, "desktop", ""))
+	if !slices.Contains(s.reads[0].refs, picked) || b.active[onePasswordPersonal].values["personal.daily"] != "fixture-daily" {
+		t.Fatal("the unlock did not resolve the picked reference")
 	}
 }
 

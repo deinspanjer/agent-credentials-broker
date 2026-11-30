@@ -1,8 +1,9 @@
 """List and save Keeper records for the broker's configuration app.
 
-The app runs this file with the Python interpreter of the installed Keeper
-Commander, as `PYTHON -I keeper-items.py`, so it uses Commander's own modules,
-version, and login. See openspec/changes/add-store-item-access/design.md.
+The app embeds this file and runs it with the Python interpreter of the
+installed Keeper Commander, as `PYTHON -I /dev/fd/3` with this file on a pipe
+(internal/items/keeper.go), so it uses Commander's own modules, version, and
+login. See openspec/changes/add-store-item-access/design.md.
 
 Request, on standard input: one line of JSON, then, for a save, the secret as
 the rest of the input, exactly, in UTF-8.
