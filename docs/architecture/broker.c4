@@ -1,0 +1,152 @@
+specification {
+  element person {
+    style {
+      shape person
+    }
+  }
+  element agent {
+    style {
+      icon bootstrap:robot
+      color secondary
+    }
+  }
+  element system
+  element container
+  tag external
+}
+
+model {
+  owner = person 'Owner' 'Unlocks credentials and approves upstream writes.'
+
+  codingAgent = agent 'Coding agent' 'Requests shell commands as the owner’s macOS user. The daemon checks the operation and grant, not an agent identity.'
+
+  openchamber = system 'OpenChamber' 'Hosts the extension and serves OpenCode sessions.' {
+    #external
+  }
+  opencode = system 'OpenCode' 'Runs coding agents and their shell commands.' {
+    #external
+  }
+  git = system 'Git' 'Fetches, pushes, and signs commits.' {
+    #external
+  }
+  providerClis = system 'Provider CLIs' 'The real gh and bkt executables.' {
+    #external
+  }
+  sshAgent = system 'OpenSSH ssh-agent' 'Holds signing keys in private agent processes.' {
+    #external
+  }
+  keeper = system 'Keeper' 'Stores credentials in a record per configured isle.' {
+    #external
+  }
+  onePassword = system '1Password' 'Resolves references through the desktop app or a service account.' {
+    #external
+  }
+  keychain = system 'macOS Keychain' 'Stores items in the broker’s signed access group.' {
+    #external
+  }
+  github = system 'GitHub' 'Git hosting, APIs, and GitHub Apps.' {
+    #external
+  }
+  bitbucket = system 'Bitbucket Cloud' 'Git hosting and REST API.' {
+    #external
+  }
+
+  broker = system 'Agent Credentials Broker' {
+    summary 'Leases credentials for named operations until a fixed deadline.'
+    description '''
+      [[broker.daemon]] holds the lease in memory. [[broker.status]] is the owner’s unlock surface.
+      See [[view:integration]] for shell routing and unlock, or [[view:agent-push]] for one Git operation.
+    '''
+
+    daemon = container 'Daemon' 'Holds isle leases, selects credentials, mints App tokens, and starts private signing agents.' 'Go'
+    commands = container 'Broker commands' 'Git credential helper, signing launcher, gh-agent, and the gh and bkt wrappers. These share the daemon executable, not its process.' 'Go'
+    keeperRecipient = container 'Keeper recipient' 'Redeems a one-time share and returns only the mapped fields.' 'Node.js'
+    service = container 'Extension service' 'Starts the daemon and relays public keys, sealed input, and allowlisted state.' 'Node.js'
+    status = container 'Work Status' 'Shows isle state and seals unlock input before it leaves the page.' 'HTML and JavaScript'
+    plugin = container 'OpenCode plugin' 'Applies checkout routing to agent shells.' 'JavaScript'
+  }
+
+  owner -> codingAgent 'Assigns repository work'
+  owner -> openchamber 'Works with agents and answers permission prompts'
+  owner -> broker.status 'Unlocks and locks isles'
+  openchamber -> opencode 'Serves sessions'
+  openchamber -> broker.status 'Hosts the status page'
+  openchamber -> broker.service 'Runs the extension service'
+  opencode -> broker.plugin 'Loads the shell-routing plugin'
+  codingAgent -> opencode 'Requests shell execution'
+  codingAgent -> git 'Invokes Git through the shell'
+  codingAgent -> broker.commands 'Invokes routed gh, bkt, or gh-agent through the shell'
+
+  broker.status -> broker.service 'Sends sealed unlock input' 'OpenChamber bridge'
+  broker.service -> broker.daemon 'Relays sealed input and reads state' 'HTTP over Unix socket'
+  broker.plugin -> git 'Supplies checkout routing settings' 'Shell environment'
+  broker.plugin -> broker.commands 'Puts broker wrappers on PATH' 'Shell environment'
+  git -> broker.commands 'Requests credentials and signatures' 'Git helper and signing program'
+  git -> github 'Fetches and pushes' 'HTTPS'
+  git -> bitbucket 'Fetches and pushes' 'HTTPS'
+
+  broker.commands -> broker.daemon 'Requests credentials and broker operations' 'HTTP over Unix socket'
+  broker.commands -> providerClis 'Launches the real CLI with the selected token' 'Process environment'
+  broker.commands -> github 'Reads public data without credentials' 'HTTPS REST'
+  broker.commands -> sshAgent 'Requests signatures' 'SSH agent protocol'
+  providerClis -> github 'Calls provider APIs' 'HTTPS'
+  providerClis -> bitbucket 'Calls provider APIs' 'HTTPS'
+
+  broker.daemon -> keeper 'Reads mapped fields from a record' 'Keeper Commander'
+  broker.daemon -> broker.keeperRecipient 'Starts the share recipient and reads mapped fields' 'Process and private pipe'
+  broker.keeperRecipient -> keeper 'Redeems a one-time share' 'HTTPS'
+  broker.daemon -> onePassword 'Resolves mapped references' '1Password SDK'
+  broker.daemon -> keychain 'Reads an isle’s items' 'Security framework'
+  broker.daemon -> sshAgent 'Starts a private agent and adds the key with a lifetime' 'OpenSSH'
+  broker.daemon -> github 'Checks identities, manages App tokens, and sends upstream writes' 'HTTPS REST'
+  broker.daemon -> bitbucket 'Runs the read check' 'HTTPS REST'
+}
+
+views {
+  view index {
+    title 'Actors and services'
+    include owner, codingAgent, broker, keeper, onePassword, keychain, github, bitbucket
+    include
+      broker -> github with {
+        title 'Reads data, manages App tokens, and sends upstream writes'
+      }
+    include
+      broker -> keeper with {
+        title 'Reads mapped fields through Commander or a one-time share'
+      }
+  }
+
+  view integration of broker {
+    title 'OpenChamber and OpenCode integration'
+    description 'The owner unlocks through Work Status. The agent uses the shell environment set by the plugin.'
+    include owner, codingAgent, openchamber, opencode, git
+    include broker.status, broker.service, broker.plugin, broker.commands, broker.daemon
+  }
+
+  dynamic view agent-push {
+    variant sequence
+    title 'Agent pushes to GitHub'
+    codingAgent -> git 'Runs git push in a routed checkout'
+    git -> broker.commands 'Requests credentials for the HTTPS remote'
+    broker.commands -> broker.daemon 'Requests the repository credential'
+    alt {
+      when 'Granted and unlocked' {
+        broker.commands <- broker.daemon 'Returns the selected token'
+        git <- broker.commands 'Supplies Git credentials'
+        git -> github 'Pushes over HTTPS'
+      }
+      else 'Denied' {
+        broker.commands <- broker.daemon 'Refuses the credential'
+        git <- broker.commands 'Returns quit=true; Git stops'
+      }
+    }
+  }
+
+  view containers of broker {
+    title 'Broker containers'
+    include *
+    style element.tag = #external {
+      color gray
+    }
+  }
+}

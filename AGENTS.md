@@ -30,4 +30,16 @@ A Go daemon that leases credentials from supported secret stores, packaged as an
 ## Planning a change
 
 - Plan a behavior change as an OpenSpec change.
-- A change that weakens an invariant above, or a decision in [docs/design.md](docs/design.md), says so and asks the owner.
+- A change that weakens an invariant above, a decision in [docs/design.md](docs/design.md), or an accepted ADR in `docs/architecture` says so and asks the owner.
+
+## Decision records
+
+- `docs/architecture` holds the ADRs beside the LikeC4 model, managed with adr-tools; the ADR template is `docs/architecture/templates/template.md`. Create a record with `VISUAL=true adr new TITLE`, which skips the editor and prints the new file's path, then fill in that file. Replace an accepted decision with `VISUAL=true adr new -s NUMBER TITLE`: adr-tools marks the old record superseded, and its text stays as written.
+- A decision earns an ADR only when all four hold: reversing it is expensive, a real alternative lost, it constrains changes not yet written, and no accepted ADR records it. Naming, layout, refactors, bug fixes, and version bumps never qualify. Most changes add none.
+- Write an ADR when its OpenSpec change is archived. Take it from the change's `design.md` and judge it by what was built. Write it like a change artifact, for a stranger: the decision, each alternative and why it lost, in general terms.
+- When an ADR changes what [docs/design.md](docs/design.md) explains, update that section in the same commit and link the ADR.
+
+## Architecture model
+
+- The LikeC4 model in [docs/architecture](docs/architecture/) shows the current structure. Update it in the same change that adds or removes a system, container, component, or relationship. Keep rationale in `docs/design.md` and the ADRs.
+- Check model edits with `npx --yes likec4@1.61.1 validate docs/architecture --max-warnings 0` and `npx --yes likec4@1.61.1 format docs/architecture --check`. Preview with `npx --yes likec4@1.61.1 start docs/architecture`.

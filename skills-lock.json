@@ -1,0 +1,12 @@
+{
+  "version": 2,
+  "skills": {
+    "likec4-dsl": {
+      "source": "likec4.dev",
+      "sourceUrl": "https://likec4.dev/",
+      "sourceType": "well-known",
+      "computedHash": "f2e1cebdab6ef4d6defe790d24532d5ef83480a30b56b4b0cc04551dac6ff968",
+      "wellKnownDigest": "sha256:39e1555d101761b753e64cd76748a8d650cc7017c9308ed6e61b90e78b4c5baf"
+    }
+  }
+}

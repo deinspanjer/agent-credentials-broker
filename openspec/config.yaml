@@ -7,9 +7,9 @@ context: |
   optional.
   This project brokers credentials. A proposal names the credential that each
   new operation uses, who can trigger the operation, and what a denial or a
-  failure does. docs/design.md records the current decisions and AGENTS.md
-  lists the invariants. A change that weakens one of them says so in the
-  proposal and asks the user.
+  failure does. docs/design.md explains the current design, docs/architecture
+  holds the accepted decision records, and AGENTS.md lists the invariants. A
+  change that weakens any of them says so in the proposal and asks the user.
   Verification uses fixtures and stub providers. A live check with the owner's
   credentials is its own task. Batch live checks with any daemon restart: a
   restart ends the owner's lease and costs an unlock.
@@ -50,6 +50,15 @@ rules:
       general condition, such as "a user's global Git configuration can turn
       signing on", or leave it out. Give the source for a fact about an
       external system.
+    - |
+      First read the accepted ADRs in docs/architecture that bear on the change. A
+      decision that would replace one names it under Open Questions. List
+      each decision that might earn an ADR under "## Candidate ADRs", with a
+      title and a one-line reason. The ADR itself is written at archive.
+    - |
+      If the change alters the C4 model in docs/architecture/ (a software
+      system, container, or component, or a relationship between them), say
+      which elements and views change.
   tasks:
     - |
       A task states the work and how to verify it, with placeholders. It
@@ -59,3 +68,19 @@ rules:
       A task that changes a config.json key, a command, an exit code, a
       user-visible message, or a user step also updates docs/reference.md,
       docs/usage.md, docs/setup.md, or docs/troubleshooting.md.
+    - |
+      A change that alters the C4 model has a task that updates
+      docs/architecture/ and verifies it with the LikeC4 commands in
+      AGENTS.md.
+
+operations:
+  archive:
+    guidance:
+      - |
+        Before the change moves, settle its ADRs. Read the design's
+        Candidate ADRs and the decisions made during implementation, and
+        judge each by what was built. Write an ADR only for a decision that
+        clears the bar under "Decision records" in AGENTS.md, with the
+        commands given there, and commit it with the archive. No ADR is the
+        usual outcome. Name each declined candidate and its reason in the
+        conversation.

@@ -1,6 +1,6 @@
 # About the design
 
-This document explains why the broker works the way it does: each decision, its reason, and the alternatives that lost. Read it before you change how a credential is loaded, selected, or used. The [README](../README.md#what-it-protects) states what the broker protects and what it does not.
+This document explains why the broker works the way it does: each decision, its reason, and the alternatives that lost. Read it before you change how a credential is loaded, selected, or used. The [decision records](architecture/) keep each durable decision as it was made, including ones this document no longer describes. The [README](../README.md#what-it-protects) states what the broker protects and what it does not.
 
 ## The problem
 
