@@ -122,7 +122,7 @@ Across `githubIdentities` and its wildcards, at most one route SHALL grant a rep
 - **THEN** the broker rejects `config.json` and offers no unlock method
 
 ### Requirement: One GitHub route can grant one of its tokens for the gist host
-A `githubIdentities` entry SHALL accept an optional `gistGitCredential` of `"credential"` or `"upstreamCredential"`; the latter SHALL require `upstreamCredential`, and at most one route SHALL set it. For HTTPS requests to `gist.github.com`, even without a path, the Git helper SHALL release only the named token, after its check, with the route's `login` as username, and otherwise `quit=true` with no token. It SHALL never release the route's other token.
+A `githubIdentities` entry SHALL accept an optional `gistGitCredential` of `"credential"` or `"upstreamCredential"`; the latter SHALL require `upstreamCredential`, and at most one route SHALL set it. For HTTPS requests to `gist.github.com`, even without a path, the Git helper SHALL release only the named token, after the checks for that token, with the route's `login` as username, and otherwise `quit=true` with no token. It SHALL never release the route's other token.
 
 #### Scenario: The gist clone supplies only the host
 - **WHEN** `githubIdentities.LOGIN` sets `gistGitCredential` to `"upstreamCredential"`, its `upstreamCredential` is leased, GitHub confirms the classic token's actor and scopes, and Git requests credentials for `https://gist.github.com` without a path
@@ -130,7 +130,7 @@ A `githubIdentities` entry SHALL accept an optional `gistGitCredential` of `"cre
 - **AND** repository credentials and ordinary `gh` commands still select their own routes
 
 #### Scenario: The daily token for gists
-- **WHEN** `githubIdentities.LOGIN` sets `gistGitCredential` to `"credential"`, its `credential` is leased, GitHub reports `LOGIN` for that token, and Git requests credentials for `https://gist.github.com`
+- **WHEN** `githubIdentities.LOGIN` sets `gistGitCredential` to `"credential"`, its `credential` is leased, and Git requests credentials for `https://gist.github.com`
 - **THEN** Git receives the `credential` token and `LOGIN`
 - **AND** the route's `upstreamCredential`, if any, is not released
 
@@ -154,16 +154,20 @@ A `githubIdentities` entry SHALL accept an optional `gistGitCredential` of `"cre
 - **WHEN** two routes set `gistGitCredential`
 - **THEN** the broker rejects the config without choosing either route
 
-### Requirement: The daily-token gist grant checks the login before release
-For each gist credential request under a `gistGitCredential` of `"credential"`, the broker SHALL confirm with one authenticated `GET /user` that the token belongs to the route's `login` before it releases the token. It SHALL NOT check the token's permissions; GitHub enforces them at the push. If the check fails, the helper SHALL return `quit=true` and a fixed diagnostic, without releasing a token or trying the route's `upstreamCredential`.
+### Requirement: The daily-token gist grant releases the token as a repository grant does
+For each gist credential request under a `gistGitCredential` of `"credential"`, the broker SHALL apply exactly the checks with which it releases the route's daily token for a granted repository: an active lease of the token's isle, bound to the current configuration, with a non-empty value, and a value without NUL, CR, or LF of at most 32,000 bytes. It SHALL make no provider call and SHALL NOT check the token's format or permissions; GitHub enforces them at the push.
 
-#### Scenario: The daily token belongs to another account
-- **WHEN** GitHub reports an account other than the route's `login` for the daily token
+#### Scenario: No provider call before release
+- **WHEN** `githubIdentities.LOGIN` sets `gistGitCredential` to `"credential"`, its isle is unlocked, and Git requests credentials for `https://gist.github.com`
+- **THEN** the helper returns the token and `LOGIN` without sending a request to GitHub
+
+#### Scenario: A value with a line break
+- **WHEN** the leased daily token holds a line break
 - **THEN** the helper refuses the request without returning a token
 - **AND** no other token is released
 
 #### Scenario: GitHub refuses the push
-- **WHEN** the daily token passes the login check and GitHub refuses the Git push to the gist
+- **WHEN** the helper released the daily token and GitHub refuses the Git push to the gist
 - **THEN** Git reports GitHub's refusal, and the broker releases no other token for a retry
 
 ### Requirement: One classic token per route serves upstream writes and gist Git
