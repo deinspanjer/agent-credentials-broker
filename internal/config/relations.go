@@ -48,10 +48,8 @@ func relations(c *Config, home func() (string, error)) []Failure {
 			byName[name] = isle
 		}
 	}
-	unmapped := false
 	mapped := func(name string, p path) {
 		if byName[name] == nil {
-			unmapped = true
 			report(ruleUnmapped, p)
 		}
 	}
@@ -137,10 +135,23 @@ func relations(c *Config, home func() (string, error)) []Failure {
 		}
 	}
 
-	// Compare names first: a shared name is also a shared locator.
-	if !roleConflicts(c, func(name string) Locator { return Locator{Field: name} }, ruleCredentialRole, report) && !unmapped {
-		roleConflicts(c, func(name string) Locator { return byName[name].Locator(name) }, ruleLocatorRole, report)
-	}
+	// A shared name is also a shared locator, so a place that shares a name
+	// reports only the name. An unmapped name has no locator to share.
+	named := map[string]bool{}
+	roleConflicts(c, func(name string) Locator { return Locator{Field: name} }, func(p path) {
+		named[p.String()] = true
+		report(ruleCredentialRole, p)
+	})
+	roleConflicts(c, func(name string) Locator {
+		if isle := byName[name]; isle != nil {
+			return isle.Locator(name)
+		}
+		return Locator{Kind: "unmapped", Field: name}
+	}, func(p path) {
+		if !named[p.String()] {
+			report(ruleLocatorRole, p)
+		}
+	})
 
 	keys, credentials := map[string]string{}, map[string]string{}
 	homeDir, homeChecked := "", false
@@ -174,9 +185,7 @@ func relations(c *Config, home func() (string, error)) []Failure {
 // Ordinary tokens may serve several grants for the same provider account. A
 // classic token is its route's alone, so two routes cannot name one
 // upstreamCredential.
-func roleConflicts(c *Config, binding func(string) Locator, rule string, report func(string, path)) bool {
-	found := false
-	conflict := func(p path) { found = true; report(rule, p) }
+func roleConflicts(c *Config, binding func(string) Locator, conflict func(path)) {
 	used := map[Locator]bool{}
 	accounts := map[Locator]ProviderAccount{}
 	c.tokenAccounts(func(name string, account ProviderAccount, p path) {
@@ -225,5 +234,4 @@ func roleConflicts(c *Config, binding func(string) Locator, rule string, report 
 		}
 		used[key] = true
 	}
-	return found
 }

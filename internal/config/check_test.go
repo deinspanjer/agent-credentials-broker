@@ -270,6 +270,10 @@ func TestRelationsRunOnlyAfterTheSchemaPasses(t *testing.T) {
 			[]string{"unmapped-credential githubIdentities.one.credential", "github-identity-overlap githubIdentities.two.gitRepositories.0"}},
 		{"two unmapped credentials on different routes", draft(`"githubIdentities":{"work":{"login":"owner","credential":"missing"}},"bitbucketGit":{"credential":"absent","repositories":["ws/*"]}`),
 			[]string{"unmapped-credential githubIdentities.work.credential", "unmapped-credential bitbucketGit.credential"}},
+		{"an unmapped credential beside a locator conflict", strings.Replace(draft(`"githubIdentities":{"one":{"login":"owner","credential":"daily","upstreamCredential":"other"},"two":{"login":"owner","credential":"missing"}}`), `"Other"`, `"Daily"`, 1),
+			[]string{"locator-role-conflict githubIdentities.one.upstreamCredential", "unmapped-credential githubIdentities.two.credential"}},
+		{"a shared name reports the name only", draft(`"githubIdentities":{"one":{"login":"owner","credential":"daily"},"two":{"login":"other","credential":"other","upstreamCredential":"daily"}}`),
+			[]string{"credential-role-conflict githubIdentities.two.upstreamCredential"}},
 		{"a valid draft", draft(`"githubIdentities":{"work":{"login":"owner","credential":"daily"}}`), nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
