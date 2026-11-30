@@ -72,7 +72,7 @@ The wrapped `gh auth git-credential` SHALL use the same protocol, grants, lease 
 
 #### Scenario: Git calls gh from an unrouted gist clone
 - **WHEN** a routed agent shell runs `git -C CLONE -c credential.helper= -c 'credential.helper=!gh auth git-credential' push` and an unlocked route's `gistGitCredential` grants HTTPS Git access to `gist.github.com`
-- **THEN** Git receives the one token that the grant names, `credential` or `upstreamCredential`, through the broker's helper
+- **THEN** Git receives that route's `upstreamCredential` through the broker's helper
 
 #### Scenario: GitHub does not supply a granted repository path
 - **WHEN** Git calls the wrapped `gh auth git-credential get` for `github.com` without a path or with an ungranted `OWNER/REPO` path

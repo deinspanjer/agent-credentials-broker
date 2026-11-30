@@ -35,9 +35,9 @@ Every GitHub route is `githubIdentities.NAME`. The key name stays, because every
 | `credential` | string | A mapped credential that holds a fine-grained token. Required. |
 | `gitRepositories` | string list | `OWNER/REPO` or `OWNER/*` grants that `remote-head` may read. |
 | `gitCredentialRepositories` | string list | `OWNER/REPO` or `OWNER/*` grants for which Git and routed `gh` receive `credential`. |
-| `upstreamCredential` | string | Optional. The route's one classic token: `public_repo`, plus `gist` when `gistGitCredential` is `"upstreamCredential"`, and optionally `notifications`. It serves `gh-agent upstream` and, when chosen, the gist grant. |
+| `upstreamCredential` | string | Optional. The route's one classic token: `public_repo`, plus `gist` when `gistGitCredential` is `true`, and optionally `notifications`. It serves `gh-agent upstream` and the gist grant. |
 | `upstreamRepositories` | string list | Optional, only with `upstreamCredential`. Public `OWNER/REPO` targets. Without the key, any public repository that `gitCredentialRepositories` does not grant. An empty list allows none. |
-| `gistGitCredential` | `"credential"` or `"upstreamCredential"` | Optional. Names which of the route's own tokens the Git helper releases for requests to `gist.github.com`. `"upstreamCredential"` requires `upstreamCredential`. |
+| `gistGitCredential` | boolean | Optional, only with `upstreamCredential`. Releases that same classic token for Git requests to `gist.github.com`. |
 | `signingCredential`, `signingKey` | string, path | Optional pair. The route's signer. |
 
 Alternative weighed: keep `githubIdentity` as the default route beside named ones. It keeps two shapes and two grant rules, which is what this change removes.
@@ -54,29 +54,24 @@ The wildcard ban on the unnamed route came with the first commit and has no reco
 
 - **Its own account.** An upstream write confirms that the token belongs to the route's `login`, and an edit confirms that the route's `login` wrote the item. `--head LOGIN:BRANCH` names a branch of the route's `login`.
 - **Its own grants go through the daily token.** A target that the route's `gitCredentialRepositories` grant is refused with exit 77 before any provider call: routed `gh` serves it with the daily token. The old rule, a repository owned by someone other than the login, came from the unnamed route's grants being exactly the login's repositories. The new rule states the purpose directly.
-- **One token, scopes unchanged.** The route's one classic token serves its upstream writes and, when the gist grant names it, gist Git, so a user never needs a second classic token. `public_repo` is required, `notifications` is optional, `gist` is allowed only when `gistGitCredential` is `"upstreamCredential"`, and any other scope is refused.
+- **One token, scopes unchanged.** The route's one classic token serves its upstream writes and, with the gist grant, gist Git, so a user never needs a second classic token. `public_repo` is required, `notifications` is optional, `gist` is allowed only when `gistGitCredential` is `true`, and any other scope is refused. A route with the gist grant therefore holds one token with `public_repo` and `gist`.
 - **Equal values refused per route.** At unlock, a route's classic token must not equal the same route's daily token. This is the existing equal-value check, run once per route.
 - **Roles.** A classic token is its route's alone: its name and locator conflict with every other role, including another route's classic token.
 
 GitHub documents that only a classic token can write to a public repository whose owner the user is not a member of ([fine-grained token limitations](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens#fine-grained-personal-access-tokens-limitations)), so any login may need one. The owner approved the per-route token on 2026-11-29.
 
-### The gist grant names one of the route's tokens
+### The gist grant releases only the route's classic token
 
-`gistGitCredential` is `"credential"` or `"upstreamCredential"`: the name of the route key whose token the Git helper releases for an HTTPS request to `gist.github.com`, with the route's `login` as the user name. Absent means no gist grant. At most one route sets it. Each request releases that one token; a refusal at either check or at GitHub ends the request, and the broker never tries the route's other token.
+`gistGitCredential` is a boolean. `true` requires `upstreamCredential` on the same route and releases that classic token for an HTTPS request to `gist.github.com`, with the route's `login` as the user name. At most one route sets it. Before each release, the broker keeps the existing checks: the `ghp_` format, then one `GET /user` that reports the route's `login` and the scopes `public_repo` and `gist`, optionally `notifications`, and no other. A refusal ends the request. The same token serves the route's upstream writes, so a user never needs a second classic token.
 
-- **`"credential"`** releases the route's daily fine-grained token exactly as the Git helper releases it for the route's repository grants, and as it releases an identity's token for today's gist grant (`serveGitCredential` in `git_credential.go`). Those checks are: the configuration grants the target, which for the gist host is the grant alone because Git may omit the path; the token's isle holds an active lease, bound to the current configuration, with a non-empty value, else `quit=true` with the locked-isle diagnostic (exit 75); and the value has at most 32,000 bytes and no NUL, CR, or LF, else `quit=true` with no token. The user name is the route's `login`, as today's gist grant sends, where a repository grant sends `x-access-token`. The broker makes no provider call, checks no token format, and adds no other check. GitHub enforces the token's Gists permission and the gist's ownership at the push, and a refusal there ends the request.
-- **`"upstreamCredential"`** requires `upstreamCredential` and releases that classic token after the existing checks: the `ghp_` format, then one `GET /user` that reports the route's `login` and the scopes `public_repo` and `gist`, optionally `notifications`, and no other. The same token serves the route's upstream writes, so a user never needs a second classic token.
+**Why the daily-token grant goes.** On 2026-11-30 a live test with throwaway secret gists of a personal account measured the fine-grained path:
 
-A string naming the key was chosen over a boolean with a second key for the token, because one value states both that the grant exists and which token it releases, and an invalid pair cannot be written. A boolean that always meant the classic token would rule out the fine-grained token, which GitHub's documentation does not rule out.
+- A fine-grained daily token with Gists write created a gist (`201`) and deleted one (`204`) over REST through the route's wrapped `gh`.
+- GitHub refused that token's Git push to the same gist with `404 Repository not found`, both with the route's `login` and with `x-access-token` as the user name. Git sent no credential erase, so GitHub accepted the credential and refused the push.
+- Secret gists clone anonymously, so an authenticated Git read through the grant adds nothing.
+- An Enterprise Managed User account gets `403 Gists are unavailable for Enterprise Managed Users` for any token: such an account has no gists at all.
 
-**Why the daily-token grant stays.** What GitHub documents and what the 2026-11-27 record shows:
-
-- Fine-grained tokens have a **Gists** user permission, with write access, documented for the REST endpoints that create, edit, and delete gists ([permissions required for fine-grained tokens, "Gists"](https://docs.github.com/en/rest/authentication/permissions-required-for-fine-grained-personal-access-tokens#user-permissions-for-gists); [URL parameter `gists`](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens#pre-filling-fine-grained-personal-access-token-details-using-url-parameters)).
-- GitHub's list of fine-grained token limitations names public repositories of other owners, outside collaborators, several organizations, Packages, the Checks API, and user-owned Projects. It does not name gists ([limitations](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens#fine-grained-personal-access-tokens-limitations)).
-- No GitHub page found says whether the Gists permission covers Git over HTTPS to `gist.github.com`, in either direction. Gists are Git repositories that can be cloned and pushed over HTTPS ([forking and cloning gists](https://docs.github.com/en/get-started/writing-on-github/editing-and-sharing-content-with-gists/forking-and-cloning-gists)).
-- The project's record of 2026-11-27 is one sentence in `docs/design.md` ("the fine-grained token was refused for an owned gist") and the commit message of the upstream gist change ("when the daily token cannot push to a gist"). It records no status code, no message, and the token's permissions. The live check written for the daily-token path was never marked done and was later dropped as superseded; the live check that passed used the classic token.
-
-The cause of that refusal is therefore undetermined: the token may have lacked the Gists permission, or GitHub may not accept fine-grained tokens for gist Git, and the record cannot tell these apart. The grant stays as a choice, and a refusal ends the request as for any token.
+GitHub documents the fine-grained Gists permission for REST endpoints only ([permissions required for fine-grained tokens, "Gists"](https://docs.github.com/en/rest/authentication/permissions-required-for-fine-grained-personal-access-tokens#user-permissions-for-gists)), and the test matches that. A daily-token gist Git grant would release a token that cannot push, so it goes. Fine-grained tokens still serve gist REST work, such as `gh gist create` and `gh gist delete`, through the route's `gh` with its daily token; the Git grant does not govern those requests. The earlier record of 2026-11-27, one refusal with no status or message recorded, is superseded by this measurement. The owner approved the removal on 2026-11-30.
 
 ### A route name only when several routes exist
 
@@ -117,7 +112,7 @@ The role matrix in `docs/design.md` becomes:
 
 ## Migration Plan
 
-No automatic migration. Rewrite `config.json`: move `githubIdentity` to `githubIdentities.NAME`, drop `owner`, move `githubUpstream.credential` and `repositories` to the route's `upstreamCredential` and `upstreamRepositories`, set `gistGitCredential` to `"credential"` where an identity had the gist grant or to `"upstreamCredential"` where `githubUpstream` had it, and move `gitSigningCredential` and `gitSigningKey` to the route's `signingCredential` and `signingKey`. Lock every isle before the edit, then unlock: the bindings change.
+No automatic migration. Rewrite `config.json`: move `githubIdentity` to `githubIdentities.NAME`, drop `owner`, move `githubUpstream.credential` and `repositories` to the route's `upstreamCredential` and `upstreamRepositories`, move `githubUpstream.gistGitCredential` to the route that holds the classic token, drop `gistGitCredential` from any identity, and move `gitSigningCredential` and `gitSigningKey` to the route's `signingCredential` and `signingKey`. Lock every isle before the edit, then unlock: the bindings change.
 
 ## Open Questions
 

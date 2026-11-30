@@ -35,17 +35,17 @@ In an agent shell in a refused checkout, the broker SHALL make fetch and push of
 A shell routed to the `githubIdentities` entry that sets `gistGitCredential` SHALL make HTTPS Git ask for credentials before connecting to `gist.github.com`, even when `git -C` selects an unrouted clone. The setting SHALL apply only to the gist host and SHALL NOT select a helper or edit Git configuration on disk.
 
 #### Scenario: The temporary clone selects the broker helper
-- **WHEN** `githubIdentities.LOGIN.gistGitCredential` is `"credential"` and a shell routed to `githubIdentities.LOGIN` pushes from an unrouted gist clone with `credential.helper` reset to `!gh auth git-credential`
+- **WHEN** `githubIdentities.LOGIN.gistGitCredential` is `true` and a shell routed to `githubIdentities.LOGIN` pushes from an unrouted gist clone with `credential.helper` reset to `!gh auth git-credential`
 - **THEN** Git asks the broker helper before connecting and does not send a netrc credential
 
 #### Scenario: The upstream route has the gist grant
-- **WHEN** `githubIdentities.LOGIN` has `upstreamCredential` and `gistGitCredential` `"upstreamCredential"`, and a shell routed to `githubIdentities.LOGIN` pushes from a temporary HTTPS gist clone with the broker helper selected
+- **WHEN** `githubIdentities.LOGIN` has `upstreamCredential` and `gistGitCredential` `true`, and a shell routed to `githubIdentities.LOGIN` pushes from a temporary HTTPS gist clone with the broker helper selected
 - **THEN** Git asks the broker helper before connecting and does not send a netrc credential
 
 #### Scenario: A shell routed to another route
-- **WHEN** `githubIdentities.LOGIN.gistGitCredential` is set and an agent shell starts in a checkout routed to `githubIdentities.work`
+- **WHEN** `githubIdentities.LOGIN.gistGitCredential` is `true` and an agent shell starts in a checkout routed to `githubIdentities.work`
 - **THEN** the shell does not change how Git authenticates to `gist.github.com`
 
 #### Scenario: No identity opts in
-- **WHEN** an agent shell starts in a routed checkout and no route sets `gistGitCredential`
+- **WHEN** an agent shell starts in a routed checkout and no route sets `gistGitCredential` to `true`
 - **THEN** the shell does not change how Git authenticates to `gist.github.com`
