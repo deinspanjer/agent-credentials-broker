@@ -14,12 +14,21 @@ Work Status SHALL show the current validation failure as fixed text, preserve th
 - **AND** the active lease keeps its values and deadline
 
 ### Requirement: The owner can check configuration offline
-`agent-credentials-broker config-check [FILE]` SHALL validate the same rules as the daemon, defaulting to the broker's `config.json`. It SHALL exit 0 for valid configuration or exit 69 and print one fixed diagnostic to standard error. It SHALL not open a store or contact the daemon or a provider.
+`agent-credentials-broker config-check [FILE]` SHALL validate the same rules as the daemon, defaulting to the broker's `config.json`. For a valid file it SHALL print `config.json is valid` and exit 0. Otherwise it SHALL print every failure that the check reports, one line per failure on standard error in the form `RULE-ID PATH TEXT`, and exit 69. It SHALL NOT open a store or contact the daemon or a provider.
 
 #### Scenario: An unrecognized setting contains private text
-- **WHEN** the owner runs `config-check` on a file with an unknown JSON key and value
-- **THEN** the command reports that configuration has an unknown setting
-- **AND** neither the key nor the value appears in its output
+- **WHEN** the owner runs `config-check` on a file with the unknown key `EXAMPLE_KEY` whose value is `EXAMPLE-PRIVATE-TEXT`
+- **THEN** standard error holds the line `unknown-setting EXAMPLE_KEY config.json has an unknown setting`
+- **AND** `EXAMPLE-PRIVATE-TEXT` does not appear in the output
+
+#### Scenario: Two failures
+- **WHEN** the owner runs `config-check` on a file in which `stores.keeper.isles.work.leaseHours` is `0` and `tools.gh` is a relative path
+- **THEN** standard error holds two lines, one with `lease-hours` and `stores.keeper.isles.work.leaseHours`, and one with `tool-path` and `tools.gh`
+- **AND** the command exits 69
+
+#### Scenario: A valid file
+- **WHEN** the owner runs `config-check` on a valid file
+- **THEN** standard output holds `config.json is valid` and the command exits 0
 
 ### Requirement: Credentials have compatible roles
 The upstream token, signing passphrases, and App keys SHALL be distinct from one another and from personal GitHub, named GitHub, Bitbucket Git, and Bitbucket read tokens. Other App keys and distinct signers SHALL also be distinct. This applies to credential names and store locators. Work grants for the same signer MAY share its passphrase.
