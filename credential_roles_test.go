@@ -47,9 +47,9 @@ func TestConfigRejectsIncompatibleCredentialRoles(t *testing.T) {
 		bbRead      = "bitbucketRead.credential"
 		ownSign     = "githubIdentities.owner.signingCredential"
 		ghSign      = "githubIdentities.work.signingCredential"
-		bbSign   = "bitbucketGit.signingCredential"
-		app      = "githubApps.one.credential"
-		appTwo   = "githubApps.two.credential"
+		bbSign      = "bitbucketGit.signingCredential"
+		app         = "githubApps.one.credential"
+		appTwo      = "githubApps.two.credential"
 	)
 	configPath := func(t *testing.T, shared, destination, store string) string {
 		return writeWorkConfig(t, func(c map[string]any) {
