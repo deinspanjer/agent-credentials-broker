@@ -31,7 +31,7 @@ The broker SHALL route only in agent shells, which are OpenCode shells of a sess
 In server Git, each granted remote of a routed checkout SHALL fetch and push at its canonical HTTPS URL through the broker's credential helper, with the credential that an agent shell there would use. Server Git SHALL keep the commit identity and signing settings of the user, system, and checkout Git configuration, also in an App-routed checkout.
 
 #### Scenario: A commit from OpenChamber's Git panel
-- **WHEN** the owner's global Git configuration sets `user.name`, `user.email`, and `commit.gpgSign` with the owner's key, a checkout's `origin` is granted by `githubIdentity` with the broker's signer, and server Git commits there
+- **WHEN** the owner's global Git configuration sets `user.name`, `user.email`, and `commit.gpgSign` with the owner's key, a checkout's `origin` is granted by `githubIdentities.LOGIN` with the broker's signer, and server Git commits there
 - **THEN** the commit's author and committer are the owner's `user.name` and `user.email`
 - **AND** the commit is signed as the owner's configuration says, without `broker-ssh-keygen`
 

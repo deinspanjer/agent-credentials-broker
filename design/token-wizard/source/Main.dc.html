@@ -1,0 +1,585 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Guided token wizard</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap">
+<style>
+body{margin:0}
+.acb{--bg:#0d2230;--sf:#14303f;--sf2:#1c3d4e;--ln:#2e5466;--tx:#eef3ee;--mu:#a6bcc3;--pri:#eef3ee;--pritx:#0d2230;--ok:#8ccbd2;--warn:#f0a630;--code:#091922;--desk:#06141c;font-family:Inter,system-ui,sans-serif;color:var(--tx);background:var(--desk);font-size:14px;line-height:1.45}
+.acb.light{--bg:#f6f8f7;--sf:#ffffff;--sf2:#e9f0ef;--ln:#c4d5d9;--tx:#12303f;--mu:#4a6672;--pri:#12303f;--pritx:#ffffff;--ok:#2a6672;--warn:#8f5800;--code:#eef3f2;--desk:#d5dfde}
+.acb h1{font-size:19px;line-height:1.25;font-weight:600;margin:0}
+.acb h2{font-size:13px;font-weight:600;margin:0;color:var(--mu)}
+.acb p{margin:0}
+.acb .mu{color:var(--mu)}
+.acb .ok{color:var(--ok)}
+.acb .warn{color:var(--warn)}
+.acb .sm{font-size:13px}
+.acb button,.acb input{font-family:inherit;font-size:14px}
+.acb .btn{min-height:44px;padding:0 16px;border-radius:8px;border:1px solid var(--pri);background:var(--pri);color:var(--pritx);font-weight:600;cursor:pointer;white-space:nowrap}
+.acb .btn:disabled{opacity:.4;cursor:default}
+.acb .btn2{min-height:44px;padding:0 14px;border-radius:8px;border:1px solid var(--ln);background:transparent;color:var(--tx);font-weight:500;cursor:pointer;white-space:nowrap}
+.acb .btn2:hover{border-color:var(--tx)}
+.acb .lnk{min-height:44px;padding:0 4px;border:0;background:none;color:var(--tx);text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+.acb .card{background:var(--sf);border:1px solid var(--ln);border-radius:10px;padding:12px}
+.acb .opt{display:flex;width:100%;box-sizing:border-box;text-align:left;gap:10px;align-items:center;min-height:44px;padding:8px 12px;border-radius:8px;border:1px solid var(--ln);background:var(--sf);color:var(--tx);cursor:pointer}
+.acb .opt:hover{border-color:var(--mu)}
+.acb .opt.on{border-color:var(--tx);background:var(--sf2);box-shadow:inset 0 0 0 1px var(--tx)}
+.acb .opt.mid{justify-content:center;text-align:center}
+.acb .box{width:18px;height:18px;border-radius:4px;border:1.5px solid var(--mu);flex:none;display:flex;align-items:center;justify-content:center;color:transparent}
+.acb .on .box{background:var(--pri);border-color:var(--pri);color:var(--pritx)}
+.acb .code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px;background:var(--code);border:1px solid var(--ln);border-radius:6px;padding:8px 10px;overflow-wrap:anywhere}
+.acb .inp{width:100%;box-sizing:border-box;min-height:44px;padding:0 12px;border-radius:8px;border:1px solid var(--ln);background:var(--code);color:var(--tx)}
+.acb .inp::placeholder{color:var(--mu)}
+.acb label{display:flex;flex-direction:column;gap:6px;font-weight:500}
+.acb ol{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:8px}
+.acb a{color:var(--tx)}
+.acb a:hover{color:var(--ok)}
+.acb :focus-visible{outline:2px solid var(--warn);outline-offset:2px}
+.acb .ui{display:flex;flex-direction:column;height:900px;box-sizing:border-box;background:var(--bg);flex:none}
+.acb .ui.panel{width:400px;border-right:1px solid var(--ln)}
+.acb .ui.window{width:100%}
+.acb .rail{width:220px;box-sizing:border-box;flex:none;display:flex;flex-direction:column;gap:4px;padding:24px 20px;border-right:1px solid var(--ln)}
+.acb .stp{display:flex;align-items:center;gap:10px;min-height:36px;color:var(--mu)}
+.acb .num{width:22px;height:22px;border-radius:50%;border:1px solid var(--ln);display:flex;align-items:center;justify-content:center;font-size:12px;flex:none}
+.acb .stp.cur{color:var(--tx);font-weight:600}
+.acb .stp.cur .num,.acb .srow.cur .num{border-color:var(--warn);color:var(--warn)}
+.acb .stp.done .num,.acb .srow.done .num{background:var(--sf2);color:var(--ok)}
+.acb .srow{display:flex;gap:10px;align-items:flex-start;color:var(--mu)}
+.acb .srow .nm{font-weight:500}
+.acb .srow.cur .nm,.acb .srow.bad .nm{color:var(--tx);font-weight:600}
+.acb .srow.bad .num{border-color:var(--warn);background:var(--warn);color:var(--bg);font-weight:600}
+.acb .srow.bad .sub{color:var(--warn)}
+.acb .col{max-width:600px;margin:0 auto;box-sizing:border-box;padding:20px 16px 28px;display:flex;flex-direction:column;gap:16px}
+.acb .col.pinned{max-width:332px;margin:0}
+.acb .gw{display:flex;flex-direction:column;box-sizing:border-box;background:var(--bg);border:1px solid var(--ln);border-radius:10px;overflow:hidden;box-shadow:0 14px 44px rgba(0,0,0,.4)}
+.acb .gw.panel{flex:1;min-width:0;max-width:760px;height:860px;margin:20px}
+.acb .gw.window{position:absolute;right:16px;top:64px;width:700px;height:820px}
+.acb .tb{display:flex;align-items:center;gap:8px;height:36px;padding:0 12px;border-bottom:1px solid var(--ln);background:var(--sf);font-size:13px;flex:none}
+.acb .dot{width:12px;height:12px;border-radius:50%;background:var(--ln);flex:none}
+.acb .strip{display:flex;flex-direction:column;gap:8px;padding:12px 14px;border-bottom:2px solid var(--ok);flex:none}
+.acb .strip .btn,.acb .strip .btn2{min-height:40px;padding:0 12px}
+.acb .hd{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.acb .ttl{font-weight:600;flex:1;min-width:180px}
+.acb .bar{height:4px;border-radius:2px;background:var(--sf2);overflow:hidden}
+.acb .bar span{display:block;height:100%;background:var(--ok)}
+.acb .ckr{display:flex;gap:8px;font-size:13px}
+.acb .mk{width:14px;flex:none;text-align:center}
+.acb .page{flex:1;min-height:0;overflow-y:auto;box-sizing:border-box;padding:20px 24px;display:flex;flex-direction:column;gap:10px;background:#eef0f0;color:#263238}
+.acb .page h3{margin:0;font-size:17px;font-weight:600}
+.acb .page .cap{font-size:12px;color:#55646b}
+.acb .page .grp{font-size:13px;font-weight:600;margin-top:6px}
+.acb .pf{display:flex;justify-content:space-between;align-items:center;gap:12px;width:100%;box-sizing:border-box;min-height:44px;padding:8px 12px;border:1px dashed #7d8b91;border-radius:6px;background:#ffffff;color:#263238;text-align:left;cursor:pointer}
+.acb .pf .v{color:#55646b;text-align:right;overflow-wrap:anywhere}
+.acb .pf.set{border-style:solid;border-color:#263238}
+.acb .pf.set .v{color:#263238}
+.acb .pf.hl{box-shadow:0 0 0 2px #8f5800}
+.acb .pgbtn{min-height:44px;padding:0 16px;border-radius:6px;border:1px solid #263238;background:#263238;color:#ffffff;font-weight:600;cursor:pointer;align-self:flex-start}
+.acb .pgbtn:disabled{opacity:.4;cursor:default}
+.acb .pgbtn.alt{background:#ffffff;color:#263238}
+.acb .tok{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:2px;padding:10px 12px;border:1px solid #7d8b91;border-radius:6px;background:#ffffff;overflow:hidden;white-space:nowrap}
+</style>
+</helmet>
+<div class="acb {{ theme }}" style="width: 100%; height: 900px; box-sizing: border-box; display: flex; position: relative; overflow: hidden">
+
+<div class="ui {{ layout }}">
+<header style="display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-bottom: 1px solid var(--ln); flex: none">
+<sc-if value="{{ isDark }}" hint-placeholder-val="{{ true }}"><img src="/_blob/8b89f8ed8805f4ecdb7a44d83ea2e3f5" alt="" style="width: 46px; height: 27px"></sc-if>
+<sc-if value="{{ isLight }}" hint-placeholder-val="{{ false }}"><img src="/_blob/de328ece767564046a6b441e517b381e" alt="" style="width: 46px; height: 27px"></sc-if>
+<div style="font-weight: 600; flex: 1; min-width: 0">Agent Credentials Broker</div>
+<span class="mu sm">Step 2 of 3</span>
+</header>
+
+<div style="flex: 1; min-height: 0; display: flex">
+<sc-if value="{{ isWindow }}" hint-placeholder-val="{{ false }}">
+<nav class="rail" aria-label="Setup steps">
+<div class="stp done"><span class="num">✓</span><span>Store</span></div>
+<div class="stp cur"><span class="num">2</span><span>Token</span></div>
+<div class="stp"><span class="num">3</span><span>Unlock</span></div>
+</nav>
+</sc-if>
+
+<main style="flex: 1; min-width: 0; overflow-y: auto">
+<div class="{{ colCls }}">
+
+<sc-if value="{{ isSetup }}" hint-placeholder-val="{{ true }}">
+<div style="display: flex; flex-direction: column; gap: 8px">
+<h1>Create the GitHub token</h1>
+<p>A fine-grained personal access token for agents.</p>
+</div>
+<label>Token name<input class="inp" type="text" autocomplete="off" value="{{ name }}" onChange="{{ setName }}"></label>
+<div style="display: flex; flex-direction: column; gap: 6px">
+<h2>Expires</h2>
+<div style="display: flex; gap: 6px">
+<sc-for list="{{ expOpts }}" as="e" hint-placeholder-count="3">
+<button class="opt mid {{ e.cls }}" aria-pressed="{{ e.on }}" onClick="{{ e.pick }}">{{ e.label }}</button>
+</sc-for>
+</div>
+<p class="mu sm">{{ expLine }}</p>
+</div>
+<div style="display: flex; flex-direction: column; gap: 6px">
+<h2>Permissions</h2>
+<div class="card sm" style="display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; row-gap: 6px">
+<span>Contents</span><span class="mu">Read and write</span>
+<span>Issues</span><span class="mu">Read and write</span>
+<span>Pull requests</span><span class="mu">Read and write</span>
+<span>Metadata</span><span class="mu">Read, added by GitHub</span>
+</div>
+</div>
+<div style="display: flex; justify-content: space-between; align-items: center; gap: 8px">
+<button class="lnk" onClick="{{ haveToken }}">I have a token</button>
+<button class="btn" disabled="{{ openBlocked }}" onClick="{{ openGuide }}">Open GitHub</button>
+</div>
+</sc-if>
+
+<sc-if value="{{ isGuide }}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-direction: column; gap: 8px">
+<h1>Create the GitHub token</h1>
+<p>{{ pageSays }}</p>
+</div>
+<div style="display: flex; flex-direction: column; gap: 12px">
+<sc-for list="{{ steps }}" as="sp" hint-placeholder-count="6">
+<div class="srow {{ sp.cls }}">
+<span class="num">{{ sp.n }}</span>
+<div style="min-width: 0"><div class="nm">{{ sp.name }}</div><div class="sub sm" style="overflow-wrap: anywhere">{{ sp.sub }}</div></div>
+</div>
+</sc-for>
+</div>
+<p class="mu sm">Or in your own browser: <a href="https://github.com/settings/personal-access-tokens/new">github.com/settings/personal-access-tokens/new</a></p>
+<div style="display: flex; justify-content: space-between; align-items: center; gap: 8px">
+<button class="lnk" onClick="{{ cancel }}">Cancel</button>
+<button class="btn2" onClick="{{ haveToken }}">I have a token</button>
+</div>
+</sc-if>
+
+<sc-if value="{{ isSave }}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-direction: column; gap: 8px">
+<h1>Save the token</h1>
+<sc-if value="{{ held }}" hint-placeholder-val="{{ true }}"><p class="ok">Token held.</p></sc-if>
+</div>
+<sc-if value="{{ notHeld }}" hint-placeholder-val="{{ false }}">
+<label>Token<input class="inp" type="password" autocomplete="off" placeholder="github_pat_…"></label>
+</sc-if>
+<sc-if value="{{ hasModes }}" hint-placeholder-val="{{ true }}">
+<div style="display: flex; gap: 6px">
+<button class="opt mid {{ newCls }}" aria-pressed="{{ modeNew }}" onClick="{{ pickNew }}">New item</button>
+<button class="opt mid {{ exCls }}" aria-pressed="{{ modeEx }}" onClick="{{ pickEx }}">Existing item</button>
+</div>
+</sc-if>
+<sc-for list="{{ groups }}" as="g" hint-placeholder-count="1">
+<div style="display: flex; flex-direction: column; gap: 6px">
+<h2>{{ g.label }}</h2>
+<sc-if value="{{ g.hasSearch }}" hint-placeholder-val="{{ false }}"><input class="inp" type="search" aria-label="{{ g.searchLabel }}" placeholder="{{ g.searchLabel }}"></sc-if>
+<sc-for list="{{ g.options }}" as="o" hint-placeholder-count="3">
+<button class="opt {{ o.cls }}" aria-pressed="{{ o.pressed }}" onClick="{{ o.pick }}">
+<span style="flex: 1; min-width: 0">{{ o.name }}</span>
+<span class="mu sm">{{ o.meta }}</span>
+</button>
+</sc-for>
+<sc-if value="{{ g.empty }}" hint-placeholder-val="{{ false }}"><p class="warn sm">No custom fields in this record. Add one in Keeper, or pick another record.</p></sc-if>
+</div>
+</sc-for>
+<sc-if value="{{ modeNew }}" hint-placeholder-val="{{ true }}">
+<label>{{ nameLabel }}<input class="inp" type="text" autocomplete="off" value="{{ itemName }}" onChange="{{ setItemName }}"></label>
+</sc-if>
+<sc-if value="{{ showRef }}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-direction: column; gap: 6px">
+<h2>{{ refLabel }}</h2>
+<div class="code">{{ refText }}</div>
+</div>
+</sc-if>
+<sc-if value="{{ saveBusy }}" hint-placeholder-val="{{ false }}"><p class="sm" role="status">{{ busyText }}</p></sc-if>
+<div style="display: flex; justify-content: space-between; align-items: center; gap: 8px">
+<button class="lnk" onClick="{{ discard }}">Discard token</button>
+<button class="btn" disabled="{{ saveBlocked }}" onClick="{{ save }}">{{ saveLabel }}</button>
+</div>
+</sc-if>
+
+<sc-if value="{{ isDone }}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-direction: column; gap: 8px">
+<h1>Token saved</h1>
+</div>
+<div class="card" role="status" style="display: flex; flex-direction: column; gap: 10px">
+<sc-for list="{{ checks }}" as="c" hint-placeholder-count="3">
+<div style="display: flex; gap: 10px; align-items: flex-start">
+<svg class="ok" aria-hidden="true" width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex: none; margin-top: 1px"><path d="M4 9.5l3.5 3.5L14 5.5"/></svg>
+<div style="min-width: 0"><div style="overflow-wrap: anywhere">{{ c.text }}</div><div class="mu sm">{{ c.sub }}</div></div>
+</div>
+</sc-for>
+</div>
+<div class="card" style="display: flex; flex-direction: column; gap: 10px; align-items: flex-start">
+<p class="sm">{{ sessionLine }}</p>
+<sc-if value="{{ canSignOut }}" hint-placeholder-val="{{ true }}"><button class="btn2" onClick="{{ signOut }}">Sign out there</button></sc-if>
+</div>
+<div style="display: flex; justify-content: space-between; align-items: center; gap: 8px">
+<button class="lnk" onClick="{{ restart }}">Run the guide again</button>
+<button class="btn">Continue to Unlock</button>
+</div>
+</sc-if>
+
+<sc-if value="{{ isBlocked }}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-direction: column; gap: 8px">
+<h1>The guide can't open on this Mac</h1>
+<p>The guide needs macOS 14. This Mac runs macOS 13.6.</p>
+</div>
+<h2>Create the token in your browser</h2>
+<div class="card sm">
+<ol>
+<li><a href="https://github.com/settings/personal-access-tokens/new">Open the GitHub token page</a></li>
+<sc-for list="{{ manual }}" as="m" hint-placeholder-count="4">
+<li><div>{{ m.text }}</div><div class="code" style="margin-top: 6px">{{ m.value }}</div></li>
+</sc-for>
+<li>Press Generate token and copy it.</li>
+</ol>
+</div>
+<div style="display: flex; justify-content: flex-end">
+<button class="btn" onClick="{{ haveToken }}">I have the token</button>
+</div>
+</sc-if>
+
+</div>
+</main>
+</div>
+</div>
+
+<sc-if value="{{ isGuide }}" hint-placeholder-val="{{ false }}">
+<section class="gw {{ layout }}" aria-label="GitHub token guide window">
+<div class="tb"><span class="dot" aria-hidden="true"></span><span class="dot" aria-hidden="true"></span><span class="dot" aria-hidden="true"></span><span style="flex: 1; text-align: center">GitHub token guide · {{ host }}</span></div>
+
+<div class="strip">
+<div class="hd">
+<div class="ttl">{{ stripTitle }}</div>
+<sc-for list="{{ acts }}" as="a" hint-placeholder-count="1">
+<button class="{{ a.cls }}" onClick="{{ a.run }}">{{ a.label }}</button>
+</sc-for>
+</div>
+<sc-for list="{{ lines }}" as="l" hint-placeholder-count="1">
+<div class="sm {{ l.cls }}">{{ l.text }}</div>
+</sc-for>
+<sc-if value="{{ hasBar }}" hint-placeholder-val="{{ false }}"><div class="bar"><span style="width: {{ barW }}"></span></div></sc-if>
+<sc-if value="{{ hasChk }}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-direction: column; gap: 4px">
+<sc-for list="{{ chk }}" as="c" hint-placeholder-count="3">
+<div class="ckr {{ c.cls }}"><span class="mk" aria-hidden="true">{{ c.mark }}</span><span>{{ c.text }}</span></div>
+</sc-for>
+</div>
+</sc-if>
+<sc-for list="{{ foot }}" as="l" hint-placeholder-count="0">
+<div class="sm {{ l.cls }}">{{ l.text }}</div>
+</sc-for>
+</div>
+
+<div class="page">
+<div class="cap">Stand-in for GitHub's page. Not GitHub's design. Click a control to set it by hand.</div>
+
+<sc-if value="{{ pgSignin }}" hint-placeholder-val="{{ false }}">
+<h3>Sign in</h3>
+<div class="cap">GitHub's sign-in form, passkey or two-factor prompt goes here. The strip stays idle until the token page loads.</div>
+<button class="pgbtn" onClick="{{ signIn }}">Sign in as octo-dev</button>
+</sc-if>
+
+<sc-if value="{{ pgForm }}" hint-placeholder-val="{{ true }}">
+<h3>New fine-grained personal access token</h3>
+<sc-for list="{{ pfMain }}" as="f" hint-placeholder-count="3">
+<button class="pf {{ f.cls }}" onClick="{{ f.click }}"><span>{{ f.label }}</span><span class="v">{{ f.value }}</span></button>
+</sc-for>
+<div class="grp">Permissions</div>
+<sc-for list="{{ pfPerms }}" as="f" hint-placeholder-count="3">
+<button class="pf {{ f.cls }}" onClick="{{ f.click }}"><span>{{ f.label }}</span><span class="v">{{ f.value }}</span></button>
+</sc-for>
+<button class="pgbtn" disabled="{{ genBlocked }}" onClick="{{ generate }}" style="margin-top: 6px">Generate token</button>
+</sc-if>
+
+<sc-if value="{{ pgToken }}" hint-placeholder-val="{{ false }}">
+<h3>Token created</h3>
+<div class="cap">Copy it now. GitHub does not show it again.</div>
+<div class="tok" aria-label="Token value, hidden">••••••••••••••••••••••••••••••••••••</div>
+<button class="pgbtn alt">Copy</button>
+</sc-if>
+</div>
+</section>
+</sc-if>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"layout":{"editor":"enum","options":["panel","window"],"default":"panel"},"start":{"editor":"enum","options":["setup","progress","failed","token","save","done","blocked"],"default":"setup"},"store":{"editor":"enum","options":["onepassword","keeper","keychain"],"default":"onepassword"},"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"$preview":{"width":1200,"height":900}}'>
+class Component extends DCLogic {
+base() {
+const start = this.props.start ?? 'setup';
+const b = {
+ph: 'setup', pg: 'signin', nameSet: false, expSet: false, repoSet: false, perms: [false, false, false],
+run: null, runI: 0, fail: false, taken: 'no', held: false,
+name: 'agent-broker-harbor', exp: 90,
+mode: 'new', itemName: 'GitHub agent token', vault: 0, pick: [], saving: 'idle', ref: '', signedOut: false
+};
+const mid = { ph: 'guide', pg: 'form', nameSet: true, expSet: true, repoSet: true, perms: [true, false, false] };
+if (start === 'progress') Object.assign(b, mid);
+if (start === 'failed') Object.assign(b, mid, { fail: true });
+if (start === 'token') Object.assign(b, mid, { pg: 'token', perms: [true, true, true] });
+if (start === 'save') Object.assign(b, { ph: 'save', held: true });
+if (start === 'done') Object.assign(b, { ph: 'done', held: true });
+if (start === 'blocked') b.ph = 'blocked';
+return b;
+}
+later(ms, fn) {
+const g = this._gen || 0;
+setTimeout(() => { if ((this._gen || 0) === g) fn(); }, ms);
+}
+runPerms(perms) {
+const breaks = (this.props.start ?? 'setup') === 'failed';
+let k = 0;
+while (k < 3 && perms[k]) k++;
+if (k >= 3) { this.setState({ run: null, perms: perms }); return; }
+this.setState({ run: 'perms', runI: k, perms: perms, fail: false });
+this.later(700, () => {
+if (breaks) { this.setState({ run: null, fail: true }); return; }
+const p = perms.slice();
+p[k] = true;
+this.runPerms(p);
+});
+}
+renderVals() {
+const layout = this.props.layout === 'window' ? 'window' : 'panel';
+const theme = this.props.theme === 'light' ? 'light' : 'dark';
+const store = this.props.store ?? 'onepassword';
+const s = Object.assign(this.base(), this.state || {});
+const set = (v) => this.setState(v);
+const isOp = store === 'onepassword';
+const isKeeper = store === 'keeper';
+const isKc = store === 'keychain';
+const storeName = isKeeper ? 'Keeper' : (isOp ? '1Password' : 'the Keychain');
+
+const expDates = { 30: '2026-12-28', 90: '2027-02-26', 365: '2027-11-28' };
+const expDate = expDates[s.exp];
+const expOpts = [[30, '30 days'], [90, '90 days'], [365, '1 year']].map((e) => ({
+label: e[1], on: s.exp === e[0], cls: s.exp === e[0] ? 'on' : '', pick: () => set({ exp: e[0] })
+}));
+const repoText = 'All repositories';
+const permNames = ['Contents', 'Issues', 'Pull requests'];
+const nDone = s.perms.filter(Boolean).length;
+const allPerms = nDone === 3;
+
+let stepIdx = -1;
+if (s.pg === 'form') stepIdx = !(s.nameSet && s.expSet) ? 0 : (!s.repoSet ? 1 : (!allPerms ? 2 : 3));
+if (s.pg === 'token') stepIdx = 4;
+if (s.ph === 'save') stepIdx = 5;
+const failing = s.fail && stepIdx === 2 && !s.run;
+const openPerms = permNames.filter((_, i) => !s.perms[i]).join(', ');
+
+const stepDefs = [
+['Name and expiry', s.name + ', expires ' + expDate],
+['Repository access', repoText],
+['Permissions', failing ? 'By hand on the page: ' + openPerms + ', Read and write' : 'Contents, Issues, Pull requests: Read and write'],
+['Generate token', ''],
+['Use the token', ''],
+['Save to ' + storeName, '']
+];
+const steps = stepDefs.map((d, i) => ({
+name: d[0], sub: d[1],
+n: i < stepIdx ? '✓' : (failing && i === 2 ? '!' : String(i + 1)),
+cls: i < stepIdx ? 'done' : (i === stepIdx ? (failing ? 'bad' : 'cur') : '')
+}));
+const pageSays = s.pg === 'signin' ? 'Sign in in the GitHub window.'
+: (failing ? 'Step 3 stopped. Finish it by hand on the page.' : 'Signed in to GitHub as octo-dev.');
+
+const stop = () => { this._gen = (this._gen || 0) + 1; set({ run: null }); };
+const stopAct = { label: 'Stop', cls: 'btn2', run: stop };
+const fillAct = (run) => ({ label: 'Fill this step', cls: 'btn', run: run });
+let stripTitle = '';
+let acts = [];
+let lines = [];
+let chk = [];
+let foot = [];
+let hasBar = false;
+if (s.pg === 'signin') {
+stripTitle = 'Sign in to GitHub on the page';
+} else if (stepIdx === 0) {
+stripTitle = '1. Name and expiry';
+if (s.run === 'name') { acts = [stopAct]; lines = [{ text: '◌ Setting the name and expiry…', cls: '' }]; }
+else {
+acts = [fillAct(() => { set({ run: 'name' }); this.later(700, () => set({ nameSet: true, expSet: true, run: null })); })];
+lines = [{ text: s.name + ' · expires ' + expDate, cls: 'mu' }];
+}
+} else if (stepIdx === 1) {
+stripTitle = '2. Repository access';
+if (s.run === 'repo') { acts = [stopAct]; lines = [{ text: '◌ Choosing All repositories…', cls: '' }]; }
+else {
+acts = [fillAct(() => { set({ run: 'repo' }); this.later(700, () => set({ repoSet: true, run: null })); })];
+lines = [{ text: 'All repositories. To limit it, pick repositories on the page.', cls: 'mu' }];
+}
+} else if (stepIdx === 2) {
+stripTitle = '3. Permissions';
+chk = permNames.map((n, i) => ({
+mark: s.perms[i] ? '✓' : (s.run === 'perms' && s.runI === i ? '…' : '○'),
+text: n + ' · Read and write', cls: s.perms[i] ? 'ok' : ''
+}));
+if (nDone > 0) chk.push({ mark: '✓', text: 'Metadata · Read, added by GitHub', cls: 'mu' });
+if (s.run === 'perms') {
+acts = [stopAct];
+hasBar = true;
+lines = [{ text: '◌ Setting ' + permNames[s.runI] + ' to Read and write · ' + (s.runI + 1) + ' of 3', cls: '' }];
+} else if (failing) {
+acts = [{ label: 'Retry', cls: 'btn2', run: () => this.runPerms(s.perms) }];
+lines = [{ text: 'The page does not match this step. Set the open permissions on the page yourself.', cls: 'warn' }];
+} else {
+acts = [fillAct(() => this.runPerms(s.perms))];
+lines = [{ text: nDone + ' of 3 set', cls: 'mu' }];
+}
+} else if (stepIdx === 3) {
+stripTitle = '4. Generate token';
+acts = [{ label: 'Generate token', cls: 'btn', run: () => set({ pg: 'token', fail: false }) }];
+chk = [
+{ mark: '✓', text: 'Name: ' + s.name, cls: 'ok' },
+{ mark: '✓', text: 'Expires: ' + expDate, cls: 'ok' },
+{ mark: '✓', text: 'Repository access: ' + repoText, cls: 'ok' },
+{ mark: '✓', text: 'Permissions: Contents, Issues, Pull requests, Metadata', cls: 'ok' }
+];
+} else {
+stripTitle = '5. Use the token';
+if (s.taken === 'busy') lines = [{ text: '◌ Reading the token…', cls: '' }];
+else if (s.taken === 'held') {
+acts = [{ label: 'Close window', cls: 'btn', run: () => set({ ph: 'save', held: true }) }];
+lines = [{ text: 'Token held ✓', cls: 'ok' }];
+} else {
+acts = [
+{ label: 'I copied it myself', cls: 'btn2', run: () => set({ ph: 'save', held: false }) },
+{ label: 'Use this token', cls: 'btn', run: () => { set({ taken: 'busy' }); this.later(800, () => set({ taken: 'held', held: true })); } }
+];
+}
+}
+
+const idle = !s.run;
+const pf = (label, on, valOn, valOff, click, hl) => ({
+label: label, value: on ? valOn : valOff, cls: (on ? 'set' : '') + (hl ? ' hl' : ''), click: idle ? click : () => {}
+});
+const pfMain = [
+pf('Token name', s.nameSet, s.name, 'Empty', () => set({ nameSet: !s.nameSet }), s.run === 'name'),
+pf('Expiration', s.expSet, expDate, 'Not set', () => set({ expSet: !s.expSet }), s.run === 'name'),
+pf('Repository access', s.repoSet, repoText, 'Public repositories', () => set({ repoSet: !s.repoSet }), s.run === 'repo')
+];
+const pfPerms = permNames.map((n, i) => pf(n, s.perms[i], 'Read and write', 'No access',
+() => set({ perms: s.perms.map((v, j) => (j === i ? !v : v)) }), s.run === 'perms' && s.runI === i));
+
+const opTree = [
+{ name: 'Agents', meta: '3 items', children: [
+{ name: 'GitHub agent token', meta: 'API credential', children: [{ name: 'credential', meta: 'concealed' }] },
+{ name: 'Agent signing key', meta: 'Password', children: [{ name: 'password', meta: 'concealed' }] },
+{ name: 'Bitbucket agent token', meta: 'API credential', children: [{ name: 'credential', meta: 'concealed' }] }
+] },
+{ name: 'Private', meta: '41 items', children: [
+{ name: 'GitHub', meta: 'Login', children: [{ name: 'password', meta: 'concealed' }, { name: 'recovery codes', meta: 'concealed' }] },
+{ name: 'Home router', meta: 'Login', children: [{ name: 'password', meta: 'concealed' }] }
+] },
+{ name: 'Work', meta: '12 items', children: [
+{ name: 'Staging database', meta: 'Database', children: [{ name: 'password', meta: 'concealed' }] }
+] }
+];
+const keeperTree = [
+{ name: 'Agent credentials', meta: '3 custom fields', children: [
+{ name: 'GitHub agent token', meta: 'secret' },
+{ name: 'Signing passphrase', meta: 'secret' },
+{ name: 'Bitbucket token', meta: 'secret' }
+] },
+{ name: 'Work agents', meta: '2 custom fields', children: [
+{ name: 'Org GitHub token', meta: 'secret' },
+{ name: 'Work signing passphrase', meta: 'secret' }
+] },
+{ name: 'GitHub login', meta: 'No custom fields', children: [] }
+];
+const modeNew = isKc || s.mode === 'new';
+const groups = [];
+let names = [];
+let picked = false;
+if (modeNew) {
+if (isOp) {
+groups.push({
+label: 'Vault', hasSearch: false, searchLabel: '', empty: false,
+options: opTree.map((v, i) => ({ name: v.name, meta: v.meta, cls: s.vault === i ? 'on' : '', pressed: s.vault === i, pick: () => set({ vault: i }) }))
+});
+names = [opTree[s.vault].name, s.itemName, 'credential'];
+} else if (isKeeper) names = [s.itemName, 'GitHub agent token'];
+else names = [s.itemName];
+picked = true;
+} else {
+const levels = isOp ? ['Vault', 'Item', 'Field'] : ['Record', 'Field'];
+const searchAt = isOp ? 1 : 0;
+let nodes = isOp ? opTree : keeperTree;
+for (let d = 0; d < levels.length; d++) {
+const depth = d;
+const list = nodes;
+const sel = s.pick[d];
+groups.push({
+label: levels[d], hasSearch: d === searchAt, searchLabel: 'Search ' + levels[d].toLowerCase() + 's', empty: list.length === 0,
+options: list.map((o, i) => ({ name: o.name, meta: o.meta, cls: sel === i ? 'on' : '', pressed: sel === i, pick: () => set({ pick: s.pick.slice(0, depth).concat([i]) }) }))
+});
+if (sel == null || !list[sel]) break;
+names.push(list[sel].name);
+if (d === levels.length - 1) { picked = true; break; }
+nodes = list[sel].children || [];
+}
+}
+const refText = names.join('  ›  ');
+const saveBusy = s.saving === 'busy';
+const savedRef = s.ref || (isOp ? 'Agents  ›  GitHub agent token  ›  credential' : (isKeeper ? 'GitHub agent token  ›  GitHub agent token' : 'GitHub agent token'));
+const checks = [
+{ text: 'Saved to ' + storeName + ': ' + savedRef, sub: '' },
+{ text: 'Expires ' + expDate, sub: '' }
+];
+const manual = [
+{ text: 'Token name', value: s.name },
+{ text: 'Expiration', value: expDate },
+{ text: 'Repository access', value: repoText },
+{ text: 'Permissions, each Read and write', value: 'Contents, Issues, Pull requests' }
+];
+const fresh = { ph: 'setup', pg: 'signin', nameSet: false, expSet: false, repoSet: false, perms: [false, false, false], run: null, fail: false, taken: 'no', held: false, saving: 'idle', pick: [], ref: '' };
+const guideOpen = s.ph === 'guide';
+
+return {
+theme: theme, isDark: theme === 'dark', isLight: theme === 'light',
+layout: layout, isWindow: layout === 'window',
+colCls: 'col' + (layout === 'window' && guideOpen ? ' pinned' : ''),
+isSetup: s.ph === 'setup', isGuide: guideOpen, isSave: s.ph === 'save', isDone: s.ph === 'done', isBlocked: s.ph === 'blocked',
+itemName: s.itemName, setItemName: (e) => set({ itemName: e.target.value }),
+name: s.name, setName: (e) => set({ name: e.target.value }),
+expOpts: expOpts, expLine: 'Expires ' + expDate + '.',
+openBlocked: false,
+openGuide: () => set({ ph: 'guide' }),
+haveToken: () => { this._gen = (this._gen || 0) + 1; set({ ph: 'save', held: false, run: null }); },
+cancel: () => { this._gen = (this._gen || 0) + 1; set(fresh); },
+steps: steps, pageSays: pageSays,
+host: s.pg === 'signin' ? 'github.com/login' : 'github.com',
+stripTitle: stripTitle, acts: acts, lines: lines, chk: chk, hasChk: chk.length > 0, foot: foot,
+hasBar: hasBar, barW: Math.round((nDone / 3) * 100) + '%',
+pgSignin: s.pg === 'signin', pgForm: s.pg === 'form', pgToken: s.pg === 'token',
+signIn: () => set({ pg: 'form' }),
+pfMain: pfMain, pfPerms: pfPerms,
+genBlocked: stepIdx !== 3, generate: () => set({ pg: 'token', fail: false }),
+held: s.held, notHeld: !s.held,
+hasModes: !isKc, modeNew: modeNew, modeEx: !modeNew,
+newCls: modeNew ? 'on' : '', exCls: modeNew ? '' : 'on',
+pickNew: () => set({ mode: 'new' }), pickEx: () => set({ mode: 'existing' }),
+groups: groups,
+nameLabel: isOp ? 'Item name' : (isKeeper ? 'Record name' : 'Keychain item name'),
+showRef: picked && !isKc, refLabel: modeNew ? 'Saves to' : 'Replaces', refText: refText,
+saveBusy: saveBusy,
+busyText: isOp ? '◌ Saving. 1Password asks you to approve.' : (isKeeper ? '◌ Saving. Keeper Commander asks for Touch ID.' : '◌ Saving.'),
+saveBlocked: !picked || saveBusy,
+saveLabel: (modeNew ? 'Save to ' : 'Replace in ') + storeName,
+save: () => { set({ saving: 'busy' }); this.later(900, () => set({ ph: 'done', saving: 'idle', ref: refText })); },
+discard: () => { this._gen = (this._gen || 0) + 1; set(fresh); },
+checks: checks,
+sessionLine: s.signedOut ? 'Signed out of the GitHub window.' : 'The GitHub window stays signed in as octo-dev.',
+canSignOut: !s.signedOut, signOut: () => set({ signedOut: true }),
+restart: () => set(Object.assign({}, fresh, { signedOut: s.signedOut })),
+manual: manual
+};
+}
+}
+</script>
+</body>
+</html>

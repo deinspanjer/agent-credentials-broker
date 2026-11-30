@@ -117,6 +117,14 @@ Optional object with up to three keys: `gh`, `bkt`, and `keeper`, the absolute p
 
 A path takes effect for an isle at its next unlock or renewal. A missing program fails only the operations that need it: a One-Time Share does not need Keeper Commander, and Git does not need `gh`.
 
+### GitHub terms
+
+The GitHub settings below use three terms.
+
+- **Login:** the GitHub account that a token belongs to, such as `deinspanjer`. Every personal access token belongs to exactly one login. The broker asks GitHub which login a token belongs to, so that it can refuse a token that belongs to another login.
+- **Owner:** the first half of a repository name: `deinspanjer` in `deinspanjer/agent-credentials-broker`, or the organization `acme` in `acme/billing`. An owner can be your login or an organization, so the owner equals your login only for repositories in your personal account.
+- **Grant:** a list entry that names repositories. `OWNER/REPO` grants one repository. `OWNER/*` grants every repository of that owner, in a list that accepts wildcards.
+
 ### githubIdentity
 
 Optional object. Binds GitHub operations for your own account to one credential.

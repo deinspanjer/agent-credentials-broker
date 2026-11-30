@@ -1,0 +1,25 @@
+{
+  "v": 3,
+  "createdOnFiles": {"v": 1, "at": "2026-11-28T21:40:00Z"},
+  "title": "Guided token wizard",
+  "launch": {"view": "canvas"},
+  "pages": [],
+  "boards": {
+    "Main.dc.html": {"x": 0, "y": 0, "w": 1200, "h": 900, "title": "1 · Panel and GitHub window · start here", "is_interactive": true},
+    "PanelProgress.dc.html": {"x": 1280, "y": 0, "w": 1200, "h": 900, "title": "2 · Panel · in progress", "is_interactive": true},
+    "PanelFailed.dc.html": {"x": 2560, "y": 0, "w": 1200, "h": 900, "title": "3 · Panel · step failed, by hand", "is_interactive": true},
+    "PanelSave.dc.html": {"x": 3840, "y": 0, "w": 400, "h": 900, "title": "4 · Panel · save to the store", "is_interactive": true},
+    "PanelDone.dc.html": {"x": 4320, "y": 0, "w": 400, "h": 900, "title": "5 · Panel · done", "is_interactive": true},
+    "PanelBlocked.dc.html": {"x": 4800, "y": 0, "w": 400, "h": 900, "title": "6 · Panel · macOS older than 14", "is_interactive": true},
+    "WindowProgress.dc.html": {"x": 0, "y": 1020, "w": 1280, "h": 900, "title": "7 · Full window · in progress", "is_interactive": true},
+    "WindowFailed.dc.html": {"x": 1360, "y": 1020, "w": 1280, "h": 900, "title": "8 · Full window · step failed, by hand", "is_interactive": true},
+    "WindowSave.dc.html": {"x": 2720, "y": 1020, "w": 1280, "h": 900, "title": "9 · Full window · save to the store", "is_interactive": true},
+    "WindowDone.dc.html": {"x": 4080, "y": 1020, "w": 1280, "h": 900, "title": "10 · Full window · done", "is_interactive": true},
+    "Descriptor.dc.html": {"x": 0, "y": 2040, "w": 1200, "h": 1240, "title": "11 · One definition per step"}
+  },
+  "order": ["Main.dc.html", "PanelProgress.dc.html", "PanelFailed.dc.html", "PanelSave.dc.html", "PanelDone.dc.html", "PanelBlocked.dc.html", "WindowProgress.dc.html", "WindowFailed.dc.html", "WindowSave.dc.html", "WindowDone.dc.html", "Descriptor.dc.html"],
+  "notes": {
+    "heading": {"x": 0, "y": -300, "text": "Guided token wizard · GitHub fine-grained token · macOS", "kind": "title1", "maxW": 5200}
+  },
+  "designSystems": []
+}
