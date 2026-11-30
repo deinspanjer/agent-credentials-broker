@@ -6,6 +6,7 @@
 
 # A plain `go build` in the checkout.
 /agent-credentials-broker
+/config-app
 
 /node_modules/
 

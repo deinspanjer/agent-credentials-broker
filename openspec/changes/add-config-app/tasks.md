@@ -6,8 +6,8 @@ Before group 2, the owner creates the app's explicit App ID with Keychain Sharin
 
 ## 1. The app shell
 
-- [ ] 1.1 Add `cmd/config-app` and the Objective-C layer in `app/webkit`: an AppKit window, one `WKWebView`, the interface from files embedded with `go:embed`, and a `WKScriptMessageHandlerWithReply` that passes each message to Go and returns its reply. Verify with a Go test of the message router against a stub handler, and by building the app unsigned.
-- [ ] 1.2 Follow the system appearance through `prefers-color-scheme` with the mock's two palettes. Verify with an interface test that switches the emulated scheme.
+- [x] 1.1 Add `cmd/config-app` and the Objective-C layer in `app/webkit`: an AppKit window, one `WKWebView`, the interface from files embedded with `go:embed`, and a `WKScriptMessageHandlerWithReply` that passes each message to Go and returns its reply. Verify with a Go test of the message router against a stub handler, and by building the app unsigned.
+- [x] 1.2 Follow the system appearance through `prefers-color-scheme` with the mock's two palettes. Verify with an interface test that switches the emulated scheme.
 
 ## 2. Bundle, signing, and install
 
