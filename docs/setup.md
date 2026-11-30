@@ -52,15 +52,15 @@ Use a folder install. OpenChamber runs it in place. A Git install does not build
 Create credentials that are meant for agent work, separate from the ones that you use yourself. For your own GitHub account:
 
 - A fine-grained personal access token for the repositories that agents work in. Grant **Contents**, **Issues**, and **Pull requests**, read and write.
-- Optionally, a classic personal access token with `public_repo`, for issues, pull requests, and comments in other owners' public repositories. The token may also have `notifications`. Add `gist` only if you [enable gist Git access](usage.md#push-files-to-a-gist). The broker refuses all other scopes.
-- Optionally, an SSH signing key for agent commits. The default path is `~/.ssh/agent_credentials_broker_signing`. Set a passphrase, and register the `.pub` file at GitHub as a **Signing key**:
+- Optionally, a classic personal access token with `public_repo`, for issues, pull requests, and comments in other owners' public repositories. The token may also have `notifications`. Add `gist` only if you [enable gist Git access](usage.md#push-files-to-a-gist). The broker refuses all other scopes. One classic token per GitHub route serves both jobs.
+- Optionally, an SSH signing key for agent commits, such as `~/.ssh/agent_credentials_broker_signing`, the path in the example configuration. Set a passphrase, and register the `.pub` file at GitHub as a **Signing key**:
 
 	```sh
 	mkdir -p -m 700 "$HOME/.ssh"
 	ssh-keygen -t ed25519 -f "$HOME/.ssh/agent_credentials_broker_signing"
 	```
 
-[Add work routes](#add-work-routes) covers organization tokens, Bitbucket, GitHub Apps, and work signing keys.
+[Add work routes](#add-work-routes) covers organization tokens, Bitbucket, GitHub Apps, and work signing keys. Every GitHub account, yours or a work account, gets the same kind of route.
 
 ## Put the credentials in a store
 
@@ -132,7 +132,7 @@ To add Touch ID as an unlock method on the Mac, run `"$BROKER_BIN/agent-credenti
 
 2. Copy [`config.example.json`](../config.example.json) to `~/.local/state/agent-credentials-broker/config.json`. The example configures one Keeper isle, your own GitHub repositories, upstream posts, and commit signing.
 3. Configure your isle under `stores`. For Keeper, set `record` to the record UID and replace the placeholder field labels under `fields`. Keep the credential names, such as `github.daily`, unless you also change the routes that reference them. For 1Password or the Keychain, replace the `keeper` entry as [`stores`](reference.md#stores) describes, and map each name to a secret reference or an item name.
-4. If you use `githubIdentity`, replace `githubIdentity.login` and the placeholder entries in `gitCredentialRepositories`. See [the GitHub repository lists](reference.md#githubidentity) before adding any other grant.
+4. Under `githubIdentities`, rename the route `your-login` to a name of your choice, such as your login. Replace its `login` and the placeholder entries in `gitCredentialRepositories`. See [the GitHub route settings](reference.md#githubidentities) before adding any other grant. If you have no classic token or signing key, delete `upstreamCredential`, or `signingCredential` and `signingKey`.
 5. Delete the routes that you do not use and remove their unused mappings from `fields`. Check [which roles need separate credentials](reference.md#credential-roles).
 6. Run `"$BROKER_BIN/agent-credentials-broker" config-check`. Fix any reported rule and run it again. You do not need to restart the broker.
 
@@ -142,13 +142,13 @@ The file holds names, labels, and repository lists. Never put a token, a passphr
 
 1. In **Work Status → Agent Credentials Broker**, select the main unlock button, such as **Unlock w/ Keeper**, **Unlock w/ 1Password**, or **Unlock w/ Keychain password**. Approve the prompt on the Mac if one appears.
 2. Wait for **Unlocked until** and a time.
-3. If you configured `githubIdentity`, confirm the GitHub account:
+3. If you configured a GitHub route, confirm the GitHub account:
 
 	```sh
 	"$BROKER_BIN/agent-credentials-broker" identity
 	```
 
-	After GitHub confirms that the token belongs to your login, the command prints it as `{"login":"YOUR_LOGIN"}`.
+	After GitHub confirms that the token belongs to your login, the command prints it as `{"login":"YOUR_LOGIN"}`. With several routes in `githubIdentities`, add the route name: `identity NAME`.
 
 With several isles, the labels differ. [Unlock on the Mac](usage.md#unlock-on-the-mac) describes them, and [Unlock from a phone](usage.md#unlock-from-a-phone) covers the phone methods.
 
@@ -195,7 +195,7 @@ Every write to another owner's public repository needs your approval of the exac
 2. Set `gh-agent public *` to `allow` for anonymous reads. Leave the upstream rule set to `ask`.
 3. Optional: in safety net mode, OpenChamber's classifier decides whether to show you the prompt or answer it. To see every upstream prompt yourself, select **Ask every time** for the session.
 
-To limit the target repositories, list them in [`githubUpstream.repositories`](reference.md#githubupstream).
+To limit the target repositories, list them in the route's [`upstreamRepositories`](reference.md#githubidentities). With several GitHub routes, each command needs `--route NAME`. A permission rule that matches an exact `gh-agent upstream` command must then include it.
 
 ## Add work routes
 
@@ -205,7 +205,7 @@ To limit the target repositories, list them in [`githubUpstream.repositories`](r
 
 1. Create a fine-grained token scoped to the organization and the repositories that agents need. Grant **Contents** read to fetch and write to push or merge. Grant **Pull requests** read to list and view, and write to create, comment, and review. Grant **Issues** read or write for issue work. The organization may require approval of the token.
 2. Store the token in the work isle.
-3. Add an entry under [`githubIdentities`](reference.md#githubidentities). Set `owner` to the organization, and grant repositories as `OWNER/REPO` or `OWNER/*`.
+3. Add a route under [`githubIdentities`](reference.md#githubidentities) with the token's `login`, and grant the organization's repositories as `OWNER/REPO` or `OWNER/*`. If the same token also serves your own repositories, add those grants to the same route instead.
 4. After the next unlock, check the token with `"$BROKER_BIN/agent-credentials-broker" identity NAME`.
 
 ### Bitbucket Cloud
@@ -234,7 +234,7 @@ If the stored value is the `accessToken` of the OpenChamber Bitbucket extension,
 	```
 
 2. Store the passphrase in the work isle.
-3. In each work route, set `signingCredential` to the passphrase's credential name and `signingKey` to the key path. Routes that use the same pair share one signer.
+3. In each work route, set `signingCredential` to the passphrase's credential name and `signingKey` to the key path. Routes that use the same pair share one signer. A credential cannot name two keys, and a key cannot use two credentials.
 4. Register the `.pub` file as a signing key with each provider.
 
 ## Update the extension

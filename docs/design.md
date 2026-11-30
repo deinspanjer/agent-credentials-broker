@@ -15,9 +15,8 @@ The daemon listens on a Unix socket that is private to your macOS user. It does 
 | Credential | What a caller can get |
 | --- | --- |
 | **Public reads (`gh-agent public`)** | Nothing; the command uses no credential. |
-| GitHub token for your own account | The token, for a repository in `githubIdentity.gitCredentialRepositories` or an HTTPS Git request to `gist.github.com` if this identity sets `gistGitCredential`. The result of an identity check or a remote `HEAD` read. |
-| GitHub token of a named identity | The token, for a repository in that identity's `gitCredentialRepositories` or an HTTPS Git request to `gist.github.com` if this identity sets `gistGitCredential`. The result of an identity check or a remote `HEAD` read. |
-| Classic GitHub token for upstream writes | Create one issue, pull request, or comment, or replace the body of one issue or pull request authored by the configured login. Only in an allowed public repository. If `githubUpstream.gistGitCredential` is enabled, Git can also get the token for an HTTPS request to `gist.github.com`. |
+| Daily GitHub token of a route (`credential`) | The token, for a repository in that route's `gitCredentialRepositories`. The result of an identity check or a remote `HEAD` read. |
+| Classic GitHub token of a route (`upstreamCredential`) | Create one issue, pull request, or comment, or replace the body of one issue or pull request authored by the route's login. Only in an allowed public repository that the route does not grant. If the route sets `gistGitCredential`, Git can also get the token for an HTTPS request to `gist.github.com`. |
 | GitHub App private key | Nothing. The daemon signs its JWTs and returns neither the key nor a JWT. |
 | GitHub App installation token | A scoped token for a granted repository, from the App's `default` set or, for one command, an elevated set. |
 | Bitbucket API token of `bitbucketGit` | The token, for a repository in `bitbucketGit.repositories`. |
@@ -95,40 +94,57 @@ The service uses the Go clients' [directory rule](reference.md#files) before eac
 
 Each operation selects its credential before the call, from configuration. A denial ends the operation. The broker never tries a second, broader token to make a failed call succeed, because the fallback would make every grant as wide as the widest token.
 
-This rule gives the two GitHub tokens for your own account distinct jobs:
+Every GitHub route is one entry of `githubIdentities`, with the same keys and rules. One shape means one grant rule and one set of checks for the broker, its documentation, and any program that writes `config.json`. A grant names its owner, `OWNER/REPO` or `OWNER/*`, so one route can serve its login's repositories and an organization's when its token can reach both. The token's own resource owner and permissions still decide what GitHub allows.
 
-- The **fine-grained token** does daily work in your own repositories: Git over HTTPS and `gh`.
-- The **classic token** does work that the fine-grained token cannot. GitHub does not let a fine-grained token contribute to a public repository where you are not a member. The upstream route requires `public_repo`, accepts `notifications`, and accepts `gist` only when the upstream route grants gist Git access.
+This rule gives each route's two GitHub tokens distinct jobs:
+
+- The **fine-grained token**, `credential`, does daily work in the route's granted repositories: Git over HTTPS and `gh`, including gist REST requests through `gh`.
+- The optional **classic token**, `upstreamCredential`, does work that the fine-grained token cannot. GitHub does not let a fine-grained token [contribute to a public repository](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens#fine-grained-personal-access-tokens-limitations) where its user is not a member, so any login may need one. The classic token posts as the route's login. It requires `public_repo`, accepts `notifications`, and accepts `gist` only when the route has the gist grant. A repository that the route itself grants always goes through the daily token, so the classic token never stands in for it.
+
+A route holds at most one classic token, which serves both its upstream writes and, with the gist grant, gist Git. A user never needs two classic tokens for one route. Any route's classic token could write to a public repository, so the target cannot choose the account that posts: with several routes, `gh-agent upstream` needs `--route NAME`, and `identity` needs a route name.
 
 An OAuth App token is not a substitute for the classic token. Some organizations block OAuth Apps by policy.
 
-The [repository lists](reference.md#githubidentity) keep a fixed remote `HEAD` check separate from operations that hand tokens to callers.
+The [repository lists](reference.md#githubidentities) keep a fixed remote `HEAD` check separate from operations that hand tokens to callers.
 
-The [gist grant](reference.md#githubupstream) opts one route into Git authentication for `gist.github.com`. Git can omit the path, so the host grant cannot identify a gist or check its owner. GitHub enforces ownership and write permission. Identity grants remain for compatibility and need no extra provider check. A refusal never selects a different token.
+The [gist grant](reference.md#githubidentities) opts one route into Git authentication for `gist.github.com` and releases only that route's classic token. Git can omit the path, so the host grant cannot identify a gist or check its owner. GitHub enforces ownership and write permission. A refusal never selects a different token, and the gist host never receives a daily token.
 
-On 2026-11-27 the owner chose to let Git use the classic upstream token to publish binary files to owned gists. GitHub documents [fine-grained Gists permissions for REST](https://docs.github.com/en/rest/gists/gists), not Git push, and the fine-grained token was refused for an owned gist. This opt-in weakens the earlier **never the token** decision for the upstream credential. Any process that can reach the broker socket can request it under the gist grant. Once returned, the classic token can be used for whatever its GitHub scopes allow, not just for gists.
+On 2026-11-27 the owner chose to let Git use the classic token to publish binary files to owned gists. This opt-in weakens the earlier **never the token** decision for the classic token. Any process that can reach the broker socket can request it under the gist grant. Once returned, the classic token can be used for whatever its GitHub scopes allow, not just for gists.
 
-Before returning the upstream token, the broker checks its classic PAT format and asks GitHub to confirm the actor and scopes. It checks each request instead of caching the result, and the credential's isle must renew before the new grant can use an existing binding.
+A fine-grained token cannot serve gist Git. On 2026-11-30 a live test with throwaway secret gists of a personal account measured the fine-grained path:
 
-[Credential roles](reference.md#credential-roles) keep upstream tokens, signing passphrases, and App keys out of other roles. Comparing names and locators catches aliases without an unlock. GitHub daily and named routes can share a token for the same login. A repository's owner can be an organization rather than the authenticated user, so matching owners is not the right test. GitHub and Bitbucket never share a binding, even if one person owns both accounts.
+- A fine-grained daily token with Gists write created a gist (`201`) and deleted one (`204`) over REST through the route's wrapped `gh`.
+- GitHub refused that token's Git push to the same gist with `404 Repository not found`, both with the route's `login` and with `x-access-token` as the user name. Git sent no credential erase, so GitHub accepted the credential and refused the push.
+- Secret gists clone anonymously, so an authenticated Git read through the grant adds nothing.
+- An Enterprise Managed User account gets `403 Gists are unavailable for Enterprise Managed Users` for any token: such an account has no gists at all.
 
-The matrix applies to a shared name or locator. `Account` means same-provider account sharing. `Key` means the same work signing credential and key pair. `Self` means one role instance, with no sharing between distinct instances. The optional gist grant on `githubUpstream` uses the existing upstream role, not a second binding.
+GitHub documents the fine-grained Gists permission for [REST endpoints only](https://docs.github.com/en/rest/authentication/permissions-required-for-fine-grained-personal-access-tokens#user-permissions-for-gists), and the test matches that. A daily-token gist Git grant would release a token that cannot push, so the broker has none. This measurement supersedes the earlier record of 2026-11-27, one refusal with no status or message recorded.
 
-| Role | GH daily | GH named | GH upstream | App key | BB Git | BB read | Personal signer | GH work signer | BB work signer |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| GH daily | Self | Account | No | No | No | No | No | No | No |
-| GH named | Account | Account | No | No | No | No | No | No | No |
-| GH upstream | No | No | Self | No | No | No | No | No | No |
-| App key | No | No | No | Self | No | No | No | No | No |
-| BB Git | No | No | No | No | Self | Account | No | No | No |
-| BB read | No | No | No | No | Account | Self | No | No | No |
-| Personal signer | No | No | No | No | No | No | Self | No | No |
-| GH work signer | No | No | No | No | No | No | No | Key | Key |
-| BB work signer | No | No | No | No | No | No | No | Key | Self |
+Before returning the classic token for a gist, the broker checks its classic PAT format and asks GitHub to confirm the route's login and the token's scopes. It checks each request instead of caching the result, and the credential's isle must renew before the new grant can use an existing binding.
 
-An App installation token is not a store binding. The daemon mints it from the App key for one installation and permission set. The matrix does not compare secret bytes from different locators. The one existing exception is the upstream token and the daily token: the broker rejects equal values when both are available. If you put the same provider secret in two distinct store fields, configure them as one role rather than relying on duplicate detection.
+[Credential roles](reference.md#credential-roles) keep classic tokens, signing passphrases, and App keys out of other roles. Comparing names and locators catches aliases without an unlock. GitHub routes can share a daily token only for the same login. A repository's owner can be an organization rather than the authenticated user, so matching owners is not the right test. GitHub and Bitbucket never share a binding, even if one person owns both accounts.
+
+The matrix applies to a shared name or locator. `Account` means same-provider account sharing: routes with the same login, or Bitbucket Git and read for the same account. `Key` means that routes that name the same signing credential and key pair share that signer. `Self` means one role instance, with no sharing between distinct instances: a route's classic token is its own and conflicts with another route's classic token. The gist grant uses the route's classic-token role, not a second binding.
+
+| Role | GH route | GH upstream | App key | BB Git | BB read | Signer |
+| --- | --- | --- | --- | --- | --- | --- |
+| GH route | Account | No | No | No | No | No |
+| GH upstream | No | Self | No | No | No | No |
+| App key | No | No | Self | No | No | No |
+| BB Git | No | No | No | Self | Account | No |
+| BB read | No | No | No | Account | Self | No |
+| Signer | No | No | No | No | No | Key |
+
+An App installation token is not a store binding. The daemon mints it from the App key for one installation and permission set. The matrix does not compare secret bytes from different locators. The one exception is a route's classic token and the same route's daily token: at unlock, the broker rejects equal values when both are available, once per route. If you put the same provider secret in two distinct store fields, configure them as one role rather than relying on duplicate detection.
 
 The role tests exercise conflicting names and locator aliases in Keeper, 1Password, and Keychain, plus allowed GitHub and Bitbucket sharing. The checkout fixtures exercise the shared work signer. The two-isle tests exercise locator, account, and purpose changes, including a previously minted App token.
+
+Unifying the GitHub routes changed four earlier rules. The owner approved each, on the condition that a user never needs two classic tokens for one route:
+
+- **Any route may grant any owner and use wildcards** (2026-11-29). The unnamed `githubIdentity` route allowed only exact repositories of its own login. That ban came with the first commit and had no recorded reason, and a named route could already grant `OWNER/*`. One route shape needs one grant rule.
+- **The classic token belongs to a route** (2026-11-29). The `githubUpstream` token always acted as the unnamed route's login, so a second account could not post upstream. The two tokens keep distinct jobs within each route, and the equal-value check compares each classic token with its own route's daily token.
+- **The daily-token gist grant goes** (2026-11-30). Identity gist grants had stayed for compatibility. The measurement above shows that they cannot push, so the gist grant now releases only the route's classic token.
+- **Each route names its own signer, and the personal signer goes** (2026-11-30). The top-level `gitSigningCredential` and `gitSigningKey` signed only for the removed unnamed route. This removes the rule that a work route cannot share the personal key or its credential: routes that name the same pair share one signer, and a pair is otherwise distinct.
 
 ## GitHub App tokens are minted, not stored
 
@@ -136,7 +152,7 @@ An App route loads the App's private key into the lease and mints short-lived in
 
 Lock, expiry, a renewal that changes an App's scope, and a graceful daemon exit ask GitHub to revoke the affected unexpired App tokens. Revocation runs in the background, so a lock does not wait for GitHub. Stored personal access tokens and API tokens have no such call: a lock clears them from memory, and a copy stays valid until it expires or you revoke it.
 
-An App's exact repository takes precedence over a named identity's wildcard for Git credentials and `gh`. If the App's isle is locked or minting fails, the request stops without using the wildcard identity. An exact identity grant or another App cannot overlap an App's repository, so no repository has two exact owners.
+An App's exact repository takes precedence over a GitHub route's wildcard for Git credentials and `gh`. If the App's isle is locked or minting fails, the request stops without using the wildcard route. An exact route grant or another App cannot overlap an App's repository, so no repository has two exact owners.
 
 ## Public reads are anonymous
 
@@ -160,7 +176,7 @@ That approval belongs to the host, not to the daemon, which cannot tell an appro
 
 ## A write happens once
 
-An upstream create or comment sends one POST request. An edit sends one PATCH after the broker reads the target and confirms that the configured login authored it. GitHub may allow other edits, so provider permission alone does not prove authorship.
+An upstream create or comment sends one POST request. An edit sends one PATCH after the broker reads the target and confirms that the route's login authored it. GitHub may allow other edits, so provider permission alone does not prove authorship.
 
 The broker follows no redirect and never retries a write. It confirms the actor before the write and the URL and author after it. For an edit, it also requires the response to contain the intended item number and the exact body it sent. If the broker cannot confirm the outcome, it tells the caller to check the target before another attempt. A retry could post twice or overwrite an intervening edit.
 
@@ -198,7 +214,7 @@ A route uses Git's own mechanisms, and only for granted URLs. Each granted remot
 
 Git children of `gh` use the helper that `gh` adds, with the selected token. Git children of `bkt` and explicit App Git reset the helper list and use the broker helper. App Git also turns SSH off and rewrites the SSH forms of its granted remotes to HTTPS.
 
-A shell routed to the gist identity sets `http.https://gist.github.com/.proactiveAuth` to `basic` in its environment, outside the checkout include. When the upstream route grants gist access, personal routed shells get the setting. A tool can then reset the helpers and select `!gh auth git-credential` for a push from a temporary clone. Git asks the broker before libcurl can send a netrc credential. The shell setting does not change the clone's remotes or select a helper.
+A shell routed to the route with the gist grant sets `http.https://gist.github.com/.proactiveAuth` to `basic` in its environment, outside the checkout include. Shells routed to other routes do not. A tool can then reset the helpers and select `!gh auth git-credential` for a push from a temporary clone. Git asks the broker before libcurl can send a netrc credential. The shell setting does not change the clone's remotes or select a helper.
 
 Everything else in Git configuration applies as configured. [Non-goals](non-goals.md) lists what the broker leaves alone.
 
@@ -206,7 +222,7 @@ Everything else in Git configuration applies as configured. [Non-goals](non-goal
 
 Each signing key stays on the Mac, and only its passphrase is in the store. Git names the public key that it needs, and the daemon selects the signer by that path. At the first signature after the isle unlocks, the daemon starts a private `ssh-agent` with just that key and adds the key with a lifetime that ends at the isle's deadline.
 
-The agents are separate from the desktop SSH agent and from each other. Work routes can share one work signer but cannot share the personal key or its credential. Locking, renewing, or expiring an isle stops only the agents whose passphrases it holds. If the daemon is killed before it can clean up, each key's lifetime still ends at its isle's deadline.
+The agents are separate from the desktop SSH agent and from each other. Each route names its own signing pair or none. Routes that name the same pair share one signer. A signing credential cannot name two keys, and a key cannot use two credentials. Locking, renewing, or expiring an isle stops only the agents whose passphrases it holds. If the daemon is killed before it can clean up, each key's lifetime still ends at its isle's deadline.
 
 ## An install never overwrites a running binary
 

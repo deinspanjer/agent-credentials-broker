@@ -13,7 +13,6 @@ This document describes the broker's files, configuration, commands, exit codes,
 | `STATE/routes/default/` | Route results (`.json`), Git includes (`.gitconfig`), and exclusion markers (`.exclude`), named by the SHA-256 of the checkout's real Git common directory. |
 | `STATE/cli/` | Private configuration directories for `gh` and `bkt`. Neither stores a login token. |
 | `STATE/sign-*/` | Socket directory of a private SSH agent. It exists only while that signer runs. |
-| `~/.ssh/agent_credentials_broker_signing`, `~/.ssh/agent_credentials_broker_signing.pub` | Default personal signing key pair. |
 | `PREFIX/versions/VERSION-BUILD/` | Immutable package. The manifest ID is `agent-credentials-broker`. |
 | `PREFIX/current` | Symbolic link to the latest installed package. |
 | `BROKER_BIN/` | Installed `agent-credentials-broker`, `gh`, `bkt`, `gh-agent`, `broker-ssh-keygen`, `git-remote-agent-credentials-broker-refused`, `keeper-recipient`, `checkout-route.mjs`, and `routed-shell.sh`. A signed build adds `AgentCredentialsBroker.app`. |
@@ -101,9 +100,9 @@ Item names are case-sensitive and belong to the isle. Every item in an isle uses
 
 ### Credential roles
 
-The `githubUpstream` token, each signing passphrase, and each `githubApps` private key need separate names and store locators from one another and from `githubIdentity.credential`, `githubIdentities.NAME.credential`, `bitbucketGit.credential`, and `bitbucketRead.credential`. Work routes can [share one signer](#gitsigningkey).
+Each route's `upstreamCredential`, each signing passphrase, and each `githubApps` private key need separate names and store locators from one another and from every `githubIdentities.NAME.credential`, `bitbucketGit.credential`, and `bitbucketRead.credential`. Two routes cannot share an `upstreamCredential`. Routes that name the same signing pair [share one signer](#githubidentities) and its passphrase.
 
-GitHub daily and named routes can share a token only for the same login. Bitbucket Git and read can share a token for the same account when both routes read its stored format. GitHub and Bitbucket cannot share a token binding. See the [role matrix](design.md#route-by-operation-never-by-retry).
+GitHub routes can share a `credential` only for the same login. Bitbucket Git and read can share a token for the same account when both routes read its stored format. GitHub and Bitbucket cannot share a token binding. See the [role matrix](design.md#route-by-operation-never-by-retry).
 
 The broker compares locators without reading the store:
 
@@ -123,39 +122,33 @@ The GitHub settings below use three terms.
 
 - **Login:** the GitHub account that a token belongs to, such as `deinspanjer`. Every personal access token belongs to exactly one login. The broker asks GitHub which login a token belongs to, so that it can refuse a token that belongs to another login.
 - **Owner:** the first half of a repository name: `deinspanjer` in `deinspanjer/agent-credentials-broker`, or the organization `acme` in `acme/billing`. An owner can be your login or an organization, so the owner equals your login only for repositories in your personal account.
-- **Grant:** a list entry that names repositories. `OWNER/REPO` grants one repository. `OWNER/*` grants every repository of that owner, in a list that accepts wildcards.
-
-### githubIdentity
-
-Optional object. Binds GitHub operations for your own account to one credential.
-
-| Key | Type | Meaning |
-| --- | --- | --- |
-| `credential` | string | A mapped credential name. Required. |
-| `login` | string | The GitHub login that the token must belong to. Required. |
-| `gitRepositories` | string list | Exact `OWNER/REPO` values that `remote-head` may read. |
-| `gitCredentialRepositories` | string list | Exact `OWNER/REPO` values for which Git and the routed `gh` receive the token. |
-| `gistGitCredential` | boolean | Grants the token to the Git helper for HTTPS requests to `gist.github.com`, even when Git omits the path. Default: `false`. |
-
-The lists are independent and accept no wildcard. Each entry's `OWNER` must match `login`, without regard to case.
-
-At most one route across `githubIdentity`, `githubIdentities`, and [`githubUpstream`](#githubupstream) can set `gistGitCredential` to `true`. The grant applies to the host, not individual gists. It does not grant any repository on `github.com` or route a gist checkout. Identity grants remain for compatibility. Fine-grained Gists permissions work with the REST API. For Git push to a gist, use the classic upstream token.
+- **Grant:** a list entry that names repositories. `OWNER/REPO` grants one repository. `OWNER/*` grants every repository of that owner.
 
 ### githubIdentities
 
-Optional object of named identities, such as one for an organization. Each name is non-empty, with no slash or control character.
+Optional object of GitHub routes, keyed by a route name of your choice, such as your login or `work`. A name is non-empty, with no slash or control character. Every GitHub operation that needs a token selects one route.
 
 | Key | Type | Meaning |
 | --- | --- | --- |
-| `credential` | string | A mapped credential name. Required. |
-| `login` | string | The GitHub login that `identity NAME` expects. Required. |
-| `owner` | string | The user or organization that owns the granted repositories. Default: `login`. |
-| `gitRepositories`, `gitCredentialRepositories` | string lists | Same uses as in [`githubIdentity`](#githubidentity), with the grant syntax below. |
-| `gistGitCredential` | boolean | Same host grant as in [`githubIdentity`](#githubidentity). |
-| `signingCredential` | string | Optional. A mapped credential that holds the work key's passphrase. |
-| `signingKey` | string | The work key's path. Required with `signingCredential` and rejected without it. |
+| `credential` | string | A mapped credential that holds a fine-grained token. Required. |
+| `login` | string | The GitHub login that `credential` belongs to. Required. |
+| `gitRepositories` | string list | Grants that `remote-head` may read. |
+| `gitCredentialRepositories` | string list | Grants for which Git and the routed `gh` receive `credential`. |
+| `upstreamCredential` | string | Optional. A mapped credential that holds the route's classic token. It serves [`gh-agent upstream`](#gh-agent-upstream) and, with `gistGitCredential`, Git requests to `gist.github.com`. Its value must differ from the value of the route's `credential`. |
+| `upstreamRepositories` | string list | Optional, only with `upstreamCredential`. Public `OWNER/REPO` targets for `gh-agent upstream`. Without the key, any public repository that the route's `gitCredentialRepositories` do not grant is allowed. An empty list allows none. An entry that the route's `gitCredentialRepositories` grant is invalid. |
+| `gistGitCredential` | boolean | Optional, only with `upstreamCredential`. When `true`, the Git helper releases `upstreamCredential` for HTTPS requests to `gist.github.com`. Default: `false`. |
+| `signingCredential` | string | Optional. A mapped credential that holds the passphrase of the route's signing key. |
+| `signingKey` | string | Path to the route's private signing key, absolute or starting with `~/`. Required with `signingCredential` and rejected without it. |
 
-Each list accepts `OWNER/REPO` and `OWNER/*`, without regard to case, where `OWNER` is `owner`. A wildcard routes every matching checkout that is not excluded. Two identities cannot grant the same repository in the same kind of list. An exact `githubApps` repository may fall under an identity's wildcard but not under an exact identity grant. The App's route wins, even while its isle is locked.
+Each list accepts `OWNER/REPO` and `OWNER/*` for any owner, without regard to case. A broader pattern, such as `*/*` or `OWNER/api-*`, is invalid. One route can grant your own repositories and an organization's, such as `LOGIN/*` and `EXAMPLE-ORG/REPO`; the token's own access still decides what GitHub allows. A wildcard routes every matching checkout that is not excluded. Two routes cannot grant the same repository in the same kind of list. An exact `githubApps` repository may fall under a route's `OWNER/*` but not under an exact route grant. The App's route wins, even while its isle is locked.
+
+Routes can name the same `credential` only when they have the same `login`. See [credential roles](#credential-roles).
+
+**The classic token.** GitHub does not let a fine-grained token contribute to a public repository where its user is not a member, so a route that posts upstream needs a classic personal access token. It needs the `public_repo` scope. The `notifications` scope is optional, `gist` is allowed only when `gistGitCredential` is `true`, and the broker refuses any other scope. A repository that the route's `gitCredentialRepositories` grant always uses `credential`, never `upstreamCredential`.
+
+**The gist grant.** At most one route can set `gistGitCredential` to `true`. The grant applies to the host, not to individual gists. It grants no repository on `github.com` and does not route a gist checkout. For each gist Git request, the broker requires a classic PAT (`ghp_`), and one `GET /user` confirms the route's `login` and the scopes `public_repo` and `gist`, with optional `notifications`. On failure the helper prints `quit=true`, reports a fixed diagnostic, and returns no token. It does not use another credential, and it never releases a route's `credential` for the gist host. The grant gives the caller the full token, not a gist-only copy. A fine-grained token with the Gists permission still serves gist REST requests, such as `gh gist create`, through the routed `gh`; the grant does not govern those.
+
+**Signing.** A route with `signingCredential` signs commits in its checkouts with the key at `signingKey`. The public key is the same path plus `.pub`. There is no default path. Routes that name the same pair, including [`bitbucketGit`](#bitbucketgit), share one signer. A credential cannot name two keys, and a key cannot use two credentials. A route without a pair leaves signing to the checkout. A change of `signingKey` applies to new agent shells, and to the daemon's signer at the next unlock or renewal of the isle that maps `signingCredential`.
 
 ### githubApps
 
@@ -176,30 +169,6 @@ Route and set names cannot contain a slash or a control character. The private k
 A permission takes `read` or `write`, with these exceptions: `metadata` takes only `read`, `workflows` takes only `write`, and `repository_projects` also takes `admin`. The accepted permissions are:
 
 `actions`, `administration`, `artifact_metadata`, `attestations`, `checks`, `code_quality`, `codespaces`, `contents`, `dependabot_secrets`, `deployments`, `discussions`, `environments`, `interaction_limits`, `issue_fields`, `issues`, `merge_queues`, `metadata`, `packages`, `pages`, `pull_requests`, `repository_custom_properties`, `repository_hooks`, `repository_projects`, `secret_scanning_alerts`, `secrets`, `security_events`, `single_file`, `statuses`, `vulnerability_alerts`, `workflows`.
-
-### githubUpstream
-
-Optional object. Binds `gh-agent upstream` to a second credential. Requires `githubIdentity`.
-
-| Key | Type | Meaning |
-| --- | --- | --- |
-| `credential` | string | A mapped credential name. Its value must differ from the `githubIdentity` token. Required. |
-| `repositories` | string list | Public `OWNER/REPO` targets, where `OWNER` is not your login. Without the key, any public repository of another owner is allowed. An empty list allows none. |
-| `gistGitCredential` | boolean | Grants this token, with `githubIdentity.login` as the username, to the Git helper for HTTPS requests to `gist.github.com`. Default: `false`. |
-
-Upstream writes require the configured login and the `public_repo` scope. The `notifications` scope is optional, and `gist` is allowed only when `gistGitCredential` is `true`. The broker refuses any other scope.
-
-For each upstream gist Git request, the broker requires a classic PAT (`ghp_`). One `GET /user` confirms the configured login and scopes. Git access requires both `public_repo` and `gist`, with optional `notifications`. On failure the helper prints `quit=true`, reports a fixed diagnostic, and returns no token. It does not use another credential. The grant gives the caller the full token, not a gist-only copy.
-
-### gitSigningCredential
-
-Optional string. The mapped credential that holds the passphrase of the personal signing key. Remotes granted by `githubIdentity` use this signer.
-
-### gitSigningKey
-
-Optional string. Path to the personal private signing key, absolute or starting with `~/`. Default: `~/.ssh/agent_credentials_broker_signing`. The public key is the same path plus `.pub`. A change applies to new agent shells, and to the daemon's signer at the next unlock or renewal of the signing isle.
-
-Work routes, `githubIdentities.NAME` and `bitbucketGit`, take their own `signingCredential` and `signingKey` pair, with no default path. Routes that name the same pair share one signer. A credential cannot name two keys, a key cannot use two credentials, and neither may be the personal signer's. A route without a pair leaves signing to the checkout.
 
 ### bitbucketRead
 
@@ -222,8 +191,8 @@ Optional object. Grants Git over HTTPS and `bkt` for Bitbucket Cloud repositorie
 | `repositories` | string list | One or more `WORKSPACE/REPO` or `WORKSPACE/*` grants. Required. |
 | `format` | string | Absent for an Atlassian API token. `openchamber-basic` for the Base64 form of `email:token`. |
 | `email` | string | The Atlassian account email. Required with `openchamber-basic`, where it must match the stored email. `bkt` needs it in both formats. |
-| `signingCredential` | string | Optional. A mapped credential that holds the work key's passphrase. |
-| `signingKey` | string | The work key's path. Required with `signingCredential` and rejected without it. |
+| `signingCredential` | string | Optional. A mapped credential that holds the signing key's passphrase. |
+| `signingKey` | string | The signing key's path. Required with `signingCredential` and rejected without it. The [signing rules](#githubidentities) of GitHub routes apply. |
 
 Git receives the user name `x-bitbucket-api-token-auth` and the token alone, in both formats.
 
@@ -235,7 +204,7 @@ agent-credentials-broker config-check [FILE]
 agent-credentials-broker lock [TYPE/NAME]
 agent-credentials-broker identity [NAME]
 agent-credentials-broker remote-head OWNER/REPO
-agent-credentials-broker signing-agent [PUBLIC_KEY]
+agent-credentials-broker signing-agent PUBLIC_KEY
 agent-credentials-broker credential get|store|erase
 agent-credentials-broker keychain-set|keychain-delete ISLE ITEM
 agent-credentials-broker keychain-check ISLE [ITEM...]
@@ -255,18 +224,18 @@ The commands in the next table send one request to the daemon and print one JSON
 | `serve` | Runs the daemon in the foreground. It starts locked and locks on exit. It exits 69 if another daemon runs. |
 | `status` | Prints `state`, `locked` or `unlocked`, and `methods`, the unlock methods of the current configuration. If the file fails validation, it prints empty `methods` and a fixed `configError`. While an isle is unlocked, it also prints `expires`, the soonest deadline in UTC, and `isles`, one `{ isle, expires }` per unlocked isle. |
 | `lock [TYPE/NAME]` | Locks the named isle, or every isle when no name is given. Cancels pending unlocks in the same scope and stops the signers whose passphrases the isle holds. Prints the resulting state. An unknown isle exits 77 if the configuration is valid; an active or pending isle can be locked even with invalid configuration. |
-| `identity [NAME]` | Asks GitHub whose token the named identity holds and prints `login` if it matches. Without `NAME`, checks `githubIdentity`. |
-| `remote-head OWNER/REPO` | Prints `head`, the commit ID of the remote `HEAD`, read with the identity that lists the repository in `gitRepositories`. Git runs outside any checkout, with no user or system Git configuration. |
+| `identity [NAME]` | Asks GitHub whose token the route `githubIdentities.NAME` holds and prints `login` if it matches the route's `login`. `NAME` is optional when `githubIdentities` has one route. With several routes, a missing `NAME` exits 64. An unknown name exits 77. |
+| `remote-head OWNER/REPO` | Prints `head`, the commit ID of the remote `HEAD`, read with the route that lists the repository in `gitRepositories`. Git runs outside any checkout, with no user or system Git configuration. |
 | `bitbucket-read` | Confirms that Bitbucket reports the `bitbucketRead` repository as private and readable, and prints `repository`. |
-| `signing-status` | Prints `signingState` of the personal signer: `loaded`, `not-loaded`, or `unavailable`. |
-| `signing-agent [PUBLIC_KEY]` | Prints `signingSocket` of the signer whose public key path is `PUBLIC_KEY`, and starts its agent if needed. Without a path, selects the personal signer. |
+| `signing-status` | Prints `signers`, one `{ signingKey, signingState }` per configured signer, with the resolved private key path. `loaded` means the signer's agent holds the key. `not-loaded` means its isle is locked or nothing has signed since the unlock. `unavailable` means its isle is unlocked, but the signer waits for a renewal after a `config.json` change. |
+| `signing-agent PUBLIC_KEY` | Prints `signingSocket` of the signer whose public key path is `PUBLIC_KEY`, and starts its agent if needed. Without `PUBLIC_KEY`, it exits 64. |
 
 ### credential
 
 Git runs `credential` as its helper in a routed checkout.
 
 - `credential get` reads Git's request. For an HTTPS GitHub repository that `gitCredentialRepositories` or a `githubApps` route grants, it returns `x-access-token` and the token. For an HTTPS Bitbucket repository that `bitbucketGit.repositories` grants, it returns `x-bitbucket-api-token-auth` and the API token. It returns its own user name whatever user name the request names, so a URL such as `https://USER@bitbucket.org/WORKSPACE/REPO.git` authenticates with the broker's credential. On refusal, it prints `quit=true` so that Git stops, and a line on standard error that says why: a locked isle, an unreachable daemon, or an ungranted repository.
-- For an HTTPS request to `gist.github.com`, `credential get` returns the selected route's token and configured GitHub login. Git can omit the path. A grant on `githubUpstream` uses `githubIdentity.login` and checks the token before returning it.
+- For an HTTPS request to `gist.github.com`, `credential get` returns the `upstreamCredential` of the route that sets [`gistGitCredential`](#githubidentities), with the route's `login` as the user name, after it checks the token. Git can omit the path.
 - A Git LFS credential path such as `OWNER/REPO.git/info/lfs` uses the grant for `OWNER/REPO`. This applies when LFS asks Git's helper, not when LFS uses its own netrc entry.
 - `credential erase` tells the daemon to drop a cached App token that Git rejected.
 - `credential store` accepts and discards Git's input.
@@ -287,7 +256,7 @@ They exit `0` on success, `64` for invalid usage or input, including no terminal
 
 ### github-app
 
-`github-app status NAME` prints the route's state without credentials: `route`, `isle`, `state`, `expires`, `tokenExpires` of the cached default token, `commands`, the number of open elevated commands, `revocationFailure` with `set`, `at`, and `validUntil` for the latest failed revocation, and `overrides`, the identity wildcards that the route takes precedence over. It exits `0` while the isle is unlocked, `75` while it is locked, `77` for an unknown route, and `69` if the daemon is unreachable.
+`github-app status NAME` prints the route's state without credentials: `route`, `isle`, `state`, `expires`, `tokenExpires` of the cached default token, `commands`, the number of open elevated commands, `revocationFailure` with `set`, `at`, and `validUntil` for the latest failed revocation, and `overrides`, the GitHub route wildcards that the App route takes precedence over. It exits `0` while the isle is unlocked, `75` while it is locked, `77` for an unknown route, and `69` if the daemon is unreachable.
 
 `github-app run NAME SET -- git|gh ARGS...` runs one command with a token from the permission set `SET`. It needs no routed checkout.
 
@@ -332,23 +301,25 @@ Before the real CLI starts, a wrapper exits `64` for an ambiguous target or a re
 
 ### gh-agent upstream
 
-`gh-agent upstream` writes to another owner's public repository with the [`githubUpstream`](#githubupstream) classic personal access token.
+`gh-agent upstream` writes to a public repository with a route's classic personal access token, its [`upstreamCredential`](#githubidentities).
 
 ```text
-gh-agent upstream issue create --repo OWNER/REPO --title TEXT --body TEXT
-gh-agent upstream pr create --repo OWNER/REPO --title TEXT --body TEXT --base BRANCH --head LOGIN:BRANCH
-gh-agent upstream issue comment NUMBER --repo OWNER/REPO --body TEXT
-gh-agent upstream pr comment NUMBER --repo OWNER/REPO --body TEXT
-gh-agent upstream issue edit NUMBER --repo OWNER/REPO --body TEXT
-gh-agent upstream pr edit NUMBER --repo OWNER/REPO --body TEXT
+gh-agent upstream issue create --repo OWNER/REPO --title TEXT --body TEXT [--route NAME]
+gh-agent upstream pr create --repo OWNER/REPO --title TEXT --body TEXT --base BRANCH --head LOGIN:BRANCH [--route NAME]
+gh-agent upstream issue comment NUMBER --repo OWNER/REPO --body TEXT [--route NAME]
+gh-agent upstream pr comment NUMBER --repo OWNER/REPO --body TEXT [--route NAME]
+gh-agent upstream issue edit NUMBER --repo OWNER/REPO --body TEXT [--route NAME]
+gh-agent upstream pr edit NUMBER --repo OWNER/REPO --body TEXT [--route NAME]
 ```
 
-- Every flag is required and takes its value as the next argument. Create commands accept `-R` for `--repo`.
+- Every flag other than `--route` is required. Each flag takes its value as the next argument and can appear once, anywhere among the flags. Create commands accept `-R` for `--repo`.
+- `--route NAME` selects `githubIdentities.NAME`. It is required when `githubIdentities` has more than one route. With one route, the command uses it.
 - `NUMBER` is a positive issue or pull request number.
 - The body is inline. It cannot be empty or come from a file. A title cannot be blank.
-- `--head` names a branch of your login.
-- The repository must be public, owned by someone else, and allowed by `githubUpstream.repositories`.
-- An edit replaces the entire body and takes no other fields. Before writing, the broker confirms the item type, number, repository, and author. The author must match `githubIdentity.login`.
+- `--head` names a branch of the route's `login`.
+- The repository must be public, not granted by the route's `gitCredentialRepositories`, and allowed by the route's `upstreamRepositories`. Work in a granted repository goes through the routed `gh` with the route's `credential`.
+- The route's classic token must belong to the route's `login`.
+- An edit replaces the entire body and takes no other fields. Before writing, the broker confirms the item type, number, repository, and author. The author must match the route's `login`.
 
 The broker sends one write request: POST for creation and comments, PATCH for edits. It follows no redirect and never retries. It prints the URL only after it confirms the result:
 
@@ -358,7 +329,7 @@ The broker sends one write request: POST for creation and comments, PATCH for ed
 
 If the broker cannot confirm the result, the error says to check the target before you try again.
 
-`gh-agent upstream` exits `64` when its arguments are missing, `77` for an unsupported command form or a disallowed repository, and `75` while the upstream isle is locked. It exits `69` if the daemon is unreachable, a GitHub check fails, or the broker cannot confirm the write.
+`gh-agent upstream` exits `64` when its arguments are missing or when several routes exist and `--route` is missing, `77` for an unsupported command form, an unknown route, a route without `upstreamCredential`, or a disallowed repository, and `75` while the isle of the route's `upstreamCredential` is locked. A refusal sends no request. It exits `69` if the daemon is unreachable, a GitHub check fails, or the broker cannot confirm the write.
 
 ### gh-agent public
 
@@ -482,7 +453,7 @@ At each new agent shell in a checkout, the plugin builds or reuses an include fi
 
 The plugin adds the include through `GIT_CONFIG_COUNT` for the checkout and its linked worktrees and puts `bin/` first on `PATH`. It leaves the push default, ungranted remotes, and every Git configuration file unchanged.
 
-A shell routed to an identity with a gist grant also sets `http.https://gist.github.com/.proactiveAuth` to `basic` in its environment. When `githubUpstream` grants gist access, the setting applies in shells routed to `githubIdentity`. It does not select a helper for gist requests.
+A shell routed to the route that sets `gistGitCredential` also sets `http.https://gist.github.com/.proactiveAuth` to `basic` in its environment. Shells routed to any other route do not. The setting does not select a helper for gist requests.
 
 An App route instead sets `user.name` and `user.email` to its `commitIdentity` and turns off `commit.gpgSign` and `tag.gpgSign`.
 

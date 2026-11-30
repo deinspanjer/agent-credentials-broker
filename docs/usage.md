@@ -52,7 +52,7 @@ To check the lease from a shell:
 "$BROKER_BIN/agent-credentials-broker" signing-status
 ```
 
-`status` prints JSON with `"state":"locked"` or `"state":"unlocked"`, and while unlocked, each isle's deadline. `signing-status` reports whether the personal signer is loaded.
+`status` prints JSON with `"state":"locked"` or `"state":"unlocked"`, and while unlocked, each isle's deadline. `signing-status` lists each configured signer by its key path, with whether its key is loaded.
 
 ## Work in a routed checkout
 
@@ -78,11 +78,13 @@ If the checkout routes several repositories on one host, name the target with `g
 
 ## Push files to a gist
 
-Use a [classic upstream token](reference.md#githubupstream) with `public_repo` and `gist`. This gives Git the full upstream token when it asks for credentials at `gist.github.com`.
+GitHub refuses a fine-grained token's Git push to a gist, so Git pushes with a route's classic token. Give the route's [`upstreamCredential`](reference.md#githubidentities) the scopes `public_repo` and `gist`. This gives Git the full classic token when it asks for credentials at `gist.github.com`.
 
-1. After upgrading the broker, remove `gistGitCredential` from any identity that has it. Set `"gistGitCredential": true` under `githubUpstream`.
-2. Unlock or renew the upstream isle.
-3. Open a fresh routed shell in a checkout granted to `githubIdentity`. Normal calls such as `gh gist create` and `gh gist clone` still use the daily token. Give that token **Gists** access for REST requests.
+1. Set `"gistGitCredential": true` on the route that holds the classic token. Only one route can set it.
+2. Unlock or renew the isle that holds the classic token.
+3. Open a fresh routed shell in a checkout granted to that route. Normal calls such as `gh gist create` and `gh gist clone` still use the route's daily token. Give that token **Gists** access for REST requests.
+
+An Enterprise Managed User account has no gists, whatever the token.
 
 Tools that select `!gh auth git-credential` can push from a temporary HTTPS gist clone in that shell. To select the same helper yourself, replace `CLONE` with the path to that clone:
 
@@ -90,11 +92,11 @@ Tools that select `!gh auth git-credential` can push from a temporary HTTPS gist
 git -C CLONE -c credential.helper= -c 'credential.helper=!gh auth git-credential' push
 ```
 
-If GitHub denies the push, stop and check the configured token's `gist` scope and whether you own the gist. Do not retry with a different credential.
+If GitHub denies the push, stop and check the classic token's `gist` scope and whether the route's login owns the gist. Do not retry with a different credential.
 
 ## Post to another owner's public repository
 
-A fine-grained token cannot contribute to a public repository of which you are not a member. `gh-agent upstream` uses the classic token instead, one approved command at a time. The approval setup is in [Allow upstream posts](setup.md#allow-upstream-posts).
+A fine-grained token cannot contribute to a public repository of which you are not a member. `gh-agent upstream` uses the route's classic token instead, one approved command at a time, and posts as the route's login. The approval setup is in [Allow upstream posts](setup.md#allow-upstream-posts).
 
 1. To open a pull request, push the branch to your fork first. In a routed checkout, `git push` does that with the daily token.
 2. Have the agent run the command with every value written out:
@@ -107,6 +109,8 @@ A fine-grained token cannot contribute to a public repository of which you are n
 	gh-agent upstream issue edit 12 --repo OWNER/REPO --body 'Full replacement body'
 	gh-agent upstream pr edit 7 --repo OWNER/REPO --body 'Full replacement body'
 	```
+
+	With several GitHub routes, add `--route NAME` to choose the account that posts. A repository that the route grants is not an upstream target: use `gh` in a routed checkout.
 
 3. In the permission prompt, read the full command. For an edit, check that the item is yours and that the text is the entire replacement body, not just the lines you want to add.
 4. Select **Allow once**, or deny. A denial ends the agent's turn before the command runs.
@@ -185,8 +189,8 @@ These commands confirm that a credential works, without changing anything:
 "$BROKER_BIN/agent-credentials-broker" bitbucket-read
 ```
 
-- `identity NAME` confirms that the named identity's token belongs to its `login`. Without `NAME`, it checks `githubIdentity`. A matching login does not prove that an organization approved the token.
-- `remote-head OWNER/REPO` confirms that the identity that lists the repository in `gitRepositories` can read it.
+- `identity NAME` confirms that the token of the route `githubIdentities.NAME` belongs to its `login`. With one route, `NAME` is optional. A matching login does not prove that an organization approved the token.
+- `remote-head OWNER/REPO` confirms that the route that lists the repository in `gitRepositories` can read it.
 - `bitbucket-read` confirms that the `bitbucketRead` credential can read its private repository. It does not test push or pull request permissions.
 
 In a routed shell, run `gh auth status` to check the selected GitHub login. See [which auth options the wrappers allow](reference.md#gh-and-bkt).

@@ -28,7 +28,7 @@ The broker steers agents. It is not a sandbox against hostile code that runs as 
 - **Secret stores:** Keeper (Keeper Commander on the Mac, a One-Time Share link from a phone), 1Password (the desktop app on the Mac, a service account token from a phone), and the macOS Keychain (an isle password, with optional Touch ID). Configure one or more.
 - **GitHub (github.com):** Git over HTTPS and `gh` with fine-grained personal access tokens for your own account and for organizations, issues, pull requests, and comments in other owners' public repositories with a narrowly scoped classic token, and GitHub App installation tokens for bot work.
 - **Bitbucket Cloud:** Git over HTTPS and `bkt` with an Atlassian API token.
-- **Commit signing:** SSH signing with a passphrase-protected key, one personal signer and optional work signers.
+- **Commit signing:** SSH signing with a passphrase-protected key, with a signer per route; routes that name the same key share it.
 
 ## Requirements
 
