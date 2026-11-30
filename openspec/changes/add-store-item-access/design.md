@@ -42,7 +42,7 @@ A pick stores `op://VAULT_ID/ITEM_ID/FIELD_ID`, or with `SECTION_ID` when the fi
 
 A save creates an item of category API Credential with one concealed field `credential` in the chosen vault, or replaces the value of the picked field and leaves every other field unchanged. The SDK receives the secret in the app's memory.
 
-Without the desktop app, the isle unlocks with a service account token each time. Listing and saving then need that token in the app, which this change does not offer: the user types the reference. See Open Questions.
+Without the desktop app, the isle unlocks with a service account token each time, and listing and saving use that same method. The user enters the service account token in the app; the app holds it in memory, creates an SDK client with it, lists the vaults that 1Password grants to the service account, and saves into a vault where the service account has write access ([service accounts](https://developer.1password.com/docs/service-accounts/)). A vault that the service account cannot write fails the save with fixed text, and the app tries no other method. The app clears the token when the setup save ends. The owner chose this path on 2026-11-30.
 
 ### Keeper: a helper on Commander's own Python
 
@@ -89,4 +89,4 @@ Rewrite each Keeper isle's `fields` values from `"LABEL"` to `{"custom": "LABEL"
 
 ## Open Questions
 
-- **1Password without the desktop app.** Listing and saving with a service account token would need the token in the app during setup, and the vaults that the service account can read and write. This change leaves that path to typing the reference.
+None.

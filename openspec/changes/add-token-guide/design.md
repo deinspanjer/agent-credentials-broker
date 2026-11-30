@@ -27,6 +27,7 @@ A guide is a Go value compiled into the app: a provider, a credential kind, the 
 - **Recognize:** what on the page identifies the step, such as a form section on GitHub's one page or a heading on a wizard page.
 - **Read:** the states that the page script may return for the step: whether a field is set, a count, a date, an option's selection. Never a field's text, except the one token field of **Use this token**.
 - **Fill:** the fields to set and the app's values for them.
+- **Preset:** the fields that the opening URL already sets, which make the step a verify step.
 - **Done:** the condition on the read states.
 - **Next action:** the label of the page's button that moves on, if the step has one.
 - **By hand:** the sentence that says how to finish the step on the page.
@@ -66,9 +67,17 @@ The host injects the page script only when the page's origin and route match the
 
 **Use this token** reads the one token field once, and the host accepts the value only if it has the provider's token form, `github_pat_` for a GitHub fine-grained token. The host holds it in a type that cannot be printed or serialized, and the interface learns only that a token is held. No clipboard, file, or log holds it. The user then saves it to the store, as a new item or into a picked field, or presses **Discard token**, which clears it and says that the token stays valid at GitHub until the user deletes it there. When the field cannot be read, the strip says to press Copy on the page and then **I copied it myself**, and the app offers a field to enter the token.
 
-### The new-token guide for GitHub
+### The new-token guide opens GitHub's prefill URL
 
-Steps on GitHub's one form: **Name and expiry**, **Repository access**, **Permissions**, **Generate token**, **Use the token**. Defaults in the app: expiry 90 days, and the name `agent-credentials-broker YYYY-MM-DD` with the local date, because GitHub requires each token's name to be unique for the user. The user can change both before the guide opens; the name is at most 40 characters and the expiry at most 366 days. Repository access is **All repositories**; if the user picks specific repositories on the page, the step counts as done and the guide keeps that choice. The permissions are Contents, Issues, and Pull requests, each read and write. GitHub adds Metadata read by itself, and the strip lists it as added by GitHub.
+GitHub documents query parameters that open the new fine-grained token form with fields already set ([pre-filling fine-grained token details using URL parameters](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens#pre-filling-fine-grained-personal-access-token-details-using-url-parameters)): `name` (at most 40 characters), `description`, `target_name` (the resource owner, by default the signed-in user), `expires_in` (1 to 366 days, or `none`), and one parameter per permission, such as `contents=write`. No parameter sets repository access. The guide opens
+
+`https://github.com/settings/personal-access-tokens/new?name=NAME&expires_in=DAYS&contents=write&issues=write&pull_requests=write`
+
+with `NAME` URL-encoded and no `target_name`, so the token's owner is the signed-in user.
+
+A step whose fields the URL presets is a **verify step**: its definition marks those fields as preset. The guide reads the page and compares each preset field with the app's value. When all match, the step is done without a fill. When one differs, because GitHub dropped a parameter or the user changed the field, the strip shows the difference and **Fill this step** sets only the differing fields. A verify step is a property of one step's definition, so the same engine drives a wizard step with no preset, such as Bitbucket's.
+
+Steps on GitHub's one form: **Name and expiry** (verify), **Repository access**, **Permissions** (verify), **Generate token**, **Use the token**. Defaults in the app: expiry 90 days, and the name `agent-credentials-broker YYYY-MM-DD` with the local date, because GitHub requires each token's name to be unique for the user. The user can change both before the guide opens; the name is at most 40 characters and the expiry at most 366 days. Repository access is **All repositories**; if the user picks specific repositories on the page, the step counts as done and the guide keeps that choice. The permissions are Contents, Issues, and Pull requests, each read and write. GitHub adds Metadata read by itself, and the strip lists it as added by GitHub.
 
 ### The review guide for an existing GitHub token
 
@@ -76,7 +85,7 @@ Steps: **Pick the token** on GitHub's list of fine-grained tokens, where the use
 
 - The guide reads the token's repository access, permissions, and expiry from its page and compares them with what the broker needs: the repositories that the route grants, or **All repositories** for a route that grants `LOGIN/*`, and the three permissions above. The strip lists each difference.
 - **Fill this step** sets missing permissions and repositories. The relayed **Update** saves them. The token's value does not change, so the store needs no save.
-- GitHub cannot change an existing token's expiry. When the token has expired or expires within 7 days, the strip offers **Regenerate**, which relays the click to GitHub's regenerate action. GitHub then shows a new value; the guide continues to **Use this token**, and the user saves it in place of the old one.
+- GitHub cannot change an existing token's expiry. When the token has expired or expires within 7 days, a threshold the owner approved, the strip offers **Regenerate**, which relays the click to GitHub's regenerate action. GitHub then shows a new value; the guide continues to **Use this token**, and the user saves it in place of the old one.
 
 The review never reads the old token's value.
 
@@ -100,5 +109,4 @@ None.
 
 ## Open Questions
 
-- **Starting from GitHub's prefill URL.** GitHub documents query parameters that open the new-token form with the name, description, expiry, and permissions already set ([pre-filling fine-grained token details](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens#pre-filling-fine-grained-personal-access-token-details-using-url-parameters)). Opening that URL would leave fewer steps to fill, and the per-step engine would read those steps as done. The guide still needs the engine for repository access, the review guide, and Bitbucket. Not decided.
-- **The near-expiry threshold.** This design uses 7 days. Not confirmed.
+None. The owner approved the prefill URL and the 7-day near-expiry threshold on 2026-11-30.

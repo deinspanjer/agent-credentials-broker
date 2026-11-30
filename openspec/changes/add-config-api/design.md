@@ -41,7 +41,7 @@ Alternative weighed: a socket action or JSON-printing commands, as the earlier d
 `Check` runs three tiers. A tier runs only when every tier before it passed, because a later tier's rules assume an earlier tier's shape.
 
 1. **Parse.** `json.Unmarshal` into `any` decides whether the bytes are one JSON value; a syntax error or trailing text is one `invalid-config` failure, and the check stops. Then `readConfigValue`, reused from the branch, walks the tokens and reports every repeated key at any depth as `duplicate-key`, with its path. Any duplicate stops the check, because decoding would keep only the last value.
-2. **Schema.** The branch's schema, built from the registered store types, checks shape, types, ranges, names, and per-store settings. Every schema failure is reported. The schema stays internal; nothing prints it.
+2. **Schema.** The branch's schema, built from the registered store types, checks shape, types, ranges, names, and per-store settings. Every schema failure is reported. The schema stays internal; nothing prints it. When the schema reports nothing, the tier ends with the typed decode that the daemon's load uses, so `config-check` and the load never disagree; see "Whole-number settings are plain Go integers".
 3. **Relations.** Go code checks what a schema cannot: cross-references, uniqueness, overlaps, credential roles, and signing pairs. Every failure is reported.
 
 Alternative weighed: one pass that reports schema and relation failures together. A relation rule on a malformed value would report noise, such as an overlap between two invalid grants.
@@ -106,9 +106,13 @@ The catalogue comes from the branch's `service/config-diagnostics.json`, reduced
 
 Removed from the branch catalogue: `github-identity`, `github-personal-wildcard`, `github-personal-grant`, `personal-signing-credential`, `personal-signing-path`, and `signing-personal-conflict`, with the routes and signer that `unify-github-routes` removes. Merged: every "needs a configured credential" clause into `unmapped-credential`; `github-named-grant` and `github-app-owner` into `github-grant` and `grant-owner`; `gh-path`, `bkt-path`, and `keeper-path` into `tool-path`; `unknown-tool` into `unknown-setting`; `github-identities` into `github-route`; `work-signing` into `signing-pair`. After `unify-github-routes` removes `owner`, the App's single-owner rule is the only owner rule, so `grant-owner` keeps the App's text.
 
-### Integer settings accept an integral number
+### Whole-number settings are plain Go integers
 
-The branch's `broker-integer` format refused `1.0` and `1e0`. The intent is to accept them as `1`. Go's `encoding/json` refuses a number with a fraction or an exponent for an `int` field (`json: cannot unmarshal number 1.0 into Go struct field ... of type int`), so dropping the format alone would let the schema pass a value that decoding then refuses. `internal/config` therefore decodes integer settings, `leaseHours`, `appId`, and `installationId`, from `json.Number` and accepts a value whose exact rational value is a whole number in range. The schema uses JSON Schema's `integer`, which accepts `1.0`.
+`leaseHours`, `appId`, and `installationId` are plain Go `int` fields, decoded by `encoding/json` with no custom code: no `json.Number`, no `broker-integer` format, and no rule that reads a number's written form. The owner chose this on 2026-11-30.
+
+Go's decoder refuses a JSON number with a fraction or an exponent for an `int` field, such as `1.0` or `1e0` (`json: cannot unmarshal number 1.0 into Go struct field ... of type int`). JSON Schema's `integer` type accepts `1.0`, so the schema alone would pass a value that the daemon's load refuses. The schema tier therefore ends with the same typed decode that the load runs. A refusal is a `*json.UnmarshalTypeError`, whose `Field` holds the full path from the root, including map keys such as isle names (`stores.keeper.isles.work.leaseHours`). The check reports it under the setting's own rule with that path and the rule's fixed text: `lease-hours` for a `leaseHours`, and `github-app` for an `appId` or `installationId`. The error's `Value`, which holds the number, is never printed.
+
+`encoding/json` returns only the first type mismatch of a decode. A file with two such values therefore reports one, and the second appears once the first is fixed. Reporting both would need the per-field decoding that this decision removes.
 
 ### No email format
 

@@ -5,7 +5,7 @@ Defines how the user picks a location in a credential store from a list of names
 ## ADDED Requirements
 
 ### Requirement: The user picks a store location from a list
-When Keeper Commander or the 1Password desktop app is present, the configuration app SHALL list the levels that lead to a credential: vault, item, and field for 1Password, and record and field for Keeper. Each level SHALL be listed only after the level above it is picked. A search SHALL narrow the items of 1Password and the records of Keeper by name, over the listing held in the app's memory.
+When Keeper Commander is present, and for 1Password through the desktop app or a service account token that the user entered in the app, the configuration app SHALL list the levels that lead to a credential: vault, item, and field for 1Password, and record and field for Keeper. Each level SHALL be listed only after the level above it is picked. A search SHALL narrow the items of 1Password and the records of Keeper by name, over the listing held in the app's memory.
 
 #### Scenario: Picking in 1Password
 - **WHEN** the user picks the vault `EXAMPLE-VAULT`, then the item `EXAMPLE-ITEM`
@@ -114,12 +114,21 @@ For the Keychain store, the app SHALL save a secret that setup holds as an item 
 - **AND** an unlock with it asks for the Mac login password or a paired Apple Watch until Touch ID is available
 
 ### Requirement: Listing and saving use the user's own store access
-A listing and a save SHALL use the user's own access to the store: Commander's login, the 1Password desktop app, or the isle's password. They SHALL create no lease and use no leased credential. A denial SHALL end the operation, and the app SHALL NOT try another method.
+A listing and a save SHALL use the user's own access to the store: Commander's login, the 1Password desktop app, a 1Password service account token that the user entered, or the isle's password. They SHALL create no lease and use no leased credential. A denial SHALL end the operation, and the app SHALL NOT try another method.
 
 #### Scenario: The user declines the store's prompt
 - **WHEN** the 1Password desktop app asks the user to approve a listing and the user declines
 - **THEN** the listing is empty and states that 1Password declined
 - **AND** the app does not try a service account token
+
+#### Scenario: A 1Password service account
+- **WHEN** the 1Password desktop app is not installed, the user enters a service account token that 1Password grants `EXAMPLE-VAULT` only, and lists vaults
+- **THEN** the listing shows `EXAMPLE-VAULT` and no other vault
+- **AND** the token is not written to a file, a log, or a command argument
+
+#### Scenario: A vault that the service account cannot write
+- **WHEN** the service account has read access only to `EXAMPLE-VAULT` and the user saves a held token there as a new item
+- **THEN** the save fails with fixed text, `EXAMPLE-VAULT` is unchanged, and setup still holds the token
 
 #### Scenario: A locked isle
 - **WHEN** every isle is locked and the user lists a password manager

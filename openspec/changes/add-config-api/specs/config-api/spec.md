@@ -72,12 +72,17 @@ A credential name that no isle maps SHALL fail the one rule `unmapped-credential
 - **WHEN** `githubIdentities.work.credential` and `bitbucketGit.credential` name credentials that no isle maps
 - **THEN** the check reports two `unmapped-credential` failures with the paths `githubIdentities.work.credential` and `bitbucketGit.credential`
 
-### Requirement: An integral number counts as a whole number
-An integer setting SHALL accept a JSON number whose value is a whole number, whatever its written form. It SHALL refuse a number with a fractional value.
+### Requirement: The check refuses what the daemon's load refuses
+A whole-number setting, `leaseHours`, `appId`, or `installationId`, SHALL be decoded as a plain integer, as the daemon's load decodes it. A number written with a fraction or an exponent SHALL fail the check under the setting's own rule, `lease-hours` or `github-app`, with the setting's path and the rule's fixed text. The failure SHALL hold no part of the number. The check and the daemon's load SHALL accept the same files.
 
 #### Scenario: A lease length written with a fraction
-- **WHEN** `leaseHours` is `8.0`
-- **THEN** the check reports no failure, and the broker uses a lease of 8 hours
+- **WHEN** `stores.keeper.isles.work.leaseHours` is `8.0`
+- **THEN** the check reports `lease-hours` at `stores.keeper.isles.work.leaseHours` with the text `leaseHours must be a whole number from 1 to 2562047`
+- **AND** the daemon offers no unlock method while the file holds it
+
+#### Scenario: An App ID with an exponent
+- **WHEN** `githubApps.bot.appId` is `1e5`
+- **THEN** the check reports `github-app` at `githubApps.bot.appId`
 
 #### Scenario: A fractional lease length
 - **WHEN** `leaseHours` is `8.5`

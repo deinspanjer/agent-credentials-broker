@@ -17,6 +17,7 @@ Run `bun install --frozen-lockfile` once before the first test. Each task ends w
 
 - [ ] 3.1 In `internal/items`, list vaults, items, and fields through the Go SDK with the desktop app integration, and produce `op://` references from IDs. Verify with a stubbed SDK client that a listing holds no value and that a pick yields an ID reference that the daemon's unlock path resolves in its existing fixture.
 - [ ] 3.2 Save a held secret as a new API Credential item with one concealed field, or into a picked field. Verify with a stubbed client that the other fields of an edited item are unchanged, that a refusal leaves the item unchanged and keeps the secret held, and that no service account path is tried after a refusal.
+- [ ] 3.3 Accept a service account token in the app, hold it in memory, and use it for the same listing and saving through the SDK. Clear it when the setup save ends. Verify with a stubbed client that a listing shows only the granted vaults, that a save into a read-only vault fails with fixed text and leaves the vault unchanged, and that the token appears in no argument, file, or log.
 
 ## 4. Keychain
 

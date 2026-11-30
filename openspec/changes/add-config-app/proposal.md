@@ -21,7 +21,7 @@ The interface text follows one rule, which `design.md` carries: a line appears o
 
 Not in this change:
 
-- Screens for editing an existing configuration: isle and route editors and review. The home screen offers Unlock, Lock, the additions, and **Run setup again**.
+- Screens for editing an existing configuration: isle and route editors and review. The home screen offers Unlock, Lock, the additions, and **Run setup again**. No mock draws the home screen yet.
 - The flows behind the done screen's additions: signing, another isle, upstream writes, Bitbucket, a GitHub App, remote unlock, the lock deadline, limiting credentials to projects.
 - The guided token page. `add-token-guide` adds it. This change gives the Token step its by-hand path and the place where the guide starts.
 - Windows and Linux.
@@ -34,7 +34,7 @@ The approved mock of the first run is exported in [design/first-install](../../.
 
 The owner approved each of these on 2026-11-29 and 2026-11-30.
 
-- **A credential outside the daemon, in memory.** `AGENTS.md` says that credentials stay in daemon memory. The app holds a secret in its own memory while setup needs it: the token and the isle password in the Token step, until the save ends. The app writes no secret to a file or a log. `AGENTS.md` and `docs/design.md` change with the implementation.
+- **A credential outside the daemon, in memory.** `AGENTS.md` says that credentials stay in daemon memory. The app holds a secret in its own memory while setup needs it: the token, the isle password, and a 1Password service account token in the Token step, until the save ends. The app writes no secret to a file or a log. `AGENTS.md` and `docs/design.md` change with the implementation.
 - **Unlock input outside Work Status.** `docs/design.md` says that Work Status is the only place that takes unlock input. The app also takes an isle password, a One-Time Share link, or a service account token. The app is local, and no chat or agent sees the field. The input reaches the daemon sealed, as it does from Work Status. A chat stays ruled out. `docs/design.md` and `secret-stores` change with the implementation.
 - **A second signed program in the broker's Keychain access group.** `docs/design.md` says that the data protection keychain limits access to the broker's signed access group. The app's bundle claims the same group, so it can save items that the daemon reads. Each item still requires the isle's password.
 

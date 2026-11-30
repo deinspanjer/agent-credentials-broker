@@ -2,8 +2,6 @@
 
 Run `bun install --frozen-lockfile` once before the first test. Each task ends with `go test -race ./...`, `go vet ./...`, and `bun run test` passing. Tests use fixtures and stub providers. Group 7 is a live check.
 
-Before group 1, settle the two items in proposal.md, "Needs the owner's confirmation". Groups 1 and 4 assume the answers that this change specifies.
-
 ## 1. One route shape in configuration
 
 - [ ] 1.1 Remove `githubIdentity`, `githubUpstream`, `gitSigningCredential`, `gitSigningKey`, and `githubIdentities.NAME.owner` from configuration decoding, so each is an unknown setting. Add `upstreamCredential`, `upstreamRepositories`, and `gistGitCredential` to the route, with the rules in the `github-identities` delta. Verify with fixtures that each removed key fails `config-check` with the unknown-setting diagnostic, that `LOGIN/*` and `EXAMPLE-ORG/REPO` in one route pass, and that `*/*`, `OWNER/api-*`, `upstreamRepositories` or `gistGitCredential` without `upstreamCredential`, and an `upstreamRepositories` entry that the route's `gitCredentialRepositories` grant each fail.

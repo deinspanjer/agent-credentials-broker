@@ -100,11 +100,15 @@ With the Keychain, the Token step SHALL offer **Unlock with Touch ID on this Mac
 - **THEN** the option is on and enabled, and the line under it says that macOS asks for the Mac login password or Apple Watch until Touch ID is available
 
 ### Requirement: With a password manager, the Token step saves or picks a field
-When the chosen store has its one-step program, the Token step SHALL save a held token as a new item or into a picked field, or, without a held token, let the user pick the field that holds the token. When it does not, the step SHALL let the user type the field: a Keeper label and its kind, or a 1Password reference. **Continue** SHALL stay disabled until a field is picked or typed. For Keeper, the step SHALL say that a share link for the record exposes every field in it.
+With Keeper Commander, the 1Password desktop app, or a 1Password service account token that the user enters, the Token step SHALL save a held token as a new item or into a picked field, or let the user pick the field that holds the token. With Keeper and no Commander, the user SHALL type a label and its kind. **Continue** SHALL stay disabled until a field is picked or typed. For Keeper, the step SHALL say that a share link for the record exposes every field in it.
 
 #### Scenario: A Keeper record and field
 - **WHEN** the user picks the record `EXAMPLE-RECORD` and its field `EXAMPLE LABEL`
 - **THEN** the step shows that location and the line about share links, and **Continue** is enabled
+
+#### Scenario: 1Password without the desktop app
+- **WHEN** the store is 1Password, the desktop app is not installed, and the user enters a service account token
+- **THEN** the step lists the vaults granted to the service account and lets the user save or pick a field
 
 #### Scenario: Nothing picked
 - **WHEN** the user has picked a 1Password vault and no item

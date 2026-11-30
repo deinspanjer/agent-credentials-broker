@@ -145,7 +145,15 @@ Each `githubIdentities` entry SHALL accept the optional boolean `gistGitCredenti
 - **WHEN** two routes set `gistGitCredential` to `true`
 - **THEN** the broker rejects the config without choosing either route
 
-### Requirement: A route can hold a classic token for upstream writes
+### Requirement: One classic token per route serves upstream writes and gist Git
+A route's `upstreamCredential` SHALL be its only classic token. It SHALL serve both the route's `gh-agent upstream` writes and, when the route sets `gistGitCredential`, its gist Git requests. With the gist grant, that one token SHALL hold `public_repo` and `gist`, optionally `notifications`. No setting SHALL name a separate token for gists.
+
+#### Scenario: One token for both jobs
+- **WHEN** `githubIdentities.LOGIN` has `upstreamCredential` `github-LOGIN-classic`, whose token has `public_repo` and `gist`, and `gistGitCredential` `true`, and an agent posts an upstream comment and then pushes to an owned gist
+- **THEN** both use the value of `github-LOGIN-classic`
+- **AND** `config.json` names no other classic token for `LOGIN`
+
+### Requirement: A route can hold one classic token
 A `githubIdentities` entry SHALL accept `upstreamCredential`, a mapped credential that holds a classic personal access token, and `upstreamRepositories`, a list of public `OWNER/REPO` targets. `upstreamRepositories` and `gistGitCredential` SHALL be accepted only with `upstreamCredential`. Without `upstreamRepositories`, a route SHALL allow any public repository that its `gitCredentialRepositories` do not grant. An empty list SHALL allow none.
 
 #### Scenario: Upstream repositories without a classic token

@@ -4,7 +4,7 @@ Run `bun install --frozen-lockfile` once before the first test. Each task ends w
 
 ## 1. Capture GitHub's pages
 
-- [ ] 1.1 Capture, in English, GitHub's new fine-grained token form, the list of fine-grained tokens, one token's page, its regenerate page, and the page that shows a new token, each signed in and with every personal value replaced by a placeholder. Commit them under `testdata/token-guide/github/`. Verify with a test that fails on any `github_pat_` or `ghp_` value or any email address in the fixtures.
+- [ ] 1.1 Capture, in English, GitHub's new fine-grained token form opened from the prefill URL of design.md and opened without parameters, the list of fine-grained tokens, one token's page, its regenerate page, and the page that shows a new token, each signed in and with every personal value replaced by a placeholder. Commit them under `testdata/token-guide/github/`. Verify with a test that fails on any `github_pat_` or `ghp_` value or any email address in the fixtures.
 
 ## 2. The step engine
 
@@ -19,7 +19,7 @@ Run `bun install --frozen-lockfile` once before the first test. Each task ends w
 
 ## 4. The GitHub guides
 
-- [ ] 4.1 Implement the new-token guide's steps and defaults: 90 days, `agent-credentials-broker YYYY-MM-DD`, at most 40 characters and 366 days, **All repositories**, and the three permissions. Verify against the fixtures for each step, for a name of 41 characters, and for Metadata added by GitHub.
+- [ ] 4.1 Implement the new-token guide: build the prefill URL with `name`, `expires_in`, `contents=write`, `issues=write`, and `pull_requests=write`; make **Name and expiry** and **Permissions** verify steps; keep **Repository access** with **All repositories** and **Generate token**; apply the defaults of 90 days and `agent-credentials-broker YYYY-MM-DD`, at most 40 characters and 366 days. Verify against the prefilled fixture that no fill runs for the verify steps, against the unprefilled fixture that the verify steps fill only the differing fields, and for a name of 41 characters and Metadata added by GitHub.
 - [ ] 4.2 Implement the review guide: pick by name on the list, read repository access, permissions, and expiry, list differences, fill what is missing without removing anything, relay **Update**, and offer **Regenerate** within 7 days of expiry. Verify against the token page fixture with one missing permission, an expired token, and a token that needs nothing.
 
 ## 5. App integration and documentation

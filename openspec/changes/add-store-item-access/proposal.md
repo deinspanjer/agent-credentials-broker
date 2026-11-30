@@ -33,6 +33,7 @@ The owner approved each of these on 2026-11-29 and 2026-11-30.
 - **The broker's app reads more of a store.** `docs/design.md` says that the broker asks Keeper for one record and keeps only the mapped fields. A listing reads the names of every vault, item, record, and field that the user's access reaches; with Keeper Commander that is the whole vault. No value leaves the store program or the helper, and the names stay in the app's memory.
 - **The broker's app writes to a store.** Today only the Keychain commands write, from a terminal. Setup now saves a new secret to Keeper and 1Password too.
 - **A secret passes through a helper process.** `AGENTS.md` says that credentials stay in daemon memory. The secret to save is held in the app's memory, as `add-config-app` decided, and passes once to the Keeper helper on standard input or to the 1Password SDK in the app's process. It is never written to a file, a log, a command argument, or a reply.
+- **A 1Password service account token in the app.** Without the desktop app, listing and saving use a service account token that the user enters in the app. The app holds it in memory for the SDK client and clears it when the setup save ends. The owner chose this path on 2026-11-30.
 
 ## Depends on
 
@@ -54,7 +55,7 @@ The owner approved each of these on 2026-11-29 and 2026-11-30.
 
 - **Configuration app:** listing, search, and saving for Keeper, 1Password, and the Keychain.
 - **Keeper:** a Python helper shipped with the app, a compatibility check of the Commander version, and object mappings in the daemon's Commander and One-Time Share paths.
-- **Credentials:** a listing and a save use the user's own store access: Commander's login, the 1Password desktop app with its approval prompt, or the Keychain isle's password. They use no leased credential. The saved secret is the one the user created or entered during setup.
+- **Credentials:** a listing and a save use the user's own store access: Commander's login, the 1Password desktop app with its approval prompt, a 1Password service account token that the user enters, or the Keychain isle's password. They use no leased credential. The saved secret is the one the user created or entered during setup.
 - **Who can trigger it:** the user, in the app. Each listing and each save follows one action of the user. The store's own approval prompt stays in front of each.
 - **Failure:** a denied or failed listing shows no items and tries no other method. A failed save leaves an existing field's value as it was, and setup keeps holding the secret so the user can try again or discard it.
 - **Users:** every Keeper isle's `fields` must be rewritten to objects.

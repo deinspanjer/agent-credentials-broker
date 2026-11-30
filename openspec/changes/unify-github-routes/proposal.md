@@ -6,12 +6,12 @@ The broker has three GitHub route shapes for one job: `githubIdentity` for the u
 
 ## What Changes
 
-- **BREAKING. One route shape.** `githubIdentity` is removed. Every GitHub route is `githubIdentities.NAME`, with `login`, `credential`, `gitRepositories`, `gitCredentialRepositories`, `gistGitCredential`, and optional `upstreamCredential`, `upstreamRepositories`, `signingCredential`, and `signingKey`.
+- **BREAKING. One route shape.** `githubIdentity` is removed. Every GitHub route is `githubIdentities.NAME`, with `login`, `credential`, `gitRepositories`, `gitCredentialRepositories`, and optional `upstreamCredential`, `upstreamRepositories`, `gistGitCredential`, `signingCredential`, and `signingKey`.
 - **BREAKING. Grants name their owners.** `owner` is removed. A grant is `OWNER/REPO` or `OWNER/*` for any owner, so one route can grant the user's own repositories and an organization's. The rule that the unnamed route accepts no wildcard goes with that route.
-- **BREAKING. Upstream writes belong to a route.** `githubUpstream` is removed. A route's optional `upstreamCredential` is a classic token for `gh-agent upstream`, with `upstreamRepositories` in place of `githubUpstream.repositories`. A repository that the route's own `gitCredentialRepositories` grant is served by its daily token, never by its classic token. The upstream scope checks are unchanged. At unlock the classic token must differ from the same route's daily token.
-- **BREAKING. The gist grant uses the upstream token.** `gistGitCredential` on a route grants that route's `upstreamCredential` for Git requests to `gist.github.com` and requires it. The daily-token gist grant is removed: GitHub's fine-grained Gists permissions cover the REST API, not Git push, and the grant remained only for compatibility.
+- **BREAKING. One classic token per route.** `githubUpstream` is removed. A route's optional `upstreamCredential` is its one classic token. It holds `public_repo`, and `gist` when the route sets `gistGitCredential`, with optional `notifications`, and it serves both `gh-agent upstream` writes and the route's gist Git grant. `upstreamRepositories` replaces `githubUpstream.repositories`. A repository that the route's own `gitCredentialRepositories` grant is served by its daily token, never by its classic token. The scope checks are unchanged. At unlock the classic token must differ from the same route's daily token.
+- **BREAKING. The gist grant uses that classic token.** `gistGitCredential` on a route grants the route's `upstreamCredential` for Git requests to `gist.github.com` and requires it. No route ever needs a second classic token for gists. The daily-token gist grant is removed, because GitHub refuses a fine-grained token for a push to an owned gist; design.md gives the source.
 - **BREAKING. Each route names its signer.** `gitSigningCredential` and `gitSigningKey` are removed. A route signs with its own `signingCredential` and `signingKey` pair, or leaves signing to the checkout. `signing-status` reports every configured signer, and `signing-agent` needs the public key path.
-- **A name only when it is needed.** `identity` and `gh-agent upstream` take a route name only when `githubIdentities` has more than one route. With one route, they use it.
+- **A name only when it is needed.** `identity NAME` and `gh-agent upstream ... --route NAME` take a route name only when `githubIdentities` has more than one route. With one route, they use it. `--route` takes its value as the next argument and may appear once, anywhere among the command's flags.
 - **Documentation.** `docs/reference.md`, `docs/setup.md`, `docs/usage.md`, `docs/troubleshooting.md`, `docs/design.md`, and `config.example.json` describe the one route shape.
 
 Not in this change:
@@ -21,16 +21,12 @@ Not in this change:
 
 ## Rules this change touches
 
-The owner approved each of these on 2026-11-29 and 2026-11-30.
+The owner approved each of these on 2026-11-29 and 2026-11-30. The owner's constraint for all of them: a user never needs two classic tokens for one route.
 
 - **A route may grant any owner and use wildcards.** `docs/design.md` and the `github-identities` spec allowed a wildcard only on named routes and kept the unnamed route to its own login's exact repositories. That ban came with the first commit and has no recorded reason, and a named route could already grant `OWNER/*`. One route shape needs one grant rule.
 - **The classic upstream token is per route.** `docs/design.md` gives "the two GitHub tokens for your own account" distinct jobs, and the upstream route always acts as the unnamed route's login. The jobs stay distinct per route: the daily token serves the route's own grants, and the classic token serves only upstream writes and, with the gist grant, gist Git. The equal-value check at unlock now compares each classic token with its own route's daily token.
-- **The gist grant no longer accepts the daily token.** `docs/design.md` keeps "identity grants for compatibility". Without compatibility for prerelease capabilities, that grant goes.
-
-## Needs the owner's confirmation
-
-- **The personal signer.** The decisions remove the unnamed route, and the top-level `gitSigningCredential` and `gitSigningKey` exist only to sign for it. This change removes them and gives every route the same optional signer pair. That also removes the rule that a work route cannot share the personal key or its credential: with no personal signer, routes that name the same pair share one signer, and a pair is otherwise distinct. `docs/design.md` records the personal and work split as a decision, so this narrowing is not yet approved. The alternative keeps a top-level default signer for routes that name none, which changes today's behavior for named routes, whose commits then follow the checkout's own configuration.
-- **How `gh-agent upstream` takes the route name.** This change uses one flag, `--route NAME`, accepted anywhere among the command's flags. A host permission rule that matches the exact command form needs the flag added once a second route exists.
+- **The gist grant no longer accepts the daily token.** `docs/design.md` keeps "identity grants for compatibility". The daily-token grant never served a gist push: GitHub refused the fine-grained token for a push to an owned gist (`docs/design.md`, 2026-11-27). The gist grant now uses the route's one classic token, which also serves its upstream writes. Approved by the owner on 2026-11-30.
+- **Each route names its own signer; the personal signer goes.** The top-level `gitSigningCredential` and `gitSigningKey` signed only for the removed unnamed route. Every route now has the same optional `signingCredential` and `signingKey` pair, with no default key path. This removes the `docs/design.md` rule that a work route cannot share the personal key or its credential: routes that name the same pair share one signer, and a pair is otherwise distinct. Approved by the owner on 2026-11-30.
 
 ## Depends on
 
@@ -59,4 +55,4 @@ None.
 - **Checkout routing:** `tools/checkout-route.mjs` stops special-casing `githubIdentity` and `owner`.
 - **Credentials:** each operation still selects one credential from configuration before the call. A route's daily token serves its granted repositories, and its classic token serves only upstream writes and its gist grant. A denial stops the operation and tries no other route.
 - **Who can trigger it:** unchanged. Any process that runs as the owner can ask the socket, as today. An upstream write still needs the host's permission prompt.
-- **Users:** every existing `config.json` with a GitHub route must be rewritten. `gh-agent upstream` permission patterns need `--route` once a second route exists.
+- **Users:** every existing `config.json` with a GitHub route must be rewritten. A host permission rule that matches the exact `gh-agent upstream` form needs `--route` once a second route exists.

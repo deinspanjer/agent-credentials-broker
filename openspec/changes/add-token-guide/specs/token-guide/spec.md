@@ -8,8 +8,9 @@ Defines how the configuration app guides the user through a provider's token pag
 The guide SHALL open a window that shows the provider's token page and, above it, a strip. The window's title SHALL name the host of the page that is loaded. The strip SHALL show the current step's number and name, its status, and one button in a fixed place. The app's step list SHALL mark each step as done, current, or open, with the values the guide will set.
 
 #### Scenario: The guide opens
-- **WHEN** the user sets a token name and an expiry and opens the guide
-- **THEN** a window shows the provider's page, and the strip shows the first step with **Fill this step**
+- **WHEN** the user sets a token name and an expiry and opens the new-token guide
+- **THEN** a window shows GitHub's page with the name, the expiry, and the permissions preset
+- **AND** the step list marks **Name and expiry** and **Permissions** as done, and the strip shows **Repository access** with **Fill this step**
 
 #### Scenario: A step is done
 - **WHEN** the page shows the name and the expiry as set
@@ -60,7 +61,7 @@ The strip's button SHALL read **Fill this step** while the step has fields left 
 **Fill this step** SHALL set only the fields of the current step, with the values that the user set in the app. The values SHALL come from the host, and the strip SHALL NOT be able to choose what is typed into the page. A fill SHALL NOT press a button that submits the form, creates, regenerates, copies, or revokes a credential, or goes to another step. **Stop** SHALL send no further action.
 
 #### Scenario: Filling permissions
-- **WHEN** the user presses **Fill this step** on the permissions step
+- **WHEN** three permissions differ from the app's values and the user presses **Fill this step** on the permissions step
 - **THEN** each permission is set to its level, one at a time, with a count of how many are set
 - **AND** the page's **Generate token** button is not pressed
 
@@ -171,12 +172,23 @@ The first guide SHALL create a GitHub fine-grained personal access token on GitH
 - **WHEN** GitHub adds read access to Metadata after the first permission is set
 - **THEN** the strip lists Metadata as added by GitHub and does not report a difference
 
+### Requirement: The GitHub guide opens GitHub's prefill URL
+The new-token guide SHALL open GitHub's new fine-grained token address with the documented query parameters `name`, `expires_in`, `contents=write`, `issues=write`, and `pull_requests=write`, set from the app's values. The **Name and expiry** and **Permissions** steps SHALL be verify steps: the guide SHALL read the page, confirm the preset values, and fill only a field whose value differs. **Repository access** and **Generate token** SHALL remain steps as for any page.
+
+#### Scenario: GitHub keeps every preset value
+- **WHEN** the page opens with the name, the expiry, and the three permissions as the URL set them
+- **THEN** no fill runs for **Name and expiry** or **Permissions**
+
+#### Scenario: A preset value is missing
+- **WHEN** the page opens with Issues at no access although the URL set `issues=write`
+- **THEN** the strip shows the difference on **Permissions** and **Fill this step** sets only Issues
+
 ### Requirement: The GitHub guide's name and expiry have defaults
 The app SHALL offer an expiry of 90 days and the name `agent-credentials-broker YYYY-MM-DD` with the local date, which the user can change before the guide opens. The name SHALL have at most 40 characters and the expiry at most 366 days.
 
 #### Scenario: The defaults
 - **WHEN** the user opens the guide on 2026-12-01 without changing the defaults
-- **THEN** the guide fills the name `agent-credentials-broker 2026-12-01` and an expiry 90 days ahead
+- **THEN** the guide opens GitHub's new-token address with `name=agent-credentials-broker%202026-12-01` and `expires_in=90`
 
 #### Scenario: A name that is too long
 - **WHEN** the user enters a token name of 41 characters

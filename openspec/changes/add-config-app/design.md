@@ -84,7 +84,8 @@ The step offers three ways to a fine-grained token: the guide of `add-token-guid
 
 - **Keychain.** A token field, a new isle password entered twice, and **Unlock with Touch ID on this Mac**, on by default and never disabled. When Touch ID is not available now, one line under the option says so and that macOS asks for the Mac login password or Apple Watch until it is. The Touch ID item uses `userPresence`, which accepts Touch ID, a paired Apple Watch, or the login password (`docs/design.md`, "The Keychain store").
 - **A store with its one-step program.** A held token is saved as a new item or into a picked field. Without a held token, the user picks the field that holds one.
-- **A store without it.** The user types the field: a Keeper label and its kind, or a 1Password reference.
+- **Keeper without Commander.** The user types the field: a Keeper label and its kind.
+- **1Password without the desktop app.** The user enters a service account token, and the step lists, saves, or picks through it as with the app. The token stays in the app's memory until the save ends; the Unlock step asks for it again as the isle's each-time input.
 
 **Continue** saves the store item, when there is one to save, then saves `config.json` through `internal/config`. A failed check shows each failure's fixed text and saves nothing.
 
@@ -112,7 +113,7 @@ Each store's setup steps are one Markdown file in the app's sources, `app/setup/
 
 ### Home screen
 
-When a valid configuration exists, the app opens on a home screen: each isle with its store, its state, and its lock time, with **Unlock** through its methods and **Lock**; the done screen's **Add when needed** list; and **Run setup again**. With an invalid configuration, the home screen shows each failure's path and fixed text in place of the isles.
+No mock draws the home screen yet; the owner approved it as specified here on 2026-11-30. When a valid configuration exists, the app opens on a home screen: each isle with its store, its state, and its lock time, with **Unlock** through its methods and **Lock**; the done screen's **Add when needed** list; and **Run setup again**. With an invalid configuration, the home screen shows each failure's path and fixed text in place of the isles.
 
 ### Work Status shows state and opens the app
 
@@ -140,4 +141,4 @@ None. A user with a hand-written `config.json` opens the app on its home screen.
 
 ## Open Questions
 
-- **1Password without the desktop app.** The Token step asks the user to type the reference; listing with a service account token is open in `add-store-item-access`.
+None.
