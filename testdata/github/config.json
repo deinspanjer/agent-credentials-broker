@@ -1,10 +1,26 @@
 {
-  "stores": { "keeper": { "isles": { "default": { "record": "BBBBBBBBBBBBBBBBBBBBBB", "fields": {
-    "work.daily": "Day job",
-    "work.notifications": "Inbox",
-    "personal.daily": "My own repositories",
-    "personal.upstream": "Public contributions"
-  } } } } },
-  "githubIdentity": {"credential":"personal.daily","login":"fixture-user","gitRepositories":["fixture-user/fork"]},
-  "githubUpstream": {"credential":"personal.upstream","repositories":["community/tool"]}
+  "stores": {
+    "keeper": {
+      "isles": {
+        "default": {
+          "record": "BBBBBBBBBBBBBBBBBBBBBB",
+          "fields": {
+            "work.daily": "Day job",
+            "work.notifications": "Inbox",
+            "personal.daily": "My own repositories",
+            "personal.upstream": "Public contributions"
+          }
+        }
+      }
+    }
+  },
+  "githubIdentities": {
+    "fixture-user": {
+      "credential": "personal.daily",
+      "login": "fixture-user",
+      "gitRepositories": ["fixture-user/fork"],
+      "upstreamCredential": "personal.upstream",
+      "upstreamRepositories": ["community/tool"]
+    }
+  }
 }

@@ -64,20 +64,18 @@ func requestCLICredential(t *testing.T, b *broker, host, repository, tool string
 }
 
 func TestGitHubAppGrantPrecedence(t *testing.T) {
-	for _, kind := range []string{"wildcard", "named exact", "personal exact", "second App"} {
+	for _, kind := range []string{"wildcard", "exact", "second App"} {
 		t.Run(kind, func(t *testing.T) {
 			c, a := appJSON(t)
 			fields := c["stores"].(map[string]any)["keeper"].(map[string]any)["isles"].(map[string]any)["work"].(map[string]any)["fields"].(map[string]any)
 			fields["other"] = "Other fixture secret"
 			switch kind {
-			case "wildcard", "named exact":
+			case "wildcard", "exact":
 				grant := "EXAMPLE-ORG/*"
-				if kind == "named exact" {
+				if kind == "exact" {
 					grant = "example-org/repo"
 				}
-				c["githubIdentities"] = map[string]any{"work": map[string]any{"credential": "other", "login": "worker", "owner": "example-org", "gitCredentialRepositories": []string{grant}}}
-			case "personal exact":
-				c["githubIdentity"] = map[string]any{"credential": "other", "login": "example-org", "gitCredentialRepositories": []string{appFixtureRepo}}
+				c["githubIdentities"] = map[string]any{"work": map[string]any{"credential": "other", "login": "worker", "gitCredentialRepositories": []string{grant}}}
 			case "second App":
 				other := map[string]any{}
 				maps.Copy(other, a)
@@ -98,8 +96,8 @@ func TestGitHubAppGrantPrecedence(t *testing.T) {
 func TestGitHubAppGitAndCLICredentialsNeverFallBack(t *testing.T) {
 	const work = "fixture/work"
 	cfg := fixtureAppConfig(t)
-	cfg.GitHubIdentities = map[string]*namedIdentity{"work": {
-		Login: "worker", Owner: "EXAMPLE-ORG", Credential: "work", GitCredentialRepositories: []string{"EXAMPLE-ORG/*"},
+	cfg.GitHubIdentities = map[string]*githubRoute{"work": {
+		Login: "worker", Credential: "work", GitCredentialRepositories: []string{"EXAMPLE-ORG/*"},
 	}}
 	value := fixturePEM(fixtureRSA(t, 2048))
 	b := &broker{now: appNow, loadStores: func() (storeConfig, error) {
@@ -192,14 +190,11 @@ func TestCLICredentialUsesOnlyGrantAndOwningIsle(t *testing.T) {
 			t.Fatalf("%s: wrong route, credential, or tool (code %d)", tc.repo, got.Code)
 		}
 	}
-	for _, tc := range []struct {
-		repo string
-		hint bool
-	}{{"other/repo", true}, {"owner/read-only", false}} {
-		got := requestCLICredential(t, b, "github.com", tc.repo, "gh")
-		if got.Code != 77 || got.Token != "" || got.Account != "" || got.Path != "" ||
-			strings.Contains(got.Error, "gh-agent upstream") != tc.hint {
-			t.Fatal("denial did not preserve the credential boundary")
+	for _, repo := range []string{"other/repo", "owner/read-only"} {
+		got := requestCLICredential(t, b, "github.com", repo, "gh")
+		if got.Code != 77 || got.Token != "" || got.Account != "" || got.Path != "" || got.Error != cliCredentialUpstream ||
+			!strings.Contains(got.Error, "gh-agent upstream") || !strings.Contains(got.Error, "gh-agent public pr checks") {
+			t.Fatal("denial did not preserve the credential boundary or name the gh-agent forms")
 		}
 	}
 	b.handle(t.Context(), request{Action: "lock", Isle: "keeper/work"})
@@ -325,7 +320,7 @@ func TestIdentityRoutesOneCredential(t *testing.T) {
 	}{
 		{"daily allowed", "github", false, reply{Login: "fixture-user"}, []string{"fixture-personal-fine"}},
 		{"daily denied", "github", true, failure(69, "fixture forbidden"), []string{"fixture-personal-fine"}},
-		{"no GitHub route", "bitbucket", false, failure(77, "no GitHub identity route in this lease"), nil},
+		{"no GitHub route", "bitbucket", false, failure(77, "no GitHub route in config.json"), nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var calls []string
@@ -360,7 +355,7 @@ func TestIdentityRoutesOneCredential(t *testing.T) {
 func TestIslesUnlockRenewAndLockIndependently(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.json")
 	const cfg = `{"stores":{"stub":{"isles":{"work":{"fields":{"bb":"label"}},"personal":{"fields":{"daily":"label"}}}}},
-		"githubIdentity":{"login":"fixture-user","credential":"daily"},
+		"githubIdentities":{"own":{"login":"fixture-user","credential":"daily"}},
 		"bitbucketRead":{"credential":"bb","email":"reader@example.org","repository":"team/tool"}}`
 	if err := os.WriteFile(path, []byte(cfg), 0600); err != nil {
 		t.Fatal(err)
@@ -482,10 +477,10 @@ func TestIsleConfig(t *testing.T) {
 		{"empty mapping", strings.Replace(valid, `"daily":"Label"`, "", 1), 0},
 		{"duplicate within store", strings.Replace(valid, `"other"`, `"daily"`, 1), 0},
 		{"duplicate across stores", `{"stores":{"keeper":{"isles":{"one":{"fields":{"daily":"Label"}}}},"stub":{"isles":{"two":{"fields":{"daily":"Other"}}}}}}`, 0},
-		{"unmapped GitHub identity", `{"githubIdentity":{"login":"fixture-user","credential":"missing"},` + valid[1:], 0},
+		{"unmapped GitHub route", `{"githubIdentities":{"own":{"login":"fixture-user","credential":"missing"}},` + valid[1:], 0},
 		{"unmapped Bitbucket route", `{"bitbucketRead":{"email":"reader@example.org","repository":"team/tool","credential":"missing"},` + valid[1:], 0},
-		{"unmapped upstream", `{"githubIdentity":{"login":"fixture-user","credential":"daily"},"githubUpstream":{"credential":"missing"},` + valid[1:], 0},
-		{"unmapped signing credential", `{"gitSigningCredential":"missing",` + valid[1:], 0},
+		{"unmapped upstream", `{"githubIdentities":{"own":{"login":"fixture-user","credential":"daily","upstreamCredential":"missing"}},` + valid[1:], 0},
+		{"unmapped signing credential", `{"githubIdentities":{"own":{"login":"fixture-user","credential":"daily","signingCredential":"missing","signingKey":"~/.ssh/k"}},` + valid[1:], 0},
 		{"zero hours", `{"leaseHours":0,` + valid[1:], 0},
 		{"negative hours", strings.Replace(valid, `"leaseHours":2`, `"leaseHours":-1`, 1), 0},
 		{"fractional hours", strings.Replace(valid, `"leaseHours":2`, `"leaseHours":1.5`, 1), 0},
@@ -515,49 +510,85 @@ func TestWorkRouteConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 	validIdentity := map[string]any{"credential": "work.github", "login": "work-user"}
+	owner := func(extra map[string]any) map[string]any {
+		route := map[string]any{"credential": "github.daily", "login": "owner", "gitRepositories": []string{"owner/repo", "owner/read-only"},
+			"gitCredentialRepositories": []string{"owner/repo"}, "signingCredential": "git.signing", "signingKey": "~/.ssh/agent_credentials_broker_signing"}
+		maps.Copy(route, extra)
+		maps.DeleteFunc(route, func(_ string, v any) bool { return v == nil })
+		return route
+	}
+	work := func(extra map[string]any) map[string]any {
+		route := map[string]any{"credential": "work.github", "login": "work-user", "gitRepositories": []string{"EXAMPLE-ORG/*"},
+			"gitCredentialRepositories": []string{"EXAMPLE-ORG/*"}, "signingCredential": "work.signing", "signingKey": "~/.ssh/fixture-work"}
+		maps.Copy(route, extra)
+		return route
+	}
+	classic := map[string]any{"upstreamCredential": "github.upstream"}
+	const badGrant = "grants must be OWNER/REPO or OWNER/*"
+	const needsClassic = "need upstreamCredential on the same route"
 	for _, tc := range []struct {
 		name, path string
 		value      any
 		wantError  string
 	}{
 		{name: "fixture"},
-		{"owner defaults to login", "githubIdentities.work", map[string]any{
-			"credential": "work.github", "login": "work-user", "gitCredentialRepositories": []string{"WORK-USER/*", "work-user/repo"},
+		{"a route grants its login and an organization", "githubIdentities.work", map[string]any{
+			"credential": "work.github", "login": "work-user", "gitCredentialRepositories": []string{"WORK-USER/*", "OTHER-ORG/REPO"},
 		}, ""},
-		{"unknown named key", "githubIdentities.work.ghRepositories", []string{"EXAMPLE-ORG/repo"}, "has an unknown setting"},
-		{"retired personal CLI grant", "githubIdentity.ghRepositories", []string{"owner/repo"}, "has an unknown setting"},
+		{"unknown route key", "githubIdentities.work.ghRepositories", []string{"EXAMPLE-ORG/repo"}, "has an unknown setting"},
+		{"removed owner key", "githubIdentities.work.owner", "EXAMPLE-ORG", "has an unknown setting"},
+		{"removed unnamed route", "githubIdentity", validIdentity, "has an unknown setting"},
+		{"removed upstream route", "githubUpstream", map[string]any{"credential": "github.upstream"}, "has an unknown setting"},
+		{"removed signing credential", "gitSigningCredential", "git.signing", "has an unknown setting"},
+		{"removed signing key", "gitSigningKey", "~/.ssh/agent_credentials_broker_signing", "has an unknown setting"},
 		{"empty name", "githubIdentities.", validIdentity, "githubIdentities needs"},
 		{"slash in name", "githubIdentities.bad/name", validIdentity, "githubIdentities needs"},
 		{"control in name", "githubIdentities.bad\nname", validIdentity, "githubIdentities needs"},
-		{"null identity entry", "githubIdentities.work", nil, "githubIdentities needs"},
+		{"null route entry", "githubIdentities.work", nil, "githubIdentities needs"},
 		{"missing login", "githubIdentities.work.login", nil, "githubIdentities needs"},
-		{"unmapped identity", "githubIdentities.work.credential", "missing", "githubIdentities needs"},
-		{"invalid owner", "githubIdentities.work.owner", "EXAMPLE/ORG", "invalid githubIdentities"},
-		{"other owner exact", "githubIdentities.work.gitCredentialRepositories", []string{"OTHER-ORG/repo"}, "invalid githubIdentities"},
-		{"other owner wildcard", "githubIdentities.work.gitCredentialRepositories", []string{"OTHER-ORG/*"}, "invalid githubIdentities"},
-		{"all owners wildcard", "githubIdentities.work.gitRepositories", []string{"*/*"}, "invalid githubIdentities"},
-		{"repository prefix wildcard", "githubIdentities.work.gitRepositories", []string{"EXAMPLE-ORG/api-*"}, "invalid githubIdentities"},
-		{"bare wildcard", "githubIdentities.work.gitRepositories", []string{"*"}, "invalid githubIdentities"},
-		{"wildcard owner only", "githubIdentities.work.gitRepositories", []string{"*/repo"}, "invalid githubIdentities"},
-		{"personal wildcard", "githubIdentity.gitCredentialRepositories", []string{"owner/*"}, "do not accept wildcards"},
-		{"personal read grant for other owner", "githubIdentity.gitRepositories", []string{"another-owner/repo"}, "owned by its login"},
-		{"personal credential grant for other owner", "githubIdentity.gitCredentialRepositories", []string{"another-owner/repo"}, "owned by its login"},
-		{"personal owner is case insensitive", "githubIdentity.gitRepositories", []string{"OwNeR/repo"}, ""},
-		{"personal and named exact conflict", "githubIdentities.other", map[string]any{
-			"credential": "work.github", "login": "owner", "gitCredentialRepositories": []string{"OWNER/REPO"},
+		{"unmapped credential", "githubIdentities.work.credential", "missing", "githubIdentities needs"},
+		{"any owner exact", "githubIdentities.work.gitCredentialRepositories", []string{"OTHER-ORG/repo"}, ""},
+		{"any owner wildcard", "githubIdentities.work.gitCredentialRepositories", []string{"OTHER-ORG/*"}, ""},
+		{"all owners wildcard", "githubIdentities.work.gitRepositories", []string{"*/*"}, badGrant},
+		{"repository prefix wildcard", "githubIdentities.work.gitRepositories", []string{"EXAMPLE-ORG/api-*"}, badGrant},
+		{"bare wildcard", "githubIdentities.work.gitRepositories", []string{"*"}, badGrant},
+		{"wildcard owner only", "githubIdentities.work.gitRepositories", []string{"*/repo"}, badGrant},
+		{"invalid owner", "githubIdentities.work.gitRepositories", []string{"EXAMPLE/ORG/repo"}, badGrant},
+		{"login wildcard", "githubIdentities.owner.gitCredentialRepositories", []string{"owner/*"}, ""},
+		{"owner is case insensitive", "githubIdentities.owner.gitRepositories", []string{"OwNeR/repo"}, ""},
+		{"two routes grant one repository", "githubIdentities.other", map[string]any{
+			"credential": "work.github", "login": "work-user", "gitCredentialRepositories": []string{"OWNER/REPO"},
 		}, "grants overlap"},
-		{"named and personal wildcard conflict", "githubIdentities.other", map[string]any{
-			"credential": "work.github", "login": "owner", "gitCredentialRepositories": []string{"OWNER/*"},
+		{"wildcard over another route's exact grant", "githubIdentities.other", map[string]any{
+			"credential": "work.github", "login": "work-user", "gitCredentialRepositories": []string{"OWNER/*"},
 		}, "grants overlap"},
-		{"named wildcard and exact conflict", "githubIdentities.other", map[string]any{
-			"credential": "work.github", "login": "work-user", "owner": "example-org", "gitRepositories": []string{"EXAMPLE-ORG/other"},
+		{"exact grant under another route's wildcard", "githubIdentities.other", map[string]any{
+			"credential": "work.github", "login": "work-user", "gitRepositories": []string{"EXAMPLE-ORG/other"},
 		}, "grants overlap"},
-		{"named wildcard duplicate", "githubIdentities.other", map[string]any{
-			"credential": "work.github", "login": "work-user", "owner": "example-org", "gitCredentialRepositories": []string{"example-org/*"},
+		{"wildcard duplicate", "githubIdentities.other", map[string]any{
+			"credential": "work.github", "login": "work-user", "gitCredentialRepositories": []string{"example-org/*"},
 		}, "grants overlap"},
 		{"same repo in separate lists", "githubIdentities.other", map[string]any{
-			"credential": "work.github", "login": "work-user", "owner": "owner", "gitCredentialRepositories": []string{"owner/read-only"},
+			"credential": "work.github", "login": "work-user", "gitCredentialRepositories": []string{"owner/read-only"},
 		}, ""},
+		{"a classic token", "githubIdentities.owner.upstreamCredential", "github.upstream", ""},
+		{"unmapped classic token", "githubIdentities.owner.upstreamCredential", "missing", "upstreamCredential needs a configured credential"},
+		{"upstream repositories without a classic token", "githubIdentities.owner.upstreamRepositories", []string{"community/tool"}, needsClassic},
+		{"empty upstream repositories without a classic token", "githubIdentities.owner.upstreamRepositories", []string{}, needsClassic},
+		{"gist grant without a classic token", "githubIdentities.owner.gistGitCredential", true, needsClassic},
+		{"disabled gist grant without a classic token", "githubIdentities.owner.gistGitCredential", false, needsClassic},
+		{"gist grant that is not a boolean", "githubIdentities.owner", owner(map[string]any{"upstreamCredential": "github.upstream", "gistGitCredential": "true"}), "invalid broker config.json"},
+		{"gist grant with a classic token", "githubIdentities.owner", owner(map[string]any{"upstreamCredential": "github.upstream", "gistGitCredential": true}), ""},
+		{"upstream repositories with a classic token", "githubIdentities.owner", owner(map[string]any{"upstreamCredential": "github.upstream", "upstreamRepositories": []string{"community/tool", "OTHER-ORG/REPO"}}), ""},
+		{"upstream repository the route grants", "githubIdentities.owner", owner(map[string]any{"upstreamCredential": "github.upstream", "upstreamRepositories": []string{"OWNER/REPO"}}), "cannot list a repository"},
+		{"upstream repository under the route's wildcard", "githubIdentities.owner", owner(map[string]any{"gitCredentialRepositories": []string{"owner/*"},
+			"upstreamCredential": "github.upstream", "upstreamRepositories": []string{"owner/tool"}}), "cannot list a repository"},
+		{"upstream repository wildcard", "githubIdentities.owner", owner(map[string]any{"upstreamCredential": "github.upstream", "upstreamRepositories": []string{"community/*"}}), "upstreamRepositories must be OWNER/REPO"},
+		{"two routes with classic tokens", "githubIdentities", map[string]any{"owner": owner(classic), "work": work(map[string]any{"upstreamCredential": "work.upstream"})}, ""},
+		{"two gist grants", "githubIdentities", map[string]any{
+			"owner": owner(map[string]any{"upstreamCredential": "github.upstream", "gistGitCredential": true}),
+			"work":  work(map[string]any{"upstreamCredential": "work.upstream", "gistGitCredential": true}),
+		}, "only one GitHub route"},
 		{"Bitbucket email missing", "bitbucketGit.email", nil, "bitbucketGit needs"},
 		{"Bitbucket format unknown", "bitbucketGit.format", "other", "bitbucketGit needs"},
 		{"Bitbucket empty format", "bitbucketGit.format", "", "bitbucketGit needs"},
@@ -566,29 +597,32 @@ func TestWorkRouteConfig(t *testing.T) {
 		{"Bitbucket invalid repository", "bitbucketGit.repositories", []string{"WORKSPACE/../repo"}, "bitbucketGit needs"},
 		{"Bitbucket broad wildcard", "bitbucketGit.repositories", []string{"*/*"}, "bitbucketGit needs"},
 		{"Bitbucket prefix wildcard", "bitbucketGit.repositories", []string{"WORKSPACE/rep*"}, "bitbucketGit needs"},
-		{"signing key missing", "bitbucketGit.signingKey", nil, "work signing needs"},
-		{"signing credential missing", "githubIdentities.work.signingCredential", nil, "work signing needs"},
+		{"signing key missing", "bitbucketGit.signingKey", nil, "signing needs"},
+		{"signing credential missing", "githubIdentities.work.signingCredential", nil, "signing needs"},
 		{"empty signing key without credential", "githubIdentities.work", map[string]any{
 			"credential": "work.github", "login": "work-user", "signingKey": "",
-		}, "work signing needs"},
-		{"signing credential unmapped", "githubIdentities.work.signingCredential", "missing", "work signing needs"},
-		{"relative key", "githubIdentities.work.signingKey", "relative", "work signing needs"},
-		{"personal signing credential", "githubIdentities.work.signingCredential", "git.signing", "cannot share"},
-		{"personal resolved default key", "githubIdentities.work.signingKey", filepath.Join(u.HomeDir, ".ssh", "agent_credentials_broker_signing"), "cannot share"},
-		{"personal configured key", "gitSigningKey", "~/.ssh/./fixture-work", "cannot share"},
+		}, "signing needs"},
+		{"signing credential unmapped", "githubIdentities.work.signingCredential", "missing", "signing needs"},
+		{"relative key", "githubIdentities.work.signingKey", "relative", "signing needs"},
+		{"route without a signer", "githubIdentities.owner", owner(map[string]any{"signingCredential": nil, "signingKey": nil}), ""},
 		{"one credential with two paths", "bitbucketGit.signingKey", "~/.ssh/other", "must name only one signer"},
 		{"one path with two credentials", "bitbucketGit.signingCredential", "work.other-signing", "must name only one signer"},
+		{"one GitHub credential with two paths", "githubIdentities.owner.signingCredential", "work.signing", "must name only one signer"},
+		{"one GitHub path with two credentials", "githubIdentities.owner.signingKey", "~/.ssh/fixture-work", "must name only one signer"},
+		{"two GitHub routes share a pair", "githubIdentities.owner", owner(map[string]any{"signingCredential": "work.signing", "signingKey": "~/.ssh/./fixture-work"}), ""},
 		{"shared resolved work signer", "bitbucketGit.signingKey", filepath.Join(u.HomeDir, ".ssh", "fixture-work"), ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			path := workConfigPath
 			if tc.path != "" {
 				path = writeWorkConfig(t, func(cfg map[string]any) {
+					isles := cfg["stores"].(map[string]any)["keeper"].(map[string]any)["isles"].(map[string]any)
+					personalFields := isles["personal"].(map[string]any)["fields"].(map[string]any)
+					workFields := isles["work"].(map[string]any)["fields"].(map[string]any)
+					personalFields["github.upstream"] = "Fixture personal classic token"
+					workFields["work.upstream"] = "Fixture work classic token"
 					if tc.value == "work.other-signing" {
-						stores := cfg["stores"].(map[string]any)
-						keeper := stores["keeper"].(map[string]any)
-						work := keeper["isles"].(map[string]any)["work"].(map[string]any)
-						work["fields"].(map[string]any)["work.other-signing"] = "Fixture other signing passphrase"
+						workFields["work.other-signing"] = "Fixture other signing passphrase"
 					}
 					keys := strings.Split(tc.path, ".")
 					for _, key := range keys[:len(keys)-1] {
@@ -634,7 +668,10 @@ func TestNamedGitHubIdentityCheck(t *testing.T) {
 		t.Fatal(unknown, locked, calls)
 	}
 	unlockFixture(t, b, workUnlock)
-	if work, personal := identity("work"), identity(""); work.Login != "work-user" || personal.Login != "owner" {
+	if unnamed := identity(""); unnamed.Code != 64 || len(calls) != 0 {
+		t.Fatal("several routes without a name did not ask for one", unnamed, calls)
+	}
+	if work, personal := identity("work"), identity("owner"); work.Login != "work-user" || personal.Login != "owner" {
 		t.Fatal(work, personal)
 	}
 	logins["work-token"] = "owner"

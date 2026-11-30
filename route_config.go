@@ -14,7 +14,6 @@ import (
 type shellGrant struct {
 	Host              string          `json:"host"`
 	Route             string          `json:"route"`
-	Owner             string          `json:"owner,omitempty"`
 	Repositories      []string        `json:"repositories"`
 	GistGitCredential bool            `json:"gistGitCredential,omitempty"`
 	PublicKey         string          `json:"publicKey,omitempty"`
@@ -42,14 +41,10 @@ func printShellGrants(path, home string, out, stderr io.Writer) int {
 		grants = append(grants, shellGrant{Host: "github.com", Route: route, Repositories: r.Repositories,
 			PublicKey: "unsigned:" + route, Commit: &r.Commit, Overrides: cfg.appOverrides(r)})
 	}
-	if r := cfg.GitHubIdentity; r != nil {
-		grants = append(grants, shellGrant{Host: "github.com", Route: "githubIdentity", Owner: r.Login,
-			Repositories: r.GitCredentialRepositories, GistGitCredential: r.GistGitCredential || cfg.upstreamGrantsGist(),
-			PublicKey: pub(cfg.GitSigningCredential)})
-	}
-	for name, r := range cfg.GitHubIdentities {
-		grants = append(grants, shellGrant{Host: "github.com", Route: "githubIdentities." + name, Owner: r.owner(),
-			Repositories: r.GitCredentialRepositories, GistGitCredential: r.GistGitCredential, PublicKey: pub(r.SigningCredential)})
+	for _, name := range slices.Sorted(maps.Keys(cfg.GitHubIdentities)) {
+		r := cfg.GitHubIdentities[name]
+		grants = append(grants, shellGrant{Host: "github.com", Route: "githubIdentities." + name,
+			Repositories: r.GitCredentialRepositories, GistGitCredential: r.gist(), PublicKey: pub(r.SigningCredential)})
 	}
 	if r := cfg.BitbucketGit; r != nil {
 		grants = append(grants, shellGrant{Host: "bitbucket.org", Route: "bitbucketGit", Repositories: r.Repositories, PublicKey: pub(r.SigningCredential)})

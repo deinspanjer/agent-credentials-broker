@@ -23,7 +23,7 @@ Work Status and [`config-check`](reference.md#agent-credentials-broker) show the
 | --- | --- |
 | `cannot open broker config.json` | Check that [the file](reference.md#files) exists and you can read it. |
 | `invalid broker config.json` | Check that the file contains one JSON object and that settings have the declared types. |
-| `config.json has an unknown setting` | Compare spelling and nesting with [config.json](reference.md#configjson). Remove settings not listed there. |
+| `config.json has an unknown setting` | Compare spelling and nesting with [config.json](reference.md#configjson). Remove settings not listed there. An older file with `githubIdentity`, `githubUpstream`, `gitSigningCredential`, `gitSigningKey`, or a route's `owner` needs rewriting: move each GitHub account to a route under [`githubIdentities`](reference.md#githubidentities), its classic token to that route's `upstreamCredential`, and its signer to that route's `signingCredential` and `signingKey`. Lock every isle before the edit, then unlock. |
 | `config.json needs a stores object` or `stores and isles must be objects` | Add `stores` at the top level. Use objects for `stores` and for each store's `isles`. |
 | `duplicate store type or isle name` | Keep one entry per store type and one entry per isle name within a store. |
 | `unsupported secret store type` | Use `keeper`, `onepassword`, or `keychain`. |
@@ -37,20 +37,23 @@ Work Status and [`config-check`](reference.md#agent-credentials-broker) show the
 | `1Password needs at least one reference mapping` or `invalid 1Password field mapping` | Map at least one credential to a valid `op://` reference. |
 | `Keychain needs at least one item mapping` or `invalid Keychain item mapping` | Map at least one credential to an exact, non-empty item name. |
 | `unknown broker tools key` or `tools.gh must be an absolute path` (also `tools.bkt` and `tools.keeper`) | Use only the keys in [`tools`](reference.md#tools). Set each to an absolute path. |
-| `githubIdentity needs a login and one configured credential` | Set your GitHub login and map the named credential in one isle. |
-| `githubIdentity repository grants do not accept wildcards` or `githubIdentity grants must be exact repositories owned by its login` | In both personal lists, use `LOGIN/REPO` for repositories that `login` owns. |
-| `githubIdentities needs valid names, GitHub logins and mapped credentials` or `invalid githubIdentities owner or repository grant` | Check the [named identity](reference.md#githubidentities) and that its grants use its `owner`, or its `login` if no owner is set. |
-| `GitHub repository grants overlap across identities` | Grant the repository through one identity in each list. Check wildcards as well as exact entries. |
-| `githubUpstream needs a configured credential, personal login and public base repositories` | Configure `githubIdentity`, map the upstream credential, and check any target list for exact repositories of another owner. |
+| `githubIdentities needs valid names, GitHub logins and mapped credentials` | Check each [GitHub route](reference.md#githubidentities): a valid name, a `login`, and a `credential` that an isle maps. |
+| `githubIdentities grants must be OWNER/REPO or OWNER/*` | Write each grant as one repository or every repository of one owner. Patterns such as `*/*` or `OWNER/api-*` are invalid. |
+| `GitHub repository grants overlap across routes` | Grant the repository through one route in each list. Check wildcards as well as exact entries. |
+| `upstreamRepositories and gistGitCredential need upstreamCredential on the same route` | Add the route's classic token as `upstreamCredential`, or remove both settings. |
+| `upstreamCredential needs a configured credential` | Map the classic token's credential name in an isle. |
+| `upstreamRepositories must be OWNER/REPO` | List exact public repositories. |
+| `upstreamRepositories cannot list a repository that the route's gitCredentialRepositories grant` | Remove the entry. The route's daily token serves its own grants through `gh`. |
+| `gistGitCredential can be enabled for only one GitHub route` | Keep the gist grant on one route. |
 | `invalid GitHub App route` or `GitHub App repositories must be exact repositories of one owner` | Check the required keys and repository list in [`githubApps`](reference.md#githubapps). |
 | `a credential name cannot be shared between these routes or signing roles` or `a store locator cannot be shared between these routes or signing roles` | Check the [credential role rules](reference.md#credential-roles) and give conflicting roles different names and store locators. |
 | `each GitHub App set needs a valid name and metadata: read` or `invalid GitHub App repository permission or level` | Check the set name, permission names and levels, and `metadata: read`. |
-| `GitHub App repository grants overlap` or `GitHub App repository overlaps an exact identity grant` | Grant an exact repository through one App or identity route. An App can overlap a named identity's wildcard. |
+| `GitHub App repository grants overlap` or `GitHub App repository overlaps an exact route grant` | Grant an exact repository through one App or GitHub route. An App can overlap a route's wildcard. |
 | `bitbucketRead needs an account email, workspace/repository and configured credential` | Fill in the [read route](reference.md#bitbucketread) and map its credential. |
 | `bitbucketGit needs a mapped credential, workspace grants and an email for openchamber-basic` | Check the [Git route](reference.md#bitbucketgit), including grant form, email, and `format`. |
-| `gitSigningCredential needs a configured credential` or `gitSigningKey must be an absolute path or start with ~/` | Map the passphrase and check the [personal key path](reference.md#gitsigningkey). |
-| `work signing needs a mapped signingCredential and an absolute signingKey or one starting with ~/` | Set both work signing keys or remove both. Map the passphrase in an isle. |
-| `work signing cannot share the personal signing key or credential` or `each signing key and credential must name only one signer` | Give each signer its own combination of key and mapped passphrase. Work routes can share a signer by using the same pair. |
+| `signing needs a mapped signingCredential and an absolute signingKey or one starting with ~/` | Set both [signing keys](reference.md#githubidentities) of the route or remove both. Map the passphrase in an isle. |
+| `each signing key and credential must name only one signer` | Give each signer its own combination of key and mapped passphrase. Routes can share a signer by using the same pair. |
+| `a route's upstreamCredential needs a separate value from its credential` | The unlock found the same token in a route's `credential` and `upstreamCredential`. Store the classic token in its own field. Every isle keeps its earlier lease. |
 
 ### Keeper
 
@@ -157,21 +160,26 @@ OpenCode's log should also show `loading plugin` with the new `versions/<build>/
 | `no Git signer configured for the requested public key` | The route's public key is not in the daemon's active configuration. | Renew the signing isle and start a new shell. |
 | `SSH signing requires one public key path (-f)` | The signing program got no usable public key path. | Check `user.signingKey` with `show`. |
 
-### GitHub identities and upstream posts
+### GitHub routes and upstream posts
 
 | Message | Cause | What to do |
 | --- | --- | --- |
-| `unknown named GitHub identity` | No identity has that name. | Use a key of `githubIdentities`. |
+| `unknown GitHub route` | No route has that name. | Use a key of `githubIdentities`. |
+| `no GitHub route in config.json` | `githubIdentities` is absent or empty. | Add a [GitHub route](reference.md#githubidentities). |
+| `config.json has several GitHub routes; run identity NAME` or `config.json has several GitHub routes; name one with --route NAME` | `githubIdentities` has more than one route, and the command named none. | Add the route name. |
+| `this GitHub route has no upstreamCredential` | The selected route holds no classic token. | Add `upstreamCredential` to the route, or select another route with `--route NAME`. |
+| `this route grants the repository; use gh in a routed checkout` | The target is in the route's `gitCredentialRepositories`. | Use `gh` in a routed checkout, which uses the route's daily token. |
+| `upstream target is not enabled` | The route's `upstreamRepositories` do not list the repository, or `--head` names another login's branch. | Add the repository, or push the branch to the route's login. |
 | `GitHub did not confirm the expected account` | The token belongs to another login. | Check `login` and the token in the isle. |
-| `repository not enabled for Git remote HEAD` | No identity lists the repository in `gitRepositories`. | Add it and renew the isle. |
+| `repository not enabled for Git remote HEAD` | No route lists the repository in `gitRepositories`. | Add it and renew the isle. |
 | The identity check passes, but a private read or a push is denied. | The organization has not approved the token, or the token lacks **Contents** access. | Ask for approval. If only pushes fail, check **Contents** write. |
 | A message that ends with `check the target before retrying` or `inspect GitHub before retrying` | The broker could not confirm an upstream operation. | Check the target issue or pull request before another attempt. |
-| `upstream credential may have only public_repo and optional notifications` | The classic token has another scope and the upstream route does not grant gist Git access. | Remove the extra scopes at GitHub, or [enable gist Git access](usage.md#push-files-to-a-gist) if the extra scope is `gist` and you want the broker to hand the token to Git. |
-| `upstream credential may have only public_repo, notifications, and gist` | The upstream gist grant is enabled, but the token has another scope. | Remove the extra scopes at GitHub. |
-| `gist Git access requires the configured login's classic token with public_repo and gist, optionally notifications.` | The broker could not verify the token's format, login, or scopes. | Check the [upstream token requirements](reference.md#githubupstream). If these match, check whether GitHub is reachable. |
+| `upstream credential may have only public_repo and optional notifications` | The classic token has another scope and its route does not grant gist Git access. | Remove the extra scopes at GitHub, or [enable gist Git access](usage.md#push-files-to-a-gist) if the extra scope is `gist` and you want the broker to hand the token to Git. |
+| `upstream credential may have only public_repo, notifications, and gist` | The route's gist grant is enabled, but the token has another scope. | Remove the extra scopes at GitHub. |
+| `gist Git access requires the configured login's classic token with public_repo and gist, optionally notifications.` | The broker could not verify the token's format, login, or scopes. | Check the [classic token requirements](reference.md#githubidentities). If these match, check whether GitHub is reachable. |
 | `upstream credential must be a classic personal access token` | GitHub did not report OAuth scopes. A fine-grained token cannot serve as the upstream credential. | Use a classic PAT with `public_repo` and optionally `notifications`. Keep the daily fine-grained token separate. |
-| `expected issue/pr create, comment, or edit with explicit repo and inline arguments` or `invalid upstream arguments` | The command does not match the [upstream forms](reference.md#gh-agent-upstream), or the repository is your own. | Fix the command and pass the body inline. |
-| `GitHub did not confirm an edit target authored by the expected login` | The target does not match the requested item, or its author does not match the configured login. | Check the repository, item type, number, and author. |
+| `expected issue/pr create, comment, or edit with explicit repo, inline arguments, and an optional --route NAME` or `invalid upstream arguments` | The command does not match the [upstream forms](reference.md#gh-agent-upstream). | Fix the command and pass the body inline. |
+| `GitHub did not confirm an edit target authored by the expected login` | The target does not match the requested item, or its author does not match the route's login. | Check the repository, item type, number, and author. |
 
 ### Anonymous GitHub reads
 

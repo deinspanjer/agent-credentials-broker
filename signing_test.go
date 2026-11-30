@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"os"
 	"os/exec"
@@ -48,7 +49,7 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-func TestCommitSignatureFollowsConfiguredDefaultAndRenewedKey(t *testing.T) {
+func TestCommitSignatureFollowsTheRouteKeyAndRenewal(t *testing.T) {
 	const pass = "fixture-passphrase"
 	const isle = "keeper/personal"
 	const work = "keeper/work"
@@ -67,14 +68,17 @@ func TestCommitSignatureFollowsConfiguredDefaultAndRenewedKey(t *testing.T) {
 			t.Fatalf("fixture key generation failed: %v %s", err, out)
 		}
 	}
-	for _, name := range []string{"agent_credentials_broker_signing", "configured", "renewed", "work"} {
+	for _, name := range []string{"configured", "renewed", "work"} {
 		keygen(name)
 	}
 	var cfg config
-	cfg.GitSigningCredential = "fixture.signing"
-	workPath := "~/.ssh/work"
+	personalPath, workPath := "~/.ssh/configured", "~/.ssh/work"
 	workSigner := signingRoute{SigningCredential: "fixture.work", SigningKey: &workPath}
-	cfg.GitHubIdentities = map[string]*namedIdentity{"work": {signingRoute: workSigner}}
+	cfg.GitHubIdentities = map[string]*githubRoute{
+		"owner": {signingRoute: signingRoute{SigningCredential: "fixture.signing", SigningKey: &personalPath}},
+		"work":  {signingRoute: workSigner},
+		"plain": {},
+	}
 	cfg.BitbucketGit = &bitbucketGitRoute{signingRoute: workSigner}
 	b := broker{home: home, now: time.Now, loadStores: func() (storeConfig, error) {
 		return fixtureIsles(cfg, map[string]stubStore{
@@ -121,12 +125,12 @@ func TestCommitSignatureFollowsConfiguredDefaultAndRenewedKey(t *testing.T) {
 	if _, err := git("rev-parse", "--verify", "HEAD"); err == nil {
 		t.Fatal("locked signing created a commit")
 	}
-	for _, kind := range []string{"agent_credentials_broker_signing", "configured", "renewed", "missing", "work"} {
+	for _, kind := range []string{"configured", "renewed", "missing", "work"} {
 		target := isle
 		if kind == "work" {
 			target = work
-		} else if kind != "agent_credentials_broker_signing" {
-			cfg.GitSigningKey = "~/.ssh/" + kind
+		} else {
+			personalPath = "~/.ssh/" + kind
 		}
 		unlockFixture(t, &b, selectUnlock(target, "local", ""))
 		publicKey := filepath.Join(keys, kind+".pub")
@@ -137,7 +141,8 @@ func TestCommitSignatureFollowsConfiguredDefaultAndRenewedKey(t *testing.T) {
 			if current := mustGit("rev-parse", "HEAD"); err == nil || current != previous {
 				t.Fatalf("missing key created a commit: %v %s", err, out)
 			}
-			if got := b.handle(t.Context(), request{Action: "signing-status"}); got.SigningState != "not-loaded" {
+			want := []signerStatus{{filepath.Join(keys, "missing"), "not-loaded"}, {filepath.Join(keys, "work"), "not-loaded"}}
+			if got := b.handle(t.Context(), request{Action: "signing-status"}); got.Signers == nil || !slices.Equal(*got.Signers, want) {
 				t.Fatal(got)
 			}
 			continue
@@ -163,13 +168,13 @@ func TestSigningClientReportsLockedAndUnreachableAndRefusesBeforeSocket(t *testi
 		calls.Add(1)
 		_ = json.NewEncoder(w).Encode(reply{Code: 75, Isle: "keeper/work", Operation: "signing", Output: "fixture-credential-value"})
 	}))
-	t.Setenv("AGENT_CREDENTIALS_BROKER_REFUSED_REMOTES", `[{"name":"origin","targets":[{"route":"githubIdentity","signing":true}]},{"name":"work","targets":[{"route":"bitbucketGit","signing":true}]}]`)
+	t.Setenv("AGENT_CREDENTIALS_BROKER_REFUSED_REMOTES", `[{"name":"origin","targets":[{"route":"githubIdentities.owner","signing":true}]},{"name":"work","targets":[{"route":"bitbucketGit","signing":true}]}]`)
 	for _, tc := range []struct {
 		state, key, line string
 		code             int
 		requests         int32
 	}{
-		{dir, filepath.Join(dir, "routes/default/refused.pub"), "checkout refused; granted remotes need different signers: \"origin\" (\"githubIdentity\"), \"work\" (\"bitbucketGit\").", 77, 0},
+		{dir, filepath.Join(dir, "routes/default/refused.pub"), "checkout refused; granted remotes need different signers: \"origin\" (\"githubIdentities.owner\"), \"work\" (\"bitbucketGit\").", 77, 0},
 		{dir, "/fixture/work.pub", "agent-credentials-broker: keeper/work is locked. Unlock it in Work Status, then run the command again.", 75, 1},
 		{filepath.Join(t.TempDir(), "absent"), "/fixture/work.pub", "agent-credentials-broker: the broker is not running.", 69, 1},
 	} {
@@ -191,7 +196,9 @@ func TestSigningSocketEndsWithLease(t *testing.T) {
 	signingUnlock, dailyUnlock := selectUnlock(signerID, "local", ""), selectUnlock(dailyID, "local", "")
 	b := broker{home: home, now: func() time.Time { return now },
 		loadStores: func() (storeConfig, error) {
-			return fixtureIsles(config{GitSigningCredential: "git-pass", GitSigningKey: "~/.ssh/fixture-key"},
+			key := "~/.ssh/fixture-key"
+			return fixtureIsles(config{GitHubIdentities: map[string]*githubRoute{"own": {Login: "owner", Credential: "daily",
+				signingRoute: signingRoute{SigningCredential: "git-pass", SigningKey: &key}}}},
 				map[string]stubStore{signerID: localStub(map[string]string{"git-pass": "fixture-pass"}),
 					dailyID: localStub(map[string]string{"daily": "fixture-token"})}), nil
 		},
@@ -201,8 +208,24 @@ func TestSigningSocketEndsWithLease(t *testing.T) {
 			}
 			return &signingAgent{socket: "fixture-socket", stop: func() { stopped++ }, loaded: func(context.Context) bool { return true }}, nil
 		}}
-	op := func(name string) reply { return b.handle(t.Context(), request{Action: name}) }
+	op := func(name string) reply {
+		r := request{Action: name}
+		if name == "signing-agent" {
+			r.PublicKeyPath = filepath.Join(home, ".ssh", "fixture-key.pub")
+		}
+		return b.handle(t.Context(), r)
+	}
+	state := func() string {
+		got := op("signing-status")
+		if got.Signers == nil || len(*got.Signers) != 1 || (*got.Signers)[0].SigningKey != filepath.Join(home, ".ssh", "fixture-key") {
+			t.Fatal("signing-status did not name the one configured signer", got)
+		}
+		return (*got.Signers)[0].SigningState
+	}
 	defer op("lock")
+	if got := b.handle(t.Context(), request{Action: "signing-agent"}); got.Code != 64 {
+		t.Fatal("signing-agent without a public key path was accepted", got)
+	}
 	unlock := func(r request) {
 		t.Helper()
 		if got := b.handle(t.Context(), r); got.Code != 0 {
@@ -219,16 +242,16 @@ func TestSigningSocketEndsWithLease(t *testing.T) {
 		if op("signing-agent").SigningSocket != "fixture-socket" {
 			t.Fatal("missing signing socket")
 		}
-		if op("signing-status").SigningState != "loaded" {
+		if state() != "loaded" {
 			t.Fatal("missing independent signing status")
 		}
 		b.handle(t.Context(), request{Action: "lock", Isle: dailyID})
-		if op("signing-status").SigningState != "loaded" || stopped != i {
+		if state() != "loaded" || stopped != i {
 			t.Fatal("locking an unrelated isle stopped the signer")
 		}
 		now = now.Add(time.Minute)
 		unlock(dailyUnlock)
-		if op("signing-status").SigningState != "loaded" || stopped != i {
+		if state() != "loaded" || stopped != i {
 			t.Fatal("unlocking an unrelated isle stopped the signer")
 		}
 		switch end {
@@ -284,6 +307,11 @@ func TestWorkSignerFollowsItsOwnIsle(t *testing.T) {
 	if got := socket(personalKey); got.SigningSocket != personalKey+".socket" {
 		t.Fatal(got)
 	}
+	// The GitHub work route and Bitbucket name one pair, so they share one signer.
+	want := []signerStatus{{personalKey, "loaded"}, {workKey, "not-loaded"}}
+	if got := b.handle(t.Context(), request{Action: "signing-status"}); got.Signers == nil || !slices.Equal(*got.Signers, want) {
+		t.Fatal("signing-status did not report each configured signer", got)
+	}
 	if got := socket(filepath.Join(b.home, "unknown")); got.Code != 77 || len(starts) != 1 {
 		t.Fatal("unknown path selected a signer", got)
 	}
@@ -322,5 +350,19 @@ func TestSigningPublicKeyUsesGitPath(t *testing.T) {
 		if got := signingPublicKey(args); got != "" {
 			t.Fatal("selected an ambiguous public key", got)
 		}
+	}
+}
+
+func TestSigningAgentCommandRequiresAPublicKey(t *testing.T) {
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.CommandContext(t.Context(), exe, "signing-agent")
+	cmd.Env = []string{"GOTEST_BROKER_COMMAND_HOME=" + t.TempDir(), "GORACE=atexit_sleep_ms=0"}
+	out, err := cmd.CombinedOutput()
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) || exit.ExitCode() != 64 || !strings.Contains(string(out), "signing-agent PUBLIC_KEY") {
+		t.Fatalf("signing-agent without PUBLIC_KEY: %v %s", err, out)
 	}
 }

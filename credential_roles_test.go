@@ -18,7 +18,10 @@ func TestSetupExampleWithConfiguredLogin(t *testing.T) {
 	if err := json.Unmarshal(raw, &edited); err != nil {
 		t.Fatal(err)
 	}
-	id := edited["githubIdentity"].(map[string]any)
+	routes := edited["githubIdentities"].(map[string]any)
+	id := routes["your-login"].(map[string]any)
+	delete(routes, "your-login")
+	routes["fixture-login"] = id
 	id["login"] = "fixture-login"
 	id["gitCredentialRepositories"] = []string{"fixture-login/repo"}
 	path := writeWorkConfig(t, func(c map[string]any) {
@@ -36,16 +39,17 @@ func TestSetupExampleWithConfiguredLogin(t *testing.T) {
 func TestConfigRejectsIncompatibleCredentialRoles(t *testing.T) {
 	const diagnostic = "a credential name cannot be shared between these routes or signing roles"
 	const (
-		upstream = "githubUpstream.credential"
-		personal = "githubIdentity.credential"
-		named    = "githubIdentities.work.credential"
-		bbGit    = "bitbucketGit.credential"
-		bbRead   = "bitbucketRead.credential"
-		ownSign  = "gitSigningCredential"
-		ghSign   = "githubIdentities.work.signingCredential"
-		bbSign   = "bitbucketGit.signingCredential"
-		app      = "githubApps.one.credential"
-		appTwo   = "githubApps.two.credential"
+		upstream    = "githubIdentities.owner.upstreamCredential"
+		upstreamTwo = "githubIdentities.work.upstreamCredential"
+		personal    = "githubIdentities.owner.credential"
+		named       = "githubIdentities.work.credential"
+		bbGit       = "bitbucketGit.credential"
+		bbRead      = "bitbucketRead.credential"
+		ownSign     = "githubIdentities.owner.signingCredential"
+		ghSign      = "githubIdentities.work.signingCredential"
+		bbSign      = "bitbucketGit.signingCredential"
+		app         = "githubApps.one.credential"
+		appTwo      = "githubApps.two.credential"
 	)
 	configPath := func(t *testing.T, shared, destination, store string) string {
 		return writeWorkConfig(t, func(c map[string]any) {
@@ -57,10 +61,12 @@ func TestConfigRejectsIncompatibleCredentialRoles(t *testing.T) {
 				fields[name] = value
 			}
 			delete(isles, "personal")
-			for _, name := range []string{"upstream", "app-one", "app-two", "bb-read"} {
+			for _, name := range []string{"upstream", "upstream-work", "app-one", "app-two", "bb-read"} {
 				fields[name] = "Fixture " + name
 			}
-			c["githubUpstream"] = map[string]any{"credential": "upstream"}
+			routes := c["githubIdentities"].(map[string]any)
+			routes["owner"].(map[string]any)["upstreamCredential"] = "upstream"
+			routes["work"].(map[string]any)["upstreamCredential"] = "upstream-work"
 			c["bitbucketRead"] = map[string]any{
 				"credential": "bb-read", "email": "work@example.org", "repository": "WORKSPACE/repo",
 			}
@@ -112,16 +118,25 @@ func TestConfigRejectsIncompatibleCredentialRoles(t *testing.T) {
 			}
 		})
 	}
-	t.Run("one work signer can serve several routes", func(t *testing.T) {
+	t.Run("one signer can serve several routes", func(t *testing.T) {
 		var out, errOut bytes.Buffer
 		if code := runConfigCheck(configPath(t, "", "", ""), &out, &errOut); code != 0 {
 			t.Fatalf("valid configuration rejected: %d %s", code, &errOut)
+		}
+		// Two GitHub routes that name the same pair share one signer too.
+		path := writeWorkConfig(t, func(c map[string]any) {
+			routes := c["githubIdentities"].(map[string]any)
+			owner, work := routes["owner"].(map[string]any), routes["work"].(map[string]any)
+			owner["signingCredential"], owner["signingKey"] = work["signingCredential"], work["signingKey"]
+		})
+		if code := runConfigCheck(path, &out, &errOut); code != 0 {
+			t.Fatalf("shared signing pair rejected: %d %s", code, &errOut)
 		}
 	})
 	for protected, incompatible := range map[string][]string{
 		personal: {bbGit, bbRead, named},
 		named:    {bbGit, bbRead},
-		upstream: {personal, named, bbGit, bbRead, ownSign, ghSign, bbSign},
+		upstream: {personal, named, upstreamTwo, bbGit, bbRead, ownSign, ghSign, bbSign},
 		ownSign:  {personal, named, bbGit, bbRead, ghSign, bbSign},
 		ghSign:   {personal, named, bbGit, bbRead, bbSign},
 		bbSign:   {personal, named, bbGit, bbRead},
@@ -131,10 +146,7 @@ func TestConfigRejectsIncompatibleCredentialRoles(t *testing.T) {
 			t.Run(protected+"+"+target, func(t *testing.T) {
 				path := configPath(t, protected, target, "")
 				want := diagnostic
-				switch {
-				case protected == ownSign && (target == ghSign || target == bbSign):
-					want = "work signing cannot share the personal signing key or credential"
-				case protected == ghSign && target == bbSign:
+				if (protected == ownSign || protected == ghSign) && (target == ghSign || target == bbSign) {
 					want = "each signing key and credential must name only one signer"
 				}
 				var out, errOut bytes.Buffer
@@ -205,8 +217,8 @@ func TestCredentialLocatorScopes(t *testing.T) {
 				c["stores"] = map[string]any{tc.store: map[string]any{"isles": map[string]any{
 					"daily": tc.first, "upstream": tc.second,
 				}}}
-				c["githubIdentity"] = map[string]any{"login": "fixture-login", "credential": "daily"}
-				c["githubUpstream"] = map[string]any{"credential": "upstream"}
+				c["githubIdentities"] = map[string]any{"fixture-login": map[string]any{
+					"login": "fixture-login", "credential": "daily", "upstreamCredential": "upstream"}}
 			})
 			_, err := loadConfig(path, storeTypes)
 			if tc.conflict && (err == nil || err.Error() != incompatibleStoreLocators.Error()) || !tc.conflict && err != nil {
@@ -234,7 +246,7 @@ func TestBitbucketReadAndGitCanShareACredential(t *testing.T) {
 	}
 }
 
-func TestGitHubDailyAndNamedCanShareASameLoginCredential(t *testing.T) {
+func TestGitHubRoutesForOneLoginCanShareACredential(t *testing.T) {
 	for _, name := range []string{"github.daily", "daily-alias"} {
 		t.Run(name, func(t *testing.T) {
 			path := writeWorkConfig(t, func(c map[string]any) {

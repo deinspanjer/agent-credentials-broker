@@ -39,9 +39,9 @@ const lower = value => value.toLowerCase();
 function select(grants, target) {
   if (!target) return;
   const { host, repo } = target, owner = lower(repo.split('/')[0]);
-  const grant = grants.find(g => g.host === host && (!g.owner || lower(g.owner) === owner) &&
-    g.repositories?.some(allowed => lower(allowed) === lower(repo) ||
-      g.route !== 'githubIdentity' && lower(allowed) === `${owner}/*`));
+  // A grant names its owner: OWNER/REPO, or OWNER/* for every repository of OWNER.
+  const grant = grants.find(g => g.host === host &&
+    g.repositories?.some(allowed => lower(allowed) === lower(repo) || lower(allowed) === `${owner}/*`));
   if (grant) return { url: `https://${host}/${repo}.git`, route: grant.route, key: grant.publicKey ?? '',
     commitIdentity: grant.commitIdentity, overrides: grant.overrides, gistGitCredential: grant.gistGitCredential };
 }

@@ -221,8 +221,8 @@ func dispatchGHAgent(args []string, publicBaseURL string, currentUser func() (*u
 		return runGitHubPublic(args[1:], publicBaseURL, out, errOut)
 	}
 	if len(args) < 2 || args[0] != "upstream" {
-		fmt.Fprintln(errOut, "usage: gh-agent upstream issue|pr create --repo OWNER/REPO --title TEXT --body TEXT [--head LOGIN:BRANCH --base BRANCH] | gh-agent upstream issue|pr comment NUMBER --repo OWNER/REPO --body TEXT")
-		fmt.Fprintln(errOut, "       gh-agent upstream issue|pr edit NUMBER --repo OWNER/REPO --body TEXT")
+		fmt.Fprintln(errOut, "usage: gh-agent upstream issue|pr create --repo OWNER/REPO --title TEXT --body TEXT [--head LOGIN:BRANCH --base BRANCH] [--route NAME] | gh-agent upstream issue|pr comment NUMBER --repo OWNER/REPO --body TEXT [--route NAME]")
+		fmt.Fprintln(errOut, "       gh-agent upstream issue|pr edit NUMBER --repo OWNER/REPO --body TEXT [--route NAME]")
 		fmt.Fprintln(errOut, githubPublicUsage)
 		return 64
 	}
@@ -303,7 +303,7 @@ func run() int {
 }
 
 func runDaemonCLI(args []string, account func() (*user.User, error)) int {
-	if len(args) == 0 || len(args) > 2 || args[0] == "remote-head" && len(args) != 2 ||
+	if len(args) == 0 || len(args) > 2 || (args[0] == "remote-head" || args[0] == "signing-agent") && len(args) != 2 ||
 		len(args) == 2 && (args[1] == "" || args[0] != "remote-head" && args[0] != "lock" &&
 			args[0] != "identity" && args[0] != "signing-agent" && args[0] != "config-check") {
 		return printUsage()
@@ -365,7 +365,7 @@ func runDaemonCLI(args []string, account func() (*user.User, error)) int {
 }
 
 func printUsage() int {
-	fmt.Fprintln(os.Stderr, "usage: agent-credentials-broker serve|status|config-check [FILE]|identity [NAME]|bitbucket-read|lock [TYPE/NAME]|remote-head OWNER/REPO|signing-status|signing-agent [PUBLIC_KEY]")
+	fmt.Fprintln(os.Stderr, "usage: agent-credentials-broker serve|status|config-check [FILE]|identity [NAME]|bitbucket-read|lock [TYPE/NAME]|remote-head OWNER/REPO|signing-status|signing-agent PUBLIC_KEY")
 	fmt.Fprintln(os.Stderr, keychainUsage)
 	fmt.Fprintln(os.Stderr, appUsage)
 	return 64

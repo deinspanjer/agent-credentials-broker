@@ -21,18 +21,18 @@
       }
     }
   },
-  "githubIdentity": {
-    "credential": "github.daily",
-    "login": "owner",
-    "gitRepositories": ["owner/repo", "owner/read-only"],
-    "gitCredentialRepositories": ["owner/repo"]
-  },
-  "gitSigningCredential": "git.signing",
   "githubIdentities": {
+    "owner": {
+      "credential": "github.daily",
+      "login": "owner",
+      "gitRepositories": ["owner/repo", "owner/read-only"],
+      "gitCredentialRepositories": ["owner/repo"],
+      "signingCredential": "git.signing",
+      "signingKey": "~/.ssh/agent_credentials_broker_signing"
+    },
     "work": {
       "credential": "work.github",
       "login": "work-user",
-      "owner": "EXAMPLE-ORG",
       "gitRepositories": ["EXAMPLE-ORG/*"],
       "gitCredentialRepositories": ["EXAMPLE-ORG/*"],
       "signingCredential": "work.signing",

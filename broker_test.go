@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -17,10 +18,10 @@ import (
 
 const fixtureLogin = "configured-fixture-login"
 
-var fixtureIdentity = &identityRoute{Login: fixtureLogin, Credential: "daily"}
+var fixtureRoutes = map[string]*githubRoute{"own": {Login: fixtureLogin, Credential: "daily"}}
 
 func fixture(now func() time.Time) *broker {
-	return &broker{now: now, loadStores: fixtureStores(config{GitHubIdentity: fixtureIdentity}, map[string]string{"daily": "fixture-own-pat"}),
+	return &broker{now: now, loadStores: fixtureStores(config{GitHubIdentities: fixtureRoutes}, map[string]string{"daily": "fixture-own-pat"}),
 		check: func(_ context.Context, token, login string) error {
 			if token != "fixture-own-pat" || login != fixtureLogin {
 				return errors.New("wrong credential")
@@ -73,10 +74,11 @@ func TestRenewingAnotherIsleCannotRebindAnOldValue(t *testing.T) {
 					}}},
 					"githubIdentities": map[string]any{"unchanged": map[string]string{"credential": "kept", "login": "kept-owner"}},
 				}
+				routes := cfg["githubIdentities"].(map[string]any)
 				if change == "role" && !updated {
-					cfg["gitSigningCredential"] = "rebound"
+					routes["unchanged"].(map[string]string)["upstreamCredential"] = "rebound"
 				} else {
-					cfg["githubIdentity"] = map[string]string{"credential": "rebound", "login": login}
+					routes["changed"] = map[string]string{"credential": "rebound", "login": login}
 				}
 				raw, _ := json.Marshal(cfg)
 				if err := os.WriteFile(path, raw, 0600); err != nil {
@@ -104,14 +106,14 @@ func TestRenewingAnotherIsleCannotRebindAnOldValue(t *testing.T) {
 			fresh = true
 			write(true)
 			unlockFixture(t, b, request{Action: "unlock", Isle: other, Method: "commander"})
-			if got := b.handle(t.Context(), request{Action: "identity"}); got.Code != 75 || got.Isle != changed || len(seen) != 0 {
+			if got := b.handle(t.Context(), request{Action: "identity", Identity: "changed"}); got.Code != 75 || got.Isle != changed || len(seen) != 0 {
 				t.Fatalf("changed binding reached provider or missed owning isle: code=%d isle=%q calls=%d", got.Code, got.Isle, len(seen))
 			}
 			if got := b.handle(t.Context(), request{Action: "identity", Identity: "unchanged"}); got.Code != 0 || len(seen) != 1 || seen[0] != "fixture-kept" {
 				t.Fatal("unchanged binding stopped working")
 			}
 			unlockFixture(t, b, request{Action: "unlock", Isle: changed, Method: "commander"})
-			if got := b.handle(t.Context(), request{Action: "identity"}); got.Code != 0 || len(seen) != 2 || seen[1] != "fixture-new-value" {
+			if got := b.handle(t.Context(), request{Action: "identity", Identity: "changed"}); got.Code != 0 || len(seen) != 2 || seen[1] != "fixture-new-value" {
 				t.Fatal("renewal did not activate the new binding")
 			}
 		})
@@ -128,7 +130,7 @@ func TestLockWinsOverPendingUnlock(t *testing.T) {
 		return map[string]string{"daily": "fixture-own-pat"}, nil
 	}
 	b.loadStores = func() (storeConfig, error) {
-		return fixtureIsles(config{GitHubIdentity: fixtureIdentity}, map[string]stubStore{stubUnlock.Isle: slow}), nil
+		return fixtureIsles(config{GitHubIdentities: fixtureRoutes}, map[string]stubStore{stubUnlock.Isle: slow}), nil
 	}
 	result := make(chan reply, 1)
 	go func() { result <- b.handle(t.Context(), stubUnlock) }()
@@ -238,7 +240,7 @@ func TestIsleLeaseOverPrivateSocket(t *testing.T) {
 
 func TestInvalidSettingsKeepAnUnlockedIsleWithoutOfferingMethods(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.json")
-	const good = `{"stores":{"keeper":{"isles":{"default":{"record":"AAAAAAAAAAAAAAAAAAAAAA","fields":{"daily":"Fixture"}}}}},"githubIdentity":{"login":"fixture-user","credential":"daily"}}`
+	const good = `{"stores":{"keeper":{"isles":{"default":{"record":"AAAAAAAAAAAAAAAAAAAAAA","fields":{"daily":"Fixture"}}}}},"githubIdentities":{"own":{"login":"fixture-user","credential":"daily"}}}`
 	write := func(data string) {
 		t.Helper()
 		if err := os.WriteFile(path, []byte(data), 0600); err != nil {
@@ -262,8 +264,8 @@ func TestInvalidSettingsKeepAnUnlockedIsleWithoutOfferingMethods(t *testing.T) {
 		{`{"secret-key-fixture":"secret-value-fixture",` + good[1:], "config.json has an unknown setting"},
 		{strings.Replace(good, `"fields":`, `"secret-key-fixture":"secret-value-fixture","fields":`, 1), "config.json has an unknown setting"},
 		{strings.Replace(good, `"keeper"`, `"example"`, 1), "unsupported secret store type"},
-		{strings.Replace(good, `,"credential":"daily"`, "", 1), "githubIdentity needs a login and one configured credential"},
-		{strings.Replace(good, `fixture-user`, `not a login`, 1), "githubIdentity needs a login and one configured credential"},
+		{strings.Replace(good, `,"credential":"daily"`, "", 1), "githubIdentities needs valid names, GitHub logins and mapped credentials"},
+		{strings.Replace(good, `fixture-user`, `not a login`, 1), "githubIdentities needs valid names, GitHub logins and mapped credentials"},
 		{`{"leaseHours":"secret-value-fixture",` + good[1:], "leaseHours must be a whole number from 1 to 2562047"},
 	} {
 		write(invalid.text)
@@ -318,15 +320,15 @@ func TestLockedOperationsNameOnlyTheOwningIsle(t *testing.T) {
 	const personal, work = "keeper/personal", "keeper/work"
 	now := time.Now()
 	home := t.TempDir()
+	signingKey := "~/.ssh/fixture-sign"
 	cfg := config{
-		GitHubIdentity: &identityRoute{Login: "owner", Credential: "daily"},
-		GitHubIdentities: map[string]*namedIdentity{"work": {
-			Login: "work", Owner: "org", Credential: "work-gh", GitRepositories: []string{"org/*"},
-		}},
-		GitHubUpstream:       &upstreamRoute{Credential: "upstream", Repositories: []string{"elsewhere/repo"}},
-		BitbucketRead:        &bitbucketRoute{Credential: "bb", Repository: "ws/repo", Email: "fixture@example.com"},
-		BitbucketGit:         &bitbucketGitRoute{Credential: "bb", Repositories: []string{"ws/*"}},
-		GitSigningCredential: "sign",
+		GitHubIdentities: map[string]*githubRoute{
+			"owner": {Login: "owner", Credential: "daily", UpstreamCredential: "upstream", UpstreamRepositories: []string{"elsewhere/repo"}},
+			"work": {Login: "work", Credential: "work-gh", GitRepositories: []string{"org/*"},
+				signingRoute: signingRoute{SigningCredential: "sign", SigningKey: &signingKey}},
+		},
+		BitbucketRead: &bitbucketRoute{Credential: "bb", Repository: "ws/repo", Email: "fixture@example.com"},
+		BitbucketGit:  &bitbucketGitRoute{Credential: "bb", Repositories: []string{"ws/*"}},
 	}
 	b := broker{
 		home: home,
@@ -349,11 +351,11 @@ func TestLockedOperationsNameOnlyTheOwningIsle(t *testing.T) {
 		cmd             request
 		isle, operation string
 	}{
-		{request{Action: "identity"}, personal, "identity"},
-		{request{Action: "gh-upstream", GHArgs: []string{"issue", "create", "--repo", "elsewhere/repo", "--title", "fixture", "--body", "fixture"}}, personal, "gh-upstream"},
+		{request{Action: "identity", Identity: "owner"}, personal, "identity"},
+		{request{Action: "gh-upstream", GHArgs: []string{"issue", "create", "--repo", "elsewhere/repo", "--title", "fixture", "--body", "fixture", "--route", "owner"}}, personal, "gh-upstream"},
 		{request{Action: "identity", Identity: "work"}, work, "identity"},
 		{request{Action: "remote-head", Repository: "org/repo"}, work, "remote-head"},
-		{request{Action: "signing-agent", PublicKeyPath: filepath.Join(home, ".ssh", "agent_credentials_broker_signing.pub")}, work, "signing"},
+		{request{Action: "signing-agent", PublicKeyPath: filepath.Join(home, ".ssh", "fixture-sign.pub")}, work, "signing"},
 		{request{Action: "bitbucket-read"}, work, "bitbucket-read"},
 	}
 	verify := func(isle string) {
@@ -382,7 +384,102 @@ func TestLockedOperationsNameOnlyTheOwningIsle(t *testing.T) {
 	unlockFixture(t, &b, selectUnlock(personal, "local", ""))
 	now = now.Add(defaultLease - time.Minute)
 	verify(work) // expired while personal stays unlocked
-	if got := b.handle(t.Context(), request{Action: "identity"}); got.Login != "owner" || got.Code != 0 || got.Isle != "" || got.Operation != "" {
+	if got := b.handle(t.Context(), request{Action: "identity", Identity: "owner"}); got.Login != "owner" || got.Code != 0 || got.Isle != "" || got.Operation != "" {
 		t.Fatalf("unlocked identity changed: %#v", got)
+	}
+}
+
+// Each route's classic token must differ from that route's own daily token.
+func TestUnlockRefusesAClassicTokenEqualToItsRouteDailyToken(t *testing.T) {
+	const personal, upstream, work = "fixture/personal", "fixture/upstream", "fixture/work"
+	values := map[string]string{
+		"owner-daily": "fixture-owner-daily", "owner-classic": "fixture-owner-classic",
+		"work-daily": "fixture-work-daily", "work-classic": "fixture-work-classic",
+	}
+	stub := func(names ...string) stubStore {
+		fields := map[string]string{}
+		for _, name := range names {
+			fields[name] = name
+		}
+		s := localStub(fields)
+		s.read = func(context.Context, string) (map[string]string, error) {
+			out := map[string]string{}
+			for _, name := range names {
+				out[name] = values[name]
+			}
+			return out, nil
+		}
+		return s
+	}
+	now := time.Now()
+	cfg := config{GitHubIdentities: map[string]*githubRoute{
+		"owner": {Login: "owner", Credential: "owner-daily", UpstreamCredential: "owner-classic"},
+		"work":  {Login: "work-user", Credential: "work-daily", UpstreamCredential: "work-classic"},
+	}}
+	b := &broker{now: func() time.Time { return now }, loadStores: func() (storeConfig, error) {
+		return fixtureIsles(cfg, map[string]stubStore{
+			personal: stub("owner-daily"), upstream: stub("owner-classic"), work: stub("work-daily", "work-classic"),
+		}), nil
+	}}
+	defer b.handle(t.Context(), request{Action: "lock"})
+	for _, isle := range []string{personal, upstream, work} {
+		unlockFixture(t, b, selectUnlock(isle, "local", ""))
+	}
+	before := b.handle(t.Context(), request{Action: "status"})
+	if len(before.Isles) != 3 {
+		t.Fatal("two routes whose classic tokens differ from their own daily tokens did not unlock", before)
+	}
+	now = now.Add(time.Minute)
+	for _, tc := range []struct{ name, isle, credential, value string }{
+		{"renewal across isles", upstream, "owner-classic", "fixture-owner-daily"},
+		{"one isle", work, "work-classic", "fixture-work-daily"},
+	} {
+		old := values[tc.credential]
+		values[tc.credential] = tc.value
+		got := b.handle(t.Context(), selectUnlock(tc.isle, "local", ""))
+		if got.Code != 69 || got.Error != "a route's upstreamCredential needs a separate value from its credential" {
+			t.Fatalf("%s: equal values unlocked: %#v", tc.name, got)
+		}
+		after := b.handle(t.Context(), request{Action: "status"})
+		if !slices.Equal(after.Isles, before.Isles) || b.active[tc.isle].values[tc.credential] != old {
+			t.Fatalf("%s: a refused unlock changed an isle: %#v", tc.name, after)
+		}
+		values[tc.credential] = old
+	}
+}
+
+// An unlock that read its isle under an older config.json is checked under
+// the config that its values will be activated with.
+func TestEqualValueCheckFollowsTheConfigPublishedDuringAnUnlock(t *testing.T) {
+	const classicIsle, dailyIsle = "fixture/classic", "fixture/daily"
+	route := func(daily, classic string) *githubRoute {
+		return &githubRoute{Login: "owner", Credential: daily, UpstreamCredential: classic}
+	}
+	older := config{GitHubIdentities: map[string]*githubRoute{"one": route("daily-one", "classic"), "two": route("daily-two", "")}}
+	newer := config{GitHubIdentities: map[string]*githubRoute{"one": route("daily-one", ""), "two": route("daily-two", "classic")}}
+	current := older
+	started, finish := make(chan struct{}), make(chan struct{})
+	slow := localStub(map[string]string{"classic": "fixture-shared"})
+	slow.read = func(context.Context, string) (map[string]string, error) {
+		close(started)
+		<-finish
+		return map[string]string{"classic": "fixture-shared"}, nil
+	}
+	b := &broker{now: time.Now, loadStores: func() (storeConfig, error) {
+		return fixtureIsles(current, map[string]stubStore{
+			classicIsle: slow,
+			dailyIsle:   localStub(map[string]string{"daily-one": "fixture-one", "daily-two": "fixture-shared"}),
+		}), nil
+	}}
+	defer b.handle(t.Context(), request{Action: "lock"})
+	unlockFixture(t, b, selectUnlock(dailyIsle, "local", ""))
+	result := make(chan reply, 1)
+	go func() { result <- b.handle(t.Context(), selectUnlock(classicIsle, "local", "")) }()
+	<-started
+	current = newer // The classic token moves to the route whose daily token has the same value.
+	unlockFixture(t, b, selectUnlock(dailyIsle, "local", ""))
+	close(finish)
+	if got := <-result; got.Code != 69 || b.active[classicIsle] != nil {
+		t.Fatalf("a classic token equal to its route's daily token was activated: %#v", got)
 	}
 }

@@ -196,7 +196,7 @@ func TestOnePasswordAndKeeperUnlockIndependentlyWithVerbatimReferences(t *testin
 	if !maps.Equal(personal.values, want) || !personal.expires.Equal(now.Add(3*time.Hour)) || !work.expires.Equal(now.Add(defaultLease-time.Minute)) {
 		t.Fatal("wrong values or independent deadlines after both unlocks")
 	}
-	if b.routes.GitHubIdentity.Credential != "personal.daily" || b.routes.GitHubUpstream.Credential != "personal.upstream" || b.routes.GitSigningCredential != "personal.signing" {
+	if r := b.routes.GitHubIdentities["fixture-user"]; r.Credential != "personal.daily" || r.UpstreamCredential != "personal.upstream" || r.SigningCredential != "personal.signing" {
 		t.Fatal("fixture personal routes were not restored from config")
 	}
 	now = now.Add(time.Minute)

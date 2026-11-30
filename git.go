@@ -13,13 +13,6 @@ var githubRepo = regexp.MustCompile(`^([A-Za-z0-9][A-Za-z0-9-]*)/([A-Za-z0-9_.-]
 var githubLogin = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,38}$`)
 var headLine = regexp.MustCompile(`^([0-9a-f]{40}|[0-9a-f]{64})\tHEAD\n$`)
 
-func permitsRepo(repo, owner string, repositories []string, wildcard bool) bool {
-	if !ownedGitHubRepo(repo, owner) {
-		return false
-	}
-	return matchesRepo(repo, owner, repositories, wildcard)
-}
-
 func ownedGitHubRepo(repo, owner string) bool {
 	parts := githubRepo.FindStringSubmatch(repo)
 	return parts != nil && strings.EqualFold(parts[1], owner) && parts[2] != "." && parts[2] != ".."
@@ -41,101 +34,103 @@ const (
 	gitCredential
 )
 
+// A grant names its owner: OWNER/REPO, or OWNER/* for every repository of OWNER.
+func (r githubRoute) grants(repo string, grant gitGrant) bool {
+	owner, _, _ := strings.Cut(repo, "/")
+	lists := [2][]string{r.GitRepositories, r.GitCredentialRepositories}
+	return validTarget(repo) && matchesRepo(repo, owner, lists[grant], true)
+}
+
 func (c config) gitIdentity(repo string, grant gitGrant) (credential, login string) {
-	if r := c.GitHubIdentity; r != nil {
-		lists := [2][]string{r.GitRepositories, r.GitCredentialRepositories}
-		if permitsRepo(repo, r.Login, lists[grant], false) {
-			return r.Credential, r.Login
-		}
-	}
 	for _, r := range c.GitHubIdentities {
-		lists := [2][]string{r.GitRepositories, r.GitCredentialRepositories}
-		if permitsRepo(repo, r.owner(), lists[grant], true) {
+		if r.grants(repo, grant) {
 			return r.Credential, r.Login
 		}
 	}
 	return "", ""
 }
 
-func (c config) upstreamGrantsGist() bool {
-	return c.GitHubUpstream != nil && c.GitHubUpstream.GistGitCredential
-}
-
+// The gist grant releases only the classic token of the one route that opts in.
 func (c config) gistGitIdentity() (credential, login string) {
-	if c.upstreamGrantsGist() {
-		return c.GitHubUpstream.Credential, c.GitHubIdentity.Login
-	}
-	if r := c.GitHubIdentity; r != nil && r.GistGitCredential {
-		return r.Credential, r.Login
-	}
 	for _, r := range c.GitHubIdentities {
-		if r.GistGitCredential {
-			return r.Credential, r.Login
+		if r.gist() {
+			return r.UpstreamCredential, r.Login
 		}
 	}
 	return "", ""
+}
+
+// githubRouteFor selects the route a command names, or the only route.
+func (c config) githubRouteFor(name string) (*githubRoute, reply) {
+	if name != "" {
+		if r := c.GitHubIdentities[name]; r != nil {
+			return r, reply{}
+		}
+		return nil, failure(77, "unknown GitHub route")
+	}
+	switch len(c.GitHubIdentities) {
+	case 0:
+		return nil, failure(77, "no GitHub route in config.json")
+	case 1:
+		for _, r := range c.GitHubIdentities {
+			return r, reply{}
+		}
+	}
+	return nil, failure(64, "config.json has several GitHub routes; name one")
 }
 
 func (c config) validateGitHubGrants(fields map[string]string) error {
 	// The two lists are independent grants. A wildcard overlaps any grant
-	// for its owner, but repeats within a single identity are harmless.
+	// for its owner, but repeats within a single route are harmless.
 	type grantOwner struct {
-		identity string
-		repo     string
+		route string
+		repo  string
 	}
 	seen := [2]map[string][]grantOwner{{}, {}}
-	const duplicateGistGrant = configDiagnostic("gistGitCredential can be enabled for only one GitHub route")
-	gistGranted := c.upstreamGrantsGist()
-	if r := c.GitHubIdentity; r != nil {
-		if gistGranted && r.GistGitCredential {
-			return duplicateGistGrant
-		}
-		gistGranted = gistGranted || r.GistGitCredential
-		owner := strings.ToLower(r.Login)
-		for i, list := range [2][]string{r.GitRepositories, r.GitCredentialRepositories} {
-			for _, repo := range list {
-				if strings.Contains(repo, "*") {
-					return configDiagnostic("githubIdentity repository grants do not accept wildcards")
-				}
-				if !ownedGitHubRepo(repo, r.Login) {
-					return configDiagnostic("githubIdentity grants must be exact repositories owned by its login")
-				}
-				seen[i][owner] = append(seen[i][owner], grantOwner{"", strings.ToLower(repo)})
-			}
-		}
-	}
+	const invalidGrant = configDiagnostic("githubIdentities grants must be OWNER/REPO or OWNER/*")
+	gistGranted := false
 	for name, r := range c.GitHubIdentities {
 		if !validIsleName(name) || r == nil || !githubLogin.MatchString(r.Login) || fields[r.Credential] == "" {
 			return configDiagnostic("githubIdentities needs valid names, GitHub logins and mapped credentials")
 		}
-		if r.GistGitCredential {
+		if r.UpstreamCredential == "" && (r.UpstreamRepositories != nil || r.GistGitCredential != nil) {
+			return configDiagnostic("upstreamRepositories and gistGitCredential need upstreamCredential on the same route")
+		}
+		if r.UpstreamCredential != "" && fields[r.UpstreamCredential] == "" {
+			return configDiagnostic("upstreamCredential needs a configured credential")
+		}
+		if r.gist() {
 			if gistGranted {
-				return duplicateGistGrant
+				return configDiagnostic("gistGitCredential can be enabled for only one GitHub route")
 			}
 			gistGranted = true
-		}
-		owner := strings.ToLower(r.owner())
-		pattern := owner + "/*"
-		// Validate the owner even if both repository lists are absent.
-		if !githubRepo.MatchString(owner + "/repo") {
-			return configDiagnostic("invalid githubIdentities owner or repository grant")
 		}
 		for i, list := range [2][]string{r.GitRepositories, r.GitCredentialRepositories} {
 			for _, repo := range list {
 				candidate := repo
-				if workspace, wildcard := strings.CutSuffix(repo, "/*"); wildcard {
-					candidate = workspace + "/repo"
+				if owner, wildcard := strings.CutSuffix(repo, "/*"); wildcard {
+					candidate = owner + "/repo"
 				}
-				if !ownedGitHubRepo(candidate, r.owner()) {
-					return configDiagnostic("invalid githubIdentities owner or repository grant")
+				if !validTarget(candidate) {
+					return invalidGrant
 				}
 				repo = strings.ToLower(repo)
+				owner, _, _ := strings.Cut(repo, "/")
+				pattern := owner + "/*"
 				for _, prior := range seen[i][owner] {
-					if prior.identity != name && (repo == prior.repo || repo == pattern || prior.repo == pattern) {
-						return configDiagnostic("GitHub repository grants overlap across identities")
+					if prior.route != name && (repo == prior.repo || repo == pattern || prior.repo == pattern) {
+						return configDiagnostic("GitHub repository grants overlap across routes")
 					}
 				}
 				seen[i][owner] = append(seen[i][owner], grantOwner{name, repo})
+			}
+		}
+		for _, repo := range r.UpstreamRepositories {
+			if !validTarget(repo) {
+				return configDiagnostic("upstreamRepositories must be OWNER/REPO")
+			}
+			if r.grants(repo, gitCredential) {
+				return configDiagnostic("upstreamRepositories cannot list a repository that the route's gitCredentialRepositories grant")
 			}
 		}
 	}
@@ -154,7 +149,7 @@ func (c config) validateGitHubGrants(fields map[string]string) error {
 			for _, byOwner := range seen {
 				for _, g := range byOwner[owner] {
 					if g.repo == repo {
-						return configDiagnostic("GitHub App repository overlaps an exact identity grant")
+						return configDiagnostic("GitHub App repository overlaps an exact route grant")
 					}
 				}
 			}

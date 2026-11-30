@@ -39,10 +39,10 @@ func TestUpstreamGistGrantRequiresRenewingTheUpstreamIsle(t *testing.T) {
 	b := broker{
 		now: time.Now,
 		loadStores: func() (storeConfig, error) {
-			return fixtureIsles(config{
-				GitHubIdentity: &identityRoute{Login: "owner", Credential: "daily"},
-				GitHubUpstream: &upstreamRoute{Credential: "classic", GistGitCredential: enabled},
-			}, map[string]stubStore{
+			gist := enabled
+			return fixtureIsles(config{GitHubIdentities: map[string]*githubRoute{"owner": {
+				Login: "owner", Credential: "daily", UpstreamCredential: "classic", GistGitCredential: &gist,
+			}}}, map[string]stubStore{
 				personal: localStub(map[string]string{"daily": "fixture-daily"}),
 				upstream: localStub(map[string]string{"classic": "ghp_fixture-upstream"}),
 			}), nil
@@ -132,8 +132,8 @@ func TestGitCredentialFill(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r := &identityRoute{Login: "owner", Credential: "daily", GitCredentialRepositories: []string{"owner/fork"}}
-	b := broker{now: time.Now, loadStores: fixtureStores(config{GitHubIdentity: r}, map[string]string{"daily": "fixture-only"})}
+	r := &githubRoute{Login: "owner", Credential: "daily", GitCredentialRepositories: []string{"owner/fork"}}
+	b := broker{now: time.Now, loadStores: fixtureStores(config{GitHubIdentities: map[string]*githubRoute{"owner": r}}, map[string]string{"daily": "fixture-only"})}
 	server := &http.Server{Handler: &b}
 	defer server.Close()
 	go server.Serve(l)
@@ -182,7 +182,7 @@ func TestWorkGitCredentialHelpers(t *testing.T) {
 	}
 	path := writeWorkConfig(t, func(cfg map[string]any) {
 		cfg["githubIdentities"].(map[string]any)["exact"] = map[string]any{
-			"credential": "work.github", "login": "work-user", "owner": "EXACT-ORG", "gitCredentialRepositories": []string{"EXACT-ORG/repo"},
+			"credential": "work.github", "login": "work-user", "gitCredentialRepositories": []string{"EXACT-ORG/repo"},
 		}
 		cfg["bitbucketGit"].(map[string]any)["repositories"] = []string{"EXACT-WS/repo", "WORKSPACE/*"}
 	})

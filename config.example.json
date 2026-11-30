@@ -13,13 +13,14 @@
       }
     }
   },
-  "githubIdentity": {
-    "credential": "github.daily",
-    "login": "your-login",
-    "gitCredentialRepositories": ["your-login/repo"]
-  },
-  "githubUpstream": {
-    "credential": "github.upstream"
-  },
-  "gitSigningCredential": "git.signing"
+  "githubIdentities": {
+    "your-login": {
+      "credential": "github.daily",
+      "login": "your-login",
+      "gitCredentialRepositories": ["your-login/repo"],
+      "upstreamCredential": "github.upstream",
+      "signingCredential": "git.signing",
+      "signingKey": "~/.ssh/agent_credentials_broker_signing"
+    }
+  }
 }

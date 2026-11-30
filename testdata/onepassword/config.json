@@ -4,7 +4,9 @@
       "isles": {
         "work": {
           "record": "BBBBBBBBBBBBBBBBBBBBBB",
-          "fields": { "work.bitbucket": "Fixture Bitbucket token" }
+          "fields": {
+            "work.bitbucket": "Fixture Bitbucket token"
+          }
         }
       }
     },
@@ -23,15 +25,16 @@
       }
     }
   },
-  "githubIdentity": {
-    "credential": "personal.daily",
-    "login": "fixture-user",
-    "gitRepositories": ["fixture-user/project"],
-    "gitCredentialRepositories": ["fixture-user/project"]
-  },
-  "githubUpstream": {
-    "credential": "personal.upstream",
-    "repositories": ["community/project"]
-  },
-  "gitSigningCredential": "personal.signing"
+  "githubIdentities": {
+    "fixture-user": {
+      "credential": "personal.daily",
+      "login": "fixture-user",
+      "gitRepositories": ["fixture-user/project"],
+      "gitCredentialRepositories": ["fixture-user/project"],
+      "upstreamCredential": "personal.upstream",
+      "upstreamRepositories": ["community/project"],
+      "signingCredential": "personal.signing",
+      "signingKey": "~/.ssh/agent_credentials_broker_signing"
+    }
+  }
 }

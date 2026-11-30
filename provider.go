@@ -15,34 +15,25 @@ import (
 )
 
 type config struct {
-	Stores               orderedSettings           `json:"stores"`
-	LeaseHours           json.RawMessage           `json:"leaseHours,omitempty"`
-	Tools                map[string]string         `json:"tools,omitempty"`
-	GitHubUpstream       *upstreamRoute            `json:"githubUpstream,omitempty"`
-	GitHubIdentity       *identityRoute            `json:"githubIdentity,omitempty"`
-	GitHubIdentities     map[string]*namedIdentity `json:"githubIdentities,omitempty"`
-	GitHubApps           appRoutes                 `json:"githubApps,omitempty"`
-	BitbucketRead        *bitbucketRoute           `json:"bitbucketRead,omitempty"`
-	BitbucketGit         *bitbucketGitRoute        `json:"bitbucketGit,omitempty"`
-	GitSigningCredential string                    `json:"gitSigningCredential,omitempty"`
-	GitSigningKey        string                    `json:"gitSigningKey,omitempty"`
+	Stores           orderedSettings         `json:"stores"`
+	LeaseHours       json.RawMessage         `json:"leaseHours,omitempty"`
+	Tools            map[string]string       `json:"tools,omitempty"`
+	GitHubIdentities map[string]*githubRoute `json:"githubIdentities,omitempty"`
+	GitHubApps       appRoutes               `json:"githubApps,omitempty"`
+	BitbucketRead    *bitbucketRoute         `json:"bitbucketRead,omitempty"`
+	BitbucketGit     *bitbucketGitRoute      `json:"bitbucketGit,omitempty"`
 }
 
-type identityRoute struct {
+// The one GitHub route shape. The daily token serves the route's own grants;
+// the optional classic token serves only upstream writes and the gist grant.
+type githubRoute struct {
 	Credential                string   `json:"credential"`
 	Login                     string   `json:"login"`
 	GitRepositories           []string `json:"gitRepositories,omitempty"`
 	GitCredentialRepositories []string `json:"gitCredentialRepositories,omitempty"`
-	GistGitCredential         bool     `json:"gistGitCredential,omitempty"`
-}
-
-type namedIdentity struct {
-	Credential                string   `json:"credential"`
-	Login                     string   `json:"login"`
-	Owner                     string   `json:"owner,omitempty"`
-	GitRepositories           []string `json:"gitRepositories,omitempty"`
-	GitCredentialRepositories []string `json:"gitCredentialRepositories,omitempty"`
-	GistGitCredential         bool     `json:"gistGitCredential,omitempty"`
+	UpstreamCredential        string   `json:"upstreamCredential,omitempty"`
+	UpstreamRepositories      []string `json:"upstreamRepositories,omitempty"` // nil: any public repository
+	GistGitCredential         *bool    `json:"gistGitCredential,omitempty"`
 	signingRoute
 }
 
@@ -51,12 +42,7 @@ type signingRoute struct {
 	SigningKey        *string `json:"signingKey,omitempty"`
 }
 
-func (r namedIdentity) owner() string {
-	if r.Owner == "" {
-		return r.Login
-	}
-	return r.Owner
-}
+func (r githubRoute) gist() bool { return r.GistGitCredential != nil && *r.GistGitCredential }
 
 // Only this type carries validation text safe for the CLI and Work Status.
 // Construct it from fixed strings, never from an input or provider error.
@@ -90,15 +76,6 @@ func configDecodeError(err error, fallback configDiagnostic) error {
 }
 
 func (c config) validateRoutes(fields map[string]string) error {
-	if r := c.GitHubIdentity; r != nil && (!githubLogin.MatchString(r.Login) || fields[r.Credential] == "") {
-		return configDiagnostic("githubIdentity needs a login and one configured credential")
-	}
-	if r := c.GitHubUpstream; r != nil && !r.valid(c.GitHubIdentity, fields) {
-		return configDiagnostic("githubUpstream needs a configured credential, personal login and public base repositories")
-	}
-	if c.GitSigningCredential != "" && fields[c.GitSigningCredential] == "" {
-		return configDiagnostic("gitSigningCredential needs a configured credential")
-	}
 	if r := c.BitbucketRead; r != nil && !r.valid(fields) {
 		return configDiagnostic("bitbucketRead needs an account email, workspace/repository and configured credential")
 	}
@@ -131,9 +108,6 @@ type providerAccount struct {
 }
 
 func (c config) tokenAccounts(visit func(string, providerAccount)) {
-	if c.GitHubIdentity != nil {
-		visit(c.GitHubIdentity.Credential, providerAccount{"github", strings.ToLower(c.GitHubIdentity.Login)})
-	}
 	for _, r := range c.GitHubIdentities {
 		visit(r.Credential, providerAccount{"github", strings.ToLower(r.Login)})
 	}
@@ -165,18 +139,21 @@ func (c config) validateCredentialBindings(binding func(string) storeLocator, co
 	if incompatible {
 		return conflict
 	}
-	if r := c.GitHubUpstream; r != nil {
-		key := binding(r.Credential)
+	// A classic token is its route's alone, so this also refuses two routes
+	// that name one upstreamCredential.
+	for _, r := range c.GitHubIdentities {
+		if r.UpstreamCredential == "" {
+			continue
+		}
+		key := binding(r.UpstreamCredential)
 		if used[key] {
 			return conflict
 		}
 		used[key] = true
 	}
 
-	signers := c.workSigningRoutes()
-	signers = append(signers, signingRoute{SigningCredential: c.GitSigningCredential})
 	signingNames := map[storeLocator]string{}
-	for _, signer := range signers {
+	for _, signer := range c.signingRoutes() {
 		name := signer.SigningCredential
 		if name == "" {
 			continue
@@ -212,10 +189,12 @@ func (c config) credentialPurposes(home string) map[string]string {
 	if c.BitbucketGit != nil {
 		add(c.BitbucketGit.Credential, "bitbucket-git", string(c.BitbucketGit.Format))
 	}
-	if c.GitHubUpstream != nil {
-		add(c.GitHubUpstream.Credential, "upstream", strings.ToLower(c.GitHubIdentity.Login))
-		if c.upstreamGrantsGist() {
-			add(c.GitHubUpstream.Credential, "upstream-gist-git")
+	for _, r := range c.GitHubIdentities {
+		if r.UpstreamCredential != "" {
+			add(r.UpstreamCredential, "upstream", strings.ToLower(r.Login))
+			if r.gist() {
+				add(r.UpstreamCredential, "upstream-gist-git")
+			}
 		}
 	}
 	for name, path := range c.signingKeys(home) {
@@ -254,17 +233,7 @@ func loadConfig(path string, constructors map[string]storeConstructor) (storeCon
 	if err := validateTools(cfg.Tools); err != nil {
 		return storeConfig{}, err
 	}
-	if cfg.GitSigningKey != "" && !absoluteSigningKey(cfg.GitSigningKey) {
-		return storeConfig{}, configDiagnostic("gitSigningKey must be an absolute path or start with ~/")
-	}
 	return cfg.configureIsles(constructors)
-}
-
-func (c config) signingKey(home string) string {
-	if c.GitSigningKey == "" {
-		return filepath.Join(home, ".ssh", "agent_credentials_broker_signing")
-	}
-	return resolveSigningKey(home, c.GitSigningKey)
 }
 
 func absoluteSigningKey(path string) bool {
@@ -278,7 +247,7 @@ func resolveSigningKey(home, key string) string {
 	return filepath.Clean(key)
 }
 
-func (c config) workSigningRoutes() []signingRoute {
+func (c config) signingRoutes() []signingRoute {
 	routes := make([]signingRoute, 0, len(c.GitHubIdentities)+1)
 	for _, r := range c.GitHubIdentities {
 		routes = append(routes, r.signingRoute)
@@ -291,17 +260,14 @@ func (c config) workSigningRoutes() []signingRoute {
 
 func (c config) validateSigningRoutes(fields map[string]string, home string) error {
 	keys, credentials := map[string]string{}, map[string]string{}
-	for _, r := range c.workSigningRoutes() {
+	for _, r := range c.signingRoutes() {
 		if r.SigningCredential == "" && r.SigningKey == nil {
 			continue
 		}
 		if fields[r.SigningCredential] == "" || r.SigningKey == nil || !absoluteSigningKey(*r.SigningKey) {
-			return configDiagnostic("work signing needs a mapped signingCredential and an absolute signingKey or one starting with ~/")
+			return configDiagnostic("signing needs a mapped signingCredential and an absolute signingKey or one starting with ~/")
 		}
 		key, cred := resolveSigningKey(home, *r.SigningKey), r.SigningCredential
-		if cred == c.GitSigningCredential || key == c.signingKey(home) {
-			return configDiagnostic("work signing cannot share the personal signing key or credential")
-		}
 		if keys[cred] != "" && keys[cred] != key || credentials[key] != "" && credentials[key] != cred {
 			return configDiagnostic("each signing key and credential must name only one signer")
 		}
@@ -312,10 +278,7 @@ func (c config) validateSigningRoutes(fields map[string]string, home string) err
 
 func (c config) signingKeys(home string) map[string]string {
 	keys := make(map[string]string)
-	if c.GitSigningCredential != "" {
-		keys[c.GitSigningCredential] = c.signingKey(home)
-	}
-	for _, r := range c.workSigningRoutes() {
+	for _, r := range c.signingRoutes() {
 		if r.SigningCredential != "" {
 			keys[r.SigningCredential] = resolveSigningKey(home, *r.SigningKey)
 		}
