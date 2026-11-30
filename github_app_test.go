@@ -134,7 +134,7 @@ func TestGitHubAppConfig(t *testing.T) {
 }
 
 func TestGitHubAppKeyCredentialCannotBeShared(t *testing.T) {
-	for _, route := range []string{"personal", "named", "upstream", "bitbucket-read", "bitbucket-git", "personal-signer", "named-signer", "bitbucket-signer", "other-app"} {
+	for _, route := range []string{"route", "upstream", "bitbucket-read", "bitbucket-git", "route-signer", "bitbucket-signer", "other-app"} {
 		t.Run(route, func(t *testing.T) {
 			c, a := appJSON(t)
 			fields := c["stores"].(map[string]any)["keeper"].(map[string]any)["isles"].(map[string]any)["work"].(map[string]any)["fields"].(map[string]any)
@@ -142,22 +142,18 @@ func TestGitHubAppKeyCredentialCannotBeShared(t *testing.T) {
 			named := map[string]any{"credential": "daily", "login": "owner"}
 			bb := map[string]any{"credential": "daily", "repositories": []string{"ws/repo"}}
 			switch route {
-			case "personal":
-				c["githubIdentity"] = map[string]any{"credential": appFixtureKey, "login": "owner"}
-			case "named":
+			case "route":
 				named["credential"] = appFixtureKey
 				c["githubIdentities"] = map[string]any{"work": named}
 			case "upstream":
-				c["githubIdentity"] = map[string]any{"credential": "daily", "login": "owner"}
-				c["githubUpstream"] = map[string]any{"credential": appFixtureKey}
+				named["upstreamCredential"] = appFixtureKey
+				c["githubIdentities"] = map[string]any{"work": named}
 			case "bitbucket-read":
 				c["bitbucketRead"] = map[string]any{"credential": appFixtureKey, "repository": "ws/repo", "email": "owner@example.org"}
 			case "bitbucket-git":
 				bb["credential"] = appFixtureKey
 				c["bitbucketGit"] = bb
-			case "personal-signer":
-				c["gitSigningCredential"] = appFixtureKey
-			case "named-signer":
+			case "route-signer":
 				named["signingCredential"], named["signingKey"] = appFixtureKey, "~/work"
 				c["githubIdentities"] = map[string]any{"work": named}
 			case "bitbucket-signer":

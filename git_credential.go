@@ -234,7 +234,7 @@ func (b *broker) serveGitCredential(w http.ResponseWriter, h *http.Request) {
 		return
 	}
 	l, token := b.credential(credential)
-	upstreamGist := host == githubGistHost && cfg.upstreamGrantsGist()
+	upstreamGist := host == githubGistHost // Only a route's classic token serves the gist host.
 	b.mu.Unlock()
 	writeLocked := func() {
 		locked := cfg.locked(credential, "git-credential", lockedMessage)

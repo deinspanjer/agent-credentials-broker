@@ -9,39 +9,20 @@ import (
 	"io"
 	"net/http"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 )
 
-type upstreamRoute struct {
-	Credential        string   `json:"credential"`
-	Repositories      []string `json:"repositories"`
-	GistGitCredential bool     `json:"gistGitCredential,omitempty"`
+// A route's own grants go through its daily token, never its classic token.
+func (r githubRoute) permitsUpstream(repo string) bool {
+	if r.UpstreamRepositories == nil {
+		return true // Any verified public repository that the route does not grant.
+	}
+	return slices.ContainsFunc(r.UpstreamRepositories, func(s string) bool { return strings.EqualFold(s, repo) })
 }
 
-func (r upstreamRoute) valid(identity *identityRoute, fields map[string]string) bool {
-	if identity == nil || fields[r.Credential] == "" {
-		return false
-	}
-	for _, repo := range r.Repositories {
-		if !validTarget(repo) || strings.EqualFold(strings.Split(repo, "/")[0], identity.Login) {
-			return false
-		}
-	}
-	return true
-}
-func (r upstreamRoute) permits(repo string) bool {
-	if r.Repositories == nil {
-		return true
-	} // An explicit route may target any verified public third-party repo.
-	for _, s := range r.Repositories {
-		if strings.EqualFold(s, repo) {
-			return true
-		}
-	}
-	return false
-}
 func validTarget(repo string) bool {
 	p := githubRepo.FindStringSubmatch(repo)
 	return p != nil && p[2] != "." && p[2] != ".."
@@ -55,29 +36,35 @@ type githubWrite struct {
 var branchName = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_./-]*$`)
 var issueNumber = regexp.MustCompile(`^[0-9]+$`)
 
-func parseUpstreamWrite(args []string, login string) (githubWrite, bool) {
-	var c githubWrite
+// parseUpstreamWrite reads one inline form. --route NAME may appear once among
+// the flags; the caller selects the route, then checks the write against it.
+func parseUpstreamWrite(args []string) (c githubWrite, route string, ok bool) {
 	if len(args) < 2 || args[0] != "issue" && args[0] != "pr" {
-		return c, false
+		return c, "", false
 	}
 	c.kind, c.verb = args[0], args[1]
 	firstFlag := 2
+	required := []string{"--repo", "--body"}
 	switch c.verb {
 	case "comment", "edit":
-		if len(args) != 7 || !issueNumber.MatchString(args[2]) {
-			return c, false
+		if len(args) < 3 || !issueNumber.MatchString(args[2]) {
+			return c, "", false
 		}
 		n, err := strconv.ParseUint(args[2], 10, 64)
 		if err != nil || n == 0 {
-			return c, false
+			return c, "", false
 		}
 		c.number, firstFlag = n, 3
 	case "create":
-		if !(c.kind == "issue" && len(args) == 8 || c.kind == "pr" && len(args) == 12) {
-			return c, false
+		required = append(required, "--title")
+		if c.kind == "pr" {
+			required = append(required, "--head", "--base")
 		}
 	default:
-		return c, false
+		return c, "", false
+	}
+	if (len(args)-firstFlag)%2 != 0 {
+		return c, "", false
 	}
 	m := map[string]string{}
 	for i := firstFlag; i < len(args); i += 2 {
@@ -86,30 +73,37 @@ func parseUpstreamWrite(args []string, login string) (githubWrite, bool) {
 			k = "--repo"
 		}
 		if _, dup := m[k]; dup || v == "" || c.verb == "create" && strings.TrimSpace(v) == "" || strings.ContainsRune(v, 0) {
-			return c, false
+			return c, "", false
 		}
 		m[k] = v
 	}
+	route, named := m["--route"]
+	delete(m, "--route")
+	if named && !validIsleName(route) || len(m) != len(required) {
+		return c, "", false
+	}
+	for _, k := range required {
+		if _, ok := m[k]; !ok {
+			return c, "", false
+		}
+	}
 	c.repo, c.title, c.body, c.head, c.base = m["--repo"], m["--title"], m["--body"], m["--head"], m["--base"]
-	if !validTarget(c.repo) || c.body == "" || strings.EqualFold(strings.Split(c.repo, "/")[0], login) {
-		return c, false
+	if !validTarget(c.repo) {
+		return c, "", false
 	}
-	if c.verb != "create" {
-		return c, true
-	}
-	if c.title == "" {
-		return c, false
-	}
-	if c.kind == "pr" {
-		owner, head, ok := strings.Cut(c.head, ":")
-		if !ok || !strings.EqualFold(owner, login) {
-			return c, false
-		}
-		if !branchName.MatchString(head) || !branchName.MatchString(c.base) {
-			return c, false
+	if c.kind == "pr" && c.verb == "create" {
+		_, head, ok := strings.Cut(c.head, ":")
+		if !ok || !branchName.MatchString(head) || !branchName.MatchString(c.base) {
+			return c, "", false
 		}
 	}
-	return c, true
+	return c, route, true
+}
+
+// A pull request's --head names a branch of the route's own login.
+func (c githubWrite) headOwnedBy(login string) bool {
+	owner, _, _ := strings.Cut(c.head, ":")
+	return c.kind != "pr" || c.verb != "create" || strings.EqualFold(owner, login)
 }
 
 type upstreamRequest func(ctx context.Context, method, path, auth string, data map[string]string, result any) (http.Header, error)

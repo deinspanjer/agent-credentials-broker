@@ -12,9 +12,9 @@ import (
 func TestRemoteHeadUsesOnlyEnabledDailyRoute(t *testing.T) {
 	const daily = "fixture-daily"
 	fields := map[string]string{"daily": daily, "upstream": "fixture-broader"}
-	route := identityRoute{Credential: "daily", Login: "fixture-user", GitRepositories: []string{"fixture-user/fork", "other/project"}}
+	route := githubRoute{Credential: "daily", Login: "fixture-user", GitRepositories: []string{"fixture-user/fork"}, UpstreamCredential: "upstream"}
 	attempts := 0
-	b := broker{now: time.Now, loadStores: fixtureStores(config{GitHubIdentity: &route}, fields), remoteHead: func(_ context.Context, token, repo string) (string, error) {
+	b := broker{now: time.Now, loadStores: fixtureStores(config{GitHubIdentities: map[string]*githubRoute{"fixture-user": &route}}, fields), remoteHead: func(_ context.Context, token, repo string) (string, error) {
 		attempts++
 		if token != daily || repo != "fixture-user/fork" {
 			t.Fatal("unexpected credential or target")
@@ -40,8 +40,8 @@ func TestRemoteHeadUsesOnlyEnabledDailyRoute(t *testing.T) {
 }
 
 func TestGitHelperGrantIsSeparateFromReadOnlyRoute(t *testing.T) {
-	r := &identityRoute{Login: "owner", Credential: "daily", GitRepositories: []string{"owner/read-only"}, GitCredentialRepositories: []string{"owner/opt-in"}}
-	b := broker{now: time.Now, loadStores: fixtureStores(config{GitHubIdentity: r}, map[string]string{"daily": "fixture-daily", "upstream": "fixture-classic"})}
+	r := &githubRoute{Login: "owner", Credential: "daily", GitRepositories: []string{"owner/read-only"}, GitCredentialRepositories: []string{"owner/opt-in"}, UpstreamCredential: "upstream"}
+	b := broker{now: time.Now, loadStores: fixtureStores(config{GitHubIdentities: map[string]*githubRoute{"owner": r}}, map[string]string{"daily": "fixture-daily", "upstream": "fixture-classic"})}
 	get := func(host, path string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest("POST", "/git-credential", strings.NewReader("protocol=https\nhost="+host+"\npath="+path+"\n\n"))
 		w := httptest.NewRecorder()

@@ -66,6 +66,10 @@ func TestUpstreamEditStopsBeforeWritingAnUnverifiedTarget(t *testing.T) {
 			`{"number":12,"html_url":"https://github.com/community/tool/issues/12","user":{"login":"other"}}`,
 		},
 		{
+			"another route's login", "issue", "/issues/12", 200,
+			`{"number":12,"html_url":"https://github.com/community/tool/issues/12","user":{"login":"work-user"}}`,
+		},
+		{
 			"another number", "issue", "/issues/12", 200,
 			`{"number":13,"html_url":"https://github.com/community/tool/issues/12","user":{"login":"owner"}}`,
 		},
@@ -162,15 +166,16 @@ func TestUpstreamEditNeverRetriesAnUnconfirmedWrite(t *testing.T) {
 
 func upstreamEditBroker(t *testing.T, transport githubTransport) *broker {
 	t.Helper()
-	cfg := config{
-		GitHubIdentity: &identityRoute{Login: "owner", Credential: "daily"},
-		GitHubUpstream: &upstreamRoute{Credential: "classic", Repositories: []string{editRepo}},
-	}
+	cfg := config{GitHubIdentities: map[string]*githubRoute{
+		"owner": {Login: "owner", Credential: "daily", GitCredentialRepositories: []string{"owner/*"},
+			UpstreamCredential: "classic", UpstreamRepositories: []string{editRepo}},
+		"work": {Login: "work-user", Credential: "work-daily"},
+	}}
 	b := &broker{
 		now: time.Now,
 		loadStores: func() (storeConfig, error) {
 			return fixtureIsles(cfg, map[string]stubStore{
-				"fixture/personal": localStub(map[string]string{"daily": "fixture-daily"}),
+				"fixture/personal": localStub(map[string]string{"daily": "fixture-daily", "work-daily": "fixture-work-daily"}),
 				"fixture/upstream": localStub(map[string]string{"classic": editToken}),
 			}), nil
 		},
@@ -193,7 +198,7 @@ func upstreamEditBroker(t *testing.T, transport githubTransport) *broker {
 
 func runUpstreamEdit(t *testing.T, b *broker, kind, number, repo, bodyFlag string) reply {
 	t.Helper()
-	return b.handle(t.Context(), request{Action: "gh-upstream", GHArgs: []string{kind, "edit", number, "--repo", repo, bodyFlag, editBody}})
+	return b.handle(t.Context(), request{Action: "gh-upstream", GHArgs: []string{kind, "edit", number, "--route", "owner", "--repo", repo, bodyFlag, editBody}})
 }
 
 func editPreflight(t *testing.T, r *http.Request) *http.Response {

@@ -199,8 +199,8 @@ func TestGitHubPublicDoesNotReachTheBrokerOrSendTokens(t *testing.T) {
 		t.Fatal(err)
 	}
 	b := &broker{now: time.Now, loadStores: fixtureStores(config{
-		GitHubIdentity: &identityRoute{Login: "other-owner", Credential: "daily", GitCredentialRepositories: []string{publicFixtureRepo}},
-		Tools:          map[string]string{"gh": "/usr/bin/false"},
+		GitHubIdentities: map[string]*githubRoute{"other-owner": {Login: "other-owner", Credential: "daily", GitCredentialRepositories: []string{publicFixtureRepo}}},
+		Tools:            map[string]string{"gh": "/usr/bin/false"},
 	}, map[string]string{"daily": leasedToken})}
 	unlockFixture(t, b, stubUnlock)
 	t.Cleanup(func() { b.handle(context.Background(), request{Action: "lock"}) })

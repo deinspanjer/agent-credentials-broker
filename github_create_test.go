@@ -26,10 +26,9 @@ func TestUpstreamRequiresClassicTokenWhenGitHubReportsNoScopes(t *testing.T) {
 		}
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"login":"owner"}`))}, nil
 	})}
-	cfg := config{
-		GitHubIdentity: &identityRoute{Login: "owner", Credential: "daily"},
-		GitHubUpstream: &upstreamRoute{Credential: "up", Repositories: []string{"project/tool"}},
-	}
+	cfg := config{GitHubIdentities: map[string]*githubRoute{"owner": {
+		Login: "owner", Credential: "daily", UpstreamCredential: "up", UpstreamRepositories: []string{"project/tool"},
+	}}}
 	b := broker{now: time.Now, upstream: upstreamWithClient(client),
 		loadStores: fixtureStores(cfg, map[string]string{"daily": "fixture-daily", "up": token})}
 	unlockFixture(t, &b, stubUnlock)
@@ -98,8 +97,8 @@ func TestUpstreamOnlyPostsTheReviewedPublicPR(t *testing.T) {
 				}
 				return &http.Response{StatusCode: status, Header: h, Body: io.NopCloser(strings.NewReader(data))}, nil
 			})}
-			cfg := config{GitHubIdentity: &identityRoute{Login: "owner", Credential: "daily"},
-				GitHubUpstream: &upstreamRoute{Credential: "up", Repositories: []string{"project/tool"}, GistGitCredential: tc.gistGrant}}
+			cfg := config{GitHubIdentities: map[string]*githubRoute{"owner": {Login: "owner", Credential: "daily",
+				UpstreamCredential: "up", UpstreamRepositories: []string{"project/tool"}, GistGitCredential: &tc.gistGrant}}}
 			b := broker{now: time.Now, upstream: upstreamWithClient(client), loadStores: fixtureStores(cfg, map[string]string{"daily": "fixture-daily", "up": "fixture-upstream"})}
 			b.handle(t.Context(), stubUnlock)
 			defer b.handle(t.Context(), request{Action: "lock"})
@@ -117,11 +116,12 @@ func TestUpstreamOnlyPostsTheReviewedPublicPR(t *testing.T) {
 func TestCreateRequiresInlineReviewedValues(t *testing.T) {
 	for _, args := range [][]string{
 		{"issue", "create", "--repo", "third/repo", "--title", "title", "--body-file", "notes.md"},
-		{"issue", "create", "--repo", "owner/repo", "--title", "title", "--body", "text"},
-		{"pr", "create", "--repo", "third/repo", "--title", "t", "--body", "b", "--head", "different:branch", "--base", "main"},
+		{"issue", "create", "--repo", "third/repo", "--title", "title", "--body", "text", "--head", "owner:branch"},
+		{"pr", "create", "--repo", "third/repo", "--title", "t", "--body", "b", "--head", "branch", "--base", "main"},
+		{"pr", "create", "--repo", "third/repo", "--title", "t", "--body", "b", "--head", "owner:branch"},
 	} {
-		if _, ok := parseUpstreamWrite(args, "owner"); ok {
-			t.Fatal("accepted unsupported target or arguments")
+		if _, _, ok := parseUpstreamWrite(args); ok {
+			t.Fatalf("accepted unsupported arguments: %q", args)
 		}
 	}
 }
@@ -130,13 +130,9 @@ func TestCommentParserRequiresInlineNumberRepoAndBody(t *testing.T) {
 	for _, kind := range []string{"issue", "pr"} {
 		repo := "third/repo"
 		args := []string{kind, "comment", "12", "--repo", repo, "--body", "line one\nline two"}
-		got, ok := parseUpstreamWrite(args, "owner")
-		if !ok || got.kind != kind || got.number != 12 || got.repo != repo || got.body != args[6] {
+		got, route, ok := parseUpstreamWrite(args)
+		if !ok || route != "" || got.kind != kind || got.number != 12 || got.repo != repo || got.body != args[6] {
 			t.Fatalf("wrong comment for %s: %#v", kind, got)
-		}
-		args[4] = "owner/repo"
-		if _, ok := parseUpstreamWrite(args, "owner"); ok {
-			t.Fatal("upstream accepted the personal repository")
 		}
 	}
 	for _, args := range [][]string{
@@ -147,10 +143,103 @@ func TestCommentParserRequiresInlineNumberRepoAndBody(t *testing.T) {
 		{"issue", "comment", "12", "--repo", "third/repo", "--body-file", "notes.md"},
 		{"issue", "comment", "12", "--repo", "third/repo", "--body", "text", "--edit-last"},
 		{"issue", "comment", "12", "-R", "third/repo", "--body", "text"},
+		{"issue", "comment", "12", "--repo", "third/repo", "--body", "text", "--route"},
+		{"issue", "comment", "12", "--repo", "third/repo", "--body", "text", "--route", ""},
+		{"issue", "comment", "12", "--repo", "third/repo", "--body", "text", "--route", "bad/name"},
+		{"issue", "comment", "12", "--route", "work", "--repo", "third/repo", "--body", "text", "--route", "work"},
+		{"--route", "work", "issue", "comment", "12", "--repo", "third/repo", "--body", "text"},
 	} {
-		if _, ok := parseUpstreamWrite(args, "owner"); ok {
+		if _, _, ok := parseUpstreamWrite(args); ok {
 			t.Fatalf("accepted invalid comment: %q", args)
 		}
+	}
+	// --route may appear once anywhere among the flags; a flag's value is never read as one.
+	for _, tc := range []struct {
+		args        []string
+		route, body string
+	}{
+		{[]string{"issue", "comment", "12", "--route", "work", "--repo", "third/repo", "--body", "text"}, "work", "text"},
+		{[]string{"pr", "create", "--repo", "third/repo", "--title", "t", "--route", "work", "--body", "b", "--head", "work:fix", "--base", "main"}, "work", "b"},
+		{[]string{"issue", "comment", "12", "--repo", "third/repo", "--body", "--route"}, "", "--route"},
+	} {
+		got, route, ok := parseUpstreamWrite(tc.args)
+		if !ok || route != tc.route || got.body != tc.body {
+			t.Fatalf("wrong route or body for %q: %q %#v", tc.args, route, got)
+		}
+	}
+}
+
+// Each upstream write selects one route by name, or the only route, before
+// any provider call, and uses only that route's classic token and login.
+func TestUpstreamSelectsOneRoute(t *testing.T) {
+	var calls []string
+	client := &http.Client{Transport: githubTransport(func(r *http.Request) (*http.Response, error) {
+		auth := r.Header.Get("Authorization")
+		calls = append(calls, r.Method+" "+r.URL.Path+" "+auth)
+		login := map[string]string{"Bearer fixture-owner-classic": "owner", "Bearer fixture-work-classic": "work-user"}
+		h := http.Header{}
+		h.Set("X-OAuth-Scopes", "public_repo")
+		status, data := 200, ""
+		switch r.Method + " " + r.URL.Path {
+		case "GET /user":
+			data = fmt.Sprintf(`{"login":%q}`, login[auth])
+		case "GET /repos/community/tool":
+			data = `{"full_name":"community/tool","private":false}`
+		case "POST /repos/community/tool/issues/3/comments":
+			status = 201
+			data = fmt.Sprintf(`{"id":5,"user":{"login":%q},"html_url":"https://github.com/community/tool/issues/3#issuecomment-5"}`, login[auth])
+		default:
+			t.Fatal("unexpected GitHub call", r.Method, r.URL.Path)
+		}
+		return &http.Response{StatusCode: status, Header: h, Body: io.NopCloser(strings.NewReader(data))}, nil
+	})}
+	routes := map[string]*githubRoute{
+		"owner": {Login: "owner", Credential: "owner-daily", UpstreamCredential: "owner-classic", GitCredentialRepositories: []string{"owner/*"}},
+		"work":  {Login: "work-user", Credential: "work-daily", UpstreamCredential: "work-classic", GitCredentialRepositories: []string{"community/granted"}},
+		"plain": {Login: "plain", Credential: "plain-daily"},
+	}
+	cfg := config{GitHubIdentities: routes}
+	b := broker{now: time.Now, upstream: upstreamWithClient(client), loadStores: fixtureStores(cfg, map[string]string{
+		"owner-daily": "fixture-owner-daily", "owner-classic": "fixture-owner-classic",
+		"work-daily": "fixture-work-daily", "work-classic": "fixture-work-classic", "plain-daily": "fixture-plain-daily",
+	})}
+	unlockFixture(t, &b, stubUnlock)
+	defer b.handle(t.Context(), request{Action: "lock"})
+	comment := func(repo string, extra ...string) reply {
+		return b.handle(t.Context(), request{Action: "gh-upstream",
+			GHArgs: append([]string{"issue", "comment", "3", "--repo", repo, "--body", "Text"}, extra...)})
+	}
+	for _, tc := range []struct {
+		name  string
+		got   reply
+		code  int
+		error string
+	}{
+		{"several routes without a name", comment("community/tool"), 64, "config.json has several GitHub routes; name one with --route NAME"},
+		{"unknown route", comment("community/tool", "--route", "missing"), 77, "unknown GitHub route"},
+		{"route without a classic token", comment("community/tool", "--route", "plain"), 77, "this GitHub route has no upstreamCredential"},
+		{"route's own wildcard grant", comment("owner/repo", "--route", "owner"), 77, "this route grants the repository; use gh in a routed checkout"},
+		{"route's own exact grant", comment("community/granted", "--route", "work"), 77, "this route grants the repository; use gh in a routed checkout"},
+		{"head of another login", b.handle(t.Context(), request{Action: "gh-upstream", GHArgs: []string{"pr", "create", "--repo", "community/tool",
+			"--title", "t", "--body", "b", "--head", "owner:fix", "--base", "main", "--route", "work"}}), 77, "upstream target is not enabled"},
+	} {
+		if tc.got.Code != tc.code || tc.got.Error != tc.error || len(calls) != 0 {
+			t.Fatalf("%s: %#v, calls %q", tc.name, tc.got, calls)
+		}
+	}
+	if got := comment("community/tool", "--route", "work"); got.Output != "https://github.com/community/tool/issues/3#issuecomment-5\n" {
+		t.Fatalf("named route did not post: %#v", got)
+	}
+	if !slices.Equal(calls, []string{"GET /user Bearer fixture-work-classic", "GET /repos/community/tool ",
+		"POST /repos/community/tool/issues/3/comments Bearer fixture-work-classic"}) {
+		t.Fatalf("the named route's classic token was not the only credential: %q", calls)
+	}
+	calls = nil
+	delete(routes, "work")
+	delete(routes, "plain")
+	if got := comment("community/tool"); got.Code != 0 || !slices.Equal(calls, []string{"GET /user Bearer fixture-owner-classic",
+		"GET /repos/community/tool ", "POST /repos/community/tool/issues/3/comments Bearer fixture-owner-classic"}) {
+		t.Fatalf("the only route was not selected without --route: %#v %q", got, calls)
 	}
 }
 
@@ -199,7 +288,7 @@ func TestCommentSendsOnePostAndConfirmsGitHubResponse(t *testing.T) {
 				}
 				return &http.Response{StatusCode: status, Header: h, Body: io.NopCloser(strings.NewReader(data))}, nil
 			})}
-			c, ok := parseUpstreamWrite([]string{tc.kind, "comment", tc.number, "--repo", repo, "--body", body}, "owner")
+			c, _, ok := parseUpstreamWrite([]string{tc.kind, "comment", tc.number, "--repo", repo, "--body", body})
 			if !ok {
 				t.Fatal("valid request did not parse")
 			}
@@ -221,10 +310,8 @@ func TestCommentSendsOnePostAndConfirmsGitHubResponse(t *testing.T) {
 
 func TestCommentRouteDenialNeverTriesTheOtherCredential(t *testing.T) {
 	const personal, upstream = "fixture/personal", "fixture/upstream"
-	cfg := config{
-		GitHubIdentity: &identityRoute{Login: "owner", Credential: "daily"},
-		GitHubUpstream: &upstreamRoute{Credential: "classic", Repositories: []string{"community/tool"}},
-	}
+	cfg := config{GitHubIdentities: map[string]*githubRoute{"owner": {Login: "owner", Credential: "daily",
+		GitCredentialRepositories: []string{"owner/*"}, UpstreamCredential: "classic", UpstreamRepositories: []string{"community/tool"}}}}
 	var attempts []string
 	b := broker{
 		now: time.Now,

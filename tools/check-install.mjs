@@ -117,7 +117,9 @@ try {
   const invalid = join(scratch, 'bad.json');
   writeFileSync(invalid, '{"private-fixture-key":"private-fixture-value","stores":{}}');
   assert.equal(run(daemon, ['config-check', invalid], env, 69), 'config.json has an unknown setting');
-  console.log('PASS installed config-check: valid fixture and redacted diagnostic with no daemon');
+  writeFileSync(invalid, JSON.stringify({ stores: {}, githubIdentity: { credential: 'github.daily', login: 'owner' } }));
+  assert.equal(run(daemon, ['config-check', invalid], env, 69), 'config.json has an unknown setting');
+  console.log('PASS installed config-check: valid fixture, removed route shape, and redacted diagnostic with no daemon');
 
   git(env, 'init', '-q');
   git(env, 'remote', 'add', 'origin', 'git@github.com:owner/repo.git');

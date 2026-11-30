@@ -22,29 +22,34 @@ type request struct {
 	PublicKeyPath string   `json:"publicKeyPath,omitempty"` // file requested by ssh-keygen
 }
 
+type signerStatus struct {
+	SigningKey   string `json:"signingKey"`
+	SigningState string `json:"signingState"`
+}
+
 type isleStatus struct {
 	Isle    string `json:"isle"`
 	Expires string `json:"expires"`
 }
 
 type reply struct {
-	State         string        `json:"state,omitempty"`
-	Expires       string        `json:"expires,omitempty"`
-	Login         string        `json:"login,omitempty"`
-	Error         string        `json:"error,omitempty"`
-	Code          int           `json:"code,omitempty"`
-	Isle          string        `json:"isle,omitempty"`
-	Operation     string        `json:"operation,omitempty"`
-	PublicKey     string        `json:"publicKey,omitempty"`
-	Isles         []isleStatus  `json:"isles,omitempty"`
-	Methods       *[]isleMethod `json:"methods,omitempty"`
-	ConfigError   string        `json:"configError,omitempty"`
-	UnlockFailure bool          `json:"unlockFailure,omitempty"` // Error is fixed store text
-	Head          string        `json:"head,omitempty"`
-	Repository    string        `json:"repository,omitempty"`
-	SigningSocket string        `json:"signingSocket,omitempty"`
-	SigningState  string        `json:"signingState,omitempty"`
-	Output        string        `json:"output,omitempty"`
+	State         string          `json:"state,omitempty"`
+	Expires       string          `json:"expires,omitempty"`
+	Login         string          `json:"login,omitempty"`
+	Error         string          `json:"error,omitempty"`
+	Code          int             `json:"code,omitempty"`
+	Isle          string          `json:"isle,omitempty"`
+	Operation     string          `json:"operation,omitempty"`
+	PublicKey     string          `json:"publicKey,omitempty"`
+	Isles         []isleStatus    `json:"isles,omitempty"`
+	Methods       *[]isleMethod   `json:"methods,omitempty"`
+	ConfigError   string          `json:"configError,omitempty"`
+	UnlockFailure bool            `json:"unlockFailure,omitempty"` // Error is fixed store text
+	Head          string          `json:"head,omitempty"`
+	Repository    string          `json:"repository,omitempty"`
+	SigningSocket string          `json:"signingSocket,omitempty"`
+	Signers       *[]signerStatus `json:"signers,omitempty"`
+	Output        string          `json:"output,omitempty"`
 }
 
 func failure(code int, msg string) reply { return reply{Code: code, Error: msg} }
@@ -278,20 +283,22 @@ func (b *broker) unlock(ctx context.Context, r request) reply { // caller holds 
 		clear(values)
 		return failure(69, "unlock did not complete")
 	}
-	if up, daily := cfg.GitHubUpstream, cfg.GitHubIdentity; up != nil {
-		value := func(name string) string {
-			id := cfg.byName[name]
-			if id == r.Isle {
-				return values[name]
-			}
-			if l := b.credentialLease(name); l != nil && l.bindings[name] == bindings[name] {
-				return l.values[name]
-			}
-			return ""
+	value := func(name string) string {
+		if cfg.byName[name] == r.Isle {
+			return values[name]
 		}
-		if token := value(up.Credential); token != "" && token == value(daily.Credential) {
+		if l := b.credentialLease(name); l != nil && l.bindings[name] == bindings[name] {
+			return l.values[name]
+		}
+		return ""
+	}
+	for _, route := range cfg.GitHubIdentities {
+		if route.UpstreamCredential == "" {
+			continue
+		}
+		if token := value(route.UpstreamCredential); token != "" && token == value(route.Credential) {
 			clear(values)
-			return failure(69, "githubUpstream needs a separate credential from githubIdentity")
+			return failure(69, "a route's upstreamCredential needs a separate value from its credential")
 		}
 	}
 	if version > b.activeConfig {
@@ -312,6 +319,33 @@ func (b *broker) unlock(ctx context.Context, r request) reply { // caller holds 
 	b.active[r.Isle].appKeys = appKeys
 	b.active[r.Isle].bindings = bindings
 	return b.status()
+}
+
+// loaded: the signer's agent holds its key. not-loaded: its isle is locked or
+// nothing has signed since the unlock. unavailable: the isle is unlocked, but
+// the signer waits for a renewal after a config.json change, or the lease
+// ended during the check.
+func (b *broker) signerState(ctx context.Context, cfg storeConfig, name, key string) string { // caller holds mu
+	l, _ := b.credential(name)
+	if l == nil {
+		if b.active[cfg.byName[name]] != nil {
+			return "unavailable"
+		}
+		return "not-loaded"
+	}
+	if l.signingKeys[name] != key {
+		return "unavailable"
+	}
+	signer := l.signers[name]
+	loaded := signer != nil && signer.loaded(ctx)
+	b.expire()
+	if l.ctx.Err() != nil {
+		return "unavailable"
+	}
+	if loaded {
+		return "loaded"
+	}
+	return "not-loaded"
 }
 
 func (b *broker) handle(ctx context.Context, r request) reply {
@@ -350,42 +384,28 @@ func (b *broker) handle(ctx context.Context, r request) reply {
 		s.Methods = &methods
 		return s
 	case "signing-status":
-		name := b.routes.GitSigningCredential
-		l, _ := b.credential(name)
-		if l == nil {
-			return reply{SigningState: "unavailable"}
-		}
-		signer := l.signers[name]
-		loaded := signer != nil && signer.loaded(ctx)
-		b.expire()
-		if l.ctx.Err() != nil {
-			return reply{SigningState: "unavailable"}
-		}
-		if loaded {
-			return reply{SigningState: "loaded"}
-		}
-		return reply{SigningState: "not-loaded"}
-	case "signing-agent":
 		cfg := b.operationRoutes()
-		name, key := cfg.GitSigningCredential, cfg.signingKey(b.home)
-		if r.PublicKeyPath == "" && name == "" && len(b.active) == 0 {
-			return failure(75, lockedMessage)
+		keys := cfg.signingKeys(b.home)
+		signers := make([]signerStatus, 0, len(keys))
+		for _, name := range slices.Sorted(maps.Keys(keys)) {
+			signers = append(signers, signerStatus{keys[name], b.signerState(ctx, cfg, name, keys[name])})
 		}
-		if r.PublicKeyPath != "" {
-			name = ""
-			requested := filepath.Clean(r.PublicKeyPath)
-			for credential, path := range cfg.signingKeys(b.home) {
-				if path+".pub" == requested {
-					name, key = credential, path
-					break
-				}
-			}
-			if name == "" {
-				return failure(77, "no Git signer configured for the requested public key")
+		return reply{Signers: &signers}
+	case "signing-agent":
+		if r.PublicKeyPath == "" {
+			return failure(64, "signing-agent requires a public key path")
+		}
+		cfg := b.operationRoutes()
+		var name, key string
+		requested := filepath.Clean(r.PublicKeyPath)
+		for credential, path := range cfg.signingKeys(b.home) {
+			if path+".pub" == requested {
+				name, key = credential, path
+				break
 			}
 		}
 		if name == "" {
-			return failure(77, "no Git signing credential in this lease")
+			return failure(77, "no Git signer configured for the requested public key")
 		}
 		l, pass := b.credential(name)
 		if l == nil {
@@ -453,40 +473,51 @@ func (b *broker) handle(ctx context.Context, r request) reply {
 	case "identity", "remote-head", "bitbucket-read", "gh-upstream":
 		cfg := b.operationRoutes()
 		var name, login string
-		bb, route := cfg.BitbucketRead, cfg.GitHubIdentity
-		if r.Action == "remote-head" {
+		var route *githubRoute
+		bb := cfg.BitbucketRead
+		var write *githubWrite
+		switch r.Action {
+		case "remote-head":
 			name, _ = cfg.gitIdentity(r.Repository, gitRead)
 			if name == "" {
 				return failure(77, "repository not enabled for Git remote HEAD")
 			}
-		} else if r.Action == "identity" && r.Identity != "" {
-			named := cfg.GitHubIdentities[r.Identity]
-			if named == nil {
-				return failure(77, "unknown named GitHub identity")
-			}
-			name, login = named.Credential, named.Login
-		} else if r.Action == "bitbucket-read" {
+		case "bitbucket-read":
 			if bb == nil {
 				return failure(77, "no Bitbucket repository route in this lease")
 			}
 			name = bb.Credential
-		} else if route == nil {
-			return failure(77, "no GitHub identity route in this lease")
-		} else {
-			name, login = route.Credential, route.Login
-		}
-		var write *githubWrite
-		if r.Action == "gh-upstream" {
-			c, ok := parseUpstreamWrite(r.GHArgs, login)
-			if !ok {
-				return failure(77, "expected issue/pr create, comment, or edit with explicit repo and inline arguments")
+		case "identity":
+			var refused reply
+			if route, refused = cfg.githubRouteFor(r.Identity); route == nil {
+				if refused.Code == 64 {
+					refused.Error = "config.json has several GitHub routes; run identity NAME"
+				}
+				return refused
 			}
-			up := cfg.GitHubUpstream
-			if up == nil || !up.permits(c.repo) {
+			name, login = route.Credential, route.Login
+		case "gh-upstream":
+			c, routeName, ok := parseUpstreamWrite(r.GHArgs)
+			if !ok {
+				return failure(77, "expected issue/pr create, comment, or edit with explicit repo, inline arguments, and an optional --route NAME")
+			}
+			var refused reply
+			if route, refused = cfg.githubRouteFor(routeName); route == nil {
+				if refused.Code == 64 {
+					refused.Error = "config.json has several GitHub routes; name one with --route NAME"
+				}
+				return refused
+			}
+			if route.UpstreamCredential == "" {
+				return failure(77, "this GitHub route has no upstreamCredential")
+			}
+			if route.grants(c.repo, gitCredential) {
+				return failure(77, "this route grants the repository; use gh in a routed checkout")
+			}
+			if !route.permitsUpstream(c.repo) || !c.headOwnedBy(route.Login) {
 				return failure(77, "upstream target is not enabled")
 			}
-			name = up.Credential
-			write = &c
+			name, login, write = route.UpstreamCredential, route.Login, &c
 		}
 		l, token := b.credential(name)
 		if l == nil {
@@ -498,7 +529,7 @@ func (b *broker) handle(ctx context.Context, r request) reply {
 		var result reply
 		var err error
 		if write != nil {
-			result.Output, err = b.upstream.write(callCtx, token, login, *write, cfg.GitHubUpstream.GistGitCredential)
+			result.Output, err = b.upstream.write(callCtx, token, login, *write, route.gist())
 		} else if r.Action == "bitbucket-read" {
 			err = b.bitbucketRead(callCtx, *bb, token)
 			result.Repository = bb.Repository

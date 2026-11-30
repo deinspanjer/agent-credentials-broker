@@ -34,12 +34,44 @@ test('built gh and bkt symlinks give Git the broker credential', async () => {
   await checkProviderGit(scratch, routeShell, { bundle: true });
 });
 
-test('packaged gh authenticates the gist push helper from an unrouted clone', async () => {
+test('packaged gh authenticates the gist push helper from an unrouted clone with the route\'s classic token', async () => {
   await checkProviderGit(scratch, routeShell, { gistPush: true });
 });
 
-test('packaged gh uses the upstream gist grant from a personal routed shell', async () => {
-  await checkProviderGit(scratch, routeShell, { gistPush: 'upstream' });
+test('only a shell routed to the gist route makes Git authenticate to the gist host first', async t => {
+  const gistAuth = env => {
+    try { return childProcess.execFileSync(originalGit, ['config', 'http.https://gist.github.com/.proactiveAuth'], { env, encoding: 'utf8', stdio: 'pipe' }).trimEnd(); }
+    catch (err) { if (err.status === 1) return undefined; throw err; }
+  };
+  const withGist = gist => cfg => {
+    cfg.stores.keeper.isles.personal.fields['github.upstream'] = 'Fixture classic token';
+    Object.assign(cfg.githubIdentities.owner, { upstreamCredential: 'github.upstream', gistGitCredential: gist });
+    delete cfg.bitbucketGit.signingCredential; // Let the work checkout below route alone.
+    delete cfg.bitbucketGit.signingKey;
+  };
+  const f = fixture(t, withGist(true));
+  f.git(f.normal, 'remote', 'add', 'origin', personal);
+  assert.equal(gistAuth(await f.shell()), 'basic');
+  assert.equal(gistAuth(await f.shell(f.make('work', github))), undefined, 'a shell routed to another route');
+  const off = fixture(t, withGist(false));
+  off.git(off.normal, 'remote', 'add', 'origin', personal);
+  const env = await off.shell();
+  assert.equal(off.git(env, 'remote', 'get-url', 'origin'), 'https://github.com/owner/repo.git');
+  assert.equal(gistAuth(env), undefined, 'no route opts in');
+});
+
+test('a route that grants LOGIN/* routes every repository of its login and no other owner', async t => {
+  const f = fixture(t, cfg => { cfg.githubIdentities.owner.gitCredentialRepositories = ['owner/*', 'EXAMPLE-ORG/exact'];
+    cfg.githubIdentities.work.gitCredentialRepositories = ['EXAMPLE-ORG/repo']; });
+  for (const repo of ['owner/repo', 'OWNER/another', 'EXAMPLE-ORG/exact']) {
+    const checkout = f.make(repo.replace('/', '-'), `git@github.com:${repo}.git`);
+    const env = await f.shell(checkout);
+    assert.equal(f.gitAt(checkout, env, 'remote', 'get-url', 'origin'), `https://github.com/${repo}.git`);
+    assert.equal(f.gitAt(checkout, env, 'config', 'user.signingKey'), join(f.home, '.ssh/agent_credentials_broker_signing.pub'));
+    assert.match(f.command('show', checkout), /githubIdentities\.owner/);
+  }
+  const other = f.make('other-owner', 'git@github.com:other-owner/repo.git');
+  assert.deepEqual(await f.shell(other), f.normal);
 });
 
 test('routed remotes strip embedded HTTPS credentials, including a rewrite', async t => {
@@ -58,7 +90,7 @@ test('routed remotes strip embedded HTTPS credentials, including a rewrite', asy
 });
 
 test('equivalent GitHub and Bitbucket remote spellings route to HTTPS', async t => {
-  const f = fixture(t, cfg => { delete cfg.gitSigningCredential; });
+  const f = fixture(t, cfg => { delete cfg.githubIdentities.owner.signingCredential; delete cfg.githubIdentities.owner.signingKey; });
   for (const [host, repo, ssh] of [
     ['github.com', 'OwNeR/RePo', 'github.com'],
     ['bitbucket.org', 'WORKSPACE/RePo', 'ssh.bitbucket.org'],
@@ -135,7 +167,8 @@ test('ordinary routed Git preserves aliases and local submodule update', async t
 
 test('real Git sends only the broker credential to routed HTTPS URLs', async t => {
   const f = fixture(t, cfg => {
-    delete cfg.gitSigningCredential;
+    delete cfg.githubIdentities.owner.signingCredential;
+    delete cfg.githubIdentities.owner.signingKey;
     delete cfg.githubIdentities.work.signingCredential;
     delete cfg.githubIdentities.work.signingKey;
   });
@@ -694,7 +727,7 @@ function fixture(t, edit = () => {}) {
 }
 
 test('first shell routes an exact grant outside HOME; linked and owner shells retain their scope', async t => {
-  const f = fixture(t, cfg => { cfg.gitSigningKey = '~/.ssh/personal-fixture'; });
+  const f = fixture(t, cfg => { cfg.githubIdentities.owner.signingKey = '~/.ssh/personal-fixture'; });
   f.git(f.normal, 'remote', 'add', 'origin', personal);
   f.git(f.normal, 'config', 'user.signingKey', 'owner.pub');
   const linked = f.worktree(), other = f.make('other-owner', 'git@github.com:other-owner/repo.git');
@@ -823,7 +856,7 @@ test('Bitbucket spellings and the GitHub wildcard route to canonical HTTPS despi
 });
 
 test('routed POSIX shells bypass startup functions and fail closed without wrappers', async t => {
-  const f = fixture(t, cfg => { cfg.gitSigningKey = '~/.ssh/personal-fixture'; });
+  const f = fixture(t, cfg => { cfg.githubIdentities.owner.signingKey = '~/.ssh/personal-fixture'; });
   f.git(f.normal, 'remote', 'add', 'origin', personal);
   const refused = f.make('refused', personal);
   f.gitAt(refused, f.normal, 'remote', 'add', 'work', bitbucket);
@@ -930,12 +963,12 @@ test('grant and checkout edits invalidate caches; invalid broker config preserve
   const f = fixture(t);
   f.git(f.normal, 'remote', 'add', 'origin', 'git@github.com:owner/other.git');
   assert.deepEqual(await f.shell(), f.normal);
-  f.cfg.githubIdentity.gitCredentialRepositories.push('owner/other');
+  f.cfg.githubIdentities.owner.gitCredentialRepositories.push('owner/other');
   f.save();
   const env = await f.shell();
   assert.equal(f.git(env, 'remote', 'get-url', 'origin'), 'https://github.com/owner/other.git');
   assert.equal(f.git(env, 'config', 'user.signingKey'), join(f.home, '.ssh/agent_credentials_broker_signing.pub'));
-  f.cfg.gitSigningKey = '~/.ssh/renewed-fixture';
+  f.cfg.githubIdentities.owner.signingKey = '~/.ssh/renewed-fixture';
   f.save();
   assert.equal(f.git(await f.shell(), 'config', 'user.signingKey'), join(f.home, '.ssh/renewed-fixture.pub'));
   // Change only Git config. A broker-file stamp change must not mask this.
@@ -1099,7 +1132,7 @@ test('refused fetch, push, and signed commit run no owner credential path; an un
       childProcess.execFile(originalGit, args, { cwd, env, timeout: 5000 }, (err, stdout, stderr) => resolve({ err, stdout, stderr }));
     });
     assert.ok(out.err?.code > 0, `${args.join(' ')} unexpectedly succeeded`);
-    assert.match(out.stderr, /checkout refused;.*"origin".*githubIdentity.*"work".*bitbucketGit.*exclude CHECKOUT/s);
+    assert.match(out.stderr, /checkout refused;.*"origin".*githubIdentities\.owner.*"work".*bitbucketGit.*exclude CHECKOUT/s);
   }
   const commit = childProcess.spawnSync(originalGit, ['commit', '--allow-empty', '-m', 'fixture'], { cwd, env, encoding: 'utf8' });
   assert.notEqual(commit.status, 0, 'a signed commit succeeded');

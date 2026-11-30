@@ -71,10 +71,7 @@ func (b *broker) cliCredential(ctx context.Context, r cliCredentialRequest) cliC
 			return cliCredentialReply{Token: token.value, Account: a.Commit.Name, Path: b.active[cfg.byName[a.Credential]].tools.gh}
 		}
 		name, account = cfg.gitIdentity(r.Repository, gitCredential)
-		owner, _, _ := strings.Cut(r.Repository, "/")
-		if cfg.GitHubIdentity == nil || !strings.EqualFold(owner, cfg.GitHubIdentity.Login) {
-			denied = cliCredentialUpstream
-		}
+		denied = cliCredentialUpstream
 	case r.Host == "bitbucket.org" && r.Tool == "bkt" && r.App == "" && bbRepo.MatchString(r.Repository):
 		if bb = cfg.BitbucketGit; bb != nil && bb.permits(r.Repository) {
 			name, account = bb.Credential, string(bb.Email)
