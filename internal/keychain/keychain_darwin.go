@@ -13,6 +13,8 @@ import (
 	"context"
 	"encoding/json"
 	"unsafe"
+
+	"github.com/deinspanjer/agent-credentials-broker/internal/devbuild"
 )
 
 const (
@@ -27,7 +29,8 @@ const (
 )
 
 // Native is the macOS data protection keychain, under the program's one
-// keychain access group.
+// keychain access group. A development build (internal/devbuild) refuses
+// each call with NoEntitlement before it reaches the Security framework.
 type Native struct{}
 
 type nativePassword struct{ handle unsafe.Pointer }
@@ -41,6 +44,9 @@ func nativeStatus(raw C.int32_t) Status {
 }
 
 func (Native) Password(password []byte) (Password, Status) {
+	if devbuild.Enabled {
+		return nil, NoEntitlement
+	}
 	var handle unsafe.Pointer
 	status := nativeStatus(C.broker_context(false, unsafe.Pointer(unsafe.SliceData(password)), C.size_t(len(password)), &handle))
 	if status != OK {
@@ -50,6 +56,9 @@ func (Native) Password(password []byte) (Password, Status) {
 }
 
 func (Native) TouchID(ctx context.Context, item Item) ([]byte, Status) {
+	if devbuild.Enabled {
+		return nil, NoEntitlement
+	}
 	if ctx.Err() != nil {
 		return nil, Canceled
 	}
@@ -95,6 +104,9 @@ func (auth nativePassword) Add(item Item, value []byte) Status {
 }
 
 func (Native) AddTouchID(item Item, password []byte) Status {
+	if devbuild.Enabled {
+		return NoEntitlement
+	}
 	return nativePassword{}.Add(item, password)
 }
 
@@ -106,6 +118,9 @@ func (auth nativePassword) Update(item Item, value []byte) Status {
 }
 
 func (Native) Delete(item Item) Status {
+	if devbuild.Enabled {
+		return NoEntitlement
+	}
 	service, account := C.CString(item.Service), C.CString(item.Account)
 	defer C.free(unsafe.Pointer(service))
 	defer C.free(unsafe.Pointer(account))

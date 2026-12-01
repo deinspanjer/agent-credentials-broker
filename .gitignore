@@ -10,5 +10,8 @@
 
 /node_modules/
 
+# Development builds of tools/dev-config-app.mjs.
+/.dev-config-app/
+
 # Keeper Commander versions for test/keeper-items.test.js (tools/keeper-test-env.mjs).
 /.keeper-test-env/

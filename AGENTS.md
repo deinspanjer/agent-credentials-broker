@@ -8,7 +8,7 @@ A Go daemon that leases credentials from supported secret stores, packaged as an
 - Daemon: `go test -race ./...` and `go vet ./...`.
 - Service, panel bridge, checkout routing, and the Keeper helper: `bun run test`. The helper's test needs `python3` 3.10+ with a C compiler. Its first run installs each Keeper Commander version in the helper's `SUPPORTED_VERSIONS` from PyPI into `.keeper-test-env/`; `node tools/keeper-test-env.mjs` does that ahead of time.
 - Extension package: `bun run build`, then `bun run openchamber-guest-check .`.
-- Configuration app: `go build ./cmd/config-app` builds it unsigned. Its interface tests in `bun run test` load `app/ui` in Playwright's WebKit; install that browser once with `bunx playwright-core install webkit`.
+- Configuration app: `go build ./cmd/config-app` builds it unsigned, but that build uses the owner's real state directory and daemon. To run it, use `node tools/dev-config-app.mjs`, which runs development builds against an isolated state directory. The app's interface tests in `bun run test` load `app/ui` in Playwright's WebKit; install that browser once with `bunx playwright-core install webkit`.
 - Tests use the fixtures in `testdata/`, stub providers, and a temporary socket. A test never opens Keeper or 1Password and never contacts GitHub or Bitbucket.
 - Prove denial, lock, and no-fallback behavior with a stub that records which credential it received. Do not probe the live Mac or a live provider to show that something is refused.
 - `status/index.html` and `status/controls-<hash>.js` are build output. Edit `status/ui.js` and `status/frame.template.html`.

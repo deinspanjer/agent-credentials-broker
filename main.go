@@ -18,6 +18,7 @@ import (
 
 	brokerconfig "github.com/deinspanjer/agent-credentials-broker/internal/config"
 	"github.com/deinspanjer/agent-credentials-broker/internal/daemon"
+	"github.com/deinspanjer/agent-credentials-broker/internal/devbuild"
 	"github.com/deinspanjer/agent-credentials-broker/internal/keychain"
 )
 
@@ -307,6 +308,7 @@ func runDaemonCLI(args []string, account func() (*user.User, error)) int {
 	case "serve":
 		ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer cancel()
+		devbuild.WatchParent(cancel)
 		configPath := filepath.Join(dir, "config.json")
 		input, err := newInputOpener()
 		if err != nil {
