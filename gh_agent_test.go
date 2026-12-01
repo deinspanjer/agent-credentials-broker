@@ -41,7 +41,7 @@ func TestOperationClientsDistinguishLockedIsleFromMissingDaemon(t *testing.T) {
 				dir, line string
 				code      int
 			}{
-				{stub, "agent-credentials-broker: keeper/personal is locked. Unlock it in Work Status, then run the command again.", 75},
+				{stub, "agent-credentials-broker: keeper/personal is locked. Unlock it in Work Status or the configuration app, then run the command again.", 75},
 				{filepath.Join(t.TempDir(), "absent"), "agent-credentials-broker: the broker is not running.", 69},
 			} {
 				var out, errOut bytes.Buffer
@@ -58,7 +58,7 @@ func TestOperationClientsDistinguishLockedIsleFromMissingDaemon(t *testing.T) {
 	}
 	errOut.Reset()
 	if code := runGHAgent(stub, []string{"issue", "create"}, &out, &errOut); code != 75 || out.Len() != 0 ||
-		errOut.String() != "agent-credentials-broker: keeper/personal is locked. Unlock it in Work Status, then check GitHub before retrying the write.\n" {
+		errOut.String() != "agent-credentials-broker: keeper/personal is locked. Unlock it in Work Status or the configuration app, then check GitHub before retrying the write.\n" {
 		t.Fatal("an uncertain write lost its warning")
 	}
 }

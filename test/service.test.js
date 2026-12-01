@@ -5,7 +5,7 @@ import { chmod, mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { brokerCommand, service, withStartup } from '../service/main.js';
+import { brokerBundleID, brokerCommand, NoConfigurationApp, openConfiguration, openConfigurationCommand, service, withStartup } from '../service/main.js';
 import { readFields, selectFields } from '../service/keeper-recipient.cjs';
 
 test('a slow desktop isle prompt does not block status or start a duplicate', async t => {
@@ -210,6 +210,7 @@ test('panel replies expose only lease state even if the socket reply has extra f
   const server = http.createServer((req, res) => {
     req.resume();
     res.end(JSON.stringify({ state: 'unlocked', expires: isle.expires, source: 'ignored', internal: 'fixture',
+      stores: { keeper: { isles: { default: { fields: { daily: { custom: 'EXAMPLE LABEL' } } } } } },
       methods: [{ ...method, internal: 'fixture' }, { ...method, input: 'true' }],
       isles: [{ ...isle, internal: 'fixture' }, { ...isle, expires: 2030 }, { ...isle, isle: 'keeper' }] }));
   });
@@ -284,6 +285,8 @@ test('configuration diagnostics reach Work Status without losing a lease or star
   const expires = '2030-01-01T09:00:00.000Z';
   const state = { state: 'unlocked', expires, isles: [{ isle: method.isle, expires }] };
   const configError = 'config.json has an unknown setting';
+  const configErrors = [{ rule: 'unknown-setting', path: 'extra', text: configError },
+    { rule: 'lease-hours', path: 'leaseHours', text: 'leaseHours must be a whole number from 1 to 2562047' }];
   const { promise: attempted, resolve: finishAttempt } = Promise.withResolvers();
   let valid = false, attempts = 0;
   const socket = http.createServer(async (req, res) => {
@@ -295,7 +298,8 @@ test('configuration diagnostics reach Work Status without losing a lease or star
       return res.end(JSON.stringify({ code: 69, configError, error: 'unmarked private text' }));
     }
     return res.end(JSON.stringify({ ...state, methods: valid ? [method] : [],
-      ...(valid ? {} : { configError }), error: 'unmarked private text' }));
+      configErrors: valid ? [] : [...configErrors, { rule: 'Bad Rule', path: '', text: 'unmarked private text' }],
+      configError: 'stale shape', error: 'unmarked private text' }));
   }).listen(path);
   const server = service('fixture', async (action, args) => {
     try { return await brokerCommand(path, action, args); }
@@ -313,7 +317,8 @@ test('configuration diagnostics reach Work Status without losing a lease or star
     method: args ? 'POST' : 'GET', headers: { authorization: 'Bearer fixture' }, body: args && JSON.stringify(args),
   });
   const unlock = () => send('/unlock', { isle: method.isle, method: method.id });
-  assert.deepEqual(await (await send('/state')).json(), { ...state, methods: [], configError, pending: false });
+  assert.deepEqual(await (await send('/state')).json(), { ...state, methods: [], pending: false,
+    configErrors: [...configErrors, { rule: 'invalid-config', path: '', text: 'invalid broker config.json' }] });
   const refused = await unlock();
   assert.equal(refused.status, 409);
   assert.deepEqual(await refused.json(), { configError });
@@ -323,7 +328,71 @@ test('configuration diagnostics reach Work Status without losing a lease or star
   assert.equal((await unlock()).status, 202);
   await attempted;
   const raced = await (await send('/state')).json();
-  assert.deepEqual(raced, { ...state, methods: [], pending: false, configError,
+  assert.deepEqual(raced, { ...state, methods: [], pending: false,
+    configErrors: [...configErrors, { rule: 'invalid-config', path: '', text: 'invalid broker config.json' }],
     unlocks: [{ isle: method.isle, pending: false, error: configError }] });
   assert.equal(attempts, 1);
+});
+
+test('without config.json, status says so and an unlock is refused before it starts', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'acb-'));
+  const path = join(dir, 'b.sock');
+  let unlocks = 0;
+  const socket = http.createServer(async (req, res) => {
+    let body = '';
+    for await (const chunk of req) body += chunk;
+    if (JSON.parse(body).action === 'unlock') unlocks++;
+    res.end(JSON.stringify({ state: 'locked', methods: [], configErrors: [], configMissing: true }));
+  }).listen(path);
+  const server = service('fixture', (action, args) => brokerCommand(path, action, args)).listen(0, '127.0.0.1');
+  t.after(async () => {
+    server.closeAllConnections();
+    server.close();
+    socket.closeAllConnections();
+    await new Promise(r => socket.close(r));
+    await rm(dir, { recursive: true, force: true });
+  });
+  await Promise.all([once(server, 'listening'), once(socket, 'listening')]);
+  const send = (url, args) => fetch(`http://127.0.0.1:${server.address().port}${url}`, {
+    method: args ? 'POST' : 'GET', headers: { authorization: 'Bearer fixture' }, body: args && JSON.stringify(args),
+  });
+  assert.deepEqual(await (await send('/state')).json(), { state: 'locked', methods: [], configMissing: true, pending: false });
+  const refused = await send('/unlock', { isle: 'keeper/work', method: 'commander' });
+  assert.equal(refused.status, 409);
+  assert.deepEqual(await refused.json(), { configError: 'The broker is not set up.' });
+  assert.equal(unlocks, 0);
+});
+
+test('Open configuration runs open -b with the broker bundle ID and takes no argument', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'acb-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  assert.equal(await brokerBundleID(dir), null);
+  await assert.rejects(openConfiguration(dir, () => assert.fail('an unsigned build ran open')), NoConfigurationApp);
+  await mkdir(join(dir, 'AgentCredentialsBroker.app/Contents'), { recursive: true });
+  await writeFile(join(dir, 'AgentCredentialsBroker.app/Contents/Info.plist'), `<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0">
+<dict>
+	<key>CFBundleExecutable</key>
+	<string>agent-credentials-broker</string>
+	<key>CFBundleIdentifier</key>
+	<string>com.example.broker</string>
+</dict>
+</plist>
+`);
+  const runs = [];
+  await openConfiguration(dir, async (file, args) => { runs.push([file, ...args]); });
+  assert.deepEqual(runs, [['/usr/bin/open', '-b', 'com.example.broker.config']]);
+  assert.deepEqual(openConfigurationCommand('com.example.broker'), ['/usr/bin/open', ['-b', 'com.example.broker.config']]);
+
+  let opened = 0;
+  const server = service('fixture', async () => ({ state: 'locked', methods: [] }), async () => { opened++; })
+    .listen(0, '127.0.0.1');
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  await once(server, 'listening');
+  const post = body => fetch(`http://127.0.0.1:${server.address().port}/open-configuration`, {
+    method: 'POST', headers: { authorization: 'Bearer fixture' }, body });
+  assert.equal((await post(JSON.stringify({ bundle: 'com.example.other' }))).status, 400);
+  assert.equal(opened, 0);
+  assert.equal((await post()).status, 200);
+  assert.equal(opened, 1);
 });

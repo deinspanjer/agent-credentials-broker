@@ -67,7 +67,7 @@ Labels match exactly. A stray space belongs fixed in Keeper, not tolerated in th
 
 On the Mac, the desktop app can read mapped references in every vault the person can read, including Private. Its approval prompt is the guardrail. From a phone, a service account reads only the vaults granted to it, and 1Password does not let a service account read the built-in vaults. Each method uses its own access and never falls back to the other, so a reference that only one method can read fails under the other.
 
-The SDK resolves only the mapped references. A missing, ambiguous, or empty value fails the whole unlock. The lease never holds the service account token: a short-lived worker process holds the SDK client for one unlock and exits after its reads. The token itself stays reusable until you rotate or revoke it, which is why it travels only through the sealed Work Status input.
+The SDK resolves only the mapped references. A missing, ambiguous, or empty value fails the whole unlock. The lease never holds the service account token: a short-lived worker process holds the SDK client for one unlock and exits after its reads. The token itself stays reusable until you rotate or revoke it, which is why it travels only as sealed input from Work Status or the configuration app.
 
 A 1Password item share link cannot unlock an isle. The APIs can create such a link but give no supported way to redeem it, and scraping the browser viewer would depend on private behavior.
 
@@ -81,6 +81,29 @@ Updating the value in place keeps the existing access control. Deleting and addi
 The CLI tests verify replacement with a stub and verify that a failed replacement leaves the old value intact. They do not verify replacement in the signed macOS Keychain.
 
 The Keychain cannot offer an application password and Touch ID as alternatives on the same item. Instead, the optional Touch ID item holds the isle's password behind `userPresence`. After macOS confirms the user's presence, the broker uses the recovered password to read the same items. `userPresence` accepts Touch ID, a paired Apple Watch, or the Mac login password, and adding a fingerprint does not invalidate the saved password.
+
+## The configuration app sets up the broker
+
+Setup took a terminal, provider websites, a password manager, a hand-written `config.json`, and one harness's settings. The broker also has to work with another harness or none, and parts of setup cannot run in a harness page: saving a Keychain item needs a program signed for the broker's access group. A macOS app therefore owns setup, and a harness opens it.
+
+- **Go with a thin Objective-C layer.** The app is a Go program. The project's own layer, compiled through cgo as the Keychain code is, opens one AppKit window with one `WKWebView`, loads an interface embedded in the binary, and passes each script message to Go. A Go desktop framework hides the pieces that the token guide needs, such as several web views in one window and a per-view data store; Tauri would add Rust and a second copy of the store code. The layer is macOS only.
+- **A separate bundle in the broker's access group.** The app is `BROKER_BUNDLE_ID.config`, with its own App ID and Developer ID profile, and its `keychain-access-groups` entitlement holds exactly the broker's group, so the daemon reads the items that it saves. The build records the installation's `PREFIX` and the access group in the app's signed `Info.plist`. Detection reports the Keychain usable only when the running program's one access group is the recorded one, and the app saves a Keychain item only then. If the shared group failed, only packaging would change, to a mode inside the broker's own bundle.
+- **The app links the broker's packages.** Detection, the check, the save, and store listing run in the app, so they work with no daemon. Unlock, lock, status, and the identity check go to the daemon over its socket, with the client that the CLI uses and its directory rule.
+- **One daemon starter per installation.** The install records `harness` or, with `--standalone`, `launch-agent` in `PREFIX/starter`. Only a `launch-agent` installation offers **Start**, which writes and loads the launch agent. One starter means no two programs race to start a daemon, and `daemon.lock` refuses a second one. An install does not unload a loaded agent; [Remove the launch agent](usage.md#remove-the-launch-agent) says how.
+- **Every store is listed.** The Store step always shows Keeper, 1Password, and the Keychain, each with how it unlocks on this Mac, so a user learns what each would take. **Use** on a one-step store runs a ready check that opens exactly that method; a failure offers the each-time method and tries nothing by itself. A store's **Use** is the suggested action only when it stands out: the one store with its one-step program, otherwise the one store that is ready without an each-time input.
+- **The username comes first.** Knowing the login before the unlock lets the Token step save a valid `config.json` before the daemon reads it, so no step saves a partial file or undoes a save. The first run names the isle `agents`, the credential and the Keychain item `github-LOGIN`, and the route `githubIdentities.LOGIN`, which grants `LOGIN/*`. The app checks the username's form with the configuration check itself, not with a copy of the rule.
+- **The Unlock step confirms the account and expiry.** After the unlock, the app runs `identity`, which reports the token's expiry from GitHub's `github-authentication-token-expiration` header. A token of another account, a rejected token, or a check that does not complete locks the isle again and shows fixed text. No provider text reaches the interface.
+- **Setup steps are Markdown.** Each store's steps are one file, `app/setup/STORE.md`, that ends with the vendor's official link. The app's own renderer builds DOM nodes and never parses HTML. No test checks a file's age: a stale step shows when someone follows it, beside the official link.
+- **Home screen and Work Status.** With a configuration, the app opens on a home screen that unlocks and locks each isle, or lists each failure of an invalid file. Work Status shows the run state, every failure, and **Open configuration**, which runs `/usr/bin/open -b BROKER_BUNDLE_ID.config` through a service route that takes no argument, so a page cannot choose what to open. Work Status shows no mapping, route, or locator.
+- **A locked operation names both places.** The line that a locked operation prints says to unlock in Work Status or in the configuration app, because a standalone installation has no Work Status.
+
+The interface text follows one rule: a line appears only if it tells the user something to do or something that changes their choice.
+
+The owner approved three narrowings of earlier rules for the app on 2026-11-29 and 2026-11-30:
+
+- **A credential outside the daemon, in memory.** The app holds a secret in its own memory while setup needs it: the token and the isle password until the Token step's save ends, and a 1Password service account token from the Token step until the first unlock that reuses it ends, whether it succeeds or fails, or until the user leaves the first run (owner, 2026-11-30). A later unlock asks for the token again. The app writes no secret to a file, a log, or a reply.
+- **Unlock input outside Work Status.** The app also takes an isle password, a One-Time Share link, or a service account token. The app is local, no chat or agent sees its fields, and the input reaches the daemon sealed. A chat stays ruled out.
+- **A second signed program in the broker's Keychain access group.** The app's bundle claims the broker's group so that it can save items that the daemon reads. Each item still requires the isle's password.
 
 ## The configuration app lists and saves store items
 
@@ -118,7 +141,7 @@ A phone unlock sends a secret, a share link or a token, through OpenChamber. Wor
 
 Each store checks the decrypted input's form before it makes a request. The Keeper helper redeems a link with in-memory storage and returns only the mapped fields over a private pipe. The page never receives store values.
 
-The OpenChamber host delivers both the page and the public key, so the host is trusted. Use an authenticated, secure connection to it. Work Status is the only place that takes unlock input. A chat would put the secret in front of the agent and in the session history.
+The OpenChamber host delivers both the page and the public key, so the host is trusted. Use an authenticated, secure connection to it. Work Status and the configuration app are the only places that take unlock input. The app seals the input in Go with the same scheme before it writes to the socket, and clears its copy after sending. A chat would put the secret in front of the agent and in the session history.
 
 The service uses the Go clients' [directory rule](reference.md#files) before each connection. Checking before both the key request and submission prevents an unsafe socket directory from supplying its own key or receiving an unlock. An absent default directory still permits first startup.
 
@@ -126,7 +149,7 @@ The service uses the Go clients' [directory rule](reference.md#files) before eac
 
 The daemon, the CLI, and the configuration app link one package for configuration. It reads, checks, and saves `config.json` in the caller's process, so every program applies the same rules and the daemon accepts exactly the files that `config-check` accepts. A save replaces the file only after the check and only if the file is unchanged since the program read it. [ADR 2](architecture/0002-check-configuration-in-one-package-that-every-program-links.md) records the alternatives.
 
-`config-check` reports every failure, not just the first, so one run shows all that needs fixing. The check runs in tiers, the parse, the schema, and the relations between settings, and stops after a tier that fails, because a later rule on a malformed value reports only noise. Work Status still shows the first failure's text.
+`config-check` reports every failure, not just the first, so one run shows all that needs fixing. The check runs in tiers, the parse, the schema, and the relations between settings, and stops after a tier that fails, because a later rule on a malformed value reports only noise. The daemon's `status` reply carries every failure, and Work Status and the configuration app show each one.
 
 Each failure names its rule and the path of keys to the setting. A path may hold any key from the file, including an unknown one, and never a value. This narrows the earlier rule that every diagnostic is a constant string. The owner approved it on 2026-11-30: a misspelled key is the commonest unknown key, and the user must see which one it is. A user who writes a secret as a key sees it in their own output. [ADR 3](architecture/0003-diagnostics-name-configuration-keys-and-never-values.md) records the decision.
 

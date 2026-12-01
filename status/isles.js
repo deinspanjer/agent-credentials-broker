@@ -1,5 +1,14 @@
 export const isleName = id => id.slice(id.indexOf('/') + 1);
 
+// What Work Status shows about config.json: that the broker is not set up,
+// or each failure as RULE-ID PATH TEXT.
+export function configView(state) {
+  return {
+    notSetUp: state?.configMissing ? 'The broker is not set up.' : '',
+    lines: (state?.configErrors ?? []).map(f => [f.rule, f.path, f.text].filter(Boolean).join(' ')),
+  };
+}
+
 export function workStatus(state, now, formatTime) {
   const methods = new Map();
   for (const method of state?.methods ?? []) {

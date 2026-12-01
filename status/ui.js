@@ -1,8 +1,8 @@
 import { connectHost } from '@openchamber/sdk';
 import { applyHostReady, mountButton } from '@openchamber/sdk/ui';
 import { inputTooLong, sealInput } from './seal.js';
-import { isleName, unlockInOrder, workStatus } from './isles.js';
-import { unsafeSocketDirectory } from '../service/diagnostics.js';
+import { configView, isleName, unlockInOrder, workStatus } from './isles.js';
+import { noConfigurationApp, unsafeSocketDirectory } from '../service/diagnostics.js';
 
 const host = connectHost();
 const el = id => document.getElementById(id);
@@ -13,30 +13,36 @@ const uncertain = 'The action could not be confirmed. Check the current broker s
 class StatusFailure extends Error {}
 const primary = mountButton(el('primary'), { size: 'sm', label: '', onClick: () => {} });
 const submit = mountButton(el('submit'), { size: 'sm', label: 'Submit', onClick: submitForm });
+const openConfig = mountButton(el('open-config'), { size: 'sm', variant: 'outline', label: 'Open configuration', onClick: openConfiguration });
 
 function render(error = '') {
   const waiting = !!busy || !!state?.pending;
   const view = workStatus(state, Date.now(), expires => clock.format(new Date(expires)));
+  const config = configView(state);
   const methods = state?.methods ?? [];
   const options = view.menu;
   const hasChoices = options.length > 0;
   const ready = state && Array.isArray(state.methods);
-  el('detail').textContent = view.detail;
+  el('detail').textContent = config.notSetUp ? config.notSetUp : view.detail;
+  el('failures').textContent = config.lines.join('\n');
+  el('failures').hidden = !config.lines.length;
+  openConfig.update({ variant: config.notSetUp ? 'default' : 'outline' });
   const failures = (state?.unlocks ?? []).filter(u => u.error && methods.some(m => m.isle === u.isle));
   const renewing = busy === 'renew' || state?.unlocks?.some(u => u.pending && state.isles?.some(i =>
     i.isle === u.isle && Date.parse(i.expires) > Date.now()));
-  const message = state?.configError || error ||
+  const message = error ||
     !waiting && failures.map(u => view.multiple ? `${isleName(u.isle)}: ${u.error}` : u.error).join(' ');
   el('message').toggleAttribute('data-error', !!message);
   el('message').textContent = message || (busy === 'lock' ? 'Locking…' : waiting ? renewing ? 'Renewing…' : 'Unlocking…'
     : state && !ready ? 'Restart the broker with the new build.'
+    : config.notSetUp || config.lines.length ? ''
     : ready && !methods.length ? 'No store in config.json.'
     : state?.methods?.some(m => m.input) && !secure() ? 'Private input needs a secure OpenChamber connection.' : '');
   if (form && form.signature !== JSON.stringify(state?.methods)) closeForm();
   el('unlock-form').hidden = !form;
   el('private-input').disabled = waiting;
   submit.update({ label: waiting ? 'Submitting…' : 'Submit', disabled: waiting || !el('private-input').value, loading: !!form && waiting });
-  el('combo').hidden = !view.primary && !hasChoices;
+  el('combo').hidden = !!config.notSetUp || !view.primary && !hasChoices;
   el('combo').classList.toggle('has-choices', hasChoices);
   el('choices').hidden = !hasChoices;
   el('choices').disabled = waiting || options.every(blocked);
@@ -53,6 +59,15 @@ function render(error = '') {
     disabled: waiting || blocked(view.primary), loading: waiting && !form,
     onClick: () => activate(view.primary),
   });
+}
+
+async function openConfiguration() {
+  openConfig.update({ disabled: true });
+  try {
+    const { status, body } = await host.serviceRequest({ method: 'POST', path: '/open-configuration' });
+    if (status >= 300) render(JSON.parse(body).error === noConfigurationApp ? noConfigurationApp : 'The configuration app did not open.');
+  } catch { render('The configuration app did not open.'); }
+  openConfig.update({ disabled: false });
 }
 
 function blocked(item) { return !!item?.method?.input && !secure(); }

@@ -39,7 +39,7 @@ A signed build puts the executable in `AgentCredentialsBroker.app`, and `agent-c
 
 ## config.json
 
-The file is one JSON object. The broker reads it at each unlock, renewal, and status request, and at each new agent shell. It rejects unknown keys and routes that name a credential that no isle maps. While the file is invalid, Work Status shows the text of the first failure and offers no unlock method; [`config-check`](#config-check) lists every failure. Every unlocked isle keeps its lease.
+The file is one JSON object. The broker reads it at each unlock, renewal, and status request, and at each new agent shell. It rejects unknown keys and routes that name a credential that no isle maps. While the file is invalid, Work Status shows every failure, as [`config-check`](#config-check) lists them, and offers no unlock method. Every unlocked isle keeps its lease.
 
 A valid change to routes takes effect at the next successful unlock or renewal. To move a credential to another isle, or to change which secret a route uses, lock every isle before the edit, then unlock the isles that you need.
 
@@ -239,9 +239,9 @@ The commands in the next table send one request to the daemon and print one JSON
 | Command | Effect |
 | --- | --- |
 | `serve` | Runs the daemon in the foreground. It starts locked and locks on exit. It exits 69 if another daemon runs. |
-| `status` | Prints `state`, `locked` or `unlocked`, and `methods`, the unlock methods of the current configuration. If the file fails validation, it prints empty `methods` and a fixed `configError`. While an isle is unlocked, it also prints `expires`, the soonest deadline in UTC, and `isles`, one `{ isle, expires }` per unlocked isle. |
+| `status` | Prints `state`, `locked` or `unlocked`, and `methods`, the unlock methods of the current configuration. If the file fails validation, it prints empty `methods` and `configErrors`, one `{ rule, path, text }` per failure in the order that `config-check` prints them. Without a `config.json`, it prints empty `methods` and `configMissing` set to `true`. While an isle is unlocked, it also prints `expires`, the soonest deadline in UTC, and `isles`, one `{ isle, expires }` per unlocked isle. |
 | `lock [TYPE/NAME]` | Locks the named isle, or every isle when no name is given. Cancels pending unlocks in the same scope and stops the signers whose passphrases the isle holds. Prints the resulting state. An unknown isle exits 77 if the configuration is valid; an active or pending isle can be locked even with invalid configuration. |
-| `identity [NAME]` | Asks GitHub whose token the route `githubIdentities.NAME` holds and prints `login` if it matches the route's `login`. `NAME` is optional when `githubIdentities` has one route. With several routes, a missing `NAME` exits 64. An unknown name exits 77. |
+| `identity [NAME]` | Asks GitHub whose token the route `githubIdentities.NAME` holds and prints `login` if it matches the route's `login`. When GitHub's reply carries the `github-authentication-token-expiration` header, it also prints `tokenExpires`, the token's expiry in UTC. `NAME` is optional when `githubIdentities` has one route. With several routes, a missing `NAME` exits 64. An unknown name exits 77. |
 | `remote-head OWNER/REPO` | Prints `head`, the commit ID of the remote `HEAD`, read with the route that lists the repository in `gitRepositories`. Git runs outside any checkout, with no user or system Git configuration. |
 | `bitbucket-read` | Confirms that Bitbucket reports the `bitbucketRead` repository as private and readable, and prints `repository`. |
 | `signing-status` | Prints `signers`, one `{ signingKey, signingState }` per configured signer, with the resolved private key path. `loaded` means the signer's agent holds the key. `not-loaded` means its isle is locked or nothing has signed since the unlock. `unavailable` means its isle is unlocked, but the signer waits for a renewal after a `config.json` change. |
@@ -515,7 +515,7 @@ With several isles, the main button is **Lock now** when every isle is unlocked,
 
 While an operation runs, Work Status shows **Unlocking…**, **Renewing…**, **Submitting…**, or **Locking…**. An input method opens a private form with the method's prompt, such as **Keeper One-Time Share link**, and a **Submit** button. The form refuses input over 4,096 UTF-8 bytes with **This input is too long.**
 
-When `config.json` has a valid empty `stores` object, Work Status shows **No store in config.json.** If it cannot read or validate the file, it shows the fixed diagnostic instead. If the daemon does not report unlock methods, Work Status shows **Restart the broker with the new build.** These messages do not end a lease. [Troubleshooting](troubleshooting.md#messages-in-work-status) lists the failure messages.
+When `config.json` has a valid empty `stores` object, Work Status shows **No store in config.json.** If the file fails the check, Work Status shows each failure as a line, `RULE-ID PATH TEXT`. Without a `config.json`, the status line reads **The broker is not set up.**, and **Open configuration** is the only action. **Open configuration** asks the extension service to run `/usr/bin/open -b BROKER_BUNDLE_ID.config`, which opens the configuration app wherever you moved it. The service reads the bundle ID from the installed broker bundle and takes no argument from the page. Work Status shows no isle mapping, route, or store locator. If the daemon does not report unlock methods, Work Status shows **Restart the broker with the new build.** These messages do not end a lease. [Troubleshooting](troubleshooting.md#messages-in-work-status) lists the failure messages.
 
 ### Keeper One-Time Share links
 

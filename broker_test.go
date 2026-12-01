@@ -24,11 +24,11 @@ var fixtureRoutes = map[string]*brokerconfig.GitHubRoute{"own": {Login: fixtureL
 
 func fixture(now func() time.Time) *broker {
 	return &broker{now: now, loadStores: fixtureStores(config{GitHubIdentities: fixtureRoutes}, map[string]string{"daily": "fixture-own-pat"}),
-		check: func(_ context.Context, token, login string) error {
+		check: func(_ context.Context, token, login string) (string, error) {
 			if token != "fixture-own-pat" || login != fixtureLogin {
-				return errors.New("wrong credential")
+				return "", errors.New("wrong credential")
 			}
-			return nil
+			return "", nil
 		}}
 }
 
@@ -100,7 +100,7 @@ func TestRenewingAnotherIsleCannotRebindAnOldValue(t *testing.T) {
 				return values, nil
 			})}
 			var seen []string
-			b.check = func(_ context.Context, value, _ string) error { seen = append(seen, value); return nil }
+			b.check = func(_ context.Context, value, _ string) (string, error) { seen = append(seen, value); return "", nil }
 			t.Cleanup(func() { b.handle(t.Context(), request{Action: "lock"}) })
 			for _, isle := range []string{changed, other} {
 				unlockFixture(t, b, request{Action: "unlock", Isle: isle, Method: "commander"})
@@ -280,14 +280,14 @@ func TestInvalidSettingsKeepAnUnlockedIsleWithoutOfferingMethods(t *testing.T) {
 			t.Fatal("renewal did not return the configuration diagnostic", got)
 		}
 		got := b.handle(t.Context(), request{Action: "status"})
-		if got.ConfigError != invalid.diagnostic || got.Methods == nil || len(*got.Methods) != 0 ||
+		if firstConfigError(got) != invalid.diagnostic || got.Methods == nil || len(*got.Methods) != 0 ||
 			got.Expires != active.expires.UTC().Format(time.RFC3339) ||
 			b.active[r.Isle] != active || active.values["daily"] != "fixture-pat" || reads != 1 {
 			t.Fatal("invalid configuration changed lease, offered methods, or hid the diagnostic", got)
 		}
 	}
 	write(good)
-	if got := b.handle(t.Context(), request{Action: "status"}); got.ConfigError != "" ||
+	if got := b.handle(t.Context(), request{Action: "status"}); firstConfigError(got) != "" ||
 		got.Methods == nil || len(*got.Methods) != 2 || b.active[r.Isle] != active || reads != 1 {
 		t.Fatal("correcting the config did not restore methods without a restart", got)
 	}
@@ -296,7 +296,7 @@ func TestInvalidSettingsKeepAnUnlockedIsleWithoutOfferingMethods(t *testing.T) {
 		t.Fatal("invalid configuration prevented locking an active isle", got)
 	}
 	write(`{"stores":{}}`)
-	if got := b.handle(t.Context(), request{Action: "status"}); got.ConfigError != "" ||
+	if got := b.handle(t.Context(), request{Action: "status"}); firstConfigError(got) != "" ||
 		got.Methods == nil || len(*got.Methods) != 0 {
 		t.Fatal("valid empty stores reported a diagnostic", got)
 	}
@@ -342,11 +342,11 @@ func TestLockedOperationsNameOnlyTheOwningIsle(t *testing.T) {
 				work:     localStub(map[string]string{"work-gh": "fixture-work", "sign": "fixture-pass", "bb": "fixture-bb"}),
 			}), nil
 		},
-		check: func(_ context.Context, token, login string) error {
+		check: func(_ context.Context, token, login string) (string, error) {
 			if token != "fixture-daily" || login != "owner" {
 				t.Fatal("identity used another credential")
 			}
-			return nil
+			return "", nil
 		},
 	}
 	defer b.handle(t.Context(), request{Action: "lock"})
@@ -506,4 +506,12 @@ func TestDaemonOffersNoStoreListing(t *testing.T) {
 	if slices.Contains(strings.Fields(string(out)), "github.com/deinspanjer/agent-credentials-broker/internal/items") {
 		t.Fatal("the daemon links internal/items")
 	}
+}
+
+// firstConfigError is the text of a status reply's first configuration failure.
+func firstConfigError(r reply) string {
+	if r.ConfigErrors == nil || len(*r.ConfigErrors) == 0 {
+		return ""
+	}
+	return (*r.ConfigErrors)[0].Text
 }

@@ -2,6 +2,17 @@
 
 These tasks assume that you finished [Set up the broker](setup.md). For commands in your own terminal, set `BROKER_BIN` as in [Install the extension](setup.md#install-the-extension). In a routed agent shell, the installed `bin/` directory is first on `PATH`, so `agent-credentials-broker`, `gh`, `bkt`, and `gh-agent` run from there.
 
+## Unlock in the configuration app
+
+Once `config.json` exists, the configuration app opens on its home screen. It lists each isle with its store and its state: **Locked**, or **Unlocked until** and a time.
+
+- To unlock an isle, select **Unlock with LABEL** for a method that needs no input, or enter the input, such as the isle password, and select its **Unlock with LABEL** button. The app seals the input for the daemon and clears the field.
+- While an isle is unlocked, its buttons read **Renew with LABEL**, and **Lock** locks that isle.
+- If the broker is not running, the screen says how this installation starts it. A standalone install offers **Start**.
+- If `config.json` fails the check, the home screen lists each failure's path and text in place of the isles. Fix the file, then reopen the app.
+
+**Add when needed** lists what you can add later, and **Run setup again** starts the first run over. Finishing it replaces `config.json`.
+
 ## Unlock on the Mac
 
 1. Open **Work Status → Agent Credentials Broker**.
@@ -36,6 +47,16 @@ Unlike a One-Time Share, the token stays valid until you revoke or rotate it.
 ### Keychain isle password
 
 Select **Unlock w/ Keychain password** and enter the isle password exactly, including any leading or trailing spaces.
+
+## Read Work Status
+
+Besides the lease and its controls, Work Status shows:
+
+- Each `config.json` failure as one line, `RULE-ID PATH TEXT`, while the file fails the check. The lease stays, and no unlock method is offered until you fix the file.
+- **The broker is not set up.** when no `config.json` exists. **Open configuration** is then the only action.
+- **Open configuration**, which opens the configuration app on the Mac. It works on an install with the app, which is a signed install.
+
+Work Status shows no isle mapping, route, or store locator.
 
 ## Renew or lock
 
@@ -210,12 +231,12 @@ The exclusion covers the checkout's linked worktrees and survives edits to `conf
 When an isle is locked or expired, an operation that needs it stops and names the isle:
 
 ```text
-agent-credentials-broker: keeper/work is locked. Unlock it in Work Status, then run the command again.
+agent-credentials-broker: keeper/work is locked. Unlock it in Work Status or the configuration app, then run the command again.
 ```
 
 Git stops without falling back to your desktop credentials. Commands such as `gh-agent upstream` exit 75.
 
-1. Unlock the named isle in Work Status.
+1. Unlock the named isle in Work Status or on the configuration app's home screen.
 2. If the interrupted command was a write, check the target first. The write may have succeeded. A message that ends with `check GitHub before retrying the write.` says so.
 3. Run the command again.
 
@@ -233,3 +254,14 @@ If you lose an isle password, delete each of its items and set them up again:
 2. Set up the items again with a new isle password, as [Keychain](setup.md#keychain) describes. The first `keychain-set` removes the old Touch ID setup.
 3. If you use Touch ID, run `keychain-touchid ISLE on` again.
 4. Unlock the isle in Work Status.
+
+## Remove the launch agent
+
+A standalone install, `bun run install-extension -- --standalone`, starts the daemon with a launch agent that the configuration app registers. macOS lists it under **System Settings → General → Login Items**. An install without `--standalone` does not unload an agent that is already loaded: it keeps starting the daemon at login, and `daemon.lock` keeps a harness from starting a second one.
+
+To remove the agent, for example before you switch to a harness such as OpenChamber, run the following in a terminal. Replace `BROKER_BUNDLE_ID` with the broker's bundle ID. Removing the agent stops the daemon, which locks every isle.
+
+```sh
+launchctl bootout "gui/$(id -u)/BROKER_BUNDLE_ID.daemon"
+rm ~/Library/LaunchAgents/BROKER_BUNDLE_ID.daemon.plist
+```

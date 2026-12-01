@@ -219,7 +219,7 @@ func TestProviderCLIStopsBeforeExecOrCredentialRequest(t *testing.T) {
 		{"ungranted upstream checks", "gh", f.cwd, f.state, upstreamRefusal, []string{"pr", "checks", "7", "--repo", "other/repo"}, 77, 1},
 		{"ungranted bitbucket", "bkt", f.cwd, f.state, gitCredentialNotGranted, []string{"pr", "list", "--workspace", "other", "--repo", "denied"}, 77, 1},
 		{"missing email", "bkt", f.cwd, f.state, bitbucketEmailRequired, []string{"pr", "list", "--repo", "no-email"}, 77, 1},
-		{"locked", "bkt", f.cwd, f.state, "agent-credentials-broker: keeper/work is locked. Unlock it in Work Status, then run the command again.",
+		{"locked", "bkt", f.cwd, f.state, "agent-credentials-broker: keeper/work is locked. Unlock it in Work Status or the configuration app, then run the command again.",
 			[]string{"pr", "list", "--repo", "locked"}, 75, 1},
 		{"missing bkt", "bkt", f.cwd, f.state, bktNotFound, []string{"pr", "list", "--repo", "no-tool"}, 69, 1},
 		{"missing gh", "gh", f.cwd, f.state, ghNotFound, []string{"pr", "list", "--repo=org/no-tool"}, 69, 1},
@@ -438,7 +438,7 @@ func TestGHAuthStatusRunsWithAnyFlags(t *testing.T) {
 func TestGHGitCredentialUsesGitGrantsAndLease(t *testing.T) {
 	const gist = "protocol=https\nhost=gist.github.com\nusername=ignored\n\n"
 	const absent = "agent-credentials-broker: the broker is not running."
-	const locked = "agent-credentials-broker: keeper/work is locked. Unlock it in Work Status, then run the command again."
+	const locked = "agent-credentials-broker: keeper/work is locked. Unlock it in Work Status or the configuration app, then run the command again."
 	const classic, renewed, workClassic = "ghp_fixture-upstream", "ghp_fixture-renewed", "ghp_fixture-work-upstream"
 	for _, grant := range []string{"none", "owner", "work"} {
 		t.Run(grant, func(t *testing.T) {

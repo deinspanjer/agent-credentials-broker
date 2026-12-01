@@ -89,18 +89,43 @@ func TestLoadRefusesWholeNumbersWithAFractionOrExponent(t *testing.T) {
 	} {
 		path := writeConfig(t, tc.input)
 		_, err := loadConfig(path, storeTypes)
-		failure, ok := err.(brokerconfig.Failure)
-		if !ok || failure.Rule != tc.rule {
+		failures, _ := configFailures(err)
+		failure := failures[0]
+		if err == nil || failure.Rule != tc.rule {
 			t.Fatalf("load accepted or misreported %s: %v", tc.input, err)
 		}
 		b := broker{now: time.Now, loadStores: func() (storeConfig, error) { return loadConfig(path, storeTypes) }}
 		got := b.handle(t.Context(), request{Action: "status"})
-		if got.Methods == nil || len(*got.Methods) != 0 || got.ConfigError != failure.Text {
+		if got.Methods == nil || len(*got.Methods) != 0 || firstConfigError(got) != failure.Text {
 			t.Fatalf("the daemon offered an unlock method for %s", tc.input)
 		}
 	}
 	path := writeConfig(t, `{"stores":{"keeper":{"isles":{"work":{"fields":{"daily":{"custom":"Fixture"}}}}}},`+strings.Replace(app, "APP", "100000", 1)+`}`)
 	if cfg, err := loadConfig(path, storeTypes); err != nil || cfg.GitHubApps["bot"].AppID != 100000 {
 		t.Fatalf("a plain integer was refused: %v", err)
+	}
+}
+
+func TestStatusCarriesEveryConfigurationFailure(t *testing.T) {
+	path := writeConfig(t, `{"stores":{},"leaseHours":0.5,"bitbucketRead":{"credential":"x"}}`)
+	read := brokerconfig.Read(path)
+	if len(read.Failures) != 2 {
+		t.Fatalf("fixture should fail two rules, got %v", read.Failures)
+	}
+	b := broker{now: time.Now, loadStores: func() (storeConfig, error) { return loadConfig(path, storeTypes) }}
+	got := b.handle(t.Context(), request{Action: "status"})
+	if got.ConfigErrors == nil || !slices.Equal(*got.ConfigErrors, read.Failures) || got.ConfigMissing || len(*got.Methods) != 0 {
+		t.Fatalf("status did not carry both failures in config-check order: %+v", got)
+	}
+
+	missing := filepath.Join(t.TempDir(), "config.json")
+	b = broker{now: time.Now, loadStores: func() (storeConfig, error) { return loadConfig(missing, storeTypes) }}
+	got = b.handle(t.Context(), request{Action: "status"})
+	if !got.ConfigMissing || got.ConfigErrors == nil || len(*got.ConfigErrors) != 0 || len(*got.Methods) != 0 {
+		t.Fatalf("status without config.json did not say so: %+v", got)
+	}
+	if r := b.handle(t.Context(), request{Action: "unlock", Isle: "keeper/work", Method: "commander"}); r.Code != 69 ||
+		r.ConfigError != brokerconfig.OpenFailure().Text {
+		t.Fatalf("unlock without config.json did not refuse with the open failure: %+v", r)
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"regexp"
 
+	"github.com/deinspanjer/agent-credentials-broker/internal/config"
 	"github.com/deinspanjer/agent-credentials-broker/internal/daemon"
 )
 
@@ -14,6 +15,10 @@ const (
 	errUnlockFailed    Error = "Could not unlock the isle. Check the configuration and try again."
 	errInputEmpty      Error = "Enter the input first."
 	errInputTooLong    Error = "This input is too long."
+	errLockFailed      Error = "Could not lock the isle. Check the broker and try again."
+	errTokenRejected   Error = "GitHub rejected the token."
+	errOtherAccount    Error = "This token belongs to a different GitHub account than the one you entered."
+	errIdentityFailed  Error = "GitHub did not confirm the token. Try again."
 )
 
 // Daemon reaches the broker daemon over its socket in Dir with the client
@@ -35,15 +40,42 @@ type Lease struct {
 	Isles   []IsleLease `json:"isles,omitempty"`
 }
 
+// Method is one unlock method of a configured isle, as the daemon lists it.
+type Method struct {
+	Isle   string `json:"isle"`
+	ID     string `json:"id"`
+	Label  string `json:"label"`
+	Input  bool   `json:"input"`
+	Prompt string `json:"prompt"`
+}
+
+// Status is the daemon's lease state and the unlock methods of the current
+// configuration. ConfigErrors is set only when the daemon cannot use
+// config.json.
+type Status struct {
+	Lease
+	Methods       []Method         `json:"methods"`
+	ConfigErrors  []config.Failure `json:"configErrors,omitempty"`
+	ConfigMissing bool             `json:"configMissing,omitempty"`
+}
+
+// Identity is what GitHub confirmed for a route's token.
+type Identity struct {
+	Login        string `json:"login"`
+	TokenExpires string `json:"tokenExpires,omitempty"` // "" when GitHub reported no expiry
+}
+
 type daemonRequest struct {
-	Action string `json:"action"`
-	Isle   string `json:"isle,omitempty"`
-	Method string `json:"method,omitempty"`
-	Sealed string `json:"sealed,omitempty"`
+	Action   string `json:"action"`
+	Isle     string `json:"isle,omitempty"`
+	Method   string `json:"method,omitempty"`
+	Sealed   string `json:"sealed,omitempty"`
+	Identity string `json:"identity,omitempty"`
 }
 
 type daemonReply struct {
-	Lease
+	Status
+	Identity
 	Code          int    `json:"code"`
 	Error         string `json:"error"`
 	PublicKey     string `json:"publicKey"`
@@ -67,6 +99,56 @@ func (d Daemon) command(r daemonRequest, limit int64) (daemonReply, error) {
 	default:
 		return reply, errBrokerReply
 	}
+}
+
+// Status reads the daemon's lease state and unlock methods.
+func (d Daemon) Status() (Status, error) {
+	reply, err := d.command(daemonRequest{Action: "status"}, 2<<20)
+	if err != nil {
+		return Status{}, err
+	}
+	if reply.Code != 0 {
+		return Status{}, errBrokerReply
+	}
+	for _, f := range reply.ConfigErrors {
+		if !fixedText.MatchString(f.Text) || len(f.Path) > 2048 || len(f.Rule) > 64 {
+			return Status{}, errBrokerReply
+		}
+	}
+	if reply.Methods == nil {
+		reply.Methods = []Method{}
+	}
+	return reply.Status, nil
+}
+
+// Lock locks isle, or every isle when isle is "".
+func (d Daemon) Lock(isle string) (Lease, error) {
+	reply, err := d.command(daemonRequest{Action: "lock", Isle: isle}, 2<<20)
+	if err != nil {
+		return Lease{}, err
+	}
+	if reply.Code != 0 {
+		return Lease{}, errLockFailed
+	}
+	return reply.Lease, nil
+}
+
+// Identity runs the identity check for the GitHub route named route. A
+// failure is fixed text: a rejected token, another account, or neither.
+func (d Daemon) Identity(route string) (Identity, error) {
+	reply, err := d.command(daemonRequest{Action: "identity", Identity: route}, 1<<20)
+	if err != nil {
+		return Identity{}, err
+	}
+	switch {
+	case reply.Code == 0 && reply.Login != "":
+		return reply.Identity, nil
+	case reply.Code == 69 && reply.Error == "GitHub rejected the identity check: Unauthorized":
+		return Identity{}, errTokenRejected
+	case reply.Code == 69 && reply.Error == "GitHub did not confirm the expected account":
+		return Identity{}, errOtherAccount
+	}
+	return Identity{}, errIdentityFailed
 }
 
 // Running reports whether a daemon answers on the socket. A directory that
