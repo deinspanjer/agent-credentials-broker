@@ -23,6 +23,9 @@ var roles = []string{
 	"radiogroup", "group", "region", "row", "cell", "list", "listitem", "dialog", "tab", "menuitem", "form",
 }
 
+// Roles returns the accessible roles that a role matcher can name.
+func Roles() []string { return slices.Clone(roles) }
+
 // check runs the rules that need the whole recipe. decode has already
 // checked each key and type.
 func check(r *Recipe) []Failure {

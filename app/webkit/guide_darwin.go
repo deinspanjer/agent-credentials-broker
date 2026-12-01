@@ -14,7 +14,9 @@ import (
 	"encoding/json"
 	"io/fs"
 	"mime"
+	"net/url"
 	"path"
+	"strings"
 	"sync"
 	"unsafe"
 
@@ -37,6 +39,13 @@ type Guide struct {
 	Scripts []string
 	// OnClose runs once, on its own goroutine, after the window closed.
 	OnClose func(guide.Outcome)
+	// NoRelay is the guide studio's mode: the strip relays no next action
+	// and reads no token. The configuration app never sets it.
+	NoRelay bool
+	// StartScripts run in the guide's content world when each document of
+	// the main frame starts, before the page's own scripts. Only the guide
+	// studio passes any.
+	StartScripts []string
 
 	// For tests.
 	hidden  bool
@@ -54,6 +63,8 @@ type GuideWindow struct {
 	mu     sync.Mutex
 	url    string
 	closed bool
+	// origin is the running recipe's origin, which a reload can change.
+	origin string
 }
 
 var (
@@ -67,7 +78,10 @@ var (
 func OpenGuide(g Guide) *GuideWindow {
 	guidesMu.Lock()
 	lastID++
-	w := &GuideWindow{id: lastID, guide: g, host: guide.NewHost(g.Recipe, g.Values), body: guide.CallBody(g.Scripts)}
+	w := &GuideWindow{id: lastID, guide: g, host: guide.NewHost(g.Recipe, g.Values), body: guide.CallBody(g.Scripts), origin: g.Recipe.Origin}
+	if g.NoRelay {
+		w.host.NoRelay()
+	}
 	guides[w.id] = w
 	guidesMu.Unlock()
 
@@ -84,12 +98,83 @@ func OpenGuide(g Guide) *GuideWindow {
 	if g.hidden {
 		visible = 0
 	}
-	C.guide_open(C.uint64_t(w.id), title, address, visible, anchor, C.size_t(len(g.anchor)), C.int(g.proxy))
+	var start *C.char
+	if len(g.StartScripts) > 0 {
+		start = C.CString(strings.Join(g.StartScripts, "\n;\n"))
+		defer C.free(unsafe.Pointer(start))
+	}
+	C.guide_open(C.uint64_t(w.id), title, address, start, visible, anchor, C.size_t(len(g.anchor)), C.int(g.proxy))
 	return w
 }
 
 // Host returns the window's host.
 func (w *GuideWindow) Host() *guide.Host { return w.host }
+
+// Address returns the page's address as last reported.
+func (w *GuideWindow) Address() string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.url
+}
+
+// Reload runs another version of the recipe on the page that is loaded,
+// for the guide studio. The page does not navigate: the host reads it
+// again with the new recipe's tables.
+func (w *GuideWindow) Reload(recipe *guide.Recipe) {
+	w.mu.Lock()
+	w.origin = recipe.Origin
+	w.mu.Unlock()
+	w.apply(w.host.Reload(recipe))
+}
+
+var (
+	runsMu   sync.Mutex
+	runsLast uint64
+	runs     = map[uint64]func([]byte, bool){}
+)
+
+// Run runs body as an async function with the argument input in the
+// guide's content world of the page view, for the guide studio. It runs
+// only while the page's address is HTTPS on the recipe's origin, on any
+// path. done receives the function's result, which must be a string, or
+// ok false.
+func (w *GuideWindow) Run(body string, input []byte, done func(output []byte, ok bool)) {
+	w.mu.Lock()
+	closed, address, origin := w.closed, w.url, w.origin
+	w.mu.Unlock()
+	u, err := url.Parse(address)
+	if closed || err != nil || u.Scheme != "https" || u.User != nil || u.Scheme+"://"+u.Host != origin {
+		done(nil, false)
+		return
+	}
+	runsMu.Lock()
+	runsLast++
+	token := runsLast
+	runs[token] = done
+	runsMu.Unlock()
+	w.observe("run", input)
+	cBody := C.CString(body)
+	cInput := C.CString(string(input))
+	C.guide_run(C.uint64_t(w.id), C.uint64_t(token), cBody, cInput)
+	C.free(unsafe.Pointer(cBody))
+	C.free(unsafe.Pointer(cInput))
+}
+
+//export goGuideRun
+func goGuideRun(token C.uint64_t, bytes unsafe.Pointer, length C.size_t, ok C.int) {
+	runsMu.Lock()
+	done := runs[uint64(token)]
+	delete(runs, uint64(token))
+	runsMu.Unlock()
+	if done == nil {
+		return
+	}
+	var output []byte
+	if bytes != nil {
+		output = C.GoBytes(bytes, C.int(length))
+	}
+	done(output, ok != 0)
+}
 
 // Close closes the window. A call in flight is discarded.
 func (w *GuideWindow) Close() {

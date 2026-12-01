@@ -1,0 +1,515 @@
+// The guide studio's interface. It asks the studio's Go side for its state
+// and sends each action through the router (app/router.go); the studio's
+// Go side does every check and every write.
+
+export async function call(action, body) {
+  const reply = JSON.parse(await globalThis.webkit.messageHandlers.broker.postMessage(JSON.stringify({ action, body })));
+  if ('error' in reply) throw new Error(reply.error);
+  return reply.result;
+}
+
+// h builds an element: attributes, event handlers (on*), and children.
+function h(tag, attributes = {}, ...children) {
+  const el = document.createElement(tag);
+  for (const [key, value] of Object.entries(attributes)) {
+    if (value === undefined || value === null || value === false) continue;
+    if (key.startsWith('on')) el.addEventListener(key.slice(2), value);
+    else if (key === 'value') el.value = value;
+    else if (key === 'checked') el.checked = true;
+    else el.setAttribute(key, value === true ? '' : value);
+  }
+  el.append(...children.flat().filter(child => child !== null && child !== undefined && child !== false));
+  return el;
+}
+
+const screen = () => document.getElementById('screen');
+let view = null;
+let shown = '';
+let timer = null;
+// The step or page state that picks and fixtures are for.
+let target = { step: 0, state: false };
+// What the developer is entering after a pick.
+let draft = null;
+let scope = null;
+let routeAsked = '';
+
+// act runs an action, shows its error, and refreshes the screen.
+async function act(action, body, where) {
+  try {
+    const result = await call(action, body);
+    await refresh(true);
+    return result;
+  } catch (error) {
+    await refresh(true);
+    showError(where, error.message);
+    return undefined;
+  }
+}
+
+function showError(where, text) {
+  const el = document.getElementById(where ?? 'error');
+  if (el) el.textContent = text;
+}
+
+export async function refresh(force = false) {
+  view = await call('studio.state');
+  const key = JSON.stringify({ ...view, counts: null, address: null, next: null, exact: null, stateExact: null });
+  const editing = document.activeElement && ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName);
+  if (force || (key !== shown && !editing)) {
+    shown = key;
+    screen().replaceChildren(view.open ? recipeScreen() : homeScreen());
+  }
+  if (view.open) live();
+}
+
+export function start() {
+  refresh(true);
+  clearInterval(timer);
+  timer = setInterval(() => { if (view?.open) refresh(); }, 700);
+}
+
+// ---- Home ----
+
+function homeScreen() {
+  const recipes = view.recipes ?? [];
+  return h('div', {},
+    h('h1', {}, 'Guide studio'),
+    view.notice ? h('p', { role: 'status' }, view.notice) : null,
+    h('section', { id: 'recipes' },
+      h('h2', {}, 'Recipes'),
+      recipes.length === 0 ? h('p', { class: 'mu' }, 'No recipe in guides/ yet.') :
+        h('table', {},
+          h('tr', {}, ...['Name', 'Service', 'Version', 'Steps', 'Captured', ''].map(t => h('th', {}, t))),
+          ...recipes.map(r => h('tr', { class: 'recipe' },
+            h('td', {}, r.name, r.failures ? h('ul', { class: 'alert' }, ...r.failures.map(f => h('li', {}, `${f.path}: ${f.text}`))) : null),
+            h('td', {}, r.service ?? ''), h('td', {}, r.version ? String(r.version) : ''), h('td', {}, String(r.steps)),
+            h('td', {}, r.captured ?? ''),
+            h('td', {}, h('button', { onclick: () => act('studio.open', { name: r.name }, 'error'), disabled: !!r.failures }, 'Open'))))),
+      h('p', { id: 'error', class: 'error', role: 'alert' })),
+    newRecipe(),
+    personalValues(),
+    appValues());
+}
+
+function newRecipe() {
+  const name = h('input', { id: 'new-name', 'aria-label': 'Name', placeholder: 'github-new-token' });
+  const address = h('input', { id: 'new-address', 'aria-label': 'Starting address', placeholder: 'https://', size: 50 });
+  return h('section', { id: 'new' },
+    h('h2', {}, 'New recipe'),
+    h('div', { class: 'row' }, name, address,
+      h('button', { class: 'primary', onclick: () => act('studio.new', { name: name.value.trim(), address: address.value.trim() }, 'new-error') }, 'New recipe')),
+    h('p', { class: 'mu' }, 'The page opens in a window of its own. Sign in there.'),
+    h('p', { id: 'new-error', class: 'error', role: 'alert' }));
+}
+
+function personalValues() {
+  const rows = h('div', {});
+  const addRow = (kind = 'login', value = '') => rows.append(h('div', { class: 'row personal' },
+    h('input', { class: 'kind', 'aria-label': 'Kind', value: kind, size: 8 }),
+    h('input', { class: 'value', 'aria-label': 'Value', value, size: 30 }),
+    h('button', { onclick: event => event.target.parentElement.remove() }, 'Remove')));
+  (view.personal ?? []).forEach(p => addRow(p.kind, p.value));
+  const save = () => act('studio.personal', {
+    values: [...rows.querySelectorAll('.personal')].map(row => ({ kind: row.querySelector('.kind').value.trim(), value: row.querySelector('.value').value }))
+      .filter(p => p.value.trim() !== ''),
+  }, 'personal-error');
+  return h('section', { id: 'personal' },
+    h('h2', {}, 'Your personal values'),
+    h('p', { class: 'mu' }, 'Your login, name, and other values that identify you on the provider. Fixtures show a placeholder in their place, and the studio refuses to write a fixture or recipe that still holds one. They stay in memory until the studio quits.'),
+    rows,
+    h('div', { class: 'row' }, h('button', { onclick: () => addRow() }, 'Add value'), h('button', { class: 'primary', onclick: save }, 'Use these values')),
+    h('p', { id: 'personal-error', class: 'error', role: 'alert' }));
+}
+
+function appValues() {
+  const v = view.values;
+  const name = h('input', { 'aria-label': 'Token name', value: v.tokenName, size: 40 });
+  const expiry = h('input', { 'aria-label': 'Expiry in days', type: 'number', value: String(v.expiryDays), min: 1, max: 366 });
+  const level = (label, value) => h('select', { 'aria-label': label }, ...['none', 'read', 'write'].map(l => h('option', { value: l, selected: l === value }, l)));
+  const contents = level('Contents', v.contents);
+  const issues = level('Issues', v.issues);
+  const pulls = level('Pull requests', v.pullRequests);
+  const all = h('input', { type: 'checkbox', 'aria-label': 'All repositories', checked: v.allRepositories });
+  return h('section', { id: 'values' },
+    h('h2', {}, 'App values'),
+    h('p', { class: 'mu' }, 'Fill this step uses these values. A change applies to the next page you open.'),
+    h('div', { class: 'row' }, name, expiry, contents, issues, pulls, h('label', {}, all, 'All repositories'),
+      h('button', {
+        onclick: () => act('studio.values', {
+          tokenName: name.value, expiryDays: Number(expiry.value), contents: contents.value, issues: issues.value,
+          pullRequests: pulls.value, allRepositories: all.checked, repositories: v.repositories ?? [],
+        }, 'values-error'),
+      }, 'Use these values')),
+    h('p', { id: 'values-error', class: 'error', role: 'alert' }));
+}
+
+// ---- A recipe ----
+
+const edit = (body, where = 'error') => act('studio.edit', body, where);
+const json = value => JSON.stringify(value);
+
+function countBadge(key) {
+  return h('span', { class: 'count', 'data-count': key, title: 'Elements that the matcher finds on the page' }, '–');
+}
+
+// live updates what the page shows without redrawing the screen.
+function live() {
+  for (const badge of document.querySelectorAll('[data-count]')) {
+    const c = view.counts?.[badge.dataset.count];
+    badge.textContent = c ? String(c.count) : '–';
+    badge.className = 'count ' + (c ? (c.one ? 'one' : 'off') : '');
+  }
+  const address = document.getElementById('address');
+  if (address) address.textContent = view.window ? view.address : 'The page is closed.';
+  document.querySelectorAll('[data-step]').forEach(card => {
+    const i = Number(card.dataset.step);
+    const state = card.dataset.state === 'true';
+    const recognized = view.counts?.[`${state ? 'states' : 'steps'}.${i}.recognize`]?.one;
+    card.querySelector('.recognized').textContent = recognized ? 'Recognized on this page' : '';
+    const next = card.querySelector('.next-outlined');
+    if (next) next.textContent = !state && view.next === i ? 'The guide would relay this next action now: its button is outlined on the page. Press it there yourself.' : '';
+    const save = card.querySelector('.save-step');
+    if (save) save.disabled = !(state ? view.stateExact?.[i] : view.exact?.[i]);
+  });
+}
+
+function recipeScreen() {
+  const r = view.recipe;
+  return h('div', {},
+    h('div', { class: 'row' },
+      h('h1', {}, r.name),
+      h('span', { class: 'mu' }, view.new ? 'New, not yet written' : `Version ${r.version}`),
+      view.window ? null : h('button', { onclick: () => act('studio.reopen') }, 'Open the page'),
+      h('button', { onclick: () => act('studio.save', { fixture: false }, 'error'), title: 'Saves the order of the steps, removed steps, and the recipe\'s own fields. A new or changed step is saved with its own Save step, on its page.' }, 'Save recipe'),
+      h('button', { onclick: () => act('studio.close') }, 'Close')),
+    h('p', { id: 'address', class: 'mu' }),
+    view.notice ? h('p', { role: 'status', id: 'notice' }, view.notice) : null,
+    h('p', { id: 'error', class: 'error', role: 'alert' }),
+    failures(),
+    pendingPanel(),
+    routePanel(),
+    pickPanel(),
+    recipeFields(r),
+    h('h2', {}, 'Steps'),
+    h('button', { onclick: () => edit({ op: 'addStep', step: -1 }) }, 'Add a step at the start'),
+    ...r.steps.map((step, i) => stepCard(r, step, i, false)),
+    h('h2', {}, 'Page states'),
+    ...(r.states ?? []).map((state, i) => stepCard(r, state, i, true)),
+    h('button', { onclick: () => edit({ op: 'addState' }) }, 'Add a page state'));
+}
+
+function failures() {
+  const list = [...(view.failures ?? []).map(f => `${f.path}: ${f.text}`),
+    ...(view.leaks ?? []).map(l => `${l.where}, line ${l.line}: ${l.kind}`)];
+  if (list.length === 0) return null;
+  return h('section', { id: 'failures', class: 'alert', role: 'alert' },
+    h('h3', {}, 'Nothing was written'),
+    h('ul', {}, ...list.map(text => h('li', {}, text))));
+}
+
+function pendingPanel() {
+  const p = view.pending;
+  if (!p) return null;
+  const rows = (p.report ?? []).map(item => h('li', {},
+    item.value ? `${item.kind} “${item.value}” → ${item.placeholder}` : `${item.kind === 'session' ? 'session value' : item.kind} → ${item.placeholder}`,
+    ` × ${item.count}`));
+  return h('section', { id: 'pending' },
+    h('h3', {}, `Fixture ${p.file}, ${Math.ceil(p.size / 1024)} KB`),
+    h('p', {}, rows.length ? 'The scrub replaced:' : 'The scrub replaced nothing.'),
+    h('ul', { id: 'report' }, ...rows),
+    h('div', { class: 'row' },
+      h('button', { class: 'primary', onclick: () => act('studio.write', null, 'error') }, 'Write'),
+      h('button', { onclick: () => act('studio.discard') }, 'Discard')));
+}
+
+function routePanel() {
+  if (!routeAsked) return null;
+  const route = h('input', { id: 'route', 'aria-label': 'Route', value: routeAsked, size: 40 });
+  return h('section', { id: 'route-panel' },
+    h('p', {}, 'No route of the recipe covers this page. Add this route, with * for one segment:'),
+    h('div', { class: 'row' }, route,
+      h('button', { class: 'primary', onclick: () => saveStep({ route: route.value.trim() }) }, 'Add the route and save'),
+      h('button', { onclick: () => { routeAsked = ''; refresh(true); } }, 'Cancel')));
+}
+
+async function saveStep(extra = {}) {
+  const as = document.getElementById(`as-${target.state ? 's' : ''}${target.step}`)?.value.trim() ?? '';
+  try {
+    const result = await call('studio.save', { fixture: true, step: target.step, state: target.state, as, ...extra });
+    routeAsked = result?.needRoute ?? '';
+    await refresh(true);
+  } catch (error) {
+    routeAsked = '';
+    await refresh(true);
+    showError('error', error.message);
+  }
+}
+
+function recipeFields(r) {
+  const field = (label, value, size = 30) => h('input', { 'aria-label': label, value: value ?? '', size });
+  const title = field('Title', r.title);
+  const service = field('Service', r.service, 14);
+  const credential = field('Credential', r.credential, 14);
+  const tokenForm = field('Token form', r.tokenForm, 14);
+  const open = field('Opening address', r.open, 70);
+  const routes = field('Routes', (r.routes ?? []).join(' '), 70);
+  const languages = field('Languages', (r.languages ?? []).join(' '), 10);
+  const apply = () => edit({ op: 'setRecipe', recipe: {
+    title: title.value, service: service.value, credential: credential.value, tokenForm: tokenForm.value, open: open.value,
+    routes: routes.value.split(/\s+/).filter(Boolean), languages: languages.value.split(/\s+/).filter(Boolean),
+  } });
+  return h('details', { class: 'card' },
+    h('summary', {}, 'The recipe: title, service, address, routes'),
+    h('div', { class: 'row' }, 'Title', title, 'Service', service, 'Credential', credential, 'Token form', tokenForm),
+    h('div', { class: 'row' }, 'Opening address', open),
+    h('p', { class: 'mu' }, 'Replace a query value with {tokenName}, {expiryDays}, or another app value.'),
+    h('div', { class: 'row' }, 'Routes', routes, 'Languages', languages),
+    h('button', { onclick: apply }, 'Apply'));
+}
+
+// The controls of a step, each with its path for counts and edits.
+function controlsOf(step, i) {
+  const out = [];
+  const at = rest => `steps.${i}.${rest}`;
+  if (step.recognize) out.push({ name: 'Recognize', path: 'recognize', key: at('recognize'), matcher: step.recognize });
+  for (const [name, reading] of Object.entries(step.read ?? {})) {
+    out.push({ name: `Read ${name} (${reading.kind}${reading.app ? ` of ${reading.app}` : ''})`, path: `read.${name}`, key: at(`read.${name}.control`), matcher: reading.control });
+  }
+  (step.fill ?? []).forEach((fill, j) => out.push({
+    name: `Fill ${fill.field}: ${fill.set}${fill.app ? ` from ${fill.app}` : ''}${fill.option ? ` “${fill.option}”` : ''}`,
+    path: `fill.${fill.field}`, key: at(`fill.${j}.control`), matcher: fill.control,
+  }));
+  if (step.next) out.push({ name: `Next action “${step.next.label}”${step.next.submits ? ', submits' : ''}`, path: 'next', key: at('next.control'), matcher: step.next.control });
+  if (step.token) out.push({ name: 'Token field', path: 'token', key: at('token'), matcher: step.token });
+  return out;
+}
+
+function stepCard(r, step, i, state) {
+  const where = state ? `states.${i}` : `steps.${i}`;
+  const id = h('input', { 'aria-label': 'Id', value: step.id, size: 16 });
+  const label = h('input', { 'aria-label': 'Label', value: step.label, size: 24 });
+  const byHand = h('textarea', { 'aria-label': 'By hand', rows: 2 }, step.byHand ?? '');
+  const setStep = () => edit({ op: 'setStep', step: i, state, id: id.value.trim(), label: label.value, byHand: byHand.value });
+  for (const input of [id, label, byHand]) input.addEventListener('change', setStep);
+  const controls = state ? (step.recognize ? [{ name: 'Recognize', path: 'recognize', key: `${where}.recognize`, matcher: step.recognize }] : []) : controlsOf(step, i);
+  const selected = target.step === i && target.state === state;
+  return h('div', { class: 'card' + (selected ? ' selected' : ''), 'data-step': String(i), 'data-state': String(state) },
+    h('div', { class: 'row' }, h('h3', {}, `${state ? 'State' : `${i + 1}.`} ${step.label}`), h('span', { class: 'recognized mu' })),
+    h('p', { class: 'next-outlined' }),
+    h('div', { class: 'row' }, 'Id', id, 'Label', label),
+    h('div', { class: 'row' }, 'By hand'), byHand,
+    h('table', {}, ...controls.map(c => h('tr', {},
+      h('td', {}, c.name), h('td', {}, countBadge(c.key)),
+      h('td', {}, matcherInput(c.matcher, value => edit({ op: 'setMatcher', step: i, state, path: c.path, matcher: value }))),
+      h('td', {}, h('button', { onclick: () => edit({ op: 'removeControl', step: i, state, path: c.path }) }, 'Remove'))))),
+    state ? null : doneEditor(step, i),
+    state ? null : presetEditor(step, i),
+    h('div', { class: 'row' },
+      h('button', { onclick: () => { target = { step: i, state }; pick(false); } }, 'Pick'),
+      state ? null : h('button', { onclick: () => { target = { step: i, state }; pick(true); } }, 'Pick a container'),
+      state ? null : h('button', { onclick: () => edit({ op: 'moveStep', step: i, by: -1 }), disabled: i === 0 }, 'Up'),
+      state ? null : h('button', { onclick: () => edit({ op: 'moveStep', step: i, by: 1 }), disabled: i === r.steps.length - 1 }, 'Down'),
+      state ? null : h('button', { onclick: () => edit({ op: 'addStep', step: i }) }, 'Add a step after'),
+      h('button', { onclick: () => edit({ op: 'removeStep', step: i, state }) }, state ? 'Remove the state' : 'Remove the step')),
+    h('div', { class: 'row' },
+      h('input', { id: `as-${state ? 's' : ''}${i}`, 'aria-label': 'Fixture state', placeholder: 'state, such as unprefilled', size: 22 }),
+      h('button', { class: 'primary save-step', disabled: true, onclick: () => { target = { step: i, state }; saveStep(); } }, state ? 'Save the state' : 'Save step')),
+    !state && step.token ? h('p', { class: 'mu' }, 'This step shows a new token. The studio reads none; delete the token at the provider when the recipe is saved.') : null);
+}
+
+// matcherInput edits a matcher as JSON; change applies it.
+function matcherInput(matcher, apply) {
+  const input = h('input', { class: 'matcher', value: json(matcher), 'aria-label': 'Matcher' });
+  input.addEventListener('change', () => {
+    try {
+      apply(JSON.parse(input.value));
+    } catch {
+      showError('error', 'A matcher is JSON, such as {"label": "Token name"}.');
+    }
+  });
+  return input;
+}
+
+const ops = ['set', 'equals', 'includesAll', 'atLeast', 'before'];
+
+function doneEditor(step, i) {
+  const rows = h('div', {});
+  const readings = Object.keys(step.read ?? {});
+  const addRow = (c = { reading: readings[0] ?? '', op: 'set' }) => {
+    const reading = h('select', { class: 'reading', 'aria-label': 'Reading' }, ...readings.map(name => h('option', { value: name, selected: name === c.reading }, name)));
+    const op = h('select', { class: 'op', 'aria-label': 'Operator' }, ...ops.map(o => h('option', { value: o, selected: o === c.op }, o)));
+    const app = h('select', { class: 'app', 'aria-label': 'App value' }, h('option', { value: '' }, 'no app value'),
+      ...view.appValues.map(v => h('option', { value: v.name, selected: v.name === c.app }, v.name)));
+    const value = h('input', { class: 'value', 'aria-label': 'Value', value: c.value === undefined ? '' : String(c.value), size: 10 });
+    const days = h('input', { class: 'days', 'aria-label': 'Days', type: 'number', value: c.days === undefined ? '' : String(c.days), size: 4 });
+    const not = h('input', { class: 'not', type: 'checkbox', 'aria-label': 'Not', checked: c.not });
+    rows.append(h('div', { class: 'row condition' }, reading, op, app, value, days, h('label', {}, not, 'not'),
+      h('button', { onclick: event => event.target.parentElement.remove() }, 'Remove')));
+  };
+  (step.done ?? []).forEach(c => addRow(c));
+  const apply = () => edit({ op: 'setDone', step: i, done: [...rows.querySelectorAll('.condition')].map(row => {
+    const c = { reading: row.querySelector('.reading').value, op: row.querySelector('.op').value };
+    const app = row.querySelector('.app').value;
+    const value = row.querySelector('.value').value.trim();
+    const days = row.querySelector('.days').value.trim();
+    if (app) c.app = app;
+    if (value) c.value = /^\d+$/.test(value) ? Number(value) : value;
+    if (days) c.days = Number(days);
+    if (row.querySelector('.not').checked) c.not = true;
+    return c;
+  }) });
+  return h('details', { class: 'done', open: (step.done ?? []).length === 0 && readings.length > 0 },
+    h('summary', {}, `Done when (${(step.done ?? []).length})`),
+    rows,
+    h('div', { class: 'row' }, h('button', { onclick: () => addRow(), disabled: readings.length === 0 }, 'Add a condition'),
+      h('button', { onclick: apply }, 'Apply Done')));
+}
+
+function presetEditor(step, i) {
+  if (!(step.fill ?? []).length) return null;
+  return h('details', { class: 'preset' },
+    h('summary', {}, 'Fields that the opening address presets'),
+    ...step.fill.map(fill => {
+      const current = (step.preset ?? []).find(p => p.fill === fill.field)?.parameter ?? '';
+      const parameter = h('input', { 'aria-label': `Parameter of ${fill.field}`, value: current, size: 16, placeholder: 'query parameter' });
+      parameter.addEventListener('change', () => edit({ op: 'setPreset', step: i, fill: fill.field, parameter: parameter.value.trim() }));
+      return h('div', { class: 'row' }, fill.field, parameter);
+    }));
+}
+
+// ---- Pick mode ----
+
+async function pick(container) {
+  draft = null;
+  // A scope serves the next pick only.
+  const within = scope;
+  scope = null;
+  try {
+    await call('studio.pick', { step: target.step, state: target.state, container, scope: within });
+  } catch (error) {
+    showError('error', error.message);
+  }
+  await refresh(true);
+}
+
+function pickPanel() {
+  if (view.picking) {
+    return h('section', { id: 'pick' },
+      h('p', {}, 'Click an element on the page. The click does not reach the page. Esc cancels.'),
+      h('button', { onclick: () => act('studio.cancelPick') }, 'Cancel pick'));
+  }
+  const picked = view.picked;
+  if (!picked) return null;
+  const proposals = picked.proposals ?? [];
+  const best = proposals.find(p => p.one) ?? proposals[0];
+  const matcher = h('input', { class: 'matcher', id: 'picked-matcher', 'aria-label': 'Matcher', value: best ? json(best.matcher) : '' });
+  const sendCount = () => {
+    try {
+      call('studio.count', { matcher: JSON.parse(matcher.value) });
+    } catch {
+      // The count waits for valid JSON.
+    }
+  };
+  matcher.addEventListener('input', sendCount);
+  sendCount();
+  const last = !target.state && target.step === view.recipe.steps.length - 1;
+  const kinds = target.state ? [['recognize', 'The Recognize marker']] : [
+    ['recognize', 'The step\'s Recognize marker'], ['fill', 'A field to fill'], ['read', 'A state to read'],
+    ['next', 'The step\'s next action'], ...(last ? [['token', 'The token field']] : [])];
+  draft ??= { as: kinds[0][0] };
+  const details = h('div', { id: 'answer-details' });
+  const showDetails = () => details.replaceChildren(...answerFields(draft, picked));
+  showDetails();
+  return h('section', { id: 'pick' },
+    h('h3', {}, `Picked ${picked.tag}${picked.role ? ` (${picked.role})` : ''} for ${target.state ? 'page state' : 'step'} ${target.step + 1}`),
+    h('ul', { id: 'proposals' }, ...proposals.map(p => h('li', {},
+      h('button', { onclick: () => { matcher.value = json(p.matcher); sendCount(); } }, 'Use'), ' ',
+      h('code', {}, json(p.matcher)), ' ', h('span', { class: 'count ' + (p.one ? 'one' : 'off') }, String(p.count))))),
+    h('div', { class: 'row' }, matcher, countBadge('extra')),
+    h('fieldset', {}, h('legend', {}, 'What is it?'),
+      ...kinds.map(([value, text]) => h('label', {},
+        h('input', { type: 'radio', name: 'as', value, checked: draft.as === value, onchange: () => { draft = { as: value }; showDetails(); } }), text))),
+    details,
+    h('div', { class: 'row' },
+      h('button', { class: 'primary', onclick: () => applyAnswer(matcher) }, 'Apply'),
+      h('button', { onclick: () => { scope = JSON.parse(matcher.value); act('studio.count', { matcher: null }); } }, 'Use as the scope of the next pick'),
+      h('button', { onclick: () => { draft = null; act('studio.cancelPick'); } }, 'Done')),
+    h('p', { id: 'answer-error', class: 'error', role: 'alert' }));
+}
+
+// optionLines reads "key = label" lines.
+const optionLines = text => Object.fromEntries(text.split('\n').map(line => line.split('=').map(part => part.trim()))
+  .filter(([key, label]) => key && label));
+
+function answerFields(d, picked) {
+  const input = (key, label, size = 20) => {
+    const el = h('input', { 'aria-label': label, value: d[key] ?? '', size });
+    el.addEventListener('input', () => { d[key] = el.value; });
+    return h('label', {}, label, el);
+  };
+  const select = (key, label, options, onchange) => {
+    const el = h('select', { 'aria-label': label }, ...options.map(([value, text]) => h('option', { value, selected: d[key] === value }, text)));
+    d[key] ??= options[0]?.[0] ?? '';
+    el.addEventListener('change', () => { d[key] = el.value; onchange?.(); });
+    return h('label', {}, label, el);
+  };
+  const options = (label) => {
+    const el = h('textarea', { 'aria-label': label, rows: 3, placeholder: 'value = label on the page, one per line' },
+      d.optionsText ?? (picked.options ?? []).map(o => ` = ${o}`).join('\n'));
+    d.optionsText = el.value;
+    el.addEventListener('input', () => { d.optionsText = el.value; });
+    return h('label', {}, label, el);
+  };
+  const apps = view.appValues.map(v => [v.name, `${v.name} (${v.kind})`]);
+  const redraw = () => document.getElementById('answer-details')?.replaceChildren(...answerFields(d, picked));
+  switch (d.as) {
+    case 'fill': {
+      const out = [input('field', 'Field'), input('label', 'Label'),
+        select('set', 'Set by', [['text', 'typing text'], ['option', 'choosing an option'], ['check', 'checking a box']], redraw)];
+      if (d.set === 'text') out.push(select('app', 'App value', apps));
+      if (d.set === 'option') {
+        out.push(select('source', 'Value', [['app', 'an app value'], ['fixed', 'a fixed option label']], redraw));
+        if (d.source === 'fixed') out.push(input('option', 'Option label', 30));
+        else out.push(select('app', 'App value', apps), options('Options'));
+      }
+      return out;
+    }
+    case 'read': {
+      const out = [input('name', 'Name'), select('kind', 'Kind', ['set', 'count', 'date', 'selection', 'match'].map(k => [k, k]), redraw)];
+      if (d.kind === 'selection') out.push(options('Options'));
+      if (d.kind === 'match') out.push(select('app', 'App value', apps));
+      return out;
+    }
+    case 'next':
+      return [input('label', 'Label as the strip shows it', 24), h('label', {},
+        h('input', { type: 'checkbox', 'aria-label': 'Submits', checked: d.submits, onchange: event => { d.submits = event.target.checked; } }), 'It submits the form')];
+    default:
+      return [];
+  }
+}
+
+function applyAnswer(matcherInputEl) {
+  let matcher;
+  try {
+    matcher = JSON.parse(matcherInputEl.value);
+  } catch {
+    showError('answer-error', 'A matcher is JSON, such as {"label": "Token name"}.');
+    return;
+  }
+  const d = draft;
+  const answer = { as: d.as };
+  if (d.as === 'fill') {
+    Object.assign(answer, { field: d.field ?? '', label: d.label ?? '', set: d.set });
+    if (d.set === 'text') answer.app = d.app;
+    if (d.set === 'option' && d.source === 'fixed') answer.option = d.option ?? '';
+    if (d.set === 'option' && d.source !== 'fixed') Object.assign(answer, { app: d.app, options: optionLines(d.optionsText ?? '') });
+  } else if (d.as === 'read') {
+    Object.assign(answer, { name: d.name ?? '', kind: d.kind });
+    if (d.kind === 'selection') answer.options = optionLines(d.optionsText ?? '');
+    if (d.kind === 'match') answer.app = d.app;
+  } else if (d.as === 'next') {
+    Object.assign(answer, { label: d.label ?? '', submits: !!d.submits });
+  }
+  draft = null;
+  edit({ op: 'answer', step: target.step, state: target.state, matcher, answer }, 'answer-error');
+}

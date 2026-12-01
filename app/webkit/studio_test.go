@@ -1,0 +1,537 @@
+package webkit
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/deinspanjer/agent-credentials-broker/internal/guide"
+	"github.com/deinspanjer/agent-credentials-broker/internal/guidestudio"
+)
+
+// The guide studio's page tests: the studio's Go side with real guide
+// windows on the test network. The studio's interface is replaced by calls
+// of its actions.
+
+// studioWindow adapts a guide window as cmd/guide-studio does, and records
+// each output of the pick script.
+type studioWindow struct {
+	*GuideWindow
+	rec *recorder
+}
+
+func (w studioWindow) Run(input []byte, done func([]byte, bool)) {
+	w.GuideWindow.Run(guidestudio.CallBody(), input, func(output []byte, ok bool) {
+		w.rec.observe("run-result", output)
+		done(output, ok)
+	})
+}
+
+func (w studioWindow) NextAction() int { return w.Host().NextAction() }
+
+type studioSession struct {
+	t      *testing.T
+	root   string
+	net    *testNetwork
+	rec    *recorder
+	studio *guidestudio.Studio
+	mu     sync.Mutex
+	win    *GuideWindow
+}
+
+func openStudio(t *testing.T) *studioSession {
+	t.Helper()
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "go.mod"), []byte("module github.com/deinspanjer/agent-credentials-broker\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	s := &studioSession{t: t, root: root, net: newTestNetwork(t), rec: &recorder{}}
+	s.studio = guidestudio.New(root, func(recipe *guide.Recipe, values guide.Values, closed func()) guidestudio.Window {
+		w := OpenGuide(Guide{
+			Recipe: recipe, Values: testValues(), Scripts: []string{guide.PageScript()}, NoRelay: true, StartScripts: []string{guidestudio.StartScript()},
+			OnClose: func(guide.Outcome) { closed() },
+			hidden:  true, anchor: s.net.certificate, proxy: s.net.proxyPort, observe: s.rec.observe,
+		})
+		s.mu.Lock()
+		s.win = w
+		s.mu.Unlock()
+		return studioWindow{w, s.rec}
+	})
+	t.Cleanup(func() {
+		s.do("studio.close", nil)
+		if refused := s.net.refusedHosts(); len(refused) > 0 && !t.Failed() {
+			t.Errorf("the page asked for other hosts: %v", refused)
+		}
+	})
+	return s
+}
+
+func (s *studioSession) window() *GuideWindow {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.win
+}
+
+func (s *studioSession) do(action string, body any) (json.RawMessage, error) {
+	data, _ := json.Marshal(body)
+	result, err := s.studio.Handlers()[action](data)
+	if err != nil {
+		return nil, err
+	}
+	out, _ := json.Marshal(result)
+	return out, nil
+}
+
+func (s *studioSession) must(action string, body any) json.RawMessage {
+	s.t.Helper()
+	out, err := s.do(action, body)
+	if err != nil {
+		s.t.Fatalf("%s: %v", action, err)
+	}
+	return out
+}
+
+type studioState struct {
+	Recipe   *guide.Recipe                  `json:"recipe"`
+	Counts   map[string]guidestudio.Count   `json:"counts"`
+	Next     int                            `json:"next"`
+	Picking  bool                           `json:"picking"`
+	Picked   *picked                        `json:"picked"`
+	Pending  *struct{ Report []reportItem } `json:"pending"`
+	Exact    []bool                         `json:"exact"`
+	Failures []guide.Failure                `json:"failures"`
+	Leaks    []guidestudio.Finding          `json:"leaks"`
+	Notice   string                         `json:"notice"`
+}
+
+type picked struct {
+	Tag       string `json:"tag"`
+	Proposals []struct {
+		Matcher *guide.Matcher `json:"matcher"`
+		Count   int            `json:"count"`
+		One     bool           `json:"one"`
+	} `json:"proposals"`
+}
+
+type reportItem struct {
+	Kind        string `json:"kind"`
+	Value       string `json:"value"`
+	Placeholder string `json:"placeholder"`
+	Count       int    `json:"count"`
+}
+
+func (s *studioSession) state() studioState {
+	s.t.Helper()
+	var st studioState
+	if err := json.Unmarshal(s.must("studio.state", nil), &st); err != nil {
+		s.t.Fatal(err)
+	}
+	return st
+}
+
+// waitState polls the studio, as its interface does, until ok holds.
+func (s *studioSession) waitState(what string, ok func(studioState) bool) studioState {
+	s.t.Helper()
+	var last studioState
+	waitFor(s.t, what, func() bool { last = s.state(); return ok(last) })
+	return last
+}
+
+func (s *studioSession) eval(js string) string {
+	s.t.Helper()
+	return <-evalPage(s.window(), js)
+}
+
+// loaded waits until the window has loaded address.
+func (s *studioSession) loaded(address string) {
+	s.t.Helper()
+	waitFor(s.t, "the page "+address, func() bool {
+		return s.window() != nil && s.eval(`return location.href + "|" + document.readyState`) == address+"|complete"
+	})
+}
+
+func (s *studioSession) visit(path string) {
+	s.t.Helper()
+	s.eval(`location.assign(` + quote("https://guide.test"+path) + `); return 1;`)
+	waitFor(s.t, "the page "+path, func() bool {
+		return s.eval(`return location.pathname + location.search + "|" + document.readyState`) == path+"|complete"
+	})
+}
+
+// putRecipe writes a hand-made test recipe into the scratch clone as NAME.
+func (s *studioSession) putRecipe(file, name string, change func(*guide.Recipe)) {
+	s.t.Helper()
+	recipe := testRecipe(s.t, file)
+	recipe.Name = name
+	if change != nil {
+		change(recipe)
+	}
+	data, err := guide.Format(recipe)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	os.MkdirAll(filepath.Join(s.root, "guides"), 0o755)
+	if err := os.WriteFile(filepath.Join(s.root, "guides", name+".json"), data, 0o644); err != nil {
+		s.t.Fatal(err)
+	}
+}
+
+// pick starts pick mode and clicks the element that selector finds, as the
+// developer would.
+func (s *studioSession) pick(body map[string]any, selector string) *picked {
+	s.t.Helper()
+	s.must("studio.pick", body)
+	s.waitState("pick mode", func(st studioState) bool { return st.Picking })
+	s.eval(`document.querySelector(` + quote(selector) + `).click(); return 1`)
+	return s.waitState("the pick", func(st studioState) bool { return st.Picked != nil }).Picked
+}
+
+func (s *studioSession) stripOf() guide.Strip { return s.window().Host().Strip() }
+
+// ---- 2.1: running a recipe ----
+
+func TestTheStudioShowsTheSameCurrentStepAsTheConfigurationApp(t *testing.T) {
+	for _, c := range []struct {
+		file  string
+		pages []string
+	}{
+		{"form.json", []string{"", "/tokens/new", "/login"}},
+		{"wizard.json", []string{"", "/wizard/2"}},
+	} {
+		t.Run(c.file, func(t *testing.T) {
+			s := openStudio(t)
+			s.putRecipe(c.file, "under-test", nil)
+			s.must("studio.open", map[string]string{"name": "under-test"})
+			app := open(t, testRecipe(t, c.file))
+			for _, page := range c.pages {
+				if page != "" {
+					s.visit(page)
+					app.visit(page)
+				}
+				waitFor(t, "both strips on "+page, func() bool {
+					a, b := app.strip(), s.stripOf()
+					return a.Status != "Reading the page…" && a.Number == b.Number && a.Title == b.Title
+				})
+			}
+		})
+	}
+}
+
+func TestTheStudioRelaysNoNextActionAndOutlinesItsButton(t *testing.T) {
+	s := openStudio(t)
+	s.putRecipe("form.json", "test-form", nil)
+	s.must("studio.open", map[string]string{"name": "test-form"})
+	waitFor(t, "the repository step", func() bool { return s.stripOf().Number == 2 && s.stripOf().Button == guide.ButtonFill })
+	s.window().apply(s.window().host.Press())
+	st := s.waitState("the next action", func(st studioState) bool { return st.Next == 3 && st.Counts["steps.3.next.control"].One })
+	if strip := s.stripOf(); strip.Button != "" || !strings.HasPrefix(strip.Status, "Press Generate token on the page.") {
+		t.Fatalf("strip: %+v", strip)
+	}
+	s.window().apply(s.window().host.Press())
+	waitFor(t, "the outline", func() bool {
+		return s.eval(`const box = document.querySelector('[data-guide-studio=next]'); const button = document.getElementById('generate').getBoundingClientRect();
+			return box ? String(Math.abs(box.getBoundingClientRect().left + 3 - button.left) < 1) : 'none'`) == "true"
+	})
+	if got := s.eval(`return window.clicks.join(",") + "|" + location.pathname`); got != "|/tokens/new" {
+		t.Fatalf("the page received %s", got)
+	}
+	if strings.Contains(strings.Join(s.rec.all("call"), "\n"), `"call":"relay"`) || st.Counts["steps.3.next.control"].Count != 1 {
+		t.Fatal("a relay call, or a count other than one")
+	}
+}
+
+func TestOnTheTokenPageNoMessageToGoHoldsTheToken(t *testing.T) {
+	s := openStudio(t)
+	s.putRecipe("form.json", "test-form", nil)
+	s.must("studio.open", map[string]string{"name": "test-form"})
+	s.visit("/tokens/created")
+	waitFor(t, "the token step", func() bool { return s.stripOf().Number == 5 })
+	token := s.eval(`return document.getElementById('token').value`)
+	if !strings.HasPrefix(token, "github_pat_") {
+		t.Fatalf("the page shows %q", token)
+	}
+	if strip := s.stripOf(); strip.Button != "" || strip.Copied {
+		t.Fatalf("strip: %+v", strip)
+	}
+	s.waitState("the token field's count", func(st studioState) bool { return st.Counts["steps.4.token"].One })
+	p := s.pick(map[string]any{"step": 4}, "#token")
+	if len(p.Proposals) == 0 || !p.Proposals[0].One || p.Proposals[0].Matcher.Label != "New token" {
+		t.Fatalf("proposals: %+v", p.Proposals)
+	}
+	s.waitState("the step's counts", func(st studioState) bool { return st.Exact[4] })
+	s.must("studio.save", map[string]any{"fixture": true, "step": 4})
+	st := s.state()
+	if st.Pending == nil || !slices.ContainsFunc(st.Pending.Report, func(r reportItem) bool { return r.Kind == "token" && r.Count == 1 }) {
+		t.Fatalf("pending: %+v", st.Pending)
+	}
+	for _, kind := range []string{"run", "run-result", "result", "call", "strip", "navigated"} {
+		for _, data := range s.rec.all(kind) {
+			if strings.Contains(data, token) || strings.Contains(data, strings.Repeat("Z", 20)) {
+				t.Fatalf("a %s message holds the token", kind)
+			}
+		}
+	}
+}
+
+// ---- 1.2 and 1.3 in the window ----
+
+func TestAnEditReachesTheStripWithoutReloadingThePage(t *testing.T) {
+	s := openStudio(t)
+	s.putRecipe("form.json", "test-form", nil)
+	s.must("studio.open", map[string]string{"name": "test-form"})
+	waitFor(t, "the repository step", func() bool { return s.stripOf().Number == 2 })
+	s.eval(`window.marker = 'kept'; return 1`)
+	navigations := len(s.rec.all("navigated"))
+	st := s.state()
+	step := st.Recipe.Steps[1]
+	s.must("studio.edit", map[string]any{"op": "setStep", "step": 1, "id": step.ID, "label": "Which repositories", "byHand": step.ByHand})
+	waitFor(t, "the new label", func() bool { return s.stripOf().Title == "Which repositories" })
+	if s.eval(`return window.marker`) != "kept" || len(s.rec.all("navigated")) != navigations {
+		t.Fatal("the page reloaded")
+	}
+}
+
+func TestANewRecipesFirstStepIsRecognizedBeforeAnyFileIsWritten(t *testing.T) {
+	s := openStudio(t)
+	s.must("studio.new", map[string]string{"name": "example-token", "address": "https://guide.test/wizard/1"})
+	s.loaded("https://guide.test/wizard/1")
+	s.must("studio.edit", map[string]any{"op": "addStep", "step": -1})
+	p := s.pick(map[string]any{"step": 0}, "h1")
+	s.must("studio.edit", map[string]any{"op": "answer", "step": 0, "matcher": p.Proposals[0].Matcher, "answer": map[string]string{"as": "recognize"}})
+	s.waitState("the recognized step", func(st studioState) bool { return st.Counts["steps.0.recognize"].One })
+	if _, err := os.Stat(filepath.Join(s.root, "guides")); !os.IsNotExist(err) {
+		t.Fatalf("guides/ exists: %v", err)
+	}
+}
+
+// ---- 2.2: a changed page ----
+
+func TestAMatcherCountsZeroAfterThePageRenamesItsLabel(t *testing.T) {
+	s := openStudio(t)
+	s.putRecipe("form.json", "test-form", nil)
+	s.must("studio.open", map[string]string{"name": "test-form"})
+	s.waitState("the name field", func(st studioState) bool { return st.Counts["steps.0.fill.0.control"].One })
+	s.eval(`document.querySelector('label[for=name]').textContent = 'Name of the token'; return 1`)
+	s.waitState("a count of zero", func(st studioState) bool {
+		c := st.Counts["steps.0.fill.0.control"]
+		return c.Count == 0 && !c.One && !st.Exact[0]
+	})
+}
+
+// ---- 3.1: pick mode ----
+
+func TestAPickedButtonOrLinkChangesNothingOnThePage(t *testing.T) {
+	s := openStudio(t)
+	s.putRecipe("form.json", "test-form", nil)
+	s.must("studio.open", map[string]string{"name": "test-form"})
+	waitFor(t, "the form", func() bool { return s.stripOf().Number == 2 })
+	p := s.pick(map[string]any{"step": 3}, "#generate")
+	if first := p.Proposals[0]; first.Matcher.Role != "button" || first.Matcher.Text != "Generate token" || first.Count != 1 || !first.One {
+		t.Fatalf("proposals: %+v", p.Proposals)
+	}
+	s.pick(map[string]any{"step": 3}, "a[href='/settings']")
+	if got := s.eval(`return window.clicks.join(",") + "|" + location.pathname`); got != "|/tokens/new" {
+		t.Fatalf("the page received %s", got)
+	}
+}
+
+func TestEscEndsPickModeAndTheNextClickReachesThePage(t *testing.T) {
+	s := openStudio(t)
+	s.putRecipe("form.json", "test-form", nil)
+	s.must("studio.open", map[string]string{"name": "test-form"})
+	waitFor(t, "the form", func() bool { return s.stripOf().Number == 2 })
+	s.must("studio.pick", map[string]any{"step": 0})
+	s.waitState("pick mode", func(st studioState) bool { return st.Picking })
+	s.eval(`window.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true})); return 1`)
+	st := s.waitState("the end of pick mode", func(st studioState) bool { return !st.Picking })
+	if st.Picked != nil {
+		t.Fatalf("Esc picked %+v", st.Picked)
+	}
+	s.eval(`[...document.querySelectorAll('button')].find(b => b.textContent === 'Copy').click(); return 1`)
+	if got := s.eval(`return window.clicks.join(",")`); got != "Copy" {
+		t.Fatalf("the page received %q", got)
+	}
+}
+
+func TestASharedLabelCountsTwoAndAScopedProposalCountsOne(t *testing.T) {
+	s := openStudio(t)
+	s.putRecipe("form.json", "test-form", nil)
+	s.must("studio.open", map[string]string{"name": "test-form"})
+	s.visit("/cases/shared")
+	container := s.pick(map[string]any{"step": 0, "container": true}, "#account-access")
+	scope := container.Proposals[0]
+	if scope.Matcher.Role != "region" || !scope.One {
+		t.Fatalf("container proposals: %+v", container.Proposals)
+	}
+	p := s.pick(map[string]any{"step": 0, "scope": scope.Matcher}, "#account-access")
+	label := p.Proposals[0]
+	if label.Matcher.Label != "Access" || label.Matcher.Within != nil || label.Count != 2 || label.One {
+		t.Fatalf("label proposal: %+v", label)
+	}
+	i := slices.IndexFunc(p.Proposals, func(q struct {
+		Matcher *guide.Matcher `json:"matcher"`
+		Count   int            `json:"count"`
+		One     bool           `json:"one"`
+	}) bool {
+		return q.One
+	})
+	if i < 0 || p.Proposals[i].Matcher.Within == nil || p.Proposals[i].Matcher.Label != "Access" || p.Proposals[i].Count != 1 {
+		t.Fatalf("no scoped proposal: %+v", p.Proposals)
+	}
+}
+
+func TestAStepOnAPageThatNoRouteCoversSavesWithAProposedRoute(t *testing.T) {
+	s := openStudio(t)
+	s.must("studio.new", map[string]string{"name": "example-wizard", "address": "https://guide.test/wizard/1"})
+	s.loaded("https://guide.test/wizard/1")
+	s.visit("/wizard/2")
+	s.must("studio.edit", map[string]any{"op": "addStep", "step": -1})
+	recognize := s.pick(map[string]any{"step": 0}, "h1").Proposals[0].Matcher
+	s.must("studio.edit", map[string]any{"op": "answer", "step": 0, "matcher": recognize, "answer": map[string]string{"as": "recognize"}})
+	create := s.pick(map[string]any{"step": 0}, "button").Proposals[0].Matcher
+	s.must("studio.edit", map[string]any{"op": "answer", "step": 0, "matcher": create, "answer": map[string]any{"as": "read", "name": "create", "kind": "count"}})
+	s.must("studio.edit", map[string]any{"op": "answer", "step": 0, "matcher": create, "answer": map[string]any{"as": "next", "label": "Create", "submits": true}})
+	s.must("studio.edit", map[string]any{"op": "setDone", "step": 0, "done": []map[string]any{{"reading": "create", "op": "equals", "value": 0}}})
+	s.must("studio.edit", map[string]any{"op": "setStep", "step": 0, "id": "access", "label": "Choose access", "byHand": "Choose the access and press Create."})
+	s.waitState("the step's counts", func(st studioState) bool { return len(st.Exact) == 1 && st.Exact[0] })
+
+	var asked struct {
+		NeedRoute string `json:"needRoute"`
+	}
+	json.Unmarshal(s.must("studio.save", map[string]any{"fixture": true, "step": 0}), &asked)
+	if asked.NeedRoute != "/wizard/*" {
+		t.Fatalf("proposed route %q", asked.NeedRoute)
+	}
+	s.must("studio.save", map[string]any{"fixture": true, "step": 0, "route": asked.NeedRoute})
+	s.must("studio.write", nil)
+	data, err := os.ReadFile(filepath.Join(s.root, "guides", "example-wizard.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	recipe, failures := guide.Parse(data)
+	if failures != nil || !slices.Equal(recipe.Routes, []string{"/wizard/1", "/wizard/*"}) {
+		t.Fatalf("routes %v, failures %v", recipe.Routes, failures)
+	}
+	if _, err := os.Stat(filepath.Join(s.root, "testdata", "guides", "example-wizard", "access.html")); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.eval(`return String(window.created)`); got != "undefined" {
+		t.Fatalf("the page's Create was pressed: %s", got)
+	}
+}
+
+// ---- 4.1: the fixture ----
+
+func TestTheFixtureIsScrubbedInThePage(t *testing.T) {
+	s := openStudio(t)
+	s.putRecipe("form.json", "test-form", nil)
+	s.must("studio.personal", map[string]any{"values": []guidestudio.Personal{{Kind: "login", Value: "example-user"}, {Kind: "name", Value: "Ada Lovelace"}}})
+	s.must("studio.open", map[string]string{"name": "test-form"})
+	s.visit("/cases/scrub?user=example-user&mail=someone%40example.org&from=203.0.113.77&session=planted-session-address-0123")
+	fine := s.eval(`return document.getElementById('new-token').value`)
+	classic := s.eval(`return document.getElementById('classic').dataset.token`)
+	if !strings.HasPrefix(fine, "github_pat_") || !strings.HasPrefix(classic, "ghp_") {
+		t.Fatalf("the page shows %q and %q", fine, classic)
+	}
+	// A page state that the scrub page shows, so that its fixture saves.
+	s.must("studio.edit", map[string]any{"op": "addState"})
+	s.must("studio.edit", map[string]any{"op": "answer", "state": true, "step": 1, "matcher": map[string]string{"role": "heading", "text": "Values to scrub"},
+		"answer": map[string]string{"as": "recognize"}})
+	s.must("studio.edit", map[string]any{"op": "setStep", "state": true, "step": 1, "id": "scrub-page", "label": "Scrub page", "byHand": "Nothing to do."})
+	s.waitState("the state's count", func(st studioState) bool { return st.Counts["states.1.recognize"].One })
+	result := s.must("studio.save", map[string]any{"fixture": true, "step": 1, "state": true, "route": "/cases/scrub"})
+	st := s.state()
+	if st.Pending == nil {
+		t.Fatalf("not pending: %s %+v %+v", result, st.Failures, st.Leaks)
+	}
+	counts := map[string]int{}
+	for _, item := range st.Pending.Report {
+		counts[item.Kind+":"+item.Value] = item.Count
+	}
+	want := map[string]int{
+		"token:": 2, "email:": 7, "session:": 7, "ip:": 2,
+		"login:example-user": 7, "name:Ada Lovelace": 4,
+	}
+	for key, n := range want {
+		if counts[key] != n {
+			t.Errorf("%s replaced %d times, want %d (report %+v)", key, counts[key], n, st.Pending.Report)
+		}
+	}
+	s.must("studio.write", nil)
+	html, err := os.ReadFile(filepath.Join(s.root, "testdata", "guides", "test-form", "scrub-page.html"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var manifest guidestudio.Manifest
+	data, _ := os.ReadFile(filepath.Join(s.root, "testdata", "guides", "test-form", "manifest.json"))
+	json.Unmarshal(data, &manifest)
+	planted := []string{fine, classic, "someone", "other%40", "json\\u0040", "planted-csrf", "planted-session", "planted-password", "203.0.113.77",
+		"example-user", "Example-User", "Ada Lovelace", "Ada%20Lovelace", "Ada+Lovelace"}
+	for _, value := range append(slices.Clone(planted), "<script", "<iframe", "onsubmit", "onclick") {
+		if strings.Contains(string(html), value) || strings.Contains(string(data), value) {
+			t.Errorf("the fixture or manifest holds %q", value)
+		}
+	}
+	for _, kept := range []string{"octocat@2x.png", "TOKEN_PLACEHOLDER", "login-placeholder", "name-placeholder", "email-placeholder", `value="SCRUBBED"`, "192.0.2.1"} {
+		if !strings.Contains(string(html), kept) {
+			t.Errorf("the fixture lacks %q", kept)
+		}
+	}
+	if address := manifest.Fixtures[0].Address; address != "https://guide.test/cases/scrub?user=login-placeholder&mail=email-placeholder&from=192.0.2.1&session=SCRUBBED" {
+		t.Errorf("address %s", address)
+	}
+	// The page's messages to Go hold no original value, not even the
+	// developer's own: the report names those by their index.
+	for _, data := range s.rec.all("run-result") {
+		for _, value := range planted {
+			if strings.Contains(data, value) {
+				t.Errorf("a message to Go holds %q", value)
+			}
+		}
+	}
+}
+
+func TestARecipesScrubRuleCollectsAPersonalValueFromAnElementThatIsNotRendered(t *testing.T) {
+	s := openStudio(t)
+	s.putRecipe("form.json", "test-form", func(r *guide.Recipe) {
+		r.Routes = append(r.Routes, "/cases/scrub")
+		r.States = append(r.States, &guide.State{ID: "scrub-page", Label: "Scrub page", ByHand: "Nothing to do.",
+			Recognize: &guide.Matcher{Role: "heading", Text: "Values to scrub"}})
+		r.Scrub = &guide.Scrub{Collect: []*guide.Collect{{Kind: "login", Control: &guide.Matcher{CSS: "meta[name=user-login]"}, Attribute: "content"}}}
+	})
+	s.must("studio.open", map[string]string{"name": "test-form"})
+	s.visit("/cases/scrub")
+	s.waitState("the state's count", func(st studioState) bool { return st.Counts["states.1.recognize"].One })
+	s.must("studio.save", map[string]any{"fixture": true, "step": 1, "state": true})
+	st := s.state()
+	if st.Pending == nil || !slices.Contains(st.Pending.Report, reportItem{Kind: "login", Value: "example-user", Placeholder: "login-placeholder", Count: 6}) {
+		t.Fatalf("pending: %+v, failures %+v, leaks %+v", st.Pending, st.Failures, st.Leaks)
+	}
+	s.must("studio.write", nil)
+	html, err := os.ReadFile(filepath.Join(s.root, "testdata", "guides", "test-form", "scrub-page.html"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(strings.ToLower(string(html)), "example-user") {
+		t.Fatal("the fixture holds the collected login")
+	}
+}
+
+func TestAPickReachesNoListenerOfThePageNotEvenOneOnTheWindow(t *testing.T) {
+	s := openStudio(t)
+	s.putRecipe("form.json", "test-form", nil)
+	s.must("studio.open", map[string]string{"name": "test-form"})
+	s.visit("/cases/shared")
+	s.pick(map[string]any{"step": 0}, "#account-access")
+	if got := s.eval(`return window.pageEvents.join(",")`); got != "" {
+		t.Fatalf("the page's window listeners received %s", got)
+	}
+	s.eval(`document.getElementById('account-access').click(); return 1`)
+	if got := s.eval(`return window.pageEvents.join(",")`); got != "click" {
+		t.Fatalf("after the pick, the page received %q", got)
+	}
+}

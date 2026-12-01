@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Two controls with one label · Guide test</title>
+<script src="/assets/form.js"></script>
+<script>
+  // The page's own capture listeners on the window, registered before any
+  // script of the studio could be: they count each event that reaches them.
+  window.pageEvents = [];
+  for (const type of ['pointerdown', 'mousedown', 'click']) addEventListener(type, () => window.pageEvents.push(type), true);
+</script>
+</head>
+<body>
+<h1>Permissions</h1>
+<section aria-labelledby="repository-heading">
+  <h2 id="repository-heading">Repository permissions</h2>
+  <p><label for="repository-access">Access</label>
+    <select id="repository-access"><option>No access</option><option>Read and write</option></select></p>
+</section>
+<section aria-labelledby="account-heading">
+  <h2 id="account-heading">Account permissions</h2>
+  <p><label for="account-access">Access</label>
+    <select id="account-access"><option>No access</option><option>Read and write</option></select></p>
+</section>
+<button type="button">Copy</button>
+<p><a href="/settings">Settings</a></p>
+</body>
+</html>
