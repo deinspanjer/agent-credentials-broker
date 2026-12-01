@@ -396,10 +396,11 @@ function drawToken(main) {
     next.textContent = 'Saving…';
     fail(problem);
     const body = { login: login.value.trim(), ...form.body() };
+    // The secrets stay in the fields only until the save ends.
+    form.clear?.();
     try {
       await call('setup.save', body);
       run.login = body.login;
-      form.clear?.();
       await show('unlock');
       return;
     } catch (error) {
@@ -846,7 +847,10 @@ function isleCard(isle, status, problem) {
       });
       card.append(form);
     } else {
-      const go = button(`${verb} with ${method.label}`, 'btn', () => { go.disabled = true; after(call('daemon.unlock', { isle, method: method.id })); });
+      const go = button(`${verb} with ${method.label}`, 'btn', () => {
+        go.disabled = true;
+        after(call('daemon.unlock', { isle, method: method.id })).finally(() => { go.disabled = false; });
+      });
       actions.append(go);
     }
   }

@@ -186,7 +186,7 @@ func TestTheKeychainNeedsTheSignedAccessGroup(t *testing.T) {
 	}
 	// Detection is the gate for the save too, whatever the interface sends.
 	f.store = StoreKeychain
-	if _, err := f.save(TokenSave{Login: "octo-dev", Token: "fixture-token", Password: "pw", Repeat: "pw"}); err != errKeychainUnsigned {
+	if _, err := f.save(TokenSave{Login: "octo-dev", Token: "github_pat_fixture_token", Password: "pw", Repeat: "pw"}); err != errKeychainUnsigned {
 		t.Fatalf("save: %v", err)
 	}
 	if len(f.keychain.Calls) != 0 {
@@ -224,7 +224,7 @@ func TestContinueSavesTheKeychainItemAndThenAValidConfiguration(t *testing.T) {
 	if _, err := f.choose(storeChoice{Store: StoreKeychain}); err != nil {
 		t.Fatal(err)
 	}
-	saved, err := f.save(TokenSave{Login: "octo-dev", Token: "fixture-token", Password: "fixture-pw", Repeat: "fixture-pw", TouchID: true})
+	saved, err := f.save(TokenSave{Login: "octo-dev", Token: "github_pat_fixture_token", Password: "fixture-pw", Repeat: "fixture-pw", TouchID: true})
 	if err != nil || saved.Isle != "keychain/agents" || saved.Login != "octo-dev" {
 		t.Fatalf("save %+v, %v", saved, err)
 	}
@@ -238,7 +238,7 @@ func TestContinueSavesTheKeychainItemAndThenAValidConfiguration(t *testing.T) {
 		t.Fatal("the Touch ID option did not reach the isle")
 	}
 	item := f.keychain.Items[keychain.Item{Service: keychain.Service("agents"), Account: "github-octo-dev"}]
-	if item != (keychaintest.Entry{Password: "fixture-pw", Value: "fixture-token"}) {
+	if item != (keychaintest.Entry{Password: "fixture-pw", Value: "github_pat_fixture_token"}) {
 		t.Fatalf("keychain item %+v", item)
 	}
 	if _, ok := f.keychain.Items[keychain.PresenceItem("agents")]; !ok {
@@ -258,7 +258,7 @@ func TestAFailedItemSaveLeavesNoConfiguration(t *testing.T) {
 		if _, err := f.choose(storeChoice{Store: StoreKeychain}); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := f.save(TokenSave{Login: "octo-dev", Token: "fixture-token", Password: "pw", Repeat: "pw"}); err == nil {
+		if _, err := f.save(TokenSave{Login: "octo-dev", Token: "github_pat_fixture_token", Password: "pw", Repeat: "pw"}); err == nil {
 			t.Fatal("save passed")
 		}
 		if _, err := os.Stat(f.ConfigPath); !os.IsNotExist(err) {
@@ -271,7 +271,7 @@ func TestAFailedItemSaveLeavesNoConfiguration(t *testing.T) {
 			t.Fatal(err)
 		}
 		f.stores.fail = map[string]error{"add-record github-octo-dev": items.KeeperSaveUnconfirmed}
-		_, err := f.save(TokenSave{Login: "octo-dev", Token: "fixture-token", NewRecord: true})
+		_, err := f.save(TokenSave{Login: "octo-dev", Token: "github_pat_fixture_token", NewRecord: true})
 		if err != Error(items.KeeperSaveUnconfirmed) {
 			t.Fatalf("save: %v", err)
 		}
@@ -293,7 +293,7 @@ func TestContinueWithAPasswordManagerSavesItsLocator(t *testing.T) {
 			t.Fatal(err)
 		}
 		for range 2 {
-			if _, err := f.save(TokenSave{Login: "octo-dev", Token: "fixture-token", NewRecord: true}); err != nil {
+			if _, err := f.save(TokenSave{Login: "octo-dev", Token: "github_pat_fixture_token", NewRecord: true}); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -490,7 +490,7 @@ func TestTheUnlockStepConfirmsTheAccount(t *testing.T) {
 		if _, err := f.choose(storeChoice{Store: StoreKeychain}); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := f.save(TokenSave{Login: "octo-dev", Token: "fixture-token", Password: "pw", Repeat: "pw", TouchID: true}); err != nil {
+		if _, err := f.save(TokenSave{Login: "octo-dev", Token: "github_pat_fixture_token", Password: "pw", Repeat: "pw", TouchID: true}); err != nil {
 			t.Fatal(err)
 		}
 		f.daemon.reply = func(r daemonRequest) any {
@@ -555,11 +555,102 @@ func TestTheUnlockStepConfirmsTheAccount(t *testing.T) {
 		if _, err := f.choose(storeChoice{Store: StoreKeychain}); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := f.save(TokenSave{Login: "octo-dev", Token: "t", Password: "pw", Repeat: "pw"}); err != nil {
+		if _, err := f.save(TokenSave{Login: "octo-dev", Token: "github_pat_t", Password: "pw", Repeat: "pw"}); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := f.unlock(unlockRequest{Method: "touchid"}); err != errBadMethod || len(f.daemon.requests) != 0 {
 			t.Fatalf("Touch ID off: %v", err)
+		}
+	})
+}
+
+func TestATypedTokenMustBeFineGrained(t *testing.T) {
+	f := newSetupFixture(t, keychainOnly)
+	if _, err := f.choose(storeChoice{Store: StoreKeychain}); err != nil {
+		t.Fatal(err)
+	}
+	for _, token := range []string{"ghp_EXAMPLEclassic", "github_pat_", "github_pat_with space", "gho_EXAMPLE"} {
+		if _, err := f.save(TokenSave{Login: "octo-dev", Token: token, Password: "pw", Repeat: "pw"}); err != errNotFineGrained {
+			t.Errorf("%q: %v", token, err)
+		}
+	}
+	if len(f.keychain.Calls) != 0 {
+		t.Fatalf("keychain calls %q", f.keychain.Calls)
+	}
+}
+
+func TestTheFirstUnlockLetsGoOfTheServiceAccountClient(t *testing.T) {
+	f := serviceAccountRun(t)
+	f.answer(unlocked)
+	if _, err := f.unlock(unlockRequest{Method: "token"}); err != nil {
+		t.Fatal(err)
+	}
+	if f.op != nil {
+		t.Fatal("the app still holds the SDK client, and its token, after the first unlock")
+	}
+	field := fixtureField
+	if _, err := f.save(TokenSave{Login: "octo-dev", OnePassword: &field}); err != errListVaults {
+		t.Fatalf("a save after the unlock: %v", err)
+	}
+}
+
+func TestAFailedUnlockLeavesTheIsleLocked(t *testing.T) {
+	keychainRun := func(t *testing.T) *setupFixture {
+		f := newSetupFixture(t, keychainOnly)
+		if _, err := f.choose(storeChoice{Store: StoreKeychain}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.save(TokenSave{Login: "octo-dev", Token: "github_pat_t", Password: "pw", Repeat: "pw"}); err != nil {
+			t.Fatal(err)
+		}
+		return f
+	}
+	actions := func(f *setupFixture) []string {
+		var out []string
+		for _, raw := range f.daemon.requests {
+			var r daemonRequest
+			_ = json.Unmarshal(raw, &r)
+			out = append(out, r.Action+" "+r.Isle)
+		}
+		return out
+	}
+	t.Run("an unreadable unlock reply", func(t *testing.T) {
+		f := keychainRun(t)
+		f.daemon.reply = func(r daemonRequest) any {
+			if r.Action == "unlock" {
+				return "not an object"
+			}
+			return map[string]any{"state": "locked"}
+		}
+		input := "pw"
+		if _, err := f.unlock(unlockRequest{Method: "password", Input: &input}); err != errBrokerReply {
+			t.Fatalf("unlock: %v", err)
+		}
+		if a := actions(f); !slices.Equal(a, []string{"input-key ", "unlock keychain/agents", "lock keychain/agents"}) {
+			t.Fatalf("actions %q", a)
+		}
+	})
+	t.Run("a failed check whose lock fails", func(t *testing.T) {
+		f := keychainRun(t)
+		f.daemon.reply = func(r daemonRequest) any {
+			switch r.Action {
+			case "unlock":
+				return unlocked(r)
+			case "identity":
+				return map[string]any{"code": 69, "error": "GitHub did not confirm the expected account"}
+			}
+			return map[string]any{"code": 69, "error": "fixture lock failure"}
+		}
+		input := "pw"
+		if _, err := f.unlock(unlockRequest{Method: "password", Input: &input}); err != errStillUnlocked {
+			t.Fatalf("unlock: %v", err)
+		}
+	})
+	t.Run("an empty input reaches nothing", func(t *testing.T) {
+		f := keychainRun(t)
+		empty := ""
+		if _, err := f.unlock(unlockRequest{Method: "password", Input: &empty}); err != errInputEmpty || len(f.daemon.requests) != 0 {
+			t.Fatalf("unlock: %v, requests %q", err, f.daemon.requests)
 		}
 	})
 }

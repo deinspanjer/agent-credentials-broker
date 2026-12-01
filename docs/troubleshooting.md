@@ -119,6 +119,9 @@ An unlock can also refuse a valid file:
 | --- | --- | --- |
 | **This token belongs to a different GitHub account than the one you entered.** | GitHub confirmed the token for another login. The isle stays locked. | Select **Back**. Enter the username of the token's account, or a token of the account that you entered. |
 | **GitHub rejected the token.** | GitHub did not accept the token: it is expired, revoked, or copied incompletely. The isle stays locked. | Select **Back** and enter a new token. |
+| **Enter a fine-grained personal access token. It starts with github_pat_.** | The token that you entered is a classic or another kind of token. Nothing was saved. | Create a fine-grained token as **Create it by hand** describes. |
+| **The check failed, and the app could not lock the isle. Lock it on the home screen or in Work Status.** | The identity check failed, and the lock that follows it did not complete. | Lock the isle before agents use it. |
+| **Enter the service account token and list the vaults again.** | The first unlock used the service account token, and the app no longer holds it. | Enter the token and select **List vaults** before you save again. |
 | **GitHub did not confirm the token. Try again.** | The identity check did not complete. The isle stays locked. | Check the network, then unlock again. |
 | **This build is not signed for the broker's Keychain access group. Install a signed build to use the Keychain.** | The running app does not hold the broker's access group. | Install a signed build as [Keychain](setup.md#keychain) describes, or choose another store. |
 | **Enter the 1Password account name that the app's sidebar shows.** | The account field is empty. | Enter the account name from the top of the 1Password sidebar. An account UUID also works. |

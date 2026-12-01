@@ -347,6 +347,9 @@ test('a failed save shows the fixed text and stays on the Token step', async t =
   await continueButton(page).click();
   await page.getByRole('alert').filter({ hasText: 'The two passwords differ.' }).waitFor();
   assert.equal(await page.locator('[data-screen="token"]').count(), 1);
+  for (const label of ['Token', 'Isle password', 'Repeat the isle password']) {
+    assert.equal(await page.getByLabel(label, { exact: true }).inputValue(), '', `${label} kept its secret after the save ended`);
+  }
 });
 
 test('Back on the Token step shows the Store step', async t => {
@@ -557,4 +560,15 @@ test('with an invalid configuration the home screen shows each failure in place 
     'leaseHours leaseHours must be a whole number from 1 to 2562047']);
   assert.equal(await page.locator('[data-isle]').count(), 0);
   assert.equal(await calls(page).then(c => c.includes('daemon.status')), false);
+});
+
+test('a failed local unlock on the home screen can be tried again', async t => {
+  const status = { state: 'locked', methods: [{ isle: 'keychain/agents', id: 'touchid', label: 'Touch ID', input: false, prompt: '' }] };
+  const page = await openApp(t, { 'config.state': [{ result: homeConfig }],
+    'daemon.state': [{ result: { running: true, starter: 'harness' } }], 'daemon.status': [{ result: status }],
+    'daemon.unlock': [{ error: 'Touch ID was cancelled.' }] });
+  const unlock = page.getByRole('button', { name: 'Unlock with Touch ID' });
+  await unlock.click();
+  await page.getByRole('alert').filter({ hasText: 'Touch ID was cancelled.' }).waitFor();
+  assert.equal(await unlock.isEnabled(), true);
 });

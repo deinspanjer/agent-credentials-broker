@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -43,7 +44,19 @@ const (
 	errConfigChanged    Error = "config.json changed while setup ran. Run setup again."
 	errConfigWrite      Error = "Could not save config.json. Check the broker's state directory."
 	errNotListed        Error = "Pick from the list."
+	errNotFineGrained   Error = "Enter a fine-grained personal access token. It starts with github_pat_."
+	errListVaults       Error = "Enter the service account token and list the vaults again."
+	errStillUnlocked    Error = "The check failed, and the app could not lock the isle. Lock it on the home screen or in Work Status."
 )
+
+// fineGrained reports whether token has the form of a GitHub fine-grained
+// personal access token. The first credential is one (first-run-setup).
+func fineGrained(token []byte) bool {
+	rest, ok := bytes.CutPrefix(token, []byte("github_pat_"))
+	return ok && len(rest) > 0 && bytes.IndexFunc(rest, func(r rune) bool {
+		return !(r == '_' || r >= '0' && r <= '9' || r >= 'A' && r <= 'Z' || r >= 'a' && r <= 'z')
+	}) < 0
+}
 
 // KeeperStore lists and saves with Keeper Commander's login (items.Keeper).
 type KeeperStore interface {
@@ -399,6 +412,11 @@ func (s *Setup) save(t TokenSave) (Saved, error) {
 	if err := s.username(t.Login); err != nil {
 		return Saved{}, err
 	}
+	// A token that the user typed must be fine-grained. A picked field's
+	// value never reaches the app, so it cannot be checked here.
+	if len(token) > 0 && !fineGrained(token) {
+		return Saved{}, errNotFineGrained
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.report == nil || s.store == "" {
@@ -518,6 +536,9 @@ func (s *Setup) saveKeeper(ctx context.Context, t TokenSave, token []byte) (*sav
 // saveOnePassword saves a held token into a picked field or a new item, or
 // takes the picked field. The caller holds mu.
 func (s *Setup) saveOnePassword(ctx context.Context, t TokenSave, token []byte) (*savedItem, error) {
+	if s.op == nil && !s.oneStep {
+		return nil, errListVaults
+	}
 	if s.op == nil {
 		return nil, errNoStore
 	}
@@ -627,8 +648,10 @@ func (s *Setup) unlock(r unlockRequest) (Checked, error) {
 	}
 	store, login, isle := s.store, s.login, s.store+"/"+firstIsle
 	if r.Method == "token" && s.held != nil {
+		// The held token serves this one unlock. The SDK client keeps its
+		// own copy, so the app lets go of the client too.
 		clear(input)
-		input, s.held = s.held, nil
+		input, s.held, s.op = s.held, nil, nil
 	}
 	s.mu.Unlock()
 	if !slices.Contains([]string{"password", "share", "token"}, r.Method) {
@@ -637,7 +660,12 @@ func (s *Setup) unlock(r unlockRequest) (Checked, error) {
 		input = []byte{}
 	}
 	lease, err := s.Daemon.Unlock(isle, r.Method, input)
+	if err == errInputEmpty || err == errInputTooLong {
+		return Checked{}, err // nothing reached the daemon
+	}
 	if err != nil {
+		// The daemon may have unlocked before its reply failed.
+		_, _ = s.Daemon.Lock(isle)
 		return Checked{}, err
 	}
 	expires := ""
@@ -648,7 +676,9 @@ func (s *Setup) unlock(r unlockRequest) (Checked, error) {
 	}
 	id, err := s.Daemon.Identity(login)
 	if err != nil || expires == "" {
-		_, _ = s.Daemon.Lock(isle)
+		if _, lockErr := s.Daemon.Lock(isle); lockErr != nil {
+			return Checked{}, errStillUnlocked
+		}
 		if err == nil {
 			err = errBrokerReply
 		}
