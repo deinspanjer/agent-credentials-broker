@@ -169,7 +169,6 @@ async function guideStudio(input) {
               role: role(el),
               proposals: proposals(el, input.scopes ?? [], input.roles ?? []),
               options: options.filter(option => !holdsToken(option)).slice(0, 50),
-              values: valueSources(el),
             },
           });
         },
@@ -352,19 +351,34 @@ async function guideStudio(input) {
   // none, such as an avatar's alt text or a profile link.
   const sourceAttributes = ['alt', 'title', 'aria-label', 'href', 'src', 'value', 'content', 'datetime'];
 
-  // valueSources lists where a picked element holds a value: its text, as
-  // it shows with its children's text, and each attribute of
-  // sourceAttributes, each scrubbed of token forms, email addresses, session
-  // values, and IPv4 addresses, so that the developer can take a personal
-  // value, or the part of one, without typing it.
-  function valueSources(el) {
+  // readable reports whether an attribute of el may leave the page: not
+  // one that the fixture's scrub treats as a session value, and not the
+  // value of a password, a hidden input, or a session input.
+  function readable(el, name) {
+    if (!el.hasAttribute(name) || SESSION_ATTRIBUTE.test(name)) return false;
+    if (name === 'value' && el instanceof HTMLInputElement) {
+      const type = (el.getAttribute('type') || 'text').toLowerCase();
+      return type !== 'password' && type !== 'hidden' && !SESSION_INPUT.test(el.getAttribute('name') ?? '');
+    }
+    if (name === 'content' && el.localName === 'meta') return !SESSION_META.test(el.getAttribute('name') ?? el.getAttribute('property') ?? '');
+    return true;
+  }
+
+  // valueSources lists where the element that the developer marks as a
+  // personal value holds one: its text, as it shows with its children's
+  // text, and each readable attribute of sourceAttributes, so that the
+  // developer can take a value, or the part of one, without typing it.
+  // Each is scrubbed of token forms, email addresses, session values in a
+  // query, IPv4 addresses, and the personal values that the session already
+  // knows, which come back only as placeholders.
+  function valueSources(el, personal) {
     const out = [];
     const add = (from, text) => {
-      const value = norm(scrub(String(text ?? ''), [], {}, { session: false }));
+      const value = norm(scrub(String(text ?? ''), personal, {}, { session: false }));
       if (value.length >= 2 && value.length <= 300 && !out.some(source => source.value === value)) out.push({ from, value });
     };
     add('text', shownValue(el));
-    for (const name of sourceAttributes) if (el.hasAttribute(name)) add(name, el.getAttribute(name));
+    for (const name of sourceAttributes) if (readable(el, name)) add(name, el.getAttribute(name));
     return out;
   }
 
@@ -373,7 +387,7 @@ async function guideStudio(input) {
   function partOf(el, part) {
     part = norm(part);
     if (part.length < 2) return '';
-    for (const text of [shownValue(el), ...sourceAttributes.map(name => el.getAttribute(name) ?? '')].map(norm)) {
+    for (const text of [shownValue(el), ...sourceAttributes.map(name => (readable(el, name) ? el.getAttribute(name) : ''))].map(norm)) {
       const at = text.toLowerCase().indexOf(part.toLowerCase());
       if (at >= 0) return text.slice(at, at + part.length);
     }
@@ -417,6 +431,12 @@ async function guideStudio(input) {
       const target = input.outline ? find(input.outline) : [];
       outline(exactlyOne(target) ? target[0] : null, 'next');
       return { page: 'ok', counts, collected: collectRules(input.collect) };
+    }
+    case 'values': {
+      // Where the element that the developer is marking holds a value; only
+      // for that answer, never with an ordinary pick.
+      const found = find(input.matcher);
+      return { page: 'ok', values: exactlyOne(found) ? valueSources(found[0], collect(input)) : [] };
     }
     case 'personal': {
       // The text of the one element that the developer marked as a

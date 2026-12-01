@@ -830,7 +830,22 @@ function answerFields(d, picked) {
       d.kind ??= 'login';
       const kind = kindSelect(d.kind);
       kind.addEventListener('change', () => { d.kind = kind.value; });
-      const sources = picked.values ?? [];
+      // The element's values are read only for this answer, from the page,
+      // scrubbed of what the session already knows.
+      const matcherText = document.getElementById('picked-matcher')?.value ?? '';
+      if (d.sourcesFor !== matcherText) {
+        d.sourcesFor = matcherText;
+        d.sources = null;
+        d.value = undefined;
+        let matcher;
+        try { matcher = JSON.parse(matcherText); } catch { matcher = null; }
+        call('studio.pickValues', { matcher })
+          .then(result => { d.sources = result?.values ?? []; })
+          .catch(() => { d.sources = []; })
+          .then(redraw);
+      }
+      if (d.sources === null) return [h('label', {}, 'Kind', kind), h('p', { class: 'mu' }, 'Reading the element…')];
+      const sources = d.sources;
       if (sources.length === 0) {
         return [h('label', {}, 'Kind', kind), h('p', { class: 'mu' }, 'The element shows no text or attribute to take a value from: pick another.')];
       }

@@ -173,11 +173,11 @@ func (s Store) freeSnapshotName(recipe, name string) string {
 	taken := map[string]bool{}
 	files, _ := os.ReadDir(s.snapshotDir(recipe))
 	for _, file := range files {
-		taken[strings.ToLower(strings.TrimSuffix(file.Name(), ".html"))] = true
+		taken[strings.TrimSuffix(strings.ToLower(file.Name()), ".html")] = true
 	}
 	if m, err := s.snapshotManifest(recipe); err == nil {
 		for _, entry := range m.Snapshots {
-			taken[strings.ToLower(strings.TrimSuffix(entry.File, ".html"))] = true
+			taken[strings.TrimSuffix(strings.ToLower(entry.File), ".html")] = true
 		}
 	}
 	highest := 0

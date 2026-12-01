@@ -130,8 +130,7 @@ type pickedValue struct {
 }
 
 type picked struct {
-	Values    []pickedValue `json:"values"`
-	Tag       string        `json:"tag"`
+	Tag       string `json:"tag"`
 	Proposals []struct {
 		Matcher *guide.Matcher `json:"matcher"`
 		Count   int            `json:"count"`
@@ -941,12 +940,12 @@ func TestAMarkedPartOfATextIsScrubbedEverywhere(t *testing.T) {
 	s.must("studio.new", map[string]string{"name": "example-token", "address": "https://guide.test/settings"})
 	s.loaded("https://guide.test/settings")
 	s.visit("/cases/tokens")
-	// The pick offers the element's whole text, its children's included.
+	// The answer reads the element's whole text, its children's included.
 	p := s.pick(map[string]any{"step": -1}, "#owner")
-	if len(p.Values) == 0 || p.Values[0] != (pickedValue{From: "text", Value: "Signed in as example-user · example-user/dotfiles"}) {
-		t.Fatalf("values %+v", p.Values)
-	}
 	owner := p.Proposals[len(p.Proposals)-1].Matcher
+	if values := s.values(owner); len(values) == 0 || values[0] != (pickedValue{From: "text", Value: "Signed in as example-user · example-user/dotfiles"}) {
+		t.Fatalf("values %+v", values)
+	}
 	if _, err := s.do("studio.markPersonal", map[string]any{"kind": "login", "matcher": owner, "value": "someone-else"}); err == nil {
 		t.Fatal("a part that the element does not hold was taken")
 	}
@@ -954,8 +953,10 @@ func TestAMarkedPartOfATextIsScrubbedEverywhere(t *testing.T) {
 	// An element that holds the value only in an attribute: the avatar.
 	s.must("studio.cancelPick", nil)
 	p = s.pick(map[string]any{"step": -1}, "header img")
-	if !slices.Contains(p.Values, pickedValue{From: "alt", Value: "@example-user"}) {
-		t.Fatalf("values %+v", p.Values)
+	if values := s.values(p.Proposals[len(p.Proposals)-1].Matcher); !slices.Contains(values, pickedValue{From: "alt", Value: "@login-placeholder"}) {
+		// The login is a personal value of the session by now: it comes
+		// back as its placeholder.
+		t.Fatalf("values %+v", values)
 	}
 	s.must("studio.markPersonal", map[string]any{"kind": "other", "matcher": p.Proposals[len(p.Proposals)-1].Matcher, "value": "1234567"})
 	if st := s.state(); !slices.Contains(st.Personal, guidestudio.Personal{Kind: "login", Value: "example-user"}) ||
@@ -973,5 +974,49 @@ func TestAMarkedPartOfATextIsScrubbedEverywhere(t *testing.T) {
 	}
 	if !strings.Contains(html, "login-placeholder/dotfiles") {
 		t.Fatal("the rest of the text went with the login")
+	}
+}
+
+// values reads where the element that matcher finds holds a value, as the
+// answer A personal value asks.
+func (s *studioSession) values(matcher *guide.Matcher) []pickedValue {
+	s.t.Helper()
+	var reply struct {
+		Values []pickedValue `json:"values"`
+	}
+	if err := json.Unmarshal(s.must("studio.pickValues", map[string]any{"matcher": matcher}), &reply); err != nil {
+		s.t.Fatal(err)
+	}
+	return reply.Values
+}
+
+// An ordinary pick sends no element's text or attributes; the values that
+// the answer A personal value reads hold no password, session value, or
+// personal value that the session knows, and the page script sends none of
+// them to Go.
+func TestTheValuesOfAPickedElementHoldNoSecretOrKnownValue(t *testing.T) {
+	s := openStudio(t)
+	s.must("studio.personal", map[string]any{"values": []guidestudio.Personal{{Kind: "name", Value: "Example-User"}}})
+	s.must("studio.new", map[string]string{"name": "example-token", "address": "https://guide.test/settings"})
+	s.loaded("https://guide.test/settings")
+	s.visit("/cases/scrub")
+	before := len(s.rec.all("run-result"))
+	p := s.pick(map[string]any{"step": -1}, "#classic")
+	if v := s.values(p.Proposals[len(p.Proposals)-1].Matcher); len(v) == 0 || strings.Contains(strings.ToLower(v[0].Value), "example-user") {
+		t.Fatalf("text values %+v", v)
+	}
+	for matcher, planted := range map[string]string{"#secret": "planted-password", "a[href*=session_id]": "planted-session-link"} {
+		for _, v := range s.values(&guide.Matcher{CSS: matcher}) {
+			if strings.Contains(v.Value, planted) {
+				t.Errorf("%s offers %q", matcher, v.Value)
+			}
+		}
+	}
+	for _, out := range s.rec.all("run-result")[before:] {
+		for _, planted := range []string{"planted-password", "planted-session-link", "Example-User", "example-user"} {
+			if strings.Contains(out, planted) {
+				t.Errorf("a message to Go holds %q: %.120s", planted, out)
+			}
+		}
 	}
 }

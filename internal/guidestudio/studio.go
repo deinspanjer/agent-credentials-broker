@@ -215,6 +215,7 @@ func (st *Studio) Handlers() map[string]Handler {
 		"studio.values":          st.setValues,
 		"studio.personal":        st.setPersonal,
 		"studio.markPersonal":    st.markPersonal,
+		"studio.pickValues":      st.pickValues,
 		"studio.openPresets":     st.openPresets,
 		"studio.new":             st.newRecipe,
 		"studio.open":            st.openRecipe,
@@ -518,6 +519,60 @@ func (st *Studio) addPersonal(p Personal) bool {
 	}
 	st.personal = append(st.personal, p)
 	return true
+}
+
+// pickValues returns where the one element that a matcher finds holds a
+// value, for the developer to take a personal value from: its text and its
+// readable attributes, which the page scrubs first, the session's personal
+// values included. Only the answer A personal value asks for them, so an
+// ordinary pick sends no element's text. A value that holds a token form is
+// dropped.
+func (st *Studio) pickValues(body json.RawMessage) (any, error) {
+	var request struct {
+		Matcher *guide.Matcher `json:"matcher"`
+	}
+	if err := decode(body, &request); err != nil {
+		return nil, err
+	}
+	if request.Matcher == nil {
+		return nil, errNoMatcher
+	}
+	st.mu.Lock()
+	s := st.s
+	if s == nil || s.window == nil {
+		st.mu.Unlock()
+		return nil, errNoWindow
+	}
+	var collect []*guide.Collect
+	if s.recipe.Scrub != nil {
+		collect = s.recipe.Scrub.Collect
+	}
+	input, _ := json.Marshal(map[string]any{"call": "values", "origin": s.recipe.Origin, "matcher": request.Matcher,
+		"personal": slices.Clone(st.personal), "collect": collect})
+	w := s.window
+	st.mu.Unlock()
+	output, ok := runWait(w, input, st.wait)
+	var reply struct {
+		Page   string        `json:"page"`
+		Values []valueSource `json:"values"`
+	}
+	if !ok || json.Unmarshal(output, &reply) != nil || reply.Page != "ok" {
+		return nil, errPage
+	}
+	values := []valueSource{}
+	for _, v := range reply.Values {
+		if !slices.ContainsFunc(Leaks("pick", v.Value, nil), func(f Finding) bool { return f.Kind != emailKind }) {
+			values = append(values, v)
+		}
+	}
+	return map[string]any{"values": values}, nil
+}
+
+// valueSource is where a picked element holds a value: "text", or the
+// attribute's name.
+type valueSource struct {
+	From  string `json:"from"`
+	Value string `json:"value"`
 }
 
 // markPersonal adds the text of the one element that a matcher finds on

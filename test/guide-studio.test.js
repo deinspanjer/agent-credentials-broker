@@ -771,12 +771,14 @@ test('a snapshot whose name is in use says so and is written only with Replace t
 
 test('a personal value takes the part of the element\'s text or attribute that the developer clicks', async t => {
   const values = [{ from: 'text', value: 'Signed in as example-user · example-user/dotfiles' }, { from: 'alt', value: '@example-user' }];
-  const page = await openStudio(t, opened({ picked: { ...picked, values } }));
+  const page = await openStudio(t, opened({ picked }), { 'studio.pickValues': [{ result: { values } }] });
   await page.locator('[data-step="0"][data-state="false"]').getByRole('button', { name: 'Pick', exact: true }).click();
-  await page.evaluate(p => { window.state = { ...window.state, picking: false, picked: p }; }, { ...picked, values });
+  await page.evaluate(p => { window.state = { ...window.state, picking: false, picked: p }; }, picked);
   await page.locator('#pick h3').waitFor();
   await page.getByRole('radio', { name: 'A personal value of yours' }).check();
   const pick = page.locator('#pick');
+  await pick.getByLabel('Value', { exact: true }).waitFor();
+  assert.deepEqual(await bodies(page, 'studio.pickValues'), [{ matcher: { named: 'token_name' } }]);
   assert.equal(await pick.getByLabel('Value', { exact: true }).inputValue(), 'Signed in as example-user · example-user/dotfiles');
   assert.deepEqual(await pick.locator('#value-parts .part').allTextContents(), ['Signed', 'in', 'as', 'example-user', 'dotfiles']);
   await pick.locator('#value-parts .part', { hasText: 'example-user' }).click();

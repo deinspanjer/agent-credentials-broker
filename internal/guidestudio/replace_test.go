@@ -261,3 +261,19 @@ func TestASuffixedSnapshotNameTakenBeforeTheWriteIsNotReplaced(t *testing.T) {
 		t.Fatalf("the next proposal %+v", result.Snapshot)
 	}
 }
+
+// A snapshot file whose name differs only in case, extension included,
+// counts as taken.
+func TestASnapshotFileInAnotherCaseCountsAsTaken(t *testing.T) {
+	store := Store{Root: t.TempDir()}
+	dir := store.snapshotDir("example-token")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "PAGE.HTML"), []byte("<p>x</p>"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := store.freeSnapshotName("example-token", "page"); got != "page-2" {
+		t.Fatalf("got %s", got)
+	}
+}
