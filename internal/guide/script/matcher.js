@@ -2,7 +2,9 @@
 // file too, so that both count matches the same way.
 //
 // A matcher has exactly one of label, role (with text), named, or css, and
-// may be scoped with within. Only rendered elements match.
+// may be scoped with within. Only rendered elements match, and while a
+// modal dialog is open, only the elements inside it: what the user can
+// reach, as a screen reader sees the page.
 const guideMatcher = (() => {
   const norm = text => String(text ?? '').replace(/\s+/g, ' ').trim();
   const controls = 'input:not([type=hidden]), select, textarea, [role=checkbox], [role=radio], [role=switch], [role=textbox], [role=combobox]';
@@ -38,7 +40,7 @@ const guideMatcher = (() => {
     return out;
   }
 
-  const nameFromContent = ['button', 'link', 'heading', 'option', 'tab', 'menuitem', 'cell', 'listitem', 'checkbox', 'radio', 'row'];
+  const nameFromContent = ['button', 'link', 'heading', 'option', 'tab', 'menuitem', 'menuitemradio', 'menuitemcheckbox', 'cell', 'listitem', 'checkbox', 'radio', 'row'];
 
   function role(el) {
     const explicit = norm(el.getAttribute('role')).split(' ')[0];
@@ -86,6 +88,20 @@ const guideMatcher = (() => {
     return norm(el.getAttribute('title'));
   }
 
+  // openModals returns each open modal dialog: a dialog shown with
+  // showModal, or a rendered dialog marked aria-modal.
+  function openModals() {
+    return [...document.querySelectorAll('dialog, [role=dialog], [role=alertdialog]')].filter(el => {
+      if (!rendered(el)) return false;
+      if (el.getAttribute('aria-modal') === 'true') return true;
+      try {
+        return el.localName === 'dialog' && el.matches(':modal');
+      } catch {
+        return false;
+      }
+    });
+  }
+
   function candidates(root, m) {
     let list = [];
     if (m.css) {
@@ -106,20 +122,23 @@ const guideMatcher = (() => {
     return list.filter(rendered);
   }
 
-  // find returns every rendered element that the matcher finds. A scoped
-  // matcher looks only inside the one element that its scope finds; when
-  // the scope finds several, the result is marked ambiguous, so that no
-  // action and no reading trusts it.
-  function find(m, root = document) {
+  // find returns every rendered element that the matcher finds, inside the
+  // open modal dialog when one is open; with all, on the whole page. A
+  // scoped matcher looks only inside the one element that its scope finds;
+  // when the scope finds several, the result is marked ambiguous, so that
+  // no action and no reading trusts it.
+  function find(m, root = document, { all = false } = {}) {
     if (!m) return [];
+    const modals = all ? [] : openModals();
+    const reachable = el => modals.length === 0 || modals.some(modal => modal.contains(el));
     if (m.within) {
-      const scopes = find(m.within, root);
+      const scopes = find(m.within, root, { all });
       const inner = { ...m, within: undefined };
-      const found = [...new Set(scopes.flatMap(scope => candidates(scope, inner)))];
+      const found = [...new Set(scopes.flatMap(scope => candidates(scope, inner)))].filter(reachable);
       if (scopes.length !== 1 || scopes.ambiguous) found.ambiguous = scopes.length > 0;
       return found;
     }
-    return candidates(root, m);
+    return candidates(root, m).filter(reachable);
   }
 
   // exactlyOne reports whether found is one element and not ambiguous.

@@ -13,7 +13,8 @@ window.guideStrip = {
     const items = $('items');
     items.replaceChildren(...(state.items ?? []).map(item => {
       const li = document.createElement('li');
-      li.className = item.same ? 'same' : 'differs';
+      // What the page added by itself is no difference: it reads as added.
+      li.className = item.added ? 'same added' : item.same ? 'same' : 'differs';
       li.textContent = item.value ? `${item.label} · ${item.value}` : item.label;
       return li;
     }));

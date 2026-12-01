@@ -51,12 +51,15 @@ async function guideStudio(input) {
 
   // subject is the element a click picks: a label's control, the button
   // or link around the clicked text, or, for a container, the nearest
-  // ancestor that groups controls.
+  // ancestor that groups controls: one with a container's role or tag, or
+  // an id of its own that the page did not generate, such as GitHub's
+  // token-expiration around its expiry menu and date field.
   function subject(el, container) {
     if (!(el instanceof Element)) return null;
     if (container) {
       for (let node = el; node && node !== document.documentElement; node = node.parentElement) {
         if (containerRoles.includes(role(node)) || ['section', 'fieldset', 'tr', 'li', 'form', 'table', 'ul', 'ol', 'dialog'].includes(node.localName)) return node;
+        if (node.id && !generatedId(node.id) && node.querySelector(interactive + ', input, textarea')) return node;
       }
       return el;
     }
@@ -65,12 +68,17 @@ async function guideStudio(input) {
     return el.closest(interactive) ?? el;
   }
 
-  // cssPath is a selector from the nearest ancestor with a unique id, or
-  // from the document's root.
+  // A generated id changes from one load of the page to the next, or holds
+  // a number such as a token's ID: a UUID, a framework's id such as _r_6_,
+  // or a run of four digits.
+  const generatedId = id => /[0-9a-f]{8}-[0-9a-f]{4}|^_?r_|^:r|\d{4,}/i.test(id);
+
+  // cssPath is a selector from the nearest ancestor with a unique id that
+  // the page did not generate, or from the document's root.
   function cssPath(el) {
     const parts = [];
     for (let node = el; node && node.nodeType === 1; node = node.parentElement) {
-      if (node.id && document.querySelectorAll('#' + CSS.escape(node.id)).length === 1) {
+      if (node.id && !generatedId(node.id) && document.querySelectorAll('#' + CSS.escape(node.id)).length === 1) {
         parts.unshift('#' + CSS.escape(node.id));
         return parts.join(' > ');
       }
@@ -292,19 +300,30 @@ async function guideStudio(input) {
 
   // collectRules returns the values that the recipe's scrub rules name on
   // this page, each with its rule's kind, except a token form. A rule's CSS
-  // matcher also finds elements that are not rendered, such as a meta tag.
+  // matcher also finds elements that are not rendered, such as a meta tag,
+  // and every rule looks behind an open dialog too. A rule's pattern takes
+  // the value out of part of the text or attribute: its group's text.
   function collectRules(rules) {
     const out = [];
     for (const rule of rules ?? []) {
       let found;
+      let pattern = null;
       try {
-        found = rule.control.css && !rule.control.within ? [...document.querySelectorAll(rule.control.css)] : find(rule.control);
+        found = rule.control.css && !rule.control.within ? [...document.querySelectorAll(rule.control.css)] : find(rule.control, document, { all: true });
+        if (rule.pattern) pattern = new RegExp(rule.pattern);
       } catch {
         found = [];
       }
       for (const el of found) {
-        const value = norm(rule.attribute ? el.getAttribute(rule.attribute) : textOf(el));
-        if (value.length >= 2 && !holdsToken(value)) out.push({ kind: rule.kind, value });
+        // A control's live value too, which the fixture's serializer writes:
+        // a description edited on the page is no longer its text.
+        const raw = rule.attribute ? [el.getAttribute(rule.attribute)] : [textOf(el)];
+        if ((!rule.attribute || rule.attribute === 'value') && (el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement)) raw.push(shownValue(el));
+        for (const text of new Set(raw)) {
+          let value = norm(text);
+          if (pattern) value = norm(pattern.exec(value)?.[1]);
+          if (value.length >= 2 && !holdsToken(value)) out.push({ kind: rule.kind, value });
+        }
       }
     }
     return out;
@@ -326,6 +345,53 @@ async function guideStudio(input) {
     (input.personal ?? []).forEach((p, i) => add(p.kind, p.value, i));
     for (const found of collectRules(input.collect)) add(found.kind, found.value);
     return values.sort((a, b) => b.value.length - a.value.length);
+  }
+
+  // The attributes that may hold a personal value where an element shows
+  // none, such as an avatar's alt text or a profile link.
+  const sourceAttributes = ['alt', 'title', 'aria-label', 'href', 'src', 'value', 'content', 'datetime'];
+
+  // readable reports whether an attribute of el may leave the page: not
+  // one that the fixture's scrub treats as a session value, and not the
+  // value of a password, a hidden input, or a session input.
+  function readable(el, name) {
+    if (!el.hasAttribute(name) || SESSION_ATTRIBUTE.test(name)) return false;
+    if (name === 'value' && el instanceof HTMLInputElement) {
+      const type = (el.getAttribute('type') || 'text').toLowerCase();
+      return type !== 'password' && type !== 'hidden' && !SESSION_INPUT.test(el.getAttribute('name') ?? '');
+    }
+    if (name === 'content' && el.localName === 'meta') return !SESSION_META.test(el.getAttribute('name') ?? el.getAttribute('property') ?? '');
+    return true;
+  }
+
+  // valueSources lists where the element that the developer marks as a
+  // personal value holds one: its text, as it shows with its children's
+  // text, and each readable attribute of sourceAttributes, so that the
+  // developer can take a value, or the part of one, without typing it.
+  // Each is scrubbed of token forms, email addresses, session values in a
+  // query, IPv4 addresses, and the personal values that the session already
+  // knows, which come back only as placeholders.
+  function valueSources(el, personal) {
+    const out = [];
+    const add = (from, text) => {
+      const value = norm(scrub(String(text ?? ''), personal, {}, { session: false }));
+      if (value.length >= 2 && value.length <= 300 && !out.some(source => source.value === value)) out.push({ from, value });
+    };
+    add('text', shownValue(el));
+    for (const name of sourceAttributes) if (readable(el, name)) add(name, el.getAttribute(name));
+    return out;
+  }
+
+  // partOf returns part as the element shows it, in its text or one of its
+  // attributes, ignoring case; '' when the element holds no such part.
+  function partOf(el, part) {
+    part = norm(part);
+    if (part.length < 2) return '';
+    for (const text of [shownValue(el), ...sourceAttributes.map(name => (readable(el, name) ? el.getAttribute(name) : ''))].map(norm)) {
+      const at = text.toLowerCase().indexOf(part.toLowerCase());
+      if (at >= 0) return text.slice(at, at + part.length);
+    }
+    return '';
   }
 
   // shownValue is the text that an element shows: a control's value, a
@@ -366,11 +432,19 @@ async function guideStudio(input) {
       outline(exactlyOne(target) ? target[0] : null, 'next');
       return { page: 'ok', counts, collected: collectRules(input.collect) };
     }
+    case 'values': {
+      // Where the element that the developer is marking holds a value; only
+      // for that answer, never with an ordinary pick.
+      const found = find(input.matcher);
+      return { page: 'ok', values: exactlyOne(found) ? valueSources(found[0], collect(input)) : [] };
+    }
     case 'personal': {
       // The text of the one element that the developer marked as a
-      // personal value; it joins the session's values in memory.
+      // personal value, or the part of its text or an attribute that the
+      // developer took; it joins the session's values in memory.
       const found = find(input.matcher);
-      const value = exactlyOne(found) ? norm(shownValue(found[0])) : '';
+      let value = '';
+      if (exactlyOne(found)) value = input.part === undefined ? norm(shownValue(found[0])) : partOf(found[0], input.part);
       return { page: 'ok', value: holdsToken(value) ? '' : value };
     }
     case 'visit': {

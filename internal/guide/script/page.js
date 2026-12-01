@@ -5,7 +5,7 @@
 // only when exactly one matches, and it never presses a button except the
 // one relayed click.
 async function guidePage(input) {
-  const { find, exactlyOne, norm, role, accessibleName, textOf } = guideMatcher;
+  const { find, exactlyOne, norm, role, accessibleName, textOf, rendered } = guideMatcher;
   const tables = input.tables;
 
   function routeMatches(path) {
@@ -34,6 +34,98 @@ async function guidePage(input) {
   const isInput = (el, ...types) => el instanceof HTMLInputElement && types.includes((el.getAttribute('type') || 'text').toLowerCase());
   const textInput = el => isInput(el, 'text', 'search', 'email', 'url', 'tel', 'password', 'number') || el instanceof HTMLTextAreaElement;
   const disabled = el => el.matches(':disabled') || !!el.closest('[aria-disabled="true"], [inert]');
+  const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+  // waitFor polls check until it returns something, for at most ms: a menu
+  // that the page draws after its button's click.
+  async function waitFor(check, ms = 1500) {
+    const start = performance.now();
+    for (;;) {
+      const found = check();
+      if (found || performance.now() - start >= ms) return found;
+      await pause(50);
+    }
+  }
+
+  // labelScore says how well a control's text names an option's label:
+  // 3 alike; 2 the label, then a space or a bracket, as in "90 days (Mar 01,
+  // 2027)"; 1 the label after a colon or a space, as in "Access: Read and
+  // write"; 0 not at all.
+  function labelScore(text, label) {
+    text = norm(text);
+    label = norm(label);
+    if (!label) return 0;
+    if (text === label) return 3;
+    if (text.startsWith(label) && /^[\s(]/.test(text.slice(label.length))) return 2;
+    if (text.endsWith(label) && /[\s:]$/.test(text.slice(0, text.length - label.length))) return 1;
+    return 0;
+  }
+
+  // best returns the items whose text names label best, or none.
+  function best(items, textOfItem, label) {
+    const scored = items.map(item => ({ item, score: labelScore(textOfItem(item), label) })).filter(x => x.score > 0);
+    const top = Math.max(0, ...scored.map(x => x.score));
+    return scored.filter(x => x.score === top).map(x => x.item);
+  }
+
+  // A popup button opens a menu, a list, or a dialog of choices that the
+  // page draws, such as GitHub's expiry and permission menus.
+  const isPopupButton = el => role(el) === 'button' && !['', 'false'].includes(norm(el.getAttribute('aria-haspopup')));
+  function popupButtonOf(el) {
+    if (isPopupButton(el)) return el;
+    const inside = [...el.querySelectorAll('[aria-haspopup]')].filter(b => isPopupButton(b) && rendered(b));
+    return inside.length === 1 ? inside[0] : null;
+  }
+  const itemRoles = ['menuitemradio', 'menuitemcheckbox', 'menuitem', 'option'];
+  // menuItems returns the choices of the menu that button opened: the
+  // menu it controls, or the one labelled by it, or, failing both, every
+  // open menu or list on the page.
+  function menuItems(button) {
+    const open = [...document.querySelectorAll('[role=menu], [role=listbox]')].filter(rendered);
+    const controlled = norm(button.getAttribute('aria-controls')).split(' ').filter(Boolean)
+      .map(id => document.getElementById(id)).filter(el => el && rendered(el));
+    const labelled = button.id ? open.filter(menu => norm(menu.getAttribute('aria-labelledby')).split(' ').includes(button.id)) : [];
+    const menus = controlled.length ? controlled : labelled.length ? labelled : open;
+    return menus.flatMap(menu => [...menu.querySelectorAll('*')].filter(item => itemRoles.includes(role(item)) && rendered(item)));
+  }
+
+  // submits reports whether a click on el could submit a form or leave the
+  // page: a form's button without type="button", a submit or image input,
+  // or a link.
+  const submits = el => (el instanceof HTMLButtonElement && el.type === 'submit' && !!el.form) ||
+    isInput(el, 'submit', 'image') || !!el.closest('a[href]');
+
+  // choose opens a popup button's menu and clicks the one choice that
+  // label names. It never clicks anything that submits or leaves the page.
+  async function choose(button, label) {
+    if (submits(button)) return 'kind';
+    if (disabled(button)) return 'disabled';
+    if (button.getAttribute('aria-expanded') !== 'true') button.click();
+    const items = await waitFor(() => {
+      const found = best(menuItems(button), accessibleName, label);
+      return found.length ? found : null;
+    });
+    if (!items || items.length !== 1) {
+      if (button.getAttribute('aria-expanded') === 'true') button.click();
+      return items ? 'many' : 'option';
+    }
+    const item = items[0];
+    if (submits(item)) {
+      if (button.getAttribute('aria-expanded') === 'true') button.click();
+      return 'kind';
+    }
+    if (disabled(item)) return 'disabled';
+    // A choice that is already chosen stays chosen: in a list that chooses
+    // several, such as GitHub's Add permissions, a click would unchoose it.
+    const chosen = ['aria-selected', 'aria-checked'].some(name => item.getAttribute(name) === 'true');
+    if (!chosen) item.click();
+    // A list that chooses several stays open; close it as a person would.
+    await pause(50);
+    if (button.getAttribute('aria-expanded') === 'true' && rendered(button)) button.click();
+    return null;
+  }
+
+  const dateInputsOf = el => [...el.querySelectorAll('input[type=date]')].filter(rendered);
 
   function valueOf(el) {
     if (el instanceof HTMLSelectElement) return el.selectedIndex < 0 ? '' : textOf(el.options[el.selectedIndex]);
@@ -55,7 +147,13 @@ async function guidePage(input) {
     if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== dayOfMonth) return null;
     return date.toISOString().slice(0, 10);
   }
+  // dateOf reads a date: a date field's value, the one date field that an
+  // element shows, its datetime, or the first date in its text.
   function dateOf(el) {
+    if (!(el instanceof HTMLInputElement)) {
+      const inputs = dateInputsOf(el);
+      if (inputs.length === 1 && inputs[0].value) el = inputs[0];
+    }
     const text = el.getAttribute('datetime') || (el instanceof HTMLInputElement ? el.value : '') || textOf(el);
     let m = /\b(\d{4})-(\d{2})-(\d{2})\b/.exec(text);
     if (m) return isoDate(+m[1], +m[2], +m[3]);
@@ -67,13 +165,23 @@ async function guidePage(input) {
   }
 
   // selectionOf returns the key of the selected option among the reading's
-  // options, or '' when none of them is selected. Never the page's text.
+  // options, or '' when none of them is selected. Never the page's text. A
+  // popup button shows its choice in its own text, which the option's
+  // label names alone or with more, as in "Access: Read and write".
   function selectionOf(el, options) {
     let label = '';
     if (el instanceof HTMLSelectElement) {
       label = el.selectedIndex < 0 ? '' : textOf(el.options[el.selectedIndex]);
     } else {
       const radios = isInput(el, 'radio') || role(el) === 'radio' ? [el] : [...el.querySelectorAll('input[type=radio], [role=radio]')];
+      const popup = radios.length === 0 ? popupButtonOf(el) : null;
+      if (popup) {
+        const shown = accessibleName(popup);
+        const scored = Object.keys(options).map(key => ({ key, score: labelScore(shown, options[key]) })).filter(x => x.score > 0);
+        const top = Math.max(0, ...scored.map(x => x.score));
+        const winners = scored.filter(x => x.score === top);
+        return winners.length === 1 ? winners[0].key : '';
+      }
       const checked = radios.find(radio => radio.checked === true || radio.getAttribute('aria-checked') === 'true');
       label = checked ? accessibleName(checked) : '';
     }
@@ -122,9 +230,10 @@ async function guidePage(input) {
     el.dispatchEvent(new Event('change', { bubbles: true }));
   }
 
-  // apply sets one control. It clicks only a checkbox or radio input, which
-  // submits nothing. It returns why it stopped, or null.
-  function apply(el, set, value) {
+  // apply sets one control. It clicks only a checkbox or radio input, a
+  // popup button, and the menu choice it opens, none of which submits. It
+  // returns why it stopped, or null.
+  async function apply(el, set, value, option) {
     switch (set) {
       case 'text':
         if (!textInput(el) || el.readOnly) return 'kind';
@@ -138,7 +247,10 @@ async function guidePage(input) {
           setValue(el, HTMLSelectElement.prototype, 'selectedIndex', options[0].index);
           return null;
         }
-        const radios = [...el.querySelectorAll('input[type=radio]')].filter(radio => guideMatcher.rendered(radio) && accessibleName(radio) === norm(value));
+        const all = [...el.querySelectorAll('input[type=radio]')].filter(radio => rendered(radio));
+        const popup = all.length === 0 ? popupButtonOf(el) : null;
+        if (popup) return choose(popup, value);
+        const radios = all.filter(radio => accessibleName(radio) === norm(value));
         if (radios.length !== 1) return radios.length ? 'many' : 'option';
         if (disabled(radios[0])) return 'disabled';
         if (!radios[0].checked) radios[0].click();
@@ -148,6 +260,26 @@ async function guidePage(input) {
         if (!isInput(el, 'checkbox', 'radio')) return 'kind';
         if (!el.checked) el.click();
         return null;
+      case 'date': {
+        // A date field, or the one that the control shows, once its option
+        // is chosen when it shows none yet, as GitHub's Custom expiry.
+        const one = () => {
+          if (isInput(el, 'date')) return el;
+          const inputs = dateInputsOf(el);
+          return inputs.length === 1 ? inputs[0] : null;
+        };
+        let input = one();
+        if (!input && option && !isInput(el, 'date')) {
+          const stopped = await apply(el, 'option', option);
+          if (stopped) return stopped;
+          input = await waitFor(one);
+        }
+        if (!input) return 'kind';
+        if (input.readOnly || disabled(input)) return 'disabled';
+        setValue(input, HTMLInputElement.prototype, 'value', value);
+        if (input.value !== value || input.validity.rangeUnderflow || input.validity.rangeOverflow) return 'invalid';
+        return null;
+      }
     }
     return 'kind';
   }
@@ -163,7 +295,7 @@ async function guidePage(input) {
     addEventListener('pagehide', leave);
     addEventListener('beforeunload', leave);
     try {
-      const stopped = apply(el, f.set, value);
+      const stopped = await apply(el, f.set, value, f.option);
       if (stopped) return { stopped };
       // Let the page react before the result counts.
       await new Promise(resolve => setTimeout(resolve, 50));

@@ -313,3 +313,106 @@ func TestReloadReadsTheSamePageWithTheNewRecipe(t *testing.T) {
 		t.Fatalf("strip title %q", got)
 	}
 }
+
+func hostOf(t *testing.T, data []byte) *Host {
+	t.Helper()
+	recipe, failures := Parse(data)
+	if failures != nil {
+		t.Fatal(failures)
+	}
+	return NewHost(recipe, testValues())
+}
+
+// An action step, a next action without a Done condition, stays open while
+// the page shows it, and offers its action.
+func TestAnActionStepStaysOpenWhileThePageShowsIt(t *testing.T) {
+	h := hostOf(t, edit(t, "form.json", func(doc map[string]any) {
+		delete(step(doc, 3), "read")
+		delete(step(doc, 3), "done")
+	}))
+	reply(t, h, "https://guide.test/tokens/new", strings.Replace(generateRead, `"generate":{"button":1}`, `"generate":{}`, 1))
+	if strip := h.Strip(); strip.Number != 4 || strip.Button != "Generate token" {
+		t.Fatalf("strip: %+v", strip)
+	}
+	if steps := h.Steps(); steps[3].Status != StatusCurrent {
+		t.Fatalf("steps: %+v", steps)
+	}
+}
+
+// A next action that comes after a fill, such as Update on a page that
+// edits in place, is offered only once a fill set a field on the page,
+// and no longer after the page loads again.
+func TestANextActionAfterAFillWaitsForAFill(t *testing.T) {
+	h := hostOf(t, edit(t, "form.json", func(doc map[string]any) {
+		delete(step(doc, 3), "read")
+		delete(step(doc, 3), "done")
+		step(doc, 3)["next"].(map[string]any)["afterFill"] = true
+	}))
+	open := strings.Replace(formRead, `"generate":{"button":1}`, `"generate":{}`, 1)
+	filled := strings.Replace(open, `"access":""`, `"access":"all"`, 1)
+	reply(t, h, "https://guide.test/tokens/new", strings.Replace(filled, `"access":"all"`, `"access":"all"`, 1))
+	if strip := h.Strip(); strip.Number != 4 || strip.Button != "" || strip.ByHand != "Press Generate token on the page." {
+		t.Fatalf("before a fill: %+v", strip)
+	}
+	reply(t, h, "https://guide.test/tokens/new", open)
+	read := h.Press().Call
+	fill := h.Result(read.Seq, []byte(open), true).Call
+	if fill == nil || !strings.Contains(string(fill.Input), `"call":"fill"`) {
+		t.Fatal("no fill")
+	}
+	read = h.Result(fill.Seq, []byte(`{"ok":true}`), true).Call
+	h.Result(read.Seq, []byte(filled), true)
+	if strip := h.Strip(); strip.Number != 4 || strip.Button != "Generate token" {
+		t.Fatalf("after the fill: %+v", strip)
+	}
+	reply(t, h, "https://guide.test/tokens/new", filled)
+	if strip := h.Strip(); strip.Button != "" {
+		t.Fatalf("after the page loaded again: %+v", strip)
+	}
+}
+
+// What the page adds by itself is listed as added, never as a difference.
+func TestThePagesOwnAdditionIsListedAsAdded(t *testing.T) {
+	h := hostOf(t, edit(t, "form.json", func(doc map[string]any) {
+		step(doc, 2)["read"].(map[string]any)["metadata"] = map[string]any{"kind": "count", "control": map[string]any{"label": "Metadata"}}
+		step(doc, 2)["added"] = []any{map[string]any{"label": "Metadata: read, added by the page", "reading": "metadata"}}
+	}))
+	read := strings.Replace(formRead, `"pull-requests":"write"}`, `"pull-requests":"none","metadata":1}`, 1)
+	read = strings.Replace(read, `"access":""`, `"access":"all"`, 1)
+	reply(t, h, "https://guide.test/tokens/new", read)
+	strip := h.Strip()
+	if strip.Number != 3 {
+		t.Fatalf("strip: %+v", strip)
+	}
+	want := []Item{{Label: "Contents", Value: "Read and write", Same: true}, {Label: "Issues", Value: "Read and write", Same: true},
+		{Label: "Pull requests", Value: "Read and write"}, {Label: "Metadata: read, added by the page", Same: true, Added: true}}
+	if fmt.Sprint(strip.Items) != fmt.Sprint(want) {
+		t.Fatalf("items: %+v", strip.Items)
+	}
+	reply(t, h, "https://guide.test/tokens/new", strings.Replace(read, `"metadata":1`, `"metadata":0`, 1))
+	if items := h.Strip().Items; len(items) != 3 {
+		t.Fatalf("items without Metadata: %+v", items)
+	}
+}
+
+// A date fill sends the date and the option that shows the date field.
+func TestADateFillSendsTheDateAndItsOption(t *testing.T) {
+	h := hostOf(t, edit(t, "form.json", func(doc map[string]any) {
+		s := step(doc, 0)
+		s["read"].(map[string]any)["expires"] = map[string]any{"kind": "date", "control": map[string]any{"css": "#expires-on"}}
+		s["fill"] = []any{map[string]any{"field": "expiry", "label": "Expiry", "control": map[string]any{"css": "#expiry"},
+			"set": "date", "app": "expiryDate", "option": "Custom", "reading": "expires"}}
+		s["preset"] = []any{}
+		s["done"] = []any{map[string]any{"reading": "expires", "op": "equals", "app": "expiryDate"}}
+	}))
+	read := strings.Replace(formRead, `"expires":"2027-03-01"`, `"expires":"2026-12-02"`, 1)
+	reply(t, h, "https://guide.test/tokens/new", read)
+	if strip := h.Strip(); strip.Number != 1 || strip.Button != ButtonFill || strip.Items[0].Value != "2027-03-01" {
+		t.Fatalf("strip: %+v", strip)
+	}
+	call := h.Press().Call
+	fill := h.Result(call.Seq, []byte(read), true).Call
+	if fill == nil || !strings.Contains(string(fill.Input), `"value":"2027-03-01"`) || !strings.Contains(string(fill.Input), `"set":"date","option":"Custom"`) {
+		t.Fatalf("fill: %s", fill.Input)
+	}
+}

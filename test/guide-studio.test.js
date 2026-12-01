@@ -660,3 +660,132 @@ test('a preset whose value none of its field\'s options has is named', async t =
   assert.equal(await page.locator('[data-step="0"] .preset-note').textContent(), text);
   assert.equal(await page.locator('[data-step="0"] details.preset').getAttribute('open'), '');
 });
+
+// ---- Round 2: GitHub's pages ----
+
+test('Pick on the page needs no step and offers only a personal value and a scrub rule with a pattern', async t => {
+  const page = await openStudio(t, opened({ new: true, recipe: { ...opened().recipe, steps: [] }, exact: [] }));
+  await page.locator('#personal').getByRole('button', { name: 'Pick on the page' }).click();
+  await page.evaluate(picked => { window.state = { ...window.state, picked }; }, picked);
+  await page.locator('#pick h3', { hasText: 'for the recipe' }).waitFor();
+  assert.deepEqual(await page.locator('#pick input[type=radio]').evaluateAll(radios => radios.map(radio => radio.value)), ['personal', 'collect']);
+  assert.deepEqual((await bodies(page, 'studio.pick'))[0], { step: -1, state: false, container: false, scope: null });
+  await page.getByRole('radio', { name: 'A scrub rule' }).check();
+  await page.locator('#pick').getByLabel('Kind').selectOption('other');
+  await page.locator('#pick').getByLabel('Attribute', { exact: true }).fill('href');
+  await page.locator('#pick').getByLabel('Pattern', { exact: true }).fill('/tokens/(\\d+)$');
+  await page.locator('#pick').getByRole('button', { name: 'Apply' }).click();
+  const edits = await bodies(page, 'studio.edit');
+  assert.deepEqual(edits[edits.length - 1], { op: 'answer', step: -1, state: false, matcher: { named: 'token_name' },
+    answer: { as: 'collect', kind: 'other', attribute: 'href', pattern: '/tokens/(\\d+)$' } });
+  // The scrub rules card picks too.
+  const rules = page.locator('#scrub-rules');
+  await rules.locator('summary').click();
+  assert.equal(await rules.getByRole('button', { name: 'Pick on the page' }).count(), 1);
+});
+
+test('the scrub rules editor sends a pattern, and the studio\'s own rules for the site are offered', async t => {
+  const page = await openStudio(t, opened({ siteRules: 13, recipe: { ...opened().recipe, scrub: { collect: [
+    { kind: 'other', control: { css: 'a.token' }, attribute: 'href', pattern: '/tokens/(\\d+)' },
+  ] } } }));
+  const rules = page.locator('#scrub-rules');
+  await rules.locator('summary').click();
+  assert.equal(await rules.locator('.collect .pattern').inputValue(), '/tokens/(\\d+)');
+  await rules.getByRole('button', { name: 'Apply the rules' }).click();
+  assert.match(await page.locator('#site-rules').textContent(), /13 scrub rules of its own for this site/);
+  await page.getByRole('button', { name: 'Add the studio\'s rules' }).click();
+  assert.deepEqual(await bodies(page, 'studio.edit'), [
+    { op: 'setCollect', collect: [{ kind: 'other', control: { css: 'a.token' }, attribute: 'href', pattern: '/tokens/(\\d+)' }] },
+    { op: 'addSiteRules' },
+  ]);
+  const none = await openStudio(t, opened({ siteRules: 0 }));
+  assert.equal(await none.locator('#site-rules').count(), 0);
+});
+
+test('each answer for a provider\'s own controls sends what the developer chose', async t => {
+  const dates = [...appValues, { name: 'expiryDate', kind: 'date' }];
+  const withReading = opened({ appValues: dates, picked, recipe: { ...opened().recipe, steps: [step('one', { read: { issues: { kind: 'selection', control: { label: 'Issues' }, options: { write: 'Read and write' } } } }), step('two')] } });
+  const run = async (choose, fill) => {
+    const page = await openStudio(t, withReading);
+    await page.locator('[data-step="0"][data-state="false"]').getByRole('button', { name: 'Pick', exact: true }).click();
+    await page.evaluate(picked => { window.state = { ...window.state, picking: false, picked }; }, picked);
+    await page.locator('#pick h3').waitFor();
+    await page.getByRole('radio', { name: choose }).check();
+    await fill(page.locator('#pick'));
+    await page.locator('#pick').getByRole('button', { name: 'Apply' }).click();
+    const edits = await bodies(page, 'studio.edit');
+    return edits[edits.length - 1].answer;
+  };
+  assert.deepEqual(await run('A field to fill', async pick => {
+    await pick.getByLabel('Field', { exact: true }).fill('expiry');
+    await pick.getByLabel('Set by').selectOption('date');
+    assert.deepEqual(await pick.getByLabel('App value').locator('option').evaluateAll(o => o.map(x => x.value)), ['expiryDate']);
+    await pick.getByLabel('Option that shows the date field').fill('Custom');
+  }), { as: 'fill', field: 'expiry', label: '', set: 'date', app: 'expiryDate', option: 'Custom' });
+  assert.deepEqual(await run('A field to fill', async pick => {
+    await pick.getByLabel('Field', { exact: true }).fill('add-issues');
+    await pick.getByLabel('Set by').selectOption('option');
+    await pick.getByLabel('Value', { exact: true }).selectOption('fixed');
+    await pick.getByLabel('Option label').fill('Issues');
+    await pick.getByLabel('Needed while').selectOption('issues');
+  }), { as: 'fill', field: 'add-issues', label: '', set: 'option', option: 'Issues', reading: 'issues' });
+  assert.deepEqual(await run('Something the page adds by itself', async pick => {
+    await pick.getByLabel('Name', { exact: true }).fill('metadata');
+    await pick.getByLabel('Line in the strip').fill('Metadata: Read-only, added by GitHub');
+  }), { as: 'added', name: 'metadata', label: 'Metadata: Read-only, added by GitHub' });
+  assert.deepEqual(await run("The step's next action", async pick => {
+    await pick.getByLabel('Label as the strip shows it').fill('Update');
+    await pick.getByLabel('Submits').check();
+    await pick.getByLabel('After a fill').check();
+  }), { as: 'next', label: 'Update', submits: true, afterFill: true });
+});
+
+test('Write names each file that it replaces or removes and says so on its button', async t => {
+  const pending = { file: 'permissions.html', size: 2048, report: [], replaces: ['permissions.html'], removes: ['old-step.html'] };
+  const page = await openStudio(t, opened({ pending }));
+  assert.equal(await page.locator('#replaces').textContent(), 'Write replaces permissions.html.');
+  assert.equal(await page.locator('#removes').textContent(), 'Write removes old-step.html, whose step the recipe no longer has.');
+  assert.equal(await page.getByRole('button', { name: 'Write', exact: true }).count(), 0);
+  await page.getByRole('button', { name: 'Write and replace' }).click();
+  await page.waitForFunction(() => window.bodies.some(([a]) => a === 'studio.write'));
+  assert.deepEqual(await bodies(page, 'studio.write'), [{ replace: true }]);
+  // A save of the recipe alone that removes fixtures shows the same panel.
+  const recipeOnly = await openStudio(t, opened({ pending: { size: 0, report: [], removes: ['old-step.html'] } }));
+  assert.equal(await recipeOnly.locator('#pending h3').textContent(), 'The recipe');
+  // A plain write says Write and sends nothing more.
+  const plain = await openStudio(t, opened({ pending: { file: 'one.html', size: 1024, report: [] } }));
+  await plain.getByRole('button', { name: 'Write', exact: true }).click();
+  await plain.waitForFunction(() => window.bodies.some(([a]) => a === 'studio.write'));
+  assert.deepEqual(await bodies(plain, 'studio.write'), [null]);
+});
+
+test('a snapshot whose name is in use says so and is written only with Replace the snapshot', async t => {
+  const snapshot = { file: '.studio-snapshots/example-token/form.html', size: 1024, address: 'https://example.com/form', report: [], replaces: true };
+  const page = await openStudio(t, opened({ snapshot }));
+  assert.match(await page.locator('#snapshot-replaces').textContent(), /A snapshot of this name exists/);
+  assert.equal(await page.getByRole('button', { name: 'Write the snapshot' }).count(), 0);
+  await page.getByRole('button', { name: 'Replace the snapshot' }).click();
+  await page.waitForFunction(() => window.bodies.some(([a]) => a === 'studio.writeSnapshot'));
+  assert.deepEqual(await bodies(page, 'studio.writeSnapshot'), [{ replace: true }]);
+});
+
+test('a personal value takes the part of the element\'s text or attribute that the developer clicks', async t => {
+  const values = [{ from: 'text', value: 'Signed in as example-user · example-user/dotfiles' }, { from: 'alt', value: '@example-user' }];
+  const page = await openStudio(t, opened({ picked }), { 'studio.pickValues': [{ result: { values } }] });
+  await page.locator('[data-step="0"][data-state="false"]').getByRole('button', { name: 'Pick', exact: true }).click();
+  await page.evaluate(p => { window.state = { ...window.state, picking: false, picked: p }; }, picked);
+  await page.locator('#pick h3').waitFor();
+  await page.getByRole('radio', { name: 'A personal value of yours' }).check();
+  const pick = page.locator('#pick');
+  await pick.getByLabel('Value', { exact: true }).waitFor();
+  assert.deepEqual(await bodies(page, 'studio.pickValues'), [{ matcher: { named: 'token_name' } }]);
+  assert.equal(await pick.getByLabel('Value', { exact: true }).inputValue(), 'Signed in as example-user · example-user/dotfiles');
+  assert.deepEqual(await pick.locator('#value-parts .part').allTextContents(), ['Signed', 'in', 'as', 'example-user', 'dotfiles']);
+  await pick.locator('#value-parts .part', { hasText: 'example-user' }).click();
+  await pick.getByLabel('From').selectOption('alt');
+  assert.equal(await pick.getByLabel('Value', { exact: true }).inputValue(), '@example-user');
+  await pick.locator('#value-parts .part', { hasText: 'example-user' }).click();
+  await pick.getByRole('button', { name: 'Apply' }).click();
+  await page.waitForFunction(() => window.bodies.some(([a]) => a === 'studio.markPersonal'));
+  assert.deepEqual(await bodies(page, 'studio.markPersonal'), [{ kind: 'login', matcher: { named: 'token_name' }, value: 'example-user' }]);
+});

@@ -27,6 +27,13 @@ Each guide SHALL be defined once, as a recipe file in the repository: an ordered
 - **WHEN** the page returns a field that the recipe does not allow in the current step
 - **THEN** the host discards the reply and the strip treats the page as not matching
 
+### Requirement: A step without a fill can stay open while the page shows it
+A step without a fill MAY have no Done condition. Such a step SHALL stay open while the page shows it, offering its next action or saying what to do by hand.
+
+#### Scenario: A step that the user finishes by hand
+- **WHEN** the review guide shows GitHub's list of tokens, whose step has no fill and no Done condition
+- **THEN** the strip shows that step and its by-hand sentence until the user opens a token
+
 ### Requirement: Recipes are checked at build and embedded in the app
 Every recipe file SHALL pass the recipe check at build and test time, which accepts a fill only with a value that the host provides or a fixed option label, and a build SHALL NOT produce the configuration app when a recipe fails it. The configuration app SHALL run only the recipes embedded in it at build time and SHALL NOT read a recipe from disk or any other source at run time. A new or changed recipe SHALL reach the app only through a new build.
 
@@ -90,11 +97,34 @@ The strip's button SHALL read **Fill this step** while the step has fields left 
 - **THEN** the third permission is not touched
 
 ### Requirement: A step acts only on exactly one match
-A fill or a relayed click SHALL act only when the page shows exactly one control that matches the step's recipe, in the state the recipe expects. With no match, more than one match, a disabled control, or a page that changed during the action, the step SHALL stop and SHALL NOT try a looser match.
+A fill or a relayed click SHALL act only when the page shows exactly one control that matches the step's recipe, in the state the recipe expects. While a modal dialog is open, only the controls inside it SHALL count, as they are the only ones the user can reach. With no match, more than one match, a disabled control, or a page that changed during the action, the step SHALL stop and SHALL NOT try a looser match.
 
 #### Scenario: The page changed
 - **WHEN** the page shows two controls that match a step's field
 - **THEN** the fill stops and sets neither
+
+#### Scenario: A dialog repeats a button
+- **WHEN** the page's **Generate token** opens a modal dialog that has a **Generate token** button of its own
+- **THEN** the guide's matcher for **Generate token** finds only the dialog's button, and the step of the dialog relays its click
+
+### Requirement: A fill chooses in the provider's own menus
+A fill that chooses an option SHALL also choose in a menu or list that a button opens, and SHALL NOT click a choice that is already chosen, which in a list of several choices would unchoose it. A reading of a choice SHALL also read the choice that such a button shows.
+
+#### Scenario: A permission level in a menu
+- **WHEN** a permission's row shows Read-only in its level menu and the app wants read and write
+- **THEN** **Fill this step** opens the row's menu and chooses **Read and write**, and the permission reads as write
+
+#### Scenario: A permission that the form does not list
+- **WHEN** the form opened without presets lists no Issues permission
+- **THEN** **Fill this step** chooses **Issues** under **Add permissions**, closes the list, and sets the new row's level
+- **AND** for a permission that the form lists, it opens **Add permissions** and chooses nothing
+
+### Requirement: A fill types a date behind the option that shows it
+A fill of a date SHALL type it into the date field that its control shows, choosing first, when the control shows no date field, the option that shows one. A reading of a date SHALL read the date field that its control shows, or else the first date in its text.
+
+#### Scenario: A custom expiry
+- **WHEN** GitHub's form shows its expiry menu at 30 days and the app's expiry is 45 days
+- **THEN** **Fill this step** chooses **Custom** in the menu and types the date 45 days ahead into the date field, and the expiry reads as that date
 
 ### Requirement: Every stop ends in a by-hand sentence
 A stopped step SHALL show the sentence from its recipe that says how to finish it on the page, and SHALL offer **Retry**. A retry SHALL start from what the page shows and SHALL NOT redo what is already set. The app's step list SHALL mark the stopped step and name what is left to do by hand.
@@ -186,11 +216,18 @@ After the guide, the app SHALL offer to save the held token to the chosen store,
 - **THEN** the app holds nothing, says that the token stays valid at the provider until deleted there, and the token step starts again
 
 ### Requirement: The GitHub fine-grained token guide
-The first guide SHALL create a GitHub fine-grained personal access token on GitHub's own page, in the steps **Name and expiry**, **Repository access**, **Permissions**, **Generate token**, and **Use the token**. The permissions step SHALL set Contents, Issues, and Pull requests to read and write. The held value SHALL begin with `github_pat_`.
+The first guide SHALL create a GitHub fine-grained personal access token on GitHub's own page, in the steps **Name and expiry**, **Repository access**, **Permissions**, **Generate token**, **Confirm** for GitHub's confirmation dialog, and **Use the token**. The permissions step SHALL set Contents, Issues, and Pull requests to read and write. The held value SHALL begin with `github_pat_`.
 
 #### Scenario: A permission that GitHub adds
 - **WHEN** GitHub adds read access to Metadata after the first permission is set
 - **THEN** the strip lists Metadata as added by GitHub and does not report a difference
+
+### Requirement: The GitHub guide compares the values before its confirmation dialog
+The strip SHALL compare the page's values with the app's before the relayed **Generate token** that opens GitHub's confirmation dialog, because the dialog hides the form.
+
+#### Scenario: Generate token opens the dialog
+- **WHEN** every field matches and the user presses **Generate token** in the strip
+- **THEN** the strip has listed each value as the same, and after GitHub's dialog opens, the strip offers the dialog's **Generate token**
 
 ### Requirement: The GitHub guide opens GitHub's prefill URL
 The new-token guide SHALL open GitHub's new fine-grained token address with the documented query parameters `name`, `expires_in`, `contents=write`, `issues=write`, and `pull_requests=write`, set from the app's values. The **Name and expiry** and **Permissions** steps SHALL be verify steps: the guide SHALL read the page, confirm the preset values, and fill only a field whose value differs. **Repository access** and **Generate token** SHALL remain steps as for any page.
@@ -202,6 +239,10 @@ The new-token guide SHALL open GitHub's new fine-grained token address with the 
 #### Scenario: A preset value is missing
 - **WHEN** the page opens with Issues at no access although the URL set `issues=write`
 - **THEN** the strip shows the difference on **Permissions** and **Fill this step** sets only Issues
+
+#### Scenario: An expiry that GitHub's menu does not offer
+- **WHEN** the guide opens the form with `expires_in=1`, and GitHub shows **Custom** with tomorrow's date
+- **THEN** no fill runs for **Name and expiry**
 
 ### Requirement: The GitHub guide's name and expiry have defaults
 The app SHALL offer an expiry of 90 days and the name `agent-credentials-broker YYYY-MM-DD` with the local date, which the user can change before the guide opens. The name SHALL have at most 40 characters and the expiry at most 366 days.
@@ -233,15 +274,33 @@ The review guide SHALL open GitHub's list of fine-grained tokens, let the user o
 - **THEN** the strip lists Issues read and write as missing
 - **AND** no reading of the page holds the token's value
 
+### Requirement: The review guide's steps follow GitHub's pages
+The review guide SHALL have the steps **Pick the token** on the list, then, on the token's page, which edits the token in place, **Expiry**, **Repository access**, **Permissions**, and **Update**.
+
+#### Scenario: Opening a token
+- **WHEN** the user opens a token by its name on the list
+- **THEN** the strip shows the token page's first open step, and the step list marks **Pick the token** as done
+
 ### Requirement: The review guide fills what is missing and the user saves it
-**Fill this step** in the review guide SHALL set the missing permissions and repositories on the token's page and SHALL NOT remove an existing one. The page's **Update** SHALL be pressed only as the user's relayed click. The store SHALL need no save after an update.
+**Fill this step** in the review guide SHALL set the missing permissions on the token's page and SHALL NOT remove an existing one. The page's **Update** SHALL be offered in a step of its own, only after a fill on the page since it last loaded, and pressed only as the user's relayed click. The store SHALL need no save after an update.
 
 #### Scenario: Update
 - **WHEN** the strip lists Issues as missing, the user presses **Fill this step** and then **Update**
 - **THEN** the page's **Update** button receives one click, and the token keeps its value
 
+#### Scenario: Nothing to update
+- **WHEN** the token page shows every permission that the route needs, or loads again after an update
+- **THEN** the strip offers no **Update** and says to press it on the page only after a change by hand
+
+### Requirement: Missing repositories are added by hand
+The review guide SHALL list each repository that the route grants and the token lacks, for the user to add on the page, and SHALL NOT fill one until a fill can add each item of a list.
+
+#### Scenario: A missing repository
+- **WHEN** the token's page lacks a repository that the route grants
+- **THEN** the strip lists it as missing, and **Fill this step** adds no repository
+
 ### Requirement: An expiring token is regenerated
-When the reviewed token has expired or expires within 7 days, the strip SHALL offer **Regenerate**, which relays one click to GitHub's regenerate action. When GitHub then shows the new value, the guide SHALL continue to **Use this token**, and the app SHALL offer to save it in place of the old value.
+When the reviewed token has expired or expires within 7 days, the strip SHALL offer **Regenerate**, which relays one click to GitHub's regenerate link. On GitHub's regenerate page, the guide SHALL set the new expiry as the new-token guide does and offer **Regenerate token** as the user's relayed click. When GitHub then shows the new value, the guide SHALL continue to **Use this token**, and the app SHALL offer to save it in place of the old value.
 
 #### Scenario: An expired token
 - **WHEN** the token page shows that the token expired

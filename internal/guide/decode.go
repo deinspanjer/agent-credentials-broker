@@ -313,7 +313,7 @@ func decode(data []byte) (*Recipe, []Failure) {
 			r.Scrub = &Scrub{}
 			for i, c := range s.list(sf, at, "collect", true) {
 				cat := at.key("collect").index(i)
-				cf := s.fields(c, cat, "kind", "control", "attribute")
+				cf := s.fields(c, cat, "kind", "control", "attribute", "pattern")
 				if cf == nil {
 					continue
 				}
@@ -321,6 +321,7 @@ func decode(data []byte) (*Recipe, []Failure) {
 					Kind:      s.str(cf, cat, "kind", true),
 					Control:   s.matcher(cf, cat, "control", true),
 					Attribute: s.str(cf, cat, "attribute", false),
+					Pattern:   s.str(cf, cat, "pattern", false),
 				})
 			}
 		}
@@ -332,23 +333,22 @@ func decode(data []byte) (*Recipe, []Failure) {
 }
 
 func (s *shape) step(n *node, p path) *Step {
-	f := s.fields(n, p, "id", "label", "recognize", "read", "fill", "preset", "done", "next", "token", "byHand")
+	f := s.fields(n, p, "id", "label", "recognize", "read", "fill", "preset", "done", "next", "added", "token", "byHand")
 	if f == nil {
 		return nil
 	}
+	// Read and Done may be missing on an action step; the check requires
+	// them on any other.
 	step := &Step{
 		ID:        s.str(f, p, "id", true),
 		Label:     s.str(f, p, "label", true),
 		Recognize: s.matcher(f, p, "recognize", true),
 		Token:     s.matcher(f, p, "token", false),
 		ByHand:    s.str(f, p, "byHand", true),
-		Done:      s.conditions(f, p, "done", true),
+		Done:      s.conditions(f, p, "done", false),
 	}
 	if read, ok := f["read"]; ok && read.object {
 		step.Read = make(map[string]*Reading, len(read.keys))
-		if len(read.keys) == 0 {
-			s.problems.add(p.key("read"), textRequired)
-		}
 		for i, name := range read.keys {
 			at := p.key("read", name)
 			rf := s.fields(read.values[i], at, "kind", "control", "options", "app")
@@ -364,8 +364,6 @@ func (s *shape) step(n *node, p path) *Step {
 		}
 	} else if ok {
 		s.problems.add(p.key("read"), textType)
-	} else {
-		s.problems.add(p.key("read"), textRequired)
 	}
 	for i, n := range s.list(f, p, "fill", false) {
 		at := p.key("fill").index(i)
@@ -397,14 +395,23 @@ func (s *shape) step(n *node, p path) *Step {
 	}
 	if n, ok := f["next"]; ok {
 		at := p.key("next")
-		if nf := s.fields(n, at, "label", "control", "submits", "when"); nf != nil {
+		if nf := s.fields(n, at, "label", "control", "submits", "when", "afterFill"); nf != nil {
 			step.Next = &Next{
-				Label:   s.str(nf, at, "label", true),
-				Control: s.matcher(nf, at, "control", true),
-				Submits: s.boolean(nf, at, "submits"),
-				When:    s.conditions(nf, at, "when", false),
+				Label:     s.str(nf, at, "label", true),
+				Control:   s.matcher(nf, at, "control", true),
+				Submits:   s.boolean(nf, at, "submits"),
+				When:      s.conditions(nf, at, "when", false),
+				AfterFill: s.boolean(nf, at, "afterFill"),
 			}
 		}
+	}
+	for i, n := range s.list(f, p, "added", false) {
+		at := p.key("added").index(i)
+		af := s.fields(n, at, "label", "reading")
+		if af == nil {
+			continue
+		}
+		step.Added = append(step.Added, &Added{Label: s.str(af, at, "label", true), Reading: s.str(af, at, "reading", true)})
 	}
 	return step
 }

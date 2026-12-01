@@ -64,7 +64,10 @@ type Host struct {
 	// relayed is the id of the step whose next action was relayed. Its
 	// button stays away until the page navigates, so one press is one click.
 	relayed string
-	steps   []StepView
+	// filled is set when a fill set a field since the page last loaded, for
+	// a next action that the guide offers only after a fill.
+	filled bool
+	steps  []StepView
 
 	held        *Token
 	tokenFailed bool
@@ -190,7 +193,7 @@ func (h *Host) Navigated(address string) {
 		h.stopped = h.run.step
 		h.run = nil
 	}
-	h.relayed = ""
+	h.relayed, h.filled = "", false
 	h.address = address
 	h.place = h.placeOf(address)
 	h.snap = nil
@@ -275,6 +278,7 @@ func (h *Host) Result(seq uint64, output []byte, ok bool) Effect {
 			h.stop()
 		} else {
 			h.run.set++
+			h.filled = true
 		}
 		return Effect{Call: h.call("read", nil, nil)}
 	case "relay":
@@ -434,11 +438,17 @@ func (h *Host) current() int {
 	}
 	for i, step := range h.recipe.Steps {
 		readings, recognized := h.snap.steps[step.ID]
-		if recognized && !h.allHold(step, step.Done, readings) {
+		if recognized && !h.done(step, readings) {
 			return i
 		}
 	}
 	return -1
+}
+
+// done reports whether a recognized step is done. A step without a Done
+// condition stays open while the page shows it.
+func (h *Host) done(step *Step, readings map[string]reading) bool {
+	return len(step.Done) > 0 && h.allHold(step, step.Done, readings)
 }
 
 func (h *Host) unsupported() bool {
@@ -476,6 +486,9 @@ func (h *Host) fillValue(fill *Fill) (any, bool) {
 		key, _ := h.values.text(fill.App)
 		label, ok := fill.Options[key]
 		return label, ok
+	case SetDate:
+		date, ok := h.values.text(fill.App)
+		return date, ok
 	}
 	return nil, true
 }
@@ -557,7 +570,7 @@ func (h *Host) updateSteps(current int) {
 			}
 		case i == current:
 			view.Status = StatusCurrent
-		case recognized && h.allHold(step, step.Done, readings), !recognized && i < pivot:
+		case recognized && h.done(step, readings), !recognized && i < pivot:
 			view.Status = StatusDone
 		default:
 			view.Status = StatusOpen
@@ -592,6 +605,8 @@ type Item struct {
 	Label string `json:"label"`
 	Value string `json:"value,omitempty"`
 	Same  bool   `json:"same"`
+	// Added is set on what the page set by itself, which is no difference.
+	Added bool `json:"added,omitempty"`
 }
 
 // The strip's fixed texts.
@@ -615,7 +630,7 @@ const (
 	textNoToken      = "The studio reads no token. Delete the token at the provider when the recipe is saved."
 	textNoStepYet    = "The recipe has no step yet. In the Guide studio window, press Add the first step, then Pick on the step to mark this page's heading as its Recognize marker."
 	textStudioNoStep = "No step of the recipe matches this page. In the Guide studio window, add a step or press Pick on a step to mark this page's heading as its Recognize marker."
-	textStudioDone   = "The page shows this step, and its Done condition holds. In the Guide studio window, pick what the step fills, reads, or presses on this page."
+	textStudioDone   = "The page shows this step. In the Guide studio window, pick what the step fills, reads, or presses on this page."
 )
 
 // Strip returns what the strip shows now.
@@ -645,6 +660,12 @@ func (h *Host) strip() Strip {
 				s.Number, s.Title, s.Status = i+1, step.Label, textStudioDone
 				break
 			}
+		}
+	}
+	if current := h.current(); h.noRelay && current >= 0 && s.Status == textByHand {
+		// A step that has only its Recognize marker yet says what to add.
+		if step := h.recipe.Steps[current]; len(step.Fill) == 0 && step.Next == nil && step.Token == nil && step.ByHand == "" {
+			s.Status = textStudioDone
 		}
 	}
 	if h.noRelay && offer != offerNone {
@@ -753,7 +774,7 @@ func (h *Host) guideStrip() (Strip, int) {
 		}
 	case h.relayed == step.ID:
 		s.Status = textRelayed
-	case step.Next != nil && h.allHold(step, step.Next.When, h.snap.steps[step.ID]):
+	case step.Next != nil && h.allHold(step, step.Next.When, h.snap.steps[step.ID]) && (!step.Next.AfterFill || h.filled):
 		s.Button, offer = step.Next.Label, offerNext
 		if step.Next.Submits {
 			s.Status = textCompare
@@ -777,6 +798,12 @@ func (h *Host) items(step *Step, pendingFills []*Fill) []Item {
 	for _, fill := range step.Fill {
 		out = append(out, Item{Label: fill.Label, Value: h.display(fill), Same: !slices.Contains(pendingFills, fill)})
 	}
+	readings := h.snap.steps[step.ID]
+	for _, added := range step.Added {
+		if h.holds(step, &Condition{Reading: added.Reading, Op: OpSet}, readings) {
+			out = append(out, Item{Label: added.Label, Same: true, Added: true})
+		}
+	}
 	return out
 }
 
@@ -798,6 +825,8 @@ type tableReading struct {
 type tableFill struct {
 	Control *Matcher `json:"control"`
 	Set     string   `json:"set"`
+	// Option is the option that shows a date field.
+	Option string `json:"option,omitempty"`
 }
 
 type tableStep struct {
@@ -836,7 +865,11 @@ func (h *Host) buildTables() json.RawMessage {
 			ts.Read[name] = tr
 		}
 		for _, fill := range step.Fill {
-			ts.Fill[fill.Field] = tableFill{Control: fill.Control, Set: fill.Set}
+			tf := tableFill{Control: fill.Control, Set: fill.Set}
+			if fill.Set == SetDate {
+				tf.Option = fill.Option
+			}
+			ts.Fill[fill.Field] = tf
 		}
 		if step.Next != nil {
 			ts.Next = step.Next.Control

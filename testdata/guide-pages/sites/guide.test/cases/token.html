@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>A fine-grained token, edited in place · Guide test</title>
+<script src="/assets/menus.js"></script>
+</head>
+<body>
+<h1>example-token</h1>
+<p>Expires on <time id="expires">Mar 01, 2027</time>.</p>
+<a href="/cases/menus?regenerate=1">Regenerate token</a>
+<div id="owner">
+  <h3>Access on the account</h3>
+  <button type="submit" class="update" form="grant">Update</button>
+  <button type="button">Cancel</button>
+</div>
+<form id="grant" onsubmit="return false">
+  <h3>Permissions</h3>
+  <button type="button" id="add-permissions" aria-haspopup="dialog" aria-expanded="false" aria-label="Add permissions">Add permissions</button>
+  <div id="permission-panel" role="dialog" aria-labelledby="permission-panel-title" hidden>
+    <h1 id="permission-panel-title">Select repository permissions</h1>
+    <ul role="listbox" aria-multiselectable="true" aria-labelledby="permission-panel-title">
+      <li role="option" aria-selected="false">Contents</li>
+      <li role="option" aria-selected="false">Issues</li>
+      <li role="option" aria-selected="false">Pull requests</li>
+    </ul>
+  </div>
+  <ul id="permission-list" role="list" aria-label="Permissions" data-contents="write" data-issues="read" data-pull_requests="write"></ul>
+  <button type="submit" class="update">Update</button>
+  <button type="button">Cancel</button>
+</form>
+</body>
+</html>

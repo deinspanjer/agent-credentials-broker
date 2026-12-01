@@ -12,6 +12,7 @@ import (
 	"io"
 	"maps"
 	"net/url"
+	"os"
 	"regexp"
 	"slices"
 	"strconv"
@@ -46,6 +47,7 @@ const (
 	errNothing       Error = "Nothing waits to be written."
 	errPersonal      Error = "A personal value has a kind of lowercase letters and a value of two characters or more."
 	errPersonalPick  Error = "The picked element shows no value that the studio can keep: pick one element that shows two characters or more and no token."
+	errPersonalPart  Error = "The picked element holds no such part in its text or attributes: take a part of two characters or more that it shows, with no token."
 	errValues        Error = "The app values are not valid."
 	errWriteFailed   Error = "The save failed. Nothing was replaced."
 	errRecipeWritten Error = "The fixtures were written; the recipe file was not. Press Write again."
@@ -53,6 +55,8 @@ const (
 	errDiskChanged   Error = "The recipe file changed on disk. Press Reload from disk or Keep mine first."
 	errNoDisk        Error = "The recipe file has no change on disk to choose."
 	errDiskApplied   Error = "The recipe file changed on disk, and the studio runs the new version. Nothing was written."
+	errReplace       Error = "Write replaces or removes the files that the panel lists. Press Write and replace to go ahead."
+	errReplaced      Error = "The files that Write would replace or remove changed since the save. Nothing was written: check the panel and press Write again."
 )
 
 // The studio's notices.
@@ -160,6 +164,10 @@ type pending struct {
 	// route, the route that the save added, instead of writing.
 	hold  bool
 	route string
+	// replaces and removes are the files that Write replaces or removes,
+	// as the panel shows them; Write goes ahead only when they still are.
+	replaces []string
+	removes  []string
 }
 
 // heldState is a held fixture of a page state, with the state as it was
@@ -207,6 +215,7 @@ func (st *Studio) Handlers() map[string]Handler {
 		"studio.values":          st.setValues,
 		"studio.personal":        st.setPersonal,
 		"studio.markPersonal":    st.markPersonal,
+		"studio.pickValues":      st.pickValues,
 		"studio.openPresets":     st.openPresets,
 		"studio.new":             st.newRecipe,
 		"studio.open":            st.openRecipe,
@@ -321,6 +330,9 @@ type recipeView struct {
 	// PresetNotes name each preset whose opening address carries a value
 	// that its field's options do not have.
 	PresetNotes []presetNote `json:"presetNotes"`
+	// SiteRules counts the studio's scrub rules for the recipe's site that
+	// the recipe lacks.
+	SiteRules int `json:"siteRules"`
 }
 
 type heldView struct {
@@ -347,10 +359,13 @@ type pendingView struct {
 	Held []string `json:"held,omitempty"`
 	// Hold says that Write holds the page state in memory.
 	Hold bool `json:"hold,omitempty"`
+	// Replaces and Removes name each file that Write replaces or removes.
+	Replaces []string `json:"replaces,omitempty"`
+	Removes  []string `json:"removes,omitempty"`
 }
 
 func (p *pending) view() *pendingView {
-	v := &pendingView{Report: p.report, Hold: p.hold}
+	v := &pendingView{Report: p.report, Hold: p.hold, Replaces: p.replaces, Removes: p.removes}
 	if p.fixture != nil {
 		v.File, v.Size = p.fixture.Entry.File, len(p.fixture.HTML)
 	}
@@ -398,6 +413,7 @@ func (st *Studio) state(json.RawMessage) (any, error) {
 		view.Snapshot = s.snapshot.view(s.name)
 	}
 	view.PresetNotes = presetNotes(s.recipe, view.OpenAddress)
+	view.SiteRules = len(missingSiteRules(s.recipe))
 	window, input := st.startCount(s)
 	st.mu.Unlock()
 	if window != nil {
@@ -505,12 +521,70 @@ func (st *Studio) addPersonal(p Personal) bool {
 	return true
 }
 
+// pickValues returns where the one element that a matcher finds holds a
+// value, for the developer to take a personal value from: its text and its
+// readable attributes, which the page scrubs first, the session's personal
+// values included. Only the answer A personal value asks for them, so an
+// ordinary pick sends no element's text. A value that holds a token form is
+// dropped.
+func (st *Studio) pickValues(body json.RawMessage) (any, error) {
+	var request struct {
+		Matcher *guide.Matcher `json:"matcher"`
+	}
+	if err := decode(body, &request); err != nil {
+		return nil, err
+	}
+	if request.Matcher == nil {
+		return nil, errNoMatcher
+	}
+	st.mu.Lock()
+	s := st.s
+	if s == nil || s.window == nil {
+		st.mu.Unlock()
+		return nil, errNoWindow
+	}
+	var collect []*guide.Collect
+	if s.recipe.Scrub != nil {
+		collect = s.recipe.Scrub.Collect
+	}
+	input, _ := json.Marshal(map[string]any{"call": "values", "origin": s.recipe.Origin, "matcher": request.Matcher,
+		"personal": slices.Clone(st.personal), "collect": collect})
+	w := s.window
+	st.mu.Unlock()
+	output, ok := runWait(w, input, st.wait)
+	var reply struct {
+		Page   string        `json:"page"`
+		Values []valueSource `json:"values"`
+	}
+	if !ok || json.Unmarshal(output, &reply) != nil || reply.Page != "ok" {
+		return nil, errPage
+	}
+	values := []valueSource{}
+	for _, v := range reply.Values {
+		if !slices.ContainsFunc(Leaks("pick", v.Value, nil), func(f Finding) bool { return f.Kind != emailKind }) {
+			values = append(values, v)
+		}
+	}
+	return map[string]any{"values": values}, nil
+}
+
+// valueSource is where a picked element holds a value: "text", or the
+// attribute's name.
+type valueSource struct {
+	From  string `json:"from"`
+	Value string `json:"value"`
+}
+
 // markPersonal adds the text of the one element that a matcher finds on
-// the page to the session's personal values, as if the developer typed it.
+// the page to the session's personal values, as if the developer typed it;
+// with Value, the part of its text or of one of its attributes that the
+// developer took, such as the login in "Signed in as LOGIN", which the page
+// confirms the element holds.
 func (st *Studio) markPersonal(body json.RawMessage) (any, error) {
 	var request struct {
 		Kind    string         `json:"kind"`
 		Matcher *guide.Matcher `json:"matcher"`
+		Value   string         `json:"value"`
 	}
 	if err := decode(body, &request); err != nil {
 		return nil, err
@@ -527,7 +601,11 @@ func (st *Studio) markPersonal(body json.RawMessage) (any, error) {
 		st.mu.Unlock()
 		return nil, errNoWindow
 	}
-	input, _ := json.Marshal(map[string]any{"call": "personal", "origin": s.recipe.Origin, "matcher": request.Matcher})
+	call := map[string]any{"call": "personal", "origin": s.recipe.Origin, "matcher": request.Matcher}
+	if part := strings.TrimSpace(request.Value); part != "" {
+		call["part"] = part
+	}
+	input, _ := json.Marshal(call)
 	w := s.window
 	st.mu.Unlock()
 	output, ok := runWait(w, input, st.wait)
@@ -546,6 +624,9 @@ func (st *Studio) markPersonal(body json.RawMessage) (any, error) {
 	value := strings.Join(strings.Fields(reply.Value), " ")
 	known := slices.ContainsFunc(st.personal, func(p Personal) bool { return strings.EqualFold(p.Value, value) })
 	if !known && !st.addPersonal(Personal{Kind: request.Kind, Value: value}) {
+		if strings.TrimSpace(request.Value) != "" {
+			return nil, errPersonalPart
+		}
 		return nil, errPersonalPick
 	}
 	s.picked, s.extra = nil, nil
@@ -632,6 +713,11 @@ func (st *Studio) newRecipe(body json.RawMessage) (any, error) {
 		Name: request.Name, Title: request.Name, Version: 1, Service: serviceOf(u.Hostname()), Credential: "token",
 		Origin: "https://" + strings.ToLower(u.Host), Routes: []string{route}, Languages: []string{"en"},
 		Open: strings.Split(request.Address, "#")[0], Steps: []*guide.Step{},
+	}
+	// On a site that the studio knows, the recipe starts with the studio's
+	// scrub rules, so the developer types none of their values.
+	if rules := SiteRules(recipe.Origin); len(rules) > 0 {
+		recipe.Scrub = &guide.Scrub{Collect: rules}
 	}
 	return nil, st.start(&session{name: request.Name, recipe: recipe}, nil)
 }
@@ -1162,11 +1248,37 @@ func exactKeys(r *guide.Recipe, i int, state bool) []string {
 	return keys
 }
 
+// preparedKeys are the matchers of step i that may find no element where
+// the step is saved: those that an earlier fill of the step prepares, such
+// as a permission's row, which GitHub's form opened without presets shows
+// only once Add permissions has chosen the permission. They are the
+// control of a reading that more than one fill follows, and each of those
+// fills but the first.
+func preparedKeys(r *guide.Recipe, i int) map[string]bool {
+	out := map[string]bool{}
+	step := r.Steps[i]
+	first := map[string]bool{}
+	for j, fill := range step.Fill {
+		if !first[fill.Reading] {
+			first[fill.Reading] = true
+			continue
+		}
+		out[path("steps", i, "fill."+strconv.Itoa(j)+".control")] = true
+		out[path("steps", i, "read."+fill.Reading+".control")] = true
+	}
+	return out
+}
+
 // exact reports whether each matcher of a step or page state that must
-// find exactly one element does on the page, by the last count.
+// find exactly one element does on the page, by the last count; one that
+// an earlier fill prepares may find none.
 func (s *session) exact(r *guide.Recipe, i int, state bool) bool {
+	prepared := map[string]bool{}
+	if !state {
+		prepared = preparedKeys(r, i)
+	}
 	for _, key := range exactKeys(r, i, state) {
-		if !s.counts[key].One {
+		if c := s.counts[key]; !c.One && !(prepared[key] && c.Count == 0) {
 			return false
 		}
 	}
@@ -1326,6 +1438,14 @@ func (st *Studio) save(body json.RawMessage) (any, error) {
 	}
 	p := &pending{data: data, recipe: c, personal: personal, report: json.RawMessage("[]"), held: held, hold: hold}
 	if !request.Fixture {
+		// A save that removes a step's fixtures waits for Write, which the
+		// panel names them for; any other writes the recipe at once.
+		if p.replaces, p.removes = st.fileChanges(s, p); len(p.removes) > 0 {
+			s.pending = p
+			view := p.view()
+			st.mu.Unlock()
+			return saveResult{Pending: view}, nil
+		}
 		st.mu.Unlock()
 		return st.doWrite(s, p)
 	}
@@ -1364,10 +1484,64 @@ func (st *Studio) save(body json.RawMessage) (any, error) {
 	} else if err := Check(s.name, data, append([]*Fixture{p.fixture}, held...), p.personal); err != nil {
 		return st.refused(s, err)
 	}
+	p.replaces, p.removes = st.fileChanges(s, p)
 	s.pending = p
 	view := p.view()
 	st.mu.Unlock()
 	return saveResult{Pending: view}, nil
+}
+
+// heldSuffix marks a held page state's fixture in the panel's list.
+const heldSuffix = " (held in memory)"
+
+// fileChanges names the files that writing p replaces or removes: a
+// fixture of the same name, in the fixture directory or held in memory,
+// and each fixture whose step or page state the recipe no longer has, or
+// that the manifest does not list, which the write's new directory drops.
+// The caller holds st.mu.
+func (st *Studio) fileChanges(s *session, p *pending) (replaces, removes []string) {
+	if p.hold {
+		for _, h := range s.held {
+			if h.fixture.Entry.File == p.fixture.Entry.File {
+				replaces = append(replaces, h.fixture.Entry.File+heldSuffix)
+			}
+		}
+		return replaces, nil
+	}
+	var adds []string
+	if p.fixture != nil {
+		adds = append(adds, p.fixture.Entry.File)
+	}
+	for _, f := range p.held {
+		adds = append(adds, f.Entry.File)
+	}
+	m, _ := st.store.manifest(s.name)
+	listed := map[string]bool{}
+	for _, entry := range m.Fixtures {
+		listed[entry.File] = true
+		switch {
+		case slices.Contains(adds, entry.File):
+			replaces = append(replaces, entry.File)
+		case !slices.Contains(ids(p.recipe), entry.Step):
+			removes = append(removes, entry.File)
+		}
+	}
+	if len(adds) > 0 || len(removes) > 0 {
+		files, _ := os.ReadDir(st.store.fixtureDir(s.name))
+		for _, file := range files {
+			name := file.Name()
+			switch {
+			case name == "manifest.json" || listed[name]:
+			case slices.Contains(adds, name):
+				replaces = append(replaces, name)
+			default:
+				removes = append(removes, name)
+			}
+		}
+	}
+	slices.Sort(replaces)
+	slices.Sort(removes)
+	return replaces, removes
 }
 
 // scrubbedPage is the pick script's fixture of a page: its scrubbed HTML
@@ -1451,7 +1625,16 @@ func runWait(w Window, input []byte, wait time.Duration) ([]byte, bool) {
 	}
 }
 
-func (st *Studio) write(json.RawMessage) (any, error) {
+// write writes the save that waits. When it replaces or removes a file,
+// the request must say Replace, which the interface sends only from the
+// panel that lists them, and the list must be the one the panel shows.
+func (st *Studio) write(body json.RawMessage) (any, error) {
+	var request struct {
+		Replace bool `json:"replace"`
+	}
+	if err := decode(body, &request); err != nil {
+		return nil, err
+	}
 	st.mu.Lock()
 	s := st.s
 	if s == nil || s.pending == nil {
@@ -1461,6 +1644,16 @@ func (st *Studio) write(json.RawMessage) (any, error) {
 	if s.conflict {
 		st.mu.Unlock()
 		return nil, errDiskChanged
+	}
+	replaces, removes := st.fileChanges(s, s.pending)
+	if !slices.Equal(replaces, s.pending.replaces) || !slices.Equal(removes, s.pending.removes) {
+		s.pending.replaces, s.pending.removes = replaces, removes
+		st.mu.Unlock()
+		return nil, errReplaced
+	}
+	if (len(replaces) > 0 || len(removes) > 0) && !request.Replace {
+		st.mu.Unlock()
+		return nil, errReplace
 	}
 	// A value that the developer marked or a rule collected since the save
 	// protects the write too.

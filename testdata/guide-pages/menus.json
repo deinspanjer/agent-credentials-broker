@@ -1,0 +1,83 @@
+{
+  "name": "test-menus",
+  "title": "Test guide with custom controls",
+  "version": 1,
+  "service": "guide-test",
+  "credential": "fine-grained-token",
+  "origin": "https://guide.test",
+  "routes": ["/cases/menus", "/cases/token", "/tokens/created"],
+  "languages": ["en"],
+  "open": "https://guide.test/cases/menus?expires_in={expiryDays}&contents=write&issues=write&pull_requests=write",
+  "tokenForm": "github_pat_",
+  "steps": [
+    {
+      "id": "expiry",
+      "label": "Expiry",
+      "recognize": {"role": "heading", "text": "New fine-grained personal access token"},
+      "read": {"expires": {"kind": "date", "control": {"css": "#token-expiration"}}},
+      "fill": [
+        {"field": "expiry", "label": "Expiry", "control": {"css": "#token-expiration"}, "set": "date", "app": "expiryDate",
+          "option": "Custom", "reading": "expires"}
+      ],
+      "preset": [{"fill": "expiry", "parameter": "expires_in"}],
+      "done": [{"reading": "expires", "op": "equals", "app": "expiryDate"}],
+      "byHand": "Choose the expiry on the page."
+    },
+    {
+      "id": "permissions",
+      "label": "Permissions",
+      "recognize": {"role": "list", "text": "Permissions"},
+      "read": {
+        "contents": {"kind": "selection", "control": {"role": "listitem", "text": "Contents. More information available below."},
+          "options": {"read": "Read-only", "write": "Read and write"}},
+        "issues": {"kind": "selection", "control": {"role": "listitem", "text": "Issues. More information available below."},
+          "options": {"read": "Read-only", "write": "Read and write"}},
+        "metadata": {"kind": "count", "control": {"role": "listitem", "text": "Metadata. More information available below."}}
+      },
+      "fill": [
+        {"field": "add-contents", "label": "Contents added", "control": {"role": "button", "text": "Add permissions"},
+          "set": "option", "option": "Contents", "reading": "contents"},
+        {"field": "contents", "label": "Contents", "control": {"role": "listitem", "text": "Contents. More information available below."},
+          "set": "option", "app": "contentsAccess", "options": {"read": "Read-only", "write": "Read and write"}, "reading": "contents"},
+        {"field": "add-issues", "label": "Issues added", "control": {"role": "button", "text": "Add permissions"},
+          "set": "option", "option": "Issues", "reading": "issues"},
+        {"field": "issues", "label": "Issues", "control": {"role": "listitem", "text": "Issues. More information available below."},
+          "set": "option", "app": "issuesAccess", "options": {"read": "Read-only", "write": "Read and write"}, "reading": "issues"}
+      ],
+      "done": [
+        {"reading": "contents", "op": "equals", "app": "contentsAccess"},
+        {"reading": "issues", "op": "equals", "app": "issuesAccess"}
+      ],
+      "added": [{"label": "Metadata: Read-only, added by the page", "reading": "metadata"}],
+      "byHand": "Set Contents and Issues to Read and write on the page."
+    },
+    {
+      "id": "generate",
+      "label": "Generate token",
+      "recognize": {"role": "heading", "text": "New fine-grained personal access token"},
+      "next": {"label": "Generate token", "control": {"role": "button", "text": "Generate token"}, "submits": true},
+      "byHand": "Press Generate token on the page."
+    },
+    {
+      "id": "confirm",
+      "label": "Confirm",
+      "recognize": {"role": "dialog", "text": "New personal access token"},
+      "next": {"label": "Generate token", "control": {"role": "button", "text": "Generate token", "within": {"role": "dialog", "text": "New personal access token"}}, "submits": true},
+      "byHand": "Press Generate token in the dialog."
+    },
+    {
+      "id": "update",
+      "label": "Update",
+      "recognize": {"role": "heading", "text": "Access on the account"},
+      "next": {"label": "Update", "control": {"role": "button", "text": "Update", "within": {"css": "#grant"}}, "submits": true, "afterFill": true},
+      "byHand": "If you changed the token's access on the page, press Update there."
+    },
+    {
+      "id": "use-token",
+      "label": "Use the token",
+      "recognize": {"role": "heading", "text": "Token created"},
+      "token": {"label": "New token"},
+      "byHand": "Press Copy on the page, then I copied it myself."
+    }
+  ]
+}

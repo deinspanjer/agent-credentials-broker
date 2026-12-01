@@ -124,6 +124,11 @@ type studioState struct {
 	OpenAddress string `json:"openAddress"`
 }
 
+type pickedValue struct {
+	From  string `json:"from"`
+	Value string `json:"value"`
+}
+
 type picked struct {
 	Tag       string `json:"tag"`
 	Proposals []struct {
@@ -664,7 +669,7 @@ func TestABlankRecipeReadsThePageAndTheStripNamesTheStudiosNextAction(t *testing
 	s.waitState("the recognized step", func(st studioState) bool { return st.Counts["steps.0.recognize"].One })
 	waitFor(t, "the strip's step", func() bool {
 		strip := s.stripOf()
-		return strip.Number == 1 && strings.HasPrefix(strip.Status, "The page shows this step, and its Done condition holds. In the Guide studio window, pick")
+		return strip.Number == 1 && strings.HasPrefix(strip.Status, "The page shows this step. In the Guide studio window, pick")
 	})
 }
 
@@ -857,4 +862,161 @@ func TestAHandEditDuringUnsavedWorkKeepsTheRunningWorkingCopy(t *testing.T) {
 	}
 	s.must("studio.reloadDisk", nil)
 	waitFor(t, "the file's label", func() bool { return s.stripOf().Title == "Theirs" })
+}
+
+// The studio's own GitHub rules collect the login, the user ID, and each
+// token's ID and name, the IDs out of part of a link, an id, and an
+// avatar's address, with no value typed; a snapshot then holds none.
+func TestTheStudiosGitHubRulesCollectValuesOutOfPartsOfAttributes(t *testing.T) {
+	s := openStudio(t)
+	s.must("studio.new", map[string]string{"name": "example-token", "address": "https://guide.test/settings"})
+	s.loaded("https://guide.test/settings")
+	s.must("studio.edit", map[string]any{"op": "setCollect", "collect": guidestudio.SiteRules("https://github.com")})
+	s.visit("/cases/tokens")
+	want := []guidestudio.Personal{
+		{Kind: "login", Value: "example-user", Collected: true}, {Kind: "other", Value: "1234567", Collected: true},
+		{Kind: "other", Value: "7654321", Collected: true}, {Kind: "other", Value: "7654322", Collected: true},
+		{Kind: "tokenname", Value: "laptop-token-of-ada", Collected: true}, {Kind: "tokenname", Value: "desk-token-of-ada", Collected: true},
+	}
+	st := s.waitState("the collected values", func(st studioState) bool {
+		for _, p := range want {
+			if !slices.Contains(st.Personal, p) {
+				return false
+			}
+		}
+		return true
+	})
+	// The description, edited on the page, is collected as it shows now.
+	s.eval(`document.querySelector('textarea').value = 'edited-description-of-ada'; return 1`)
+	st = s.waitState("the edited description", func(st studioState) bool {
+		return slices.Contains(st.Personal, guidestudio.Personal{Kind: "other", Value: "edited-description-of-ada", Collected: true})
+	})
+	if len(st.Personal) != len(want)+2 {
+		t.Fatalf("collected %+v", st.Personal)
+	}
+	s.must("studio.snapshot", map[string]string{})
+	s.must("studio.writeSnapshot", nil)
+	html := tree(t, s.root)[filepath.Join(s.root, ".studio-snapshots", "example-token", "cases-tokens.html")]
+	for _, value := range []string{"example-user", "1234567", "7654321", "7654322", "laptop-token-of-ada", "desk-token-of-ada", "laptop-of-ada-description", "edited-description-of-ada"} {
+		if strings.Contains(html, value) {
+			t.Errorf("the snapshot holds %s", value)
+		}
+	}
+	if !strings.Contains(html, "/settings/personal-access-tokens/new") || !strings.Contains(html, "New tokens appear") {
+		t.Fatal("the scrub took more than the values")
+	}
+}
+
+// Pick a container on GitHub's custom controls proposes a matcher that
+// holds whatever the control shows: the expiry's own element by its id,
+// past the menu's generated ids, and a permission's row by its name.
+func TestPickAContainerProposesMatchersThatOutliveTheControlsValue(t *testing.T) {
+	s := openStudio(t)
+	s.putRecipe("menus.json", "test-menus", nil)
+	s.must("studio.open", map[string]string{"name": "test-menus"})
+	s.loaded("https://guide.test/cases/menus?expires_in=90&contents=write&issues=write&pull_requests=write")
+	s.eval(`document.getElementById('expiry-button').id = 'action-menu-2e9d0d30-7f41-481a-bc41-e38a81728159-button'; return 1`)
+	p := s.pick(map[string]any{"step": 0, "container": true}, "#token-expiration button")
+	if !slices.ContainsFunc(p.Proposals, func(q struct {
+		Matcher *guide.Matcher `json:"matcher"`
+		Count   int            `json:"count"`
+		One     bool           `json:"one"`
+	}) bool {
+		return q.One && q.Matcher.CSS == "#token-expiration"
+	}) {
+		t.Fatalf("proposals %+v", p.Proposals)
+	}
+	s.must("studio.cancelPick", nil)
+	p = s.pick(map[string]any{"step": 1, "container": true}, "[data-permission=Issues] button")
+	if len(p.Proposals) == 0 || !p.Proposals[0].One || *p.Proposals[0].Matcher != (guide.Matcher{Role: "listitem", Text: "Issues. More information available below."}) {
+		t.Fatalf("proposals %+v", p.Proposals)
+	}
+}
+
+// A personal value that is part of an element's text: the developer marks
+// the part, and every other place the page shows it is scrubbed too.
+func TestAMarkedPartOfATextIsScrubbedEverywhere(t *testing.T) {
+	s := openStudio(t)
+	s.must("studio.new", map[string]string{"name": "example-token", "address": "https://guide.test/settings"})
+	s.loaded("https://guide.test/settings")
+	s.visit("/cases/tokens")
+	// The answer reads the element's whole text, its children's included.
+	p := s.pick(map[string]any{"step": -1}, "#owner")
+	owner := p.Proposals[len(p.Proposals)-1].Matcher
+	if values := s.values(owner); len(values) == 0 || values[0] != (pickedValue{From: "text", Value: "Signed in as example-user · example-user/dotfiles"}) {
+		t.Fatalf("values %+v", values)
+	}
+	if _, err := s.do("studio.markPersonal", map[string]any{"kind": "login", "matcher": owner, "value": "someone-else"}); err == nil {
+		t.Fatal("a part that the element does not hold was taken")
+	}
+	s.must("studio.markPersonal", map[string]any{"kind": "login", "matcher": owner, "value": "EXAMPLE-USER"})
+	// An element that holds the value only in an attribute: the avatar.
+	s.must("studio.cancelPick", nil)
+	p = s.pick(map[string]any{"step": -1}, "header img")
+	if values := s.values(p.Proposals[len(p.Proposals)-1].Matcher); !slices.Contains(values, pickedValue{From: "alt", Value: "@login-placeholder"}) {
+		// The login is a personal value of the session by now: it comes
+		// back as its placeholder.
+		t.Fatalf("values %+v", values)
+	}
+	s.must("studio.markPersonal", map[string]any{"kind": "other", "matcher": p.Proposals[len(p.Proposals)-1].Matcher, "value": "1234567"})
+	if st := s.state(); !slices.Contains(st.Personal, guidestudio.Personal{Kind: "login", Value: "example-user"}) ||
+		!slices.Contains(st.Personal, guidestudio.Personal{Kind: "other", Value: "1234567"}) {
+		t.Fatalf("personal %+v", st.Personal)
+	}
+	s.must("studio.snapshot", map[string]string{})
+	if st := s.state(); st.Snapshot == nil {
+		t.Fatalf("no snapshot: leaks %+v", st.Leaks)
+	}
+	s.must("studio.writeSnapshot", nil)
+	html := tree(t, s.root)[filepath.Join(s.root, ".studio-snapshots", "example-token", "cases-tokens.html")]
+	if html == "" || strings.Contains(html, "example-user") || strings.Contains(html, "1234567") {
+		t.Fatalf("the snapshot holds the login or the user ID, or is missing: %d bytes", len(html))
+	}
+	if !strings.Contains(html, "login-placeholder/dotfiles") {
+		t.Fatal("the rest of the text went with the login")
+	}
+}
+
+// values reads where the element that matcher finds holds a value, as the
+// answer A personal value asks.
+func (s *studioSession) values(matcher *guide.Matcher) []pickedValue {
+	s.t.Helper()
+	var reply struct {
+		Values []pickedValue `json:"values"`
+	}
+	if err := json.Unmarshal(s.must("studio.pickValues", map[string]any{"matcher": matcher}), &reply); err != nil {
+		s.t.Fatal(err)
+	}
+	return reply.Values
+}
+
+// An ordinary pick sends no element's text or attributes; the values that
+// the answer A personal value reads hold no password, session value, or
+// personal value that the session knows, and the page script sends none of
+// them to Go.
+func TestTheValuesOfAPickedElementHoldNoSecretOrKnownValue(t *testing.T) {
+	s := openStudio(t)
+	s.must("studio.personal", map[string]any{"values": []guidestudio.Personal{{Kind: "name", Value: "Example-User"}}})
+	s.must("studio.new", map[string]string{"name": "example-token", "address": "https://guide.test/settings"})
+	s.loaded("https://guide.test/settings")
+	s.visit("/cases/scrub")
+	before := len(s.rec.all("run-result"))
+	p := s.pick(map[string]any{"step": -1}, "#classic")
+	if v := s.values(p.Proposals[len(p.Proposals)-1].Matcher); len(v) == 0 || strings.Contains(strings.ToLower(v[0].Value), "example-user") {
+		t.Fatalf("text values %+v", v)
+	}
+	for matcher, planted := range map[string]string{"#secret": "planted-password", "a[href*=session_id]": "planted-session-link"} {
+		for _, v := range s.values(&guide.Matcher{CSS: matcher}) {
+			if strings.Contains(v.Value, planted) {
+				t.Errorf("%s offers %q", matcher, v.Value)
+			}
+		}
+	}
+	for _, out := range s.rec.all("run-result")[before:] {
+		for _, planted := range []string{"planted-password", "planted-session-link", "Example-User", "example-user"} {
+			if strings.Contains(out, planted) {
+				t.Errorf("a message to Go holds %q: %.120s", planted, out)
+			}
+		}
+	}
 }
