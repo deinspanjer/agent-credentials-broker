@@ -2,7 +2,7 @@
 
 ## Context
 
-See proposal.md, Why. `add-config-app` provides the app, its Objective-C WebKit layer, and the Token step where a guide starts. `add-store-item-access` provides the save into each store. No capture of GitHub's token pages exists yet, so the selectors and step order below are a design that the capture confirms or corrects.
+See proposal.md, Why. `add-config-app` provides the app, its Objective-C WebKit layer in `app/webkit`, and the Token step where a guide starts. `add-store-item-access` provides the save into each store. `add-guide-studio` provides the developer app that authors recipes on the provider's live pages and saves their fixtures. No recipe for GitHub's token pages exists yet, so the step order below is a design that authoring the recipes confirms or corrects.
 
 ## Goals / Non-Goals
 
@@ -20,23 +20,39 @@ See proposal.md, Why. `add-config-app` provides the app, its Objective-C WebKit 
 
 ## Decisions
 
-### A step definition drives everything
+### A recipe file drives everything
 
-A guide is a Go value compiled into the app: a provider, a credential kind, the origin and routes of its pages, the languages it supports, and an ordered list of steps. Each step has:
+A guide is a recipe: one JSON file per guide in the repository, `guides/NAME.json`. It holds its name, a `version` that rises with each change, the service, the credential kind, the origin and the routes of its pages (paths in which `*` stands for one segment), the languages it supports, the opening address, the token form (`github_pat_` for a GitHub fine-grained token), its page states, and an ordered list of steps. Each step has:
 
 - **Recognize:** what on the page identifies the step, such as a form section on GitHub's one page or a heading on a wizard page.
-- **Read:** the states that the page script may return for the step: whether a field is set, a count, a date, an option's selection. Never a field's text, except the one token field of **Use this token**.
-- **Fill:** the fields to set and the app's values for them.
-- **Preset:** the fields that the opening URL already sets, which make the step a verify step.
-- **Done:** the condition on the read states.
-- **Next action:** the label of the page's button that moves on, if the step has one.
+- **Read:** the states that the page script may return for the step, each named and of one kind: whether a field is set, a count, a date, an option's selection, or a match. A match compares a field's text, or a list such as the selected repositories, with an app value that the host passes in, and returns only whether it is equal or, for a list, which of the host's items are missing. Never a field's text, except the one token field of **Use this token**.
+- **Fill:** the fields to set, how each is set (typed text, a chosen option, or a checked box), and its value: one of the app values that the host provides, or a fixed option label such as **All repositories**.
+- **Preset:** the fields that the opening address already sets, each with its query parameter, which make the step a verify step.
+- **Done:** the condition on the read states: each reading compared with an app value or a fixed value by one of a few operators: is set, equals, includes all, at least, and before a date a number of days ahead.
+- **Next action:** the label of the page's button that moves on, if the step has one, whether it submits, and, for an action such as **Regenerate**, the condition under which it is offered.
 - **By hand:** the sentence that says how to finish the step on the page.
 
-The page script, the host's checks of each reply, the strip, the app's step list, and the fixtures are generated from or tested against this value, so a step changes in one place. Building the definitions into the signed app keeps the script a constant of the build; a changed page needs a new build, which the fixtures make cheap to verify.
+A page state, such as a sign-in or GitHub's password confirmation, has only Recognize and By hand. A `scrub` section names the personal values on the service's pages that the guide studio replaces in fixtures; the configuration app ignores it.
+
+Each control is found by a matcher of one kind, in this order of preference: the text of a form control's label; an accessible role and name; a `name` attribute; or a CSS selector. A matcher may be scoped to the one element that another matcher finds, such as a permission's row. Matcher texts are in the language that the recipe lists. This change's recipes list English only; a second language would need texts per language, which no recipe needs yet.
+
+**The app values are a fixed list in Go**, such as the token name, the expiry in days, each permission's level, and the route's repositories. A recipe can name only these. A recipe that needs another value needs a code change, so the host, not the recipe or the page, still decides what can be typed.
+
+**The check is in Go.** `internal/guide` holds the recipe types and the check: it decodes strictly, rejecting unknown keys, and requires that every step has Recognize, Read, Done, and By hand; that every reading, fill, and condition names a known app value or a reading of its own step; that every preset field's parameter is in the opening address; that the opening address and every route are on the recipe's origin over HTTPS; and that only the last step has a token field. Each failure is fixed text at a path in the recipe, as `config.json`'s check reports. The `guides` package, `guides/guides.go`, embeds its directory's recipes with `//go:embed *.json`, and its test runs the check on each file, so `go test ./...` fails on a bad recipe. `tools/build.mjs` runs `go test ./guides` before it compiles the configuration app and stops on a failure. Because `go:embed` fails on a pattern that matches no file, the package arrives with the first shipped recipe (tasks, group 5); until then, the engine and its tests use the test recipes in `testdata/guide-pages/`, and the configuration app starts no guide.
+
+**The configuration app runs only embedded recipes.** It gets its recipes from the `guides` package, parsed once at start, and has no code that reads a recipe file. A recipe file on disk, beside the app or in a clone, changes nothing in it. A new or changed recipe ships only by committing it and rebuilding and signing the app. This keeps the page script and what it may do on a provider's page a constant of the signed build. The guide studio of `add-guide-studio` is the other side of the line: it reads, runs, and writes recipe files on disk, reloads them live, and is never part of the signed app.
+
+The page script is one fixed script. The host passes it the current recipe's tables as data, built from the parsed recipe, so the same script serves every recipe and the studio's live reload. The host's checks of each reply, the strip, the app's step list, and the fixtures are generated from or tested against the recipe, so a step changes in one place.
+
+Alternatives:
+
+- **Go values compiled into the app**, as an earlier draft had. Lost: the studio would have to write Go source, and a recipe would be code where it is only data.
+- **Recipes loaded at run time** from a file or a server. Lost: what the app does on a provider's page would change without a new signature, and the page script would stop being a constant of the build.
+- **A JSON Schema document beside a Go check.** Lost: two copies of the rules; the Go check already runs in the build, the tests, and the studio.
 
 ### The current step is read from the page
 
-After every navigation and every action, the strip reads the page and picks the first step whose Done condition is false. A step the user did by hand counts as done. A sign-in page, GitHub's password confirmation before a sensitive action, and any page outside the guide's routes are states of their own, with no fill.
+After every navigation and every action, the strip reads the page. Only the steps whose Recognize marker the page shows can be read there. Among those, the current step is the first whose Done condition is false. A step before it in the recipe that the page does not show counts as passed: on a wizard's second page, the first page's step is done. When the user goes back, the earlier page's step is recognized and read again. A step the user did by hand counts as done. A sign-in page, GitHub's password confirmation before a sensitive action, and any page outside the guide's routes are states of their own, with no fill.
 
 ### One button in a fixed place
 
@@ -53,7 +69,7 @@ Before a relayed click that submits the form, the strip shows how the page's val
 
 ### A fill acts on exactly one match
 
-A fill or a relayed click acts only when the page shows exactly one control that matches the step's definition, in the state the definition expects. With none, several, a disabled control, or a page that changed during the action, the step stops, shows its by-hand sentence and **Retry**, and does not try a looser match. Values come from the host; the strip cannot choose what is typed.
+A fill or a relayed click acts only when the page shows exactly one control that matches the step's recipe, in the state the recipe expects. With none, several, a disabled control, or a page that changed during the action, the step stops, shows its by-hand sentence and **Retry**, and does not try a looser match. Values come from the host; the strip cannot choose what is typed.
 
 ### A non-persistent data store per guide
 
@@ -61,7 +77,9 @@ Each guide window's web view uses `WKWebsiteDataStore.nonPersistentDataStore`, a
 
 ### The guide acts only on the provider's token pages
 
-The host injects the page script only when the page's origin and route match the guide's definition, and the script checks again in the page. The view loads only HTTPS. The page can call no app command; the strip can call only the guide's. A navigation cancels an action in flight and discards its result. A federated sign-in on another HTTPS origin loads, and the guide runs nothing there.
+The host injects the page script only when the page's origin and route match the guide's recipe, and the script checks again in the page. The view loads only HTTPS. The page can call no app command; the strip can call only the guide's. A navigation cancels an action in flight and discards its result. A federated sign-in on another HTTPS origin loads, and the guide runs nothing there.
+
+The guide window in `app/webkit` and the host in `internal/guide` take the parsed recipe and the scripts to inject from their caller. The configuration app passes an embedded recipe and the page script only; the guide studio adds its own pick script, which the configuration app never contains.
 
 ### Use this token reads once into the app's memory
 
@@ -75,7 +93,7 @@ GitHub documents query parameters that open the new fine-grained token form with
 
 with `NAME` URL-encoded and no `target_name`, so the token's owner is the signed-in user.
 
-A step whose fields the URL presets is a **verify step**: its definition marks those fields as preset. The guide reads the page and compares each preset field with the app's value. When all match, the step is done without a fill. When one differs, because GitHub dropped a parameter or the user changed the field, the strip shows the difference and **Fill this step** sets only the differing fields. A verify step is a property of one step's definition, so the same engine drives a wizard step with no preset, such as Bitbucket's.
+A step whose fields the URL presets is a **verify step**: its recipe marks those fields as preset. The guide reads the page and compares each preset field with the app's value. When all match, the step is done without a fill. When one differs, because GitHub dropped a parameter or the user changed the field, the strip shows the difference and **Fill this step** sets only the differing fields. A verify step is a property of one step in the recipe, so the same engine drives a wizard step with no preset, such as Bitbucket's.
 
 Steps on GitHub's one form: **Name and expiry** (verify), **Repository access**, **Permissions** (verify), **Generate token**, **Use the token**. Defaults in the app: expiry 90 days, and the name `agent-credentials-broker YYYY-MM-DD` with the local date, because GitHub requires each token's name to be unique for the user. The user can change both before the guide opens; the name is at most 40 characters and the expiry at most 366 days. Repository access is **All repositories**; if the user picks specific repositories on the page, the step counts as done and the guide keeps that choice. The permissions are Contents, Issues, and Pull requests, each read and write. GitHub adds Metadata read by itself, and the strip lists it as added by GitHub.
 
@@ -89,9 +107,13 @@ Steps: **Pick the token** on GitHub's list of fine-grained tokens, where the use
 
 The review never reads the old token's value.
 
-### Captured pages are the fixtures
+### Hand-made pages first, then the studio's fixtures
 
-The first implementation task captures GitHub's new-token form, token list, token page, regenerate page, and the page that shows a new token, in English, with any personal data replaced by placeholders. Each step's fixture is built from a capture, and the tests run the page script against them. No canary loads the live page: when GitHub changes a page, a user meets a stopped step with its by-hand sentence, and the fix is a new capture and build.
+The engine, the page script, the host's checks, and the guide window are built and tested first against hand-made pages in `testdata/guide-pages/`: a one-page form and a two-page wizard with their test recipes, and pages for the cases the tests need, such as two matching controls, a disabled control, a token page, a sign-in page, and a page in another language. Page tests serve them at a test HTTPS origin in a headless WebKit view and block every other request. Tests parse these recipes from `testdata`; only `guides/` is embedded.
+
+The GitHub recipes and their fixtures then come from the guide studio of `add-guide-studio`, which saves a scrubbed fixture of GitHub's page, in English, for each step as the developer authors it, with a manifest of the service, the recipe version, the capture date, and the address. The GitHub guides are verified against those recipes and fixtures. A state that cannot be produced on demand, such as an expired token, is a test-side edit of a saved fixture, named in the test. A fixture holds `TOKEN_PLACEHOLDER` where the page showed a token; a test that reads the token field puts a synthetic value of the token form in its place when it loads the page.
+
+No canary loads the live page: when GitHub changes a page, a user meets a stopped step with its by-hand sentence, and the fix is a repaired recipe and new fixtures from the studio, and a new build.
 
 ### Unsupported languages go by hand
 
@@ -99,7 +121,8 @@ Each guide lists the page languages it supports, English first. On a page in ano
 
 ## Risks / Trade-offs
 
-- **GitHub changes its page.** → A step stops with its by-hand sentence; the user finishes by hand. The capture and fixtures make the fix one build.
+- **GitHub changes its page.** → A step stops with its by-hand sentence; the user finishes by hand. The studio shows which matcher broke, and the repaired recipe and its fixtures ship in one build.
+- **A recipe change needs a signed build.** → The cost of keeping what the app does on a provider's page a constant of the signed build.
 - **A sign-in per guide.** → The cost of keeping no provider session on disk.
 - **The token exists in the page.** → The page is the provider's own and closes with the guide; the non-persistent store holds nothing afterwards.
 
@@ -110,3 +133,11 @@ None.
 ## Open Questions
 
 None. The owner approved the prefill URL and the 7-day near-expiry threshold on 2026-11-30.
+
+## Architecture model
+
+The configuration app gains a relationship to GitHub: `broker.configApp -> github`, "Shows GitHub's token pages in a guide window", over HTTPS in WebKit. No element is added; the guide studio is a developer tool and is not modelled.
+
+## Candidate ADRs
+
+- **Guide recipes are data embedded at build; the app never loads one at run time.** Runtime loading and Go values both lost, and the choice binds every later guide and the authoring tool to the build-and-sign path.
