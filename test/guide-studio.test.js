@@ -495,3 +495,45 @@ test('a recipe without steps says where to start', async t => {
   await page.getByRole('button', { name: 'Add the first step' }).click();
   assert.deepEqual(await bodies(page, 'studio.edit'), [{ op: 'addStep', step: -1 }]);
 });
+
+test('a recipe\'s drafts stay with it: another recipe and a removed step start clean', async t => {
+  const page = await openStudio(t, opened(), { 'studio.edit': [{ state: opened({ recipe: { ...opened().recipe, steps: [step('one'), step('two')] } }) }] });
+  await page.locator('summary', { hasText: 'The recipe:' }).click();
+  await page.getByLabel('Title').fill('draft title');
+  await page.getByLabel('Title').blur();
+  const first = page.locator('[data-step="0"][data-state="false"]');
+  await first.getByLabel('Fixture state').fill('unprefilled');
+  await first.getByLabel('Fixture state').blur();
+  // Removing the step forgets its drafts, though a new step takes its id.
+  await first.getByRole('button', { name: 'Remove the step' }).click();
+  await page.waitForFunction(() => window.bodies.some(([a, b]) => a === 'studio.edit' && b.op === 'removeStep'));
+  assert.equal(await page.locator('[data-step="0"][data-state="false"]').getByLabel('Fixture state').inputValue(), '');
+  // Another recipe does not show this one's drafts.
+  await page.evaluate(() => { window.state = { ...window.state, name: 'other-token', recipe: { ...window.state.recipe, name: 'other-token', title: 'Other' } }; });
+  await page.locator('h1', { hasText: 'other-token' }).waitFor();
+  assert.equal(await page.getByLabel('Title').inputValue(), 'Other');
+});
+
+test('a marked value that the developer removes from the draft stays removed', async t => {
+  const page = await openStudio(t, opened({ personal: [] }));
+  await page.locator('#personal').getByRole('button', { name: 'Add value' }).click();
+  await page.locator('#personal .value').fill('Ada Lovelace');
+  await page.locator('#personal .value').blur();
+  await page.evaluate(() => { window.state = { ...window.state, personal: [{ kind: 'login', value: 'synthetic-login' }] }; });
+  await page.locator('#personal .value >> nth=1').waitFor();
+  await page.locator('#personal .personal').nth(1).getByRole('button', { name: 'Remove' }).click();
+  await page.evaluate(() => { window.state = { ...window.state, notice: 'Redrawn.' }; });
+  await page.locator('#notice').waitFor();
+  assert.deepEqual(await page.locator('#personal .value').evaluateAll(inputs => inputs.map(input => input.value)), ['Ada Lovelace']);
+  await page.locator('#personal').getByRole('button', { name: 'Use these values' }).click();
+  assert.deepEqual(await bodies(page, 'studio.personal'), [{ values: [{ kind: 'login', value: 'Ada Lovelace' }] }]);
+});
+
+test('a proposal chosen with Use stays chosen after a redraw', async t => {
+  const page = await openStudio(t, opened({ picked }));
+  await page.fill('#picked-matcher', '{"css":"#typed"}');
+  await page.locator('#proposals li').first().getByRole('button', { name: 'Use' }).click();
+  await page.evaluate(() => { window.state = { ...window.state, notice: 'Redrawn.' }; });
+  await page.locator('#notice').waitFor();
+  assert.equal(await page.inputValue('#picked-matcher'), '{"label":"Token name"}');
+});

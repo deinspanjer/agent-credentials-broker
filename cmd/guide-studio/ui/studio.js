@@ -91,8 +91,18 @@ function showError(where, text) {
   if (el) el.textContent = text;
 }
 
+// The drafts that belong to the open recipe, and the recipe they belong to.
+const recipeDrafts = ['recipe', 'step', 'state', 'route', 'picked'];
+let draftsOf = null;
+
 export async function refresh(force = false) {
   view = await call('studio.state');
+  // Another recipe, or none, starts without the last recipe's drafts.
+  const open = view.open ? view.recipe.name : null;
+  if (open !== draftsOf) {
+    settle(recipeDrafts);
+    draftsOf = open;
+  }
   const key = JSON.stringify({ ...view, counts: null, address: null, next: null, exact: null, stateExact: null });
   const editing = document.activeElement && ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName);
   if (force || (key !== shown && !editing)) {
@@ -198,7 +208,11 @@ function kindSelect(kind, attributes = {}) {
 function listDraft(key, current, same) {
   const d = drafts.get(key);
   if (!d) return current;
-  return [...d.rows, ...current.filter(c => !d.base.some(b => same(b, c)) && !d.rows.some(r => same(r, c)))];
+  const rows = [...d.rows, ...current.filter(c => !d.base.some(b => same(b, c)) && !d.rows.some(r => same(r, c)))];
+  // The rows shown now are the draft, and what the studio has now its
+  // base, so that a row the developer removes stays removed.
+  drafts.set(key, { base: current, rows });
+  return rows;
 }
 
 // recordList records a list's rows as its draft, with the studio's rows
@@ -438,7 +452,7 @@ function stepCard(r, step, i, state) {
       state ? null : h('button', { onclick: () => edit({ op: 'moveStep', step: i, by: -1 }), disabled: i === 0 }, 'Up'),
       state ? null : h('button', { onclick: () => edit({ op: 'moveStep', step: i, by: 1 }), disabled: i === r.steps.length - 1 }, 'Down'),
       state ? null : h('button', { onclick: () => edit({ op: 'addStep', step: i }) }, 'Add a step after'),
-      h('button', { onclick: () => edit({ op: 'removeStep', step: i, state }) }, state ? 'Remove the state' : 'Remove the step')),
+      h('button', { onclick: () => edit({ op: 'removeStep', step: i, state }, 'error', sk) }, state ? 'Remove the state' : 'Remove the step')),
     h('div', { class: 'row' },
       h('input', { id: `as-${state ? 's' : ''}${i}`, 'aria-label': 'Fixture state', placeholder: 'state, such as unprefilled', size: 22, keep: `${sk}:as` }),
       h('button', { class: 'primary save-step', disabled: true, onclick: () => { target = { step: i, state }; saveStep(); } }, state ? 'Save the state' : 'Save step')),
@@ -597,7 +611,8 @@ function pickPanel() {
   return h('section', { id: 'pick' },
     h('h3', {}, `Picked ${picked.tag}${picked.role ? ` (${picked.role})` : ''} for ${target.state ? 'page state' : 'step'} ${target.step + 1}`),
     h('ul', { id: 'proposals' }, ...proposals.map(p => h('li', {},
-      h('button', { onclick: () => { matcher.value = json(p.matcher); sendCount(); } }, 'Use'), ' ',
+      // The input event records the draft and sends the count.
+      h('button', { onclick: () => { matcher.value = json(p.matcher); matcher.dispatchEvent(new Event('input')); } }, 'Use'), ' ',
       h('code', {}, json(p.matcher)), ' ', h('span', { class: 'count ' + (p.one ? 'one' : 'off') }, String(p.count))))),
     h('div', { class: 'row' }, matcher, countBadge('extra')),
     h('fieldset', {}, h('legend', {}, 'What is it?'),
