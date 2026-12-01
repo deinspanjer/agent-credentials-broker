@@ -2,7 +2,7 @@
 
 Run `bun install --frozen-lockfile` once before the first test. Each task ends with `go test -race ./...`, `go vet ./...`, and `bun run test` passing. Page tests run the page script in a headless WebKit view with every network request blocked except the test HTTPS origin that serves the pages: groups 1 to 3 use the hand-made pages in `testdata/guide-pages/`, and group 5 uses the fixtures that the guide studio saves in `testdata/guides/`. None loads a live provider page. Group 7 is a live check.
 
-Groups 1 to 3 come first, because `add-guide-studio` links their recipe package, page script, host checks, and guide window. Group 4 is that change's work. Groups 5 to 7 follow it.
+Groups 1 to 3 come first, because `add-guide-studio` links their recipe package, page script, host checks, and guide window. Group 4 is the work of `redesign-guide-studio`. Groups 5 to 7 follow it.
 
 ## 1. Recipes and the step engine
 
@@ -27,11 +27,11 @@ The owner's snapshots of GitHub's pages on 2026-12-01 showed custom menus, a dat
 
 ## 4. The GitHub recipes
 
-- [ ] 4.1 Complete `add-guide-studio`, whose group 6 authors `guides/github-new-token.json` and `guides/github-review-token.json` with the guide studio and saves their fixtures in `testdata/guides/`. Verify with that change's fixture test, which runs the recipe check on each file in `guides/`.
+- [ ] 4.1 Complete task groups 1 to 11 of `redesign-guide-studio`, which is archived after this change; its group 11 authors `guides/github-new-token.json` and `guides/github-review-token.json` with the guide studio and writes their fixtures in `testdata/guides/` and GitHub's profile in `guides/sites/`. Verify with the studio's fixture test, which runs the recipe check on each file in `guides/` with its site's profile.
 
 ## 5. The GitHub guides
 
-- [ ] 5.1 Add the `guides` package, `guides/guides.go` with `//go:embed *.json`, whose test runs the check on each recipe, and make `tools/build.mjs` run `go test ./guides` before it compiles the configuration app. The configuration app takes its recipes only from this package. Verify with a `tools/build.mjs` fixture where a bad recipe stops the build before the app compiles, and with a test that no action of the configuration app's router takes a recipe or a file path.
+- [ ] 5.1 Add the `guides` package, `guides/guides.go`, which embeds the recipes, `*.json`, and the site profiles, `sites/*.json`, and whose test runs the check on each recipe with its site's profile, and make `tools/build.mjs` run `go test ./guides` before it compiles the configuration app. The configuration app takes its recipes only from this package. Verify with a `tools/build.mjs` fixture where a bad recipe stops the build before the app compiles, and with a test that no action of the configuration app's router takes a recipe or a file path.
 - [ ] 5.2 Implement the new-token guide on `guides/github-new-token.json`: build the prefill URL with `name`, `expires_in`, `contents=write`, `issues=write`, and `pull_requests=write`; make **Name and expiry** and **Permissions** verify steps; keep **Repository access** with **All repositories** and **Generate token**; apply the defaults of 90 days and `agent-credentials-broker YYYY-MM-DD`, at most 40 characters and 366 days. Verify against the studio's fixtures that no fill runs for the verify steps on the prefilled pages, that the verify steps fill only the differing fields on the `unprefilled` fixtures, and for a name of 41 characters and Metadata added by GitHub.
 - [ ] 5.3 Implement the review guide on `guides/github-review-token.json`: pick by name on the list, read repository access, permissions, and expiry, list differences, fill what is missing without removing anything, relay **Update**, and offer **Regenerate** within 7 days of expiry. Verify against the token page fixture and test-side edits of it, each named in its test: one missing permission, an expired token, and a token that needs nothing.
 
