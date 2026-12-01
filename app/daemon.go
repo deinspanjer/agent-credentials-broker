@@ -1,0 +1,132 @@
+package app
+
+import (
+	"errors"
+	"regexp"
+
+	"github.com/deinspanjer/agent-credentials-broker/internal/daemon"
+)
+
+const (
+	errNotRunning      Error = "The broker is not running."
+	errUnsafeDirectory Error = "The broker socket directory must be owned by this user with mode 0700 and must not be a symbolic link."
+	errBrokerReply     Error = "The broker sent a reply that the app cannot read."
+	errUnlockFailed    Error = "Could not unlock the isle. Check the configuration and try again."
+	errInputEmpty      Error = "Enter the input first."
+	errInputTooLong    Error = "This input is too long."
+)
+
+// Daemon reaches the broker daemon over its socket in Dir with the client
+// that the CLI uses, which applies the directory rule before each connection.
+type Daemon struct {
+	Dir string
+}
+
+// IsleLease is one unlocked isle and its deadline.
+type IsleLease struct {
+	Isle    string `json:"isle"`
+	Expires string `json:"expires"`
+}
+
+// Lease is the daemon's lease state after a command.
+type Lease struct {
+	State   string      `json:"state"`
+	Expires string      `json:"expires,omitempty"`
+	Isles   []IsleLease `json:"isles,omitempty"`
+}
+
+type daemonRequest struct {
+	Action string `json:"action"`
+	Isle   string `json:"isle,omitempty"`
+	Method string `json:"method,omitempty"`
+	Sealed string `json:"sealed,omitempty"`
+}
+
+type daemonReply struct {
+	Lease
+	Code          int    `json:"code"`
+	Error         string `json:"error"`
+	PublicKey     string `json:"publicKey"`
+	UnlockFailure bool   `json:"unlockFailure"`
+	ConfigError   string `json:"configError"`
+}
+
+// fixedText is a daemon diagnostic that may reach the interface: short, one
+// line, and marked by the daemon as fixed text.
+var fixedText = regexp.MustCompile(`^[^\x00-\x1f\x7f]{1,256}$`)
+
+func (d Daemon) command(r daemonRequest, limit int64) (daemonReply, error) {
+	var reply daemonReply
+	switch err := daemon.Command(d.Dir, r, limit, &reply); {
+	case err == nil:
+		return reply, nil
+	case errors.Is(err, daemon.ErrDirectory):
+		return reply, errUnsafeDirectory
+	case errors.Is(err, daemon.ErrUnavailable):
+		return reply, errNotRunning
+	default:
+		return reply, errBrokerReply
+	}
+}
+
+// Running reports whether a daemon answers on the socket. A directory that
+// fails the directory rule is an error, not a stopped daemon.
+func (d Daemon) Running() (bool, error) {
+	reply, err := d.command(daemonRequest{Action: "status"}, 2<<20)
+	if err == errNotRunning {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if reply.Code != 0 {
+		return false, errBrokerReply
+	}
+	return true, nil
+}
+
+// Unlock unlocks isle through method. For an input method, input is sealed
+// with the daemon's public key, so the socket carries only ciphertext; for a
+// local method, input is nil. Unlock clears input before it returns.
+func (d Daemon) Unlock(isle, method string, input []byte) (Lease, error) {
+	defer clear(input)
+	request := daemonRequest{Action: "unlock", Isle: isle, Method: method}
+	if input != nil {
+		switch {
+		case len(input) == 0:
+			return Lease{}, errInputEmpty
+		case len(input) > daemon.MaxInput:
+			return Lease{}, errInputTooLong
+		}
+		key, err := d.command(daemonRequest{Action: "input-key"}, 4096)
+		if err != nil {
+			return Lease{}, err
+		}
+		if key.Code != 0 {
+			return Lease{}, errBrokerReply
+		}
+		sealed, err := daemon.Seal(key.PublicKey, input)
+		if err != nil {
+			return Lease{}, errBrokerReply
+		}
+		request.Sealed = sealed
+	}
+	reply, err := d.command(request, 2<<20)
+	if err != nil {
+		return Lease{}, err
+	}
+	if reply.Code == 0 {
+		return reply.Lease, nil
+	}
+	// As Work Status does, show only text that the daemon marks as fixed.
+	if reply.Code == 69 {
+		text := reply.ConfigError
+		if text == "" && reply.UnlockFailure {
+			text = reply.Error
+		}
+		if fixedText.MatchString(text) {
+			return Lease{}, Error(text)
+		}
+	}
+	return Lease{}, errUnlockFailed
+}

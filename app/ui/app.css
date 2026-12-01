@@ -102,3 +102,29 @@ main { flex: 1; min-width: 0; overflow-y: auto; }
   flex-direction: column;
   gap: 16px;
 }
+
+[hidden] { display: none !important; }
+
+.note {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid var(--ln);
+  border-radius: 8px;
+  background: var(--sf);
+}
+
+.btn {
+  font: inherit;
+  font-weight: 600;
+  padding: 6px 14px;
+  border: 1px solid var(--ln);
+  border-radius: 6px;
+  background: var(--sf2);
+  color: var(--tx);
+  cursor: pointer;
+}
+.btn.pri { background: var(--pri); border-color: var(--pri); color: var(--pritx); }
+.btn:disabled { opacity: 0.6; cursor: default; }
