@@ -72,6 +72,16 @@ func TestMarkingAPresetBuildsTheOpeningAddressOnThePageThatShowsTheField(t *test
 	checks(t, r)
 }
 
+func TestAStartingAddressWithAFragmentGivesAPresetAQuery(t *testing.T) {
+	r := presetStep(t)
+	r.Open = "https://guide.test/tokens/new?tab=general#section"
+	presetOn(t, r, "https://guide.test/tokens/new?tab=general#section", `{"op":"setPreset","step":0,"fill":"name","parameter":"name"}`)
+	if want := "https://guide.test/tokens/new?tab=general&name={tokenName}"; r.Open != want {
+		t.Fatalf("open %s, want %s", r.Open, want)
+	}
+	checks(t, r)
+}
+
 func TestOpenWithPresetsLoadsTheOpeningAddressWithTheAppValues(t *testing.T) {
 	ts := newTestStudio(t)
 	ts.address = "https://guide.test/tokens/new"
@@ -114,5 +124,13 @@ func TestANewRecipesServiceIsItsSitesLabel(t *testing.T) {
 		if got := serviceOf(host); got != want {
 			t.Errorf("%s: %s, want %s", host, got, want)
 		}
+	}
+}
+
+func TestANewRecipesOpeningAddressDropsTheStartingFragment(t *testing.T) {
+	ts := newTestStudio(t)
+	ts.must(t, "studio.new", map[string]string{"name": "example-token", "address": "https://guide.test/settings?tab=general#section"})
+	if open := ts.must(t, "studio.state", nil).(recipeView).Recipe.Open; open != "https://guide.test/settings?tab=general" {
+		t.Fatalf("open %s", open)
 	}
 }

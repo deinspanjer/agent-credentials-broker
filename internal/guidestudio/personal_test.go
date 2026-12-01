@@ -148,3 +148,36 @@ func TestAPickThatShowsNoUsableValueAddsNothing(t *testing.T) {
 		})
 	}
 }
+
+func TestAValueMarkedAfterTheSaveStillStopsTheWrite(t *testing.T) {
+	ts := countedStudioWith(t, "https://guide.test/tokens/new", func(input map[string]any) (string, bool) {
+		switch input["call"] {
+		case "personal":
+			return `{"page":"ok","value":"late-login"}`, true
+		case "fixture":
+			return `{"page":"ok","html":"<!DOCTYPE html>\n<p>late-login</p>\n","address":"https://guide.test/tokens/new","report":[]}`, true
+		}
+		return pageAnswers(input)
+	})
+	ts.must(t, "studio.save", map[string]any{"fixture": true, "step": 0})
+	if view := ts.must(t, "studio.state", nil).(recipeView); view.Pending == nil {
+		t.Fatal("not pending")
+	}
+	before := tree(t, ts.root)
+	ts.must(t, "studio.markPersonal", map[string]any{"kind": "login", "matcher": guide.Matcher{CSS: "#user"}})
+	result := ts.must(t, "studio.write", nil).(saveResult)
+	if len(result.Leaks) != 1 || result.Leaks[0].Kind != "personal value (login)" {
+		t.Fatalf("result %+v", result)
+	}
+	if after := tree(t, ts.root); len(after) != len(before) || after["testdata/guides/test-form/name-expiry.html"] != before["testdata/guides/test-form/name-expiry.html"] {
+		t.Fatal("the write went ahead")
+	}
+}
+
+func TestATypedValueKeepsItsInnerSpacing(t *testing.T) {
+	ts := newTestStudio(t)
+	ts.must(t, "studio.personal", map[string]any{"values": []Personal{{Kind: "name", Value: " Ada  Lovelace "}}})
+	if got := personalOf(t, ts); !slices.Equal(got, []Personal{{Kind: "name", Value: "Ada  Lovelace"}}) {
+		t.Fatalf("personal values %+v", got)
+	}
+}

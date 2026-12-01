@@ -310,6 +310,7 @@ type pair struct{ key, value string }
 // openParts splits an opening address into its page and its query's
 // parameters, as written.
 func openParts(open string) (string, []pair) {
+	open, _, _ = strings.Cut(open, "#")
 	page, query, _ := strings.Cut(open, "?")
 	var pairs []pair
 	for _, part := range strings.Split(query, "&") {

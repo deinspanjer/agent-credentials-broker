@@ -365,16 +365,12 @@ func (st *Studio) setPersonal(body json.RawMessage) (any, error) {
 	return nil, nil
 }
 
-// maxPersonal bounds the session's personal values, which a recipe's rule
-// can add to on each page.
-const maxPersonal = 200
-
 // addPersonal adds a personal value to the session, once in any case,
 // unless it is too short, has no valid kind, or holds a token form. The
 // caller holds st.mu.
 func (st *Studio) addPersonal(p Personal) bool {
-	p.Value = strings.Join(strings.Fields(p.Value), " ")
-	if !kindPattern.MatchString(p.Kind) || len(p.Value) < 2 || len(st.personal) >= maxPersonal {
+	p.Value = strings.TrimSpace(p.Value)
+	if !kindPattern.MatchString(p.Kind) || len(p.Value) < 2 {
 		return false
 	}
 	for _, leak := range Leaks("personal", p.Value, nil) {
@@ -517,7 +513,7 @@ func (st *Studio) newRecipe(body json.RawMessage) (any, error) {
 	recipe := &guide.Recipe{
 		Name: request.Name, Title: request.Name, Version: 1, Service: serviceOf(u.Hostname()), Credential: "token",
 		Origin: "https://" + strings.ToLower(u.Host), Routes: []string{route}, Languages: []string{"en"},
-		Open: request.Address, Steps: []*guide.Step{},
+		Open: strings.Split(request.Address, "#")[0], Steps: []*guide.Step{},
 	}
 	return nil, st.start(&session{name: request.Name, recipe: recipe}, nil)
 }
@@ -1159,9 +1155,12 @@ func (st *Studio) write(json.RawMessage) (any, error) {
 		st.mu.Unlock()
 		return nil, errNothing
 	}
-	p := s.pending
+	// A value that the developer marked or a rule collected since the save
+	// protects the write too.
+	p := *s.pending
+	p.personal = append(slices.Clone(p.personal), st.personal...)
 	st.mu.Unlock()
-	return st.doWrite(s, p)
+	return st.doWrite(s, &p)
 }
 
 func (st *Studio) discard(json.RawMessage) (any, error) {
