@@ -19,6 +19,7 @@ import (
 	"time"
 
 	brokerconfig "github.com/deinspanjer/agent-credentials-broker/internal/config"
+	"github.com/deinspanjer/agent-credentials-broker/internal/daemon"
 )
 
 const publicFixtureRepo = "OTHER-OWNER/REPO"
@@ -193,7 +194,7 @@ func TestGitHubPublicDoesNotReachTheBrokerOrSendTokens(t *testing.T) {
 	t.Setenv("GH_TOKEN", ghToken)
 	t.Setenv("GITHUB_TOKEN", githubToken)
 
-	dir := stateDir(home)
+	dir := daemon.StateDir(home)
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		t.Fatal(err)
 	}

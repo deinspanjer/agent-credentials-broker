@@ -12,6 +12,7 @@ import (
 	"time"
 
 	brokerconfig "github.com/deinspanjer/agent-credentials-broker/internal/config"
+	"github.com/deinspanjer/agent-credentials-broker/internal/daemon"
 )
 
 const githubGitUser = "x-access-token"
@@ -52,7 +53,7 @@ func runGitHelperAt(dir, action, app, set string) int {
 		}
 		return deny()
 	}
-	client, err := socketClient(dir)
+	client, err := daemon.Client(dir)
 	if err != nil {
 		if erase {
 			return 0

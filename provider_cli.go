@@ -13,6 +13,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/deinspanjer/agent-credentials-broker/internal/daemon"
 )
 
 const cliAuthRefused = "agent-credentials-broker: this auth command is not available through the broker."
@@ -96,7 +98,7 @@ func readCLIRoute(dir, common string) (cliRoute, bool) {
 
 func requestProviderCredential(dir string, r cliCredentialRequest) cliCredentialReply {
 	unavailable := cliCredentialReply{Code: 69, Error: brokerNotRunning}
-	client, err := socketClient(dir)
+	client, err := daemon.Client(dir)
 	if err != nil {
 		return unavailable
 	}

@@ -13,6 +13,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/deinspanjer/agent-credentials-broker/internal/daemon"
 )
 
 const signingPassEnv = "AGENT_CREDENTIALS_BROKER_SSH_ASKPASS_VALUE"
@@ -22,7 +24,7 @@ func runSigningProgram(args []string) int {
 	if err != nil {
 		return 78
 	}
-	return runSigningProgramAt(stateDir(u.HomeDir), args)
+	return runSigningProgramAt(daemon.StateDir(u.HomeDir), args)
 }
 
 func runSigningProgramAt(dir string, args []string) int {

@@ -54,13 +54,13 @@ export async function checkProviderGit(bin, routeShell = sourceRoute, { bundle =
 
     // Compile the production dispatcher, not TestMain. Only its state root
     // changes, at build time, so it can never dial the owner's live socket.
-    const main = join(project, 'main.go'), overlayMain = join(temp, 'fixture-main.go');
-    const source = readFileSync(main, 'utf8');
-    const signature = 'func stateDir(home string) string {\n';
+    const client = join(project, 'internal/daemon/daemon.go'), overlayClient = join(temp, 'fixture-daemon.go');
+    const source = readFileSync(client, 'utf8');
+    const signature = 'func StateDir(home string) string {\n';
     assert.ok(source.includes(signature));
-    writeFileSync(overlayMain, source.replace(signature, signature + `\thome = ${JSON.stringify(home)}\n`));
+    writeFileSync(overlayClient, source.replace(signature, signature + `\thome = ${JSON.stringify(home)}\n`));
     const overlay = join(temp, 'overlay.json');
-    writeFileSync(overlay, JSON.stringify({ Replace: { [main]: overlayMain } }));
+    writeFileSync(overlay, JSON.stringify({ Replace: { [client]: overlayClient } }));
     execFileSync('go', ['build', '-overlay', overlay, '-o', executable, '.'], {
       cwd: project, stdio: 'pipe', env: { ...process.env, GOPROXY: 'off', GOSUMDB: 'off' },
     });
