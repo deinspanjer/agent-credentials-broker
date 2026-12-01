@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"maps"
 	"net/url"
 	"regexp"
 	"slices"
@@ -48,12 +49,18 @@ const (
 	errValues        Error = "The app values are not valid."
 	errWriteFailed   Error = "The save failed. Nothing was replaced."
 	errRecipeWritten Error = "The fixtures were written; the recipe file was not. Press Write again."
+	errRepositories  Error = "A repository is OWNER/REPO, such as octo/example."
+	errDiskChanged   Error = "The recipe file changed on disk. Press Reload from disk or Keep mine first."
+	errNoDisk        Error = "The recipe file has no change on disk to choose."
+	errDiskApplied   Error = "The recipe file changed on disk, and the studio runs the new version. Nothing was written."
 )
 
 // The studio's notices.
 const (
 	noticeReloaded    = "The recipe file changed on disk. The studio runs the new version."
 	noticeDiskFails   = "The recipe file on disk fails the check. The studio keeps running the last valid version."
+	noticeDiskKept    = "The studio keeps your changes. The next save writes over the changes in the file."
+	noticeHeld        = " is held in the studio's memory and is written with the recipe's first saved step. Closing the recipe drops it."
 	noticeClosed      = "The page closed. Open the page to continue."
 	noticeToken       = " This step creates a real token: delete it at the provider."
 	noticePickToken   = "The picked element showed a token, so the studio discarded it."
@@ -65,9 +72,9 @@ const (
 type Window interface {
 	// Address is the page's address.
 	Address() string
-	// Reload runs another version of the recipe on the loaded page,
-	// without a navigation.
-	Reload(recipe *guide.Recipe)
+	// Reload runs another version of the recipe, with the app's values, on
+	// the loaded page, without a navigation.
+	Reload(recipe *guide.Recipe, values guide.Values)
 	// Run runs the pick script with input on the page, when the page is on
 	// the recipe's origin.
 	Run(input []byte, done func(output []byte, ok bool))
@@ -122,6 +129,22 @@ type session struct {
 	picked  json.RawMessage
 
 	pending *pending
+	// held are fixtures of page states saved before the recipe's first
+	// write, which a recipe without a step cannot have: they wait in
+	// memory and are written with the first saved step.
+	held []*heldState
+	// conflict is set while the recipe file on disk differs from the
+	// working copy's saved version in a way that the studio did not apply:
+	// a valid change during unsaved work, whose version is disk, or a file
+	// that fails the check, with disk nil. Saves wait until the developer
+	// reloads the file or keeps the working copy.
+	conflict bool
+	disk     *guide.Recipe
+	// above is the version of a file on disk that the developer chose to
+	// write over: the next write's version is above it.
+	above int
+	// snapshot is a scrubbed snapshot of the page that waits for Write.
+	snapshot *snapshotPending
 }
 
 type pending struct {
@@ -131,6 +154,20 @@ type pending struct {
 	report   json.RawMessage
 	personal []Personal
 	token    bool
+	// held are the held page states' fixtures that this save writes too.
+	held []*Fixture
+	// hold says that Write holds this page state's fixture in memory, with
+	// route, the route that the save added, instead of writing.
+	hold  bool
+	route string
+}
+
+// heldState is a held fixture of a page state, with the state as it was
+// when its page verified it.
+type heldState struct {
+	id      string
+	state   string
+	fixture *Fixture
 }
 
 // Count is how many elements a matcher finds on the page, and whether it
@@ -166,22 +203,27 @@ type Handler func(body json.RawMessage) (any, error)
 // Handlers returns the studio's actions.
 func (st *Studio) Handlers() map[string]Handler {
 	return map[string]Handler{
-		"studio.state":        st.state,
-		"studio.values":       st.setValues,
-		"studio.personal":     st.setPersonal,
-		"studio.markPersonal": st.markPersonal,
-		"studio.openPresets":  st.openPresets,
-		"studio.new":          st.newRecipe,
-		"studio.open":         st.openRecipe,
-		"studio.close":        st.closeRecipe,
-		"studio.reopen":       st.reopen,
-		"studio.edit":         st.edit,
-		"studio.count":        st.countExtra,
-		"studio.pick":         st.pick,
-		"studio.cancelPick":   st.cancelPick,
-		"studio.save":         st.save,
-		"studio.write":        st.write,
-		"studio.discard":      st.discard,
+		"studio.state":           st.state,
+		"studio.values":          st.setValues,
+		"studio.personal":        st.setPersonal,
+		"studio.markPersonal":    st.markPersonal,
+		"studio.openPresets":     st.openPresets,
+		"studio.new":             st.newRecipe,
+		"studio.open":            st.openRecipe,
+		"studio.close":           st.closeRecipe,
+		"studio.reopen":          st.reopen,
+		"studio.edit":            st.edit,
+		"studio.count":           st.countExtra,
+		"studio.pick":            st.pick,
+		"studio.cancelPick":      st.cancelPick,
+		"studio.save":            st.save,
+		"studio.write":           st.write,
+		"studio.discard":         st.discard,
+		"studio.reloadDisk":      st.reloadDisk,
+		"studio.keepMine":        st.keepMine,
+		"studio.snapshot":        st.takeSnapshot,
+		"studio.writeSnapshot":   st.writeSnapshot,
+		"studio.discardSnapshot": st.discardSnapshot,
 	}
 }
 
@@ -256,7 +298,10 @@ type recipeView struct {
 	Picked    json.RawMessage  `json:"picked"`
 	Pending   *pendingView     `json:"pending"`
 	AppValues []guide.AppValue `json:"appValues"`
-	Personal  []Personal       `json:"personal"`
+	// Values are the values the app fills in, which the recipe screen
+	// changes too, so that the open page runs with them.
+	Values   valuesView `json:"values"`
+	Personal []Personal `json:"personal"`
 	// OpenAddress is the opening address with the current app values, as
 	// the guide opens it.
 	OpenAddress string `json:"openAddress"`
@@ -264,12 +309,55 @@ type recipeView struct {
 	// matcher that must find one element does; Save step needs it.
 	Exact      []bool `json:"exact"`
 	StateExact []bool `json:"stateExact"`
+	// Held lists the held page states' fixtures.
+	Held []heldView `json:"held"`
+	// Disk is set while the recipe file changed on disk and the working
+	// copy keeps unsaved work.
+	Disk bool `json:"disk"`
+	// DiskFails is set when the changed file fails the check, so that
+	// only Keep mine is offered.
+	DiskFails bool          `json:"diskFails"`
+	Snapshot  *snapshotView `json:"snapshot"`
+	// PresetNotes name each preset whose opening address carries a value
+	// that its field's options do not have.
+	PresetNotes []presetNote `json:"presetNotes"`
+}
+
+type heldView struct {
+	ID   string `json:"id"`
+	File string `json:"file"`
+}
+
+// presetNote is a preset whose parameter carries Value, which none of the
+// field's Options names, so that Fill this step cannot choose it and Done
+// cannot confirm it.
+type presetNote struct {
+	Step      int      `json:"step"`
+	Fill      string   `json:"fill"`
+	Parameter string   `json:"parameter"`
+	Value     string   `json:"value"`
+	Options   []string `json:"options"`
 }
 
 type pendingView struct {
 	File   string          `json:"file,omitempty"`
 	Size   int             `json:"size"`
 	Report json.RawMessage `json:"report"`
+	// Held names the held page states' fixtures that Write writes too.
+	Held []string `json:"held,omitempty"`
+	// Hold says that Write holds the page state in memory.
+	Hold bool `json:"hold,omitempty"`
+}
+
+func (p *pending) view() *pendingView {
+	v := &pendingView{Report: p.report, Hold: p.hold}
+	if p.fixture != nil {
+		v.File, v.Size = p.fixture.Entry.File, len(p.fixture.HTML)
+	}
+	for _, f := range p.held {
+		v.Held = append(v.Held, f.Entry.File)
+	}
+	return v
 }
 
 func (st *Studio) state(json.RawMessage) (any, error) {
@@ -284,7 +372,7 @@ func (st *Studio) state(json.RawMessage) (any, error) {
 	view := recipeView{
 		Open: true, Name: s.name, New: s.saved == nil, Recipe: cloneRecipe(s.recipe), Window: s.window != nil,
 		Counts: s.counts, Next: -1, Failures: s.failures, Leaks: s.leaks, Notice: s.notice,
-		Picking: s.picking, Picked: s.picked, AppValues: guide.AppValues(),
+		Picking: s.picking, Picked: s.picked, AppValues: guide.AppValues(), Values: st.valuesView(),
 		Personal: slices.Clone(st.personal), OpenAddress: guide.NewHost(cloneRecipe(s.recipe), st.values).OpenAddress(),
 	}
 	if s.window != nil {
@@ -299,11 +387,17 @@ func (st *Studio) state(json.RawMessage) (any, error) {
 		view.StateExact[i] = s.exact(s.recipe, i, true)
 	}
 	if p := s.pending; p != nil {
-		view.Pending = &pendingView{Report: p.report}
-		if p.fixture != nil {
-			view.Pending.File, view.Pending.Size = p.fixture.Entry.File, len(p.fixture.HTML)
-		}
+		view.Pending = p.view()
 	}
+	view.Held = []heldView{}
+	for _, h := range s.held {
+		view.Held = append(view.Held, heldView{h.id, h.fixture.Entry.File})
+	}
+	view.Disk, view.DiskFails = s.conflict, s.conflict && s.disk == nil
+	if s.snapshot != nil {
+		view.Snapshot = s.snapshot.view(s.name)
+	}
+	view.PresetNotes = presetNotes(s.recipe, view.OpenAddress)
 	window, input := st.startCount(s)
 	st.mu.Unlock()
 	if window != nil {
@@ -327,15 +421,39 @@ func (st *Studio) setValues(body json.RawMessage) (any, error) {
 		!slices.Contains(levels, v.Issues) || !slices.Contains(levels, v.PullRequests) {
 		return nil, errValues
 	}
+	repositories := []string{}
+	for _, repository := range v.Repositories {
+		repository = strings.TrimSpace(repository)
+		if !repositoryPattern.MatchString(repository) {
+			return nil, errRepositories
+		}
+		if !slices.Contains(repositories, repository) {
+			repositories = append(repositories, repository)
+		}
+	}
 	st.mu.Lock()
-	defer st.mu.Unlock()
 	st.values = guide.Values{
 		TokenName: v.TokenName, ExpiryDays: v.ExpiryDays, Today: st.now(),
 		Contents: v.Contents, Issues: v.Issues, PullRequests: v.PullRequests,
-		AllRepositories: v.AllRepositories, Repositories: slices.Clone(v.Repositories),
+		AllRepositories: v.AllRepositories, Repositories: repositories,
+	}
+	// The open page runs with the new values at once, so that a fill or a
+	// Done condition on them can be tried without a new sign-in.
+	var w Window
+	var c *guide.Recipe
+	if s := st.s; s != nil && s.window != nil {
+		w, c = s.window, cloneRecipe(s.recipe)
+	}
+	values := st.values
+	st.mu.Unlock()
+	if w != nil {
+		w.Reload(c, values)
 	}
 	return nil, nil
 }
+
+// repositoryPattern is a repository as OWNER/REPO.
+var repositoryPattern = regexp.MustCompile(`^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$`)
 
 var kindPattern = regexp.MustCompile(`^[a-z]+$`)
 
@@ -532,8 +650,9 @@ func (st *Studio) openRecipe(body json.RawMessage) (any, error) {
 	return nil, st.start(&session{name: request.Name, recipe: recipe, saved: cloneRecipe(recipe)}, data)
 }
 
-// start opens the session's window and, for a recipe on disk, watches its
-// file. data is the file as read.
+// start opens the session's window and watches the recipe's file. data is
+// the file as read, nil for a new recipe, whose file another program could
+// still create before the studio's first write.
 func (st *Studio) start(s *session, data []byte) error {
 	st.mu.Lock()
 	defer st.mu.Unlock()
@@ -541,9 +660,7 @@ func (st *Studio) start(s *session, data []byte) error {
 		return errOpen
 	}
 	st.s, st.notice = s, ""
-	if data != nil {
-		s.watch = Watch(st.store.recipePath(s.name), data, st.every, func(data []byte) { st.onDisk(s, data) })
-	}
+	s.watch = Watch(st.store.recipePath(s.name), data, st.every, func(data []byte) { st.onDisk(s, data) })
 	st.openWindow(s)
 	return nil
 }
@@ -596,6 +713,8 @@ func (st *Studio) closeRecipe(json.RawMessage) (any, error) {
 
 // onDisk applies a change of the open recipe's file: the new version when
 // it passes the check, or the failures while the last valid version runs.
+// While the working copy has unsaved work, it keeps the working copy and
+// waits for the developer to reload the file's version or keep their own.
 func (st *Studio) onDisk(s *session, data []byte) {
 	st.mu.Lock()
 	if st.s != s {
@@ -604,17 +723,97 @@ func (st *Studio) onDisk(s *session, data []byte) {
 	}
 	recipe, failures := parseNamed(s.name, data)
 	if failures != nil {
-		s.failures, s.notice = failures, noticeDiskFails
+		// A save would write over the file's edit, which may be half done.
+		s.failures, s.notice, s.conflict, s.disk = failures, noticeDiskFails, true, nil
 		st.mu.Unlock()
 		return
 	}
-	s.recipe, s.saved, s.pending = recipe, cloneRecipe(recipe), nil
+	if s.unsaved() {
+		if s.notice == noticeDiskFails {
+			s.failures = nil // The file's earlier failures are gone.
+		}
+		s.conflict, s.disk, s.notice = true, recipe, ""
+		// A file put back as the studio last saved it needs no choice.
+		if same(recipe, s.saved) {
+			s.conflict, s.disk = false, nil
+		}
+		st.mu.Unlock()
+		return
+	}
+	st.applyDisk(s, recipe)
+}
+
+// same reports whether two recipes format alike.
+func same(a, b *guide.Recipe) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	x, _ := guide.Format(cloneRecipe(a))
+	y, _ := guide.Format(cloneRecipe(b))
+	return bytes.Equal(x, y)
+}
+
+// unsaved reports whether the session holds work that the recipe file does
+// not: a change of the working copy, a save that waits for Write, or a
+// held page state.
+func (s *session) unsaved() bool {
+	return s.pending != nil || len(s.held) > 0 || !same(s.recipe, s.saved)
+}
+
+// applyDisk runs recipe, the file's version, as the working copy and the
+// saved version. The caller holds st.mu, which applyDisk releases.
+func (st *Studio) applyDisk(s *session, recipe *guide.Recipe) {
+	s.recipe, s.saved, s.pending, s.held, s.conflict, s.disk, s.above = recipe, cloneRecipe(recipe), nil, nil, false, nil, 0
 	s.failures, s.leaks, s.notice = nil, nil, noticeReloaded
-	w, c := s.window, cloneRecipe(recipe)
+	w, c, values := s.window, cloneRecipe(recipe), st.values
 	st.mu.Unlock()
 	if w != nil {
-		w.Reload(c)
+		w.Reload(c, values)
 	}
+}
+
+// reloadDisk runs the version on disk and drops the working copy's
+// unsaved work.
+func (st *Studio) reloadDisk(json.RawMessage) (any, error) {
+	st.mu.Lock()
+	s := st.s
+	if s == nil || s.disk == nil {
+		st.mu.Unlock()
+		return nil, errNoDisk
+	}
+	st.applyDisk(s, s.disk)
+	return nil, nil
+}
+
+// keepMine keeps the working copy and its unsaved work over the version on
+// disk. Saves still compare with the version that the studio saved, so
+// each step's own change waits for its own Save step as before, and the
+// next write replaces the file whole, with a version above the file's.
+func (st *Studio) keepMine(json.RawMessage) (any, error) {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	s := st.s
+	if s == nil || !s.conflict {
+		return nil, errNoDisk
+	}
+	if s.disk != nil {
+		s.above = max(s.above, s.disk.Version)
+	}
+	if s.notice == noticeDiskFails {
+		s.failures = nil
+	}
+	s.conflict, s.disk, s.notice = false, nil, noticeDiskKept
+	if p := s.pending; p != nil && p.recipe.Version <= s.above {
+		p.recipe.Version = s.above + 1
+		p.data, _ = guide.Format(p.recipe)
+		if p.fixture != nil {
+			p.fixture.Entry.Version = p.recipe.Version
+		}
+		for _, f := range p.held {
+			f.Entry.Version = p.recipe.Version
+		}
+	}
+	return nil, nil
 }
 
 // ---- Editing and counting ----
@@ -642,10 +841,10 @@ func (st *Studio) edit(body json.RawMessage) (any, error) {
 	if e.Op == "answer" {
 		s.picked, s.extra = nil, nil
 	}
-	w, c := s.window, cloneRecipe(s.recipe)
+	w, c, values := s.window, cloneRecipe(s.recipe), st.values
 	st.mu.Unlock()
 	if w != nil {
-		w.Reload(c)
+		w.Reload(c, values)
 	}
 	return st.state(nil)
 }
@@ -838,7 +1037,7 @@ func (st *Studio) cancelPick(json.RawMessage) (any, error) {
 // anything changed.
 func (s *session) setVersion(c *guide.Recipe) {
 	if s.saved == nil {
-		c.Version = 1
+		c.Version = max(1, s.above+1)
 		return
 	}
 	c.Version = s.saved.Version
@@ -847,6 +1046,9 @@ func (s *session) setVersion(c *guide.Recipe) {
 	if !bytes.Equal(now, before) {
 		c.Version = s.saved.Version + 1
 	}
+	if c.Version <= s.above {
+		c.Version = s.above + 1
+	}
 }
 
 // otherChanges names each step and page state of c, other than the one
@@ -854,12 +1056,12 @@ func (s *session) setVersion(c *guide.Recipe) {
 // writes only its own step's changes, which its page has just verified:
 // another step's change waits for that step's own Save step. Order,
 // removals, and the recipe's own fields need no page.
-func otherChanges(c, saved *guide.Recipe, keep string) []guide.Failure {
-	encode := func(v any) string {
-		data, _ := json.Marshal(v)
-		return string(data)
+func otherChanges(c, saved *guide.Recipe, keep string, held map[string]string) []guide.Failure {
+	savedStates := maps.Clone(held)
+	if savedStates == nil {
+		savedStates = map[string]string{}
 	}
-	savedSteps, savedStates := map[string]string{}, map[string]string{}
+	savedSteps := map[string]string{}
 	if saved != nil {
 		for _, step := range saved.Steps {
 			savedSteps[step.ID] = encode(step)
@@ -882,9 +1084,56 @@ func otherChanges(c, saved *guide.Recipe, keep string) []guide.Failure {
 	return out
 }
 
+func encode(v any) string {
+	data, _ := json.Marshal(v)
+	return string(data)
+}
+
 // textUnsavedStep is the failure of a save that would write another
 // step's unsaved change.
 const textUnsavedStep = "this step has unsaved changes: save it with its own Save step, on its page"
+
+// heldStates maps each held page state's id to the state as its page
+// verified it.
+func (s *session) heldStates() map[string]string {
+	out := map[string]string{}
+	for _, h := range s.held {
+		out[h.id] = h.state
+	}
+	return out
+}
+
+// heldFixtures returns the fixtures of the held page states that c still
+// has as their pages verified them.
+func (s *session) heldFixtures(c *guide.Recipe) []*Fixture {
+	var out []*Fixture
+	for _, h := range s.held {
+		i := slices.IndexFunc(c.States, func(state *guide.State) bool { return state.ID == h.id })
+		if i >= 0 && encode(c.States[i]) == h.state {
+			f := *h.fixture
+			f.Entry.Version = c.Version
+			out = append(out, &f)
+		}
+	}
+	return out
+}
+
+// holdFailures keeps the failures of the recipe check that hold a page
+// state back: those of the recipe's own fields and of state i. A recipe
+// that has no written step fails on its steps until the first is saved.
+func holdFailures(failures []guide.Failure, i int) []guide.Failure {
+	own := "states." + strconv.Itoa(i)
+	out := slices.DeleteFunc(failures, func(f guide.Failure) bool {
+		if f.Path == "steps" || strings.HasPrefix(f.Path, "steps.") || f.Path == "tokenForm" {
+			return true
+		}
+		return strings.HasPrefix(f.Path, "states.") && f.Path != own && !strings.HasPrefix(f.Path, own+".")
+	})
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
 
 // exactKeys are the matchers of a step or page state that must find
 // exactly one element where it is saved. A count reading counts, and a
@@ -965,6 +1214,8 @@ type saveResult struct {
 	Leaks     []Finding       `json:"leaks,omitempty"`
 	Pending   *pendingView    `json:"pending,omitempty"`
 	Written   bool            `json:"written,omitempty"`
+	Held      bool            `json:"held,omitempty"`
+	Snapshot  *snapshotView   `json:"snapshot,omitempty"`
 	Notice    string          `json:"notice,omitempty"`
 }
 
@@ -989,6 +1240,10 @@ func (st *Studio) save(body json.RawMessage) (any, error) {
 	if s == nil {
 		st.mu.Unlock()
 		return nil, errNoRecipe
+	}
+	if s.conflict {
+		st.mu.Unlock()
+		return nil, errDiskChanged
 	}
 	s.failures, s.leaks, s.pending = nil, nil, nil
 	c := cloneRecipe(s.recipe)
@@ -1040,25 +1295,42 @@ func (st *Studio) save(body json.RawMessage) (any, error) {
 			c.Routes = append(c.Routes, request.Route)
 		}
 	}
-	if failures := otherChanges(c, s.saved, id); failures != nil {
-		s.failures = failures
-		st.mu.Unlock()
-		return saveResult{Failures: failures}, nil
+	// A page state of a recipe that has no written step waits in memory
+	// for the first step, because a recipe without a step fails the check.
+	hold := request.Fixture && request.State && s.saved == nil
+	var held []*Fixture
+	if hold {
+		c.Version = 1
+	} else {
+		if failures := otherChanges(c, s.saved, id, s.heldStates()); failures != nil {
+			s.failures = failures
+			st.mu.Unlock()
+			return saveResult{Failures: failures}, nil
+		}
+		s.setVersion(c)
+		held = s.heldFixtures(c)
 	}
-	s.setVersion(c)
 	data, err := guide.Format(c)
 	if err != nil {
 		st.mu.Unlock()
 		return nil, err
 	}
 	personal := slices.Clone(st.personal)
-	if err := Check(s.name, data, nil, personal); err != nil {
+	if hold {
+		failures, leaks := holdFailures(guide.Check(data), request.Step), Leaks("recipe", string(data), personal)
+		if len(failures) > 0 || len(leaks) > 0 {
+			return st.refused(s, &Refusal{Failures: failures, Leaks: leaks})
+		}
+	} else if err := Check(s.name, data, held, personal); err != nil {
 		return st.refused(s, err)
 	}
-	p := &pending{data: data, recipe: c, personal: personal, report: json.RawMessage("[]")}
+	p := &pending{data: data, recipe: c, personal: personal, report: json.RawMessage("[]"), held: held, hold: hold}
 	if !request.Fixture {
 		st.mu.Unlock()
 		return st.doWrite(s, p)
+	}
+	if hold && len(c.Routes) > len(s.recipe.Routes) {
+		p.route = c.Routes[len(c.Routes)-1]
 	}
 	var collect []*guide.Collect
 	if c.Scrub != nil {
@@ -1071,22 +1343,59 @@ func (st *Studio) save(body json.RawMessage) (any, error) {
 	}
 	st.mu.Unlock()
 
-	output, ok := runWait(w, input, st.wait)
-	var reply struct {
-		Page    string `json:"page"`
-		HTML    string `json:"html"`
-		Address string `json:"address"`
-		Report  []struct {
-			Kind        string `json:"kind"`
-			Value       string `json:"value"`
-			Session     *int   `json:"session"`
-			Placeholder string `json:"placeholder"`
-			Count       int    `json:"count"`
-		} `json:"report"`
+	page, err := readPage(runWait(w, input, st.wait))
+	if err != nil {
+		return nil, err
 	}
-	if !ok || json.Unmarshal(output, &reply) != nil || reply.Page != "ok" {
+	p.report, p.personal = page.report(personal), append(p.personal, page.found()...)
+	p.fixture = &Fixture{HTML: []byte(page.HTML), Entry: Entry{
+		File: FixtureFile(step, request.As), Step: step, Service: c.Service, Version: c.Version,
+		Captured: st.now().Format(time.DateOnly), Address: page.Address,
+	}}
+	st.mu.Lock()
+	if st.s != s {
+		st.mu.Unlock()
+		return nil, errNoRecipe
+	}
+	if hold {
+		if failures, leaks := checkFixtures([]*Fixture{p.fixture}, p.personal); failures != nil || leaks != nil {
+			return st.refused(s, &Refusal{Failures: failures, Leaks: leaks})
+		}
+	} else if err := Check(s.name, data, append([]*Fixture{p.fixture}, held...), p.personal); err != nil {
+		return st.refused(s, err)
+	}
+	s.pending = p
+	view := p.view()
+	st.mu.Unlock()
+	return saveResult{Pending: view}, nil
+}
+
+// scrubbedPage is the pick script's fixture of a page: its scrubbed HTML
+// and address, and the report of each replacement.
+type scrubbedPage struct {
+	Page    string `json:"page"`
+	HTML    string `json:"html"`
+	Address string `json:"address"`
+	Report  []struct {
+		Kind        string `json:"kind"`
+		Value       string `json:"value"`
+		Session     *int   `json:"session"`
+		Placeholder string `json:"placeholder"`
+		Count       int    `json:"count"`
+	} `json:"report"`
+}
+
+func readPage(output []byte, ok bool) (*scrubbedPage, error) {
+	var page scrubbedPage
+	if !ok || json.Unmarshal(output, &page) != nil || page.Page != "ok" {
 		return nil, errPage
 	}
+	return &page, nil
+}
+
+// report is the replacement report as the interface shows it: a value of
+// the session's, which the page names by its index in personal, by value.
+func (page *scrubbedPage) report(personal []Personal) json.RawMessage {
 	type item struct {
 		Kind        string `json:"kind"`
 		Value       string `json:"value,omitempty"`
@@ -1094,32 +1403,26 @@ func (st *Studio) save(body json.RawMessage) (any, error) {
 		Count       int    `json:"count"`
 	}
 	report := []item{}
-	for _, entry := range reply.Report {
-		switch {
-		case entry.Session != nil && *entry.Session >= 0 && *entry.Session < len(personal):
+	for _, entry := range page.Report {
+		if entry.Session != nil && *entry.Session >= 0 && *entry.Session < len(personal) {
 			entry.Value = personal[*entry.Session].Value
-		case entry.Value != "":
-			p.personal = append(p.personal, Personal{Kind: entry.Kind, Value: entry.Value})
 		}
 		report = append(report, item{entry.Kind, entry.Value, entry.Placeholder, entry.Count})
 	}
-	p.report, _ = json.Marshal(report)
-	p.fixture = &Fixture{HTML: []byte(reply.HTML), Entry: Entry{
-		File: FixtureFile(step, request.As), Step: step, Service: c.Service, Version: c.Version,
-		Captured: st.now().Format(time.DateOnly), Address: reply.Address,
-	}}
-	st.mu.Lock()
-	if st.s != s {
-		st.mu.Unlock()
-		return nil, errNoRecipe
+	out, _ := json.Marshal(report)
+	return out
+}
+
+// found returns the values that a recipe's rule collected on the page
+// alone, which protect the write too.
+func (page *scrubbedPage) found() []Personal {
+	var out []Personal
+	for _, entry := range page.Report {
+		if entry.Session == nil && entry.Value != "" {
+			out = append(out, Personal{Kind: entry.Kind, Value: entry.Value})
+		}
 	}
-	if err := Check(s.name, data, p.fixture, p.personal); err != nil {
-		return st.refused(s, err)
-	}
-	s.pending = p
-	view := &pendingView{File: p.fixture.Entry.File, Size: len(p.fixture.HTML), Report: p.report}
-	st.mu.Unlock()
-	return saveResult{Pending: view}, nil
+	return out
 }
 
 // refused records a refusal on the session and unlocks the studio.
@@ -1155,12 +1458,55 @@ func (st *Studio) write(json.RawMessage) (any, error) {
 		st.mu.Unlock()
 		return nil, errNothing
 	}
+	if s.conflict {
+		st.mu.Unlock()
+		return nil, errDiskChanged
+	}
 	// A value that the developer marked or a rule collected since the save
 	// protects the write too.
 	p := *s.pending
 	p.personal = append(slices.Clone(p.personal), st.personal...)
+	if p.hold {
+		return st.hold(s, &p)
+	}
 	st.mu.Unlock()
 	return st.doWrite(s, &p)
+}
+
+// hold keeps a page state's checked fixture in memory until the recipe's
+// first step is written, and adds the route that its save added to the
+// working copy. The caller holds st.mu, which hold releases.
+func (st *Studio) hold(s *session, p *pending) (any, error) {
+	if failures, leaks := checkFixtures([]*Fixture{p.fixture}, p.personal); failures != nil || leaks != nil {
+		return st.refused(s, &Refusal{Failures: failures, Leaks: leaks})
+	}
+	// An edit drops a pending save, so the working copy has the state as
+	// its page verified it.
+	id := p.fixture.Entry.Step
+	state := encode(p.recipe.States[slices.IndexFunc(p.recipe.States, func(state *guide.State) bool { return state.ID == id })])
+	s.held = slices.DeleteFunc(s.held, func(h *heldState) bool { return h.fixture.Entry.File == p.fixture.Entry.File })
+	// The newest save verified the state as it is now, for each of its
+	// fixtures.
+	for _, h := range s.held {
+		if h.id == id {
+			h.state = state
+		}
+	}
+	s.held = append(s.held, &heldState{id: id, state: state, fixture: p.fixture})
+	s.pending = nil
+	s.notice = "The page state " + id + noticeHeld
+	var w Window
+	var c *guide.Recipe
+	if p.route != "" && !slices.Contains(s.recipe.Routes, p.route) {
+		s.recipe.Routes = append(s.recipe.Routes, p.route)
+		w, c = s.window, cloneRecipe(s.recipe)
+	}
+	values, notice := st.values, s.notice
+	st.mu.Unlock()
+	if w != nil {
+		w.Reload(c, values)
+	}
+	return saveResult{Held: true, Notice: notice}, nil
 }
 
 func (st *Studio) discard(json.RawMessage) (any, error) {
@@ -1172,15 +1518,29 @@ func (st *Studio) discard(json.RawMessage) (any, error) {
 	return nil, nil
 }
 
-// doWrite writes a pending save, and on success makes it the saved
-// version, watches the file, and runs it in the window.
+// doWrite writes a pending save, with the held page states, and on
+// success makes it the saved version, watches the file, and runs it in the
+// window.
 func (st *Studio) doWrite(s *session, p *pending) (any, error) {
-	st.mu.Lock()
-	if s.watch != nil {
-		s.watch.Seen(p.data)
+	var adds []*Fixture
+	if p.fixture != nil {
+		adds = append(adds, p.fixture)
 	}
-	st.mu.Unlock()
-	err := st.store.Write(s.name, p.data, p.fixture, p.personal)
+	adds = append(adds, p.held...)
+	// A change on disk that the watcher has not reported yet, or a file
+	// that another program created for a new recipe, would be written over
+	// without the choice: the watcher looks first.
+	changed, err := s.watch.Write(func() error { return st.store.Write(s.name, p.data, adds, p.personal) })
+	if changed != nil {
+		st.onDisk(s, changed)
+		st.mu.Lock()
+		conflict := s.conflict
+		st.mu.Unlock()
+		if conflict {
+			return nil, errDiskChanged
+		}
+		return nil, errDiskApplied
+	}
 	st.mu.Lock()
 	if st.s != s {
 		st.mu.Unlock()
@@ -1198,18 +1558,15 @@ func (st *Studio) doWrite(s *session, p *pending) (any, error) {
 		st.mu.Unlock()
 		return nil, errWriteFailed
 	}
-	s.recipe, s.saved, s.pending = cloneRecipe(p.recipe), cloneRecipe(p.recipe), nil
+	s.recipe, s.saved, s.pending, s.held, s.above = cloneRecipe(p.recipe), cloneRecipe(p.recipe), nil, nil, 0
 	s.notice = "Saved version " + strconv.Itoa(p.recipe.Version) + "."
 	if p.token {
 		s.notice += noticeToken
 	}
-	if s.watch == nil {
-		s.watch = Watch(st.store.recipePath(s.name), p.data, st.every, func(data []byte) { st.onDisk(s, data) })
-	}
-	w, c, notice := s.window, cloneRecipe(p.recipe), s.notice
+	w, c, values, notice := s.window, cloneRecipe(p.recipe), st.values, s.notice
 	st.mu.Unlock()
 	if w != nil {
-		w.Reload(c)
+		w.Reload(c, values)
 	}
 	return saveResult{Written: true, Notice: notice}, nil
 }

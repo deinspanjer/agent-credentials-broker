@@ -39,7 +39,7 @@ func countedStudioWith(t *testing.T, address string, answer func(map[string]any)
 	ts := newTestStudio(t)
 	ts.address, ts.answer = address, answer
 	for _, step := range []string{"name-expiry", "repository-access", "permissions", "generate", "use-token"} {
-		if err := ts.store.Write("test-form", formRecipe(t, "test-form", 1), fixture(step, "<p>"+step+"</p>", 1), nil); err != nil {
+		if err := ts.store.Write("test-form", formRecipe(t, "test-form", 1), []*Fixture{fixture(step, "<p>"+step+"</p>", 1)}, nil); err != nil {
 			t.Fatal(err)
 		}
 	}

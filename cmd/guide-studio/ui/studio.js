@@ -92,7 +92,7 @@ function showError(where, text) {
 }
 
 // The drafts that belong to the open recipe, and the recipe they belong to.
-const recipeDrafts = ['recipe', 'step', 'state', 'route', 'picked'];
+const recipeDrafts = ['recipe', 'step', 'state', 'route', 'picked', 'snapshot'];
 let draftsOf = null;
 
 export async function refresh(force = false) {
@@ -257,14 +257,18 @@ function appValues() {
   const issues = level('Issues', v.issues, 'issues');
   const pulls = level('Pull requests', v.pullRequests, 'pullRequests');
   const all = h('input', { type: 'checkbox', 'aria-label': 'All repositories', checked: v.allRepositories, keep: 'values:allRepositories' });
+  const repositories = h('textarea', { 'aria-label': 'Repositories', rows: 2, placeholder: 'OWNER/REPO, one per line, such as octo/example', keep: 'values:repositories' },
+    (v.repositories ?? []).join('\n'));
   return h('section', { id: 'values' },
     h('h2', {}, 'Values the app fills in'),
-    h('p', { class: 'mu' }, 'These are the values that the configuration app types into the form when the guide fills a step. The studio uses them to test Fill this step, from the next page you open, and to build the opening address.'),
-    h('div', { class: 'row' }, name, expiry, contents, issues, pulls, h('label', {}, all, 'All repositories'),
+    h('p', { class: 'mu' }, 'These are the values that the configuration app types into the form when the guide fills a step. The studio uses them to test Fill this step and the Done conditions on the open page, at once, and to build the opening address.'),
+    h('div', { class: 'row' }, name, expiry, contents, issues, pulls, h('label', {}, all, 'All repositories')),
+    h('label', { class: 'mu' }, 'Repositories, as the route grants them, for a Done condition on repositories'), repositories,
+    h('div', { class: 'row' },
       h('button', {
         onclick: () => act('studio.values', {
           tokenName: name.value, expiryDays: Number(expiry.value), contents: contents.value, issues: issues.value,
-          pullRequests: pulls.value, allRepositories: all.checked, repositories: v.repositories ?? [],
+          pullRequests: pulls.value, allRepositories: all.checked, repositories: repositories.value.split(/[\s,]+/).filter(Boolean),
         }, 'values-error', 'values'),
       }, 'Use these values')),
     h('p', { id: 'values-error', class: 'error', role: 'alert' }));
@@ -314,18 +318,28 @@ function recipeScreen() {
       h('span', { class: 'mu' }, 'Opening address'), h('code', { id: 'open-address' }, view.openAddress ?? ''),
       h('button', { onclick: () => act('studio.openPresets', null, 'error'), disabled: !view.window }, 'Open with presets')),
     h('p', { class: 'mu' }, 'The studio builds it from the fields marked as preset and the values the app fills in.'),
+    presetNotes(),
+    h('div', { class: 'row', id: 'snapshot' },
+      h('input', { id: 'snapshot-name', 'aria-label': 'Snapshot name', placeholder: 'name, or empty for the page\'s path', size: 28, keep: 'snapshot:name' }),
+      h('button', { onclick: () => act('studio.snapshot', { name: document.getElementById('snapshot-name').value.trim() }, 'error', 'snapshot'), disabled: !view.window,
+        title: 'Saves the page as it shows now, scrubbed as a fixture is, to .studio-snapshots/, which Git ignores. It needs no step and works on any page of the recipe\'s origin.' }, 'Snapshot this page')),
     view.notice ? h('p', { role: 'status', id: 'notice' }, view.notice) : null,
     h('p', { id: 'error', class: 'error', role: 'alert' }),
+    diskPanel(),
     failures(),
     pendingPanel(),
+    snapshotPanel(),
     routePanel(),
     pickPanel(),
     personalValues(),
+    view.values ? appValues() : null,
     recipeFields(r),
+    scrubRules(r),
     h('h2', {}, 'Steps'),
     r.steps.length === 0 ? h('section', { id: 'start-here', role: 'status' },
       h('h3', {}, 'Start here'),
-      h('p', {}, 'The recipe has no step yet. Sign in in the provider\'s window, then press Add the first step. On the step, press Pick, click the page\'s heading in the provider\'s window, answer The step\'s Recognize marker, and press Apply.')) : null,
+      h('p', {}, 'The recipe has no step yet. Sign in in the provider\'s window, then press Add the first step. On the step, press Pick, click the page\'s heading in the provider\'s window, answer The step\'s Recognize marker, and press Apply.'),
+      h('p', {}, 'If the provider shows a sign-in, two-factor, or confirm-access page first, press Add a page state and save it there with Save the state: the studio holds it in memory and writes it with the first step.')) : null,
     h('button', { class: r.steps.length === 0 ? 'primary' : undefined, onclick: () => edit({ op: 'addStep', step: -1 }) },
       r.steps.length === 0 ? 'Add the first step' : 'Add a step at the start'),
     ...r.steps.map((step, i) => stepCard(r, step, i, false)),
@@ -343,20 +357,64 @@ function failures() {
     h('ul', {}, ...list.map(text => h('li', {}, text))));
 }
 
+// reportList shows what the scrub replaced.
+function reportList(report, id) {
+  const rows = (report ?? []).map(item => h('li', {},
+    item.value ? `${item.kind} “${item.value}” → ${item.placeholder}` : `${item.kind === 'session' ? 'session value' : item.kind} → ${item.placeholder}`,
+    ` × ${item.count}`));
+  return [h('p', {}, rows.length ? 'The scrub replaced:' : 'The scrub replaced nothing.'), h('ul', { id }, ...rows)];
+}
+
 function pendingPanel() {
   const p = view.pending;
   if (!p) return null;
-  const rows = (p.report ?? []).map(item => h('li', {},
-    item.value ? `${item.kind} “${item.value}” → ${item.placeholder}` : `${item.kind === 'session' ? 'session value' : item.kind} → ${item.placeholder}`,
-    ` × ${item.count}`));
   return h('section', { id: 'pending' },
     h('h3', {}, `Fixture ${p.file}, ${Math.ceil(p.size / 1024)} KB`),
-    h('p', {}, rows.length ? 'The scrub replaced:' : 'The scrub replaced nothing.'),
-    h('ul', { id: 'report' }, ...rows),
+    ...reportList(p.report, 'report'),
+    p.hold ? h('p', { class: 'mu' }, 'The recipe has no written step yet, so Write holds this page state in the studio\'s memory and writes it with the first step. Closing the recipe drops it.') : null,
+    p.held?.length ? h('p', { class: 'mu', id: 'held-with' }, `Write also writes the held page states: ${p.held.join(', ')}.`) : null,
     h('div', { class: 'row' },
       h('button', { class: 'primary', onclick: () => act('studio.write', null, 'error') }, 'Write'),
       h('button', { onclick: () => act('studio.discard') }, 'Discard')));
 }
+
+function snapshotPanel() {
+  const p = view.snapshot;
+  if (!p) return null;
+  return h('section', { id: 'snapshot-pending' },
+    h('h3', {}, `Snapshot ${p.file}, ${Math.ceil(p.size / 1024)} KB`),
+    h('p', { class: 'mu' }, `Of ${p.address}. A snapshot is for designing a recipe against the provider's page; Git ignores it, and no test reads it.${p.replaces ? ' Write replaces the snapshot of the same name.' : ''}`),
+    ...reportList(p.report, 'snapshot-report'),
+    h('div', { class: 'row' },
+      h('button', { class: 'primary', onclick: () => act('studio.writeSnapshot', null, 'error') }, 'Write the snapshot'),
+      h('button', { onclick: () => act('studio.discardSnapshot') }, 'Discard the snapshot')));
+}
+
+// diskPanel asks what to do when the recipe file changed on disk while the
+// studio holds unsaved work.
+function diskPanel() {
+  if (!view.disk) return null;
+  return h('section', { id: 'disk', class: 'alert', role: 'alert' },
+    h('h3', {}, 'The recipe file changed on disk'),
+    view.diskFails
+      ? h('p', {}, 'The file fails the check, so the studio keeps running its working copy. Fix the file, or keep the working copy and write over the file\'s edit. Saving waits until then.')
+      : h('p', {}, 'The studio keeps running your working copy, which has changes that the file does not: an unsaved step or page state, a fixture that waits for Write, or a held page state. Saving waits for your choice.'),
+    h('div', { class: 'row' },
+      view.diskFails ? null : h('button', { onclick: () => act('studio.reloadDisk', null, 'error') }, 'Reload from disk'),
+      view.diskFails ? null : h('span', { class: 'mu' }, 'runs the file\'s version and drops your unsaved changes'),
+      h('button', { onclick: () => act('studio.keepMine', null, 'error') }, 'Keep mine'),
+      h('span', { class: 'mu' }, 'keeps your changes; your next save writes over the file\'s changes')));
+}
+
+// presetNotes names each preset whose value none of its field's options
+// has, such as an expiry of 1 day on a menu of 7, 30, 60, and 90.
+function presetNotes() {
+  const notes = view.presetNotes ?? [];
+  if (notes.length === 0) return null;
+  return h('ul', { id: 'preset-notes', class: 'alert' }, ...notes.map(n => h('li', {}, presetNote(n))));
+}
+
+const presetNote = n => `${n.parameter}=${n.value} is none of the options of ${n.fill} (${n.options.join(', ')}): the page shows a value that Fill this step cannot choose and Done cannot confirm. Choose one of the options in Values the app fills in, or add an option for it.`;
 
 function routePanel() {
   if (!routeAsked) return null;
@@ -406,6 +464,41 @@ function recipeFields(r) {
     h('button', { onclick: apply }, 'Apply'));
 }
 
+// scrubRules edits the recipe's scrub.collect rules: each names elements,
+// by a matcher, whose text, or one attribute, is personal on every page.
+function scrubRules(r) {
+  const key = 'recipe:collect';
+  const current = r.scrub?.collect ?? [];
+  const rows = h('div', {});
+  const read = () => [...rows.querySelectorAll('.collect')].map(row => ({
+    kind: row.querySelector('.kind').value.trim(), matcher: row.querySelector('.matcher').value, attribute: row.querySelector('.attribute').value.trim(),
+  }));
+  const record = () => drafts.set(key, { rows: read() });
+  rows.addEventListener('input', record);
+  rows.addEventListener('change', record);
+  const addRow = (rule = { kind: 'login', matcher: '', attribute: '' }) => rows.append(h('div', { class: 'row collect' },
+    h('input', { class: 'kind', 'aria-label': 'Kind', value: rule.kind, size: 10 }),
+    h('input', { class: 'matcher', 'aria-label': 'Matcher', value: rule.matcher, placeholder: '{"css": "meta[name=user-login]"}' }),
+    h('input', { class: 'attribute', 'aria-label': 'Attribute', value: rule.attribute, size: 12, placeholder: 'attribute, or text' }),
+    h('button', { onclick: event => { event.target.parentElement.remove(); record(); } }, 'Remove')));
+  (drafts.get(key)?.rows ?? current.map(c => ({ kind: c.kind, matcher: json(c.control), attribute: c.attribute ?? '' }))).forEach(addRow);
+  const apply = () => {
+    let collect;
+    try {
+      collect = read().map(rule => ({ kind: rule.kind, control: JSON.parse(rule.matcher), ...(rule.attribute ? { attribute: rule.attribute } : {}) }));
+    } catch {
+      showError('error', 'A matcher is JSON, such as {"css": "meta[name=user-login]"}.');
+      return;
+    }
+    edit({ op: 'setCollect', collect }, 'error', key);
+  };
+  return h('details', { class: 'card', id: 'scrub-rules', open: drafts.has(key) },
+    h('summary', {}, `Scrub rules (${current.length})`),
+    h('p', { class: 'mu' }, 'Each rule names elements whose text, or one attribute, is a personal value on every page of the service, such as the signed-in login in a meta tag or the names of other tokens in a list. The studio collects what they find on each page and scrubs it from every fixture and snapshot. A CSS matcher also finds elements that are not shown. Pick an element and answer A scrub rule to add one from the page.'),
+    rows,
+    h('div', { class: 'row' }, h('button', { onclick: () => { addRow(); record(); } }, 'Add a rule'), h('button', { onclick: apply }, 'Apply the rules')));
+}
+
 // The controls of a step, each with its path for counts and edits.
 function controlsOf(step, i) {
   const out = [];
@@ -444,7 +537,8 @@ function stepCard(r, step, i, state) {
       h('td', {}, c.name), h('td', {}, countBadge(c.key)),
       h('td', {}, matcherInput(c.matcher, `${sk}:matcher:${c.path}`, (value, key) => edit({ op: 'setMatcher', step: i, state, path: c.path, matcher: value }, 'error', key))),
       h('td', {}, h('button', { onclick: () => edit({ op: 'removeControl', step: i, state, path: c.path }) }, 'Remove'))))),
-    state ? null : doneEditor(step, i, sk),
+    state ? null : conditionEditor(step, i, sk, 'done'),
+    state || !step.next ? null : conditionEditor(step, i, sk, 'when'),
     state ? null : presetEditor(step, i, sk),
     h('div', { class: 'row' },
       h('button', { onclick: () => { target = { step: i, state }; pick(false); } }, 'Pick'),
@@ -456,7 +550,16 @@ function stepCard(r, step, i, state) {
     h('div', { class: 'row' },
       h('input', { id: `as-${state ? 's' : ''}${i}`, 'aria-label': 'Fixture state', placeholder: 'state, such as unprefilled', size: 22, keep: `${sk}:as` }),
       h('button', { class: 'primary save-step', disabled: true, onclick: () => { target = { step: i, state }; saveStep(); } }, state ? 'Save the state' : 'Save step')),
-    !state && step.token ? h('p', { class: 'mu' }, 'This step shows a new token. The studio reads none; delete the token at the provider when the recipe is saved.') : null);
+    !state && step.token ? h('p', { class: 'mu' }, 'This step shows a new token. The studio reads none; delete the token at the provider when the recipe is saved.') : null,
+    state ? heldNote(step) : null);
+}
+
+// heldNote says which fixtures of a page state wait in memory for the
+// recipe's first step.
+function heldNote(state) {
+  const files = (view.held ?? []).filter(held => held.id === state.id).map(held => held.file);
+  if (files.length === 0) return null;
+  return h('p', { class: 'mu held' }, `Held in memory: ${files.join(', ')}. The first saved step writes it.`);
 }
 
 // matcherInput edits a matcher as JSON; change applies it.
@@ -487,10 +590,13 @@ function conditionOf(row) {
   return c;
 }
 
-function doneEditor(step, i, sk) {
+// conditionEditor edits the step's Done condition (which 'done'), or when
+// its next action is offered (which 'when').
+function conditionEditor(step, i, sk, which) {
+  const list = which === 'done' ? step.done ?? [] : step.next?.when ?? [];
   const rows = h('div', {});
-  const key = `${sk}:done`;
-  const record = () => recordList(key, step.done ?? [], [...rows.querySelectorAll('.condition')].map(conditionOf));
+  const key = `${sk}:${which}`;
+  const record = () => recordList(key, list, [...rows.querySelectorAll('.condition')].map(conditionOf));
   rows.addEventListener('input', record);
   rows.addEventListener('change', record);
   const readings = Object.keys(step.read ?? {});
@@ -505,14 +611,16 @@ function doneEditor(step, i, sk) {
     rows.append(h('div', { class: 'row condition' }, reading, op, app, value, days, h('label', {}, not, 'not'),
       h('button', { onclick: event => { event.target.parentElement.remove(); record(); } }, 'Remove')));
   };
-  // A draft keeps its own rows; Done has no stable row identity to merge.
-  (drafts.get(key)?.rows ?? step.done ?? []).forEach(c => addRow(c));
-  const apply = () => edit({ op: 'setDone', step: i, done: [...rows.querySelectorAll('.condition')].map(conditionOf) }, 'error', key);
-  return h('details', { class: 'done', open: drafts.has(key) || ((step.done ?? []).length === 0 && readings.length > 0) },
-    h('summary', {}, `Done when (${(step.done ?? []).length})`),
+  // A draft keeps its own rows; a condition has no stable row identity to merge.
+  (drafts.get(key)?.rows ?? list).forEach(c => addRow(c));
+  const conditions = () => [...rows.querySelectorAll('.condition')].map(conditionOf);
+  const apply = () => edit(which === 'done' ? { op: 'setDone', step: i, done: conditions() } : { op: 'setWhen', step: i, when: conditions() }, 'error', key);
+  return h('details', { class: which, open: drafts.has(key) || (which === 'done' && list.length === 0 && readings.length > 0) },
+    h('summary', {}, which === 'done' ? `Done when (${list.length})` : `Next action offered when (${list.length})`),
+    which === 'when' ? h('p', { class: 'mu' }, 'With no condition, the guide offers the next action whenever the step shows and its Done condition fails. With conditions, only while each holds.') : null,
     rows,
     h('div', { class: 'row' }, h('button', { onclick: () => { addRow(); record(); }, disabled: readings.length === 0 }, 'Add a condition'),
-      h('button', { onclick: apply }, 'Apply Done')));
+      h('button', { onclick: apply }, which === 'done' ? 'Apply Done' : 'Apply When')));
 }
 
 // openValue returns what a query parameter of the opening address carries:
@@ -537,7 +645,8 @@ function presetEditor(step, i, sk) {
   if (!(step.fill ?? []).length) return null;
   const apps = view.appValues.filter(v => v.kind !== 'list');
   const editing = [...drafts.keys()].some(key => key.startsWith(`${sk}:preset:`));
-  return h('details', { class: 'preset', open: editing },
+  const notes = (view.presetNotes ?? []).filter(n => n.step === i);
+  return h('details', { class: 'preset', open: editing || notes.length > 0 },
     h('summary', {}, `Fields that the opening address presets (${(step.preset ?? []).length})`),
     h('p', { class: 'mu' }, 'Mark a field as preset on the page that shows it: name the query parameter that sets it and the value it carries. The studio adds the parameter to the opening address, on this page.'),
     ...step.fill.map(fill => {
@@ -557,9 +666,11 @@ function presetEditor(step, i, sk) {
         }
         edit(body, 'error', pk);
       };
-      return h('div', { class: 'row' }, fill.field, parameter, source, fixed,
+      const note = notes.find(n => n.fill === fill.field);
+      return h('div', {}, h('div', { class: 'row' }, fill.field, parameter, source, fixed,
         h('button', { onclick: set }, current ? 'Change the preset' : 'Mark as preset'),
-        current ? h('button', { onclick: () => edit({ op: 'setPreset', step: i, fill: fill.field, parameter: '' }, 'error', pk) }, 'Not preset') : null);
+        current ? h('button', { onclick: () => edit({ op: 'setPreset', step: i, fill: fill.field, parameter: '' }, 'error', pk) }, 'Not preset') : null),
+        note ? h('p', { class: 'alert preset-note' }, presetNote(note)) : null);
     }));
 }
 
@@ -601,9 +712,10 @@ function pickPanel() {
   sendCount();
   const last = !target.state && target.step === view.recipe.steps.length - 1;
   const personal = ['personal', 'A personal value of yours, such as your login'];
-  const kinds = target.state ? [['recognize', 'The Recognize marker'], personal] : [
+  const collect = ['collect', 'A scrub rule: its text or an attribute is personal on every page'];
+  const kinds = target.state ? [['recognize', 'The Recognize marker'], personal, collect] : [
     ['recognize', 'The step\'s Recognize marker'], ['fill', 'A field to fill'], ['read', 'A state to read'],
-    ['next', 'The step\'s next action'], ...(last ? [['token', 'The token field']] : []), personal];
+    ['next', 'The step\'s next action'], ...(last ? [['token', 'The token field']] : []), personal, collect];
   draft ??= { as: kinds[0][0] };
   const details = h('div', { id: 'answer-details' });
   const showDetails = () => details.replaceChildren(...answerFields(draft, picked));
@@ -679,6 +791,13 @@ function answerFields(d, picked) {
       return [h('label', {}, 'Kind', kind),
         h('p', { class: 'mu' }, 'The element\'s text joins your personal values for this session, as if you typed it. It is never written.')];
     }
+    case 'collect': {
+      d.kind ??= 'login';
+      const kind = kindSelect(d.kind);
+      kind.addEventListener('change', () => { d.kind = kind.value; });
+      return [h('label', {}, 'Kind', kind), input('attribute', 'Attribute', 14),
+        h('p', { class: 'mu' }, 'The recipe gains a rule: on every page, what the matcher finds, its text or the attribute you name, is scrubbed as a personal value of this kind. Edit the matcher to name more elements, such as each token in a list.')];
+    }
     default:
       return [];
   }
@@ -709,6 +828,8 @@ function applyAnswer(matcherInputEl) {
     if (d.kind === 'match') answer.app = d.app;
   } else if (d.as === 'next') {
     Object.assign(answer, { label: d.label ?? '', submits: !!d.submits });
+  } else if (d.as === 'collect') {
+    Object.assign(answer, { kind: d.kind ?? 'login', attribute: (d.attribute ?? '').trim() });
   }
   draft = null;
   edit({ op: 'answer', step: target.step, state: target.state, matcher, answer }, 'answer-error');

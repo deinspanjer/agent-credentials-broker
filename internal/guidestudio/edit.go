@@ -28,8 +28,12 @@ type Edit struct {
 	ID     string `json:"id"`
 	Label  string `json:"label"`
 	ByHand string `json:"byHand"`
-	// setDone.
+	// setDone and setWhen: the step's Done condition, and when its next
+	// action is offered.
 	Done []*guide.Condition `json:"done"`
+	When []*guide.Condition `json:"when"`
+	// setCollect: the recipe's scrub rules, in place of the ones it has.
+	Collect []*guide.Collect `json:"collect"`
 	// setPreset: a fill of the step, the query parameter that sets it, and
 	// what the parameter carries: the app value App, or the fixed text
 	// Value, or, with neither, the fill's own app value. An empty parameter
@@ -47,7 +51,9 @@ type Edit struct {
 
 // Answer says what a picked element is.
 type Answer struct {
-	// As is recognize, fill, read, next, or token.
+	// As is recognize, fill, read, next, token, or collect: a scrub rule
+	// that names the element's text, or its attribute Attribute, as a
+	// personal value of kind Kind on every page.
 	As string `json:"as"`
 	// A fill: its field, label, how it is set, and the app value or fixed
 	// option label that sets it.
@@ -62,6 +68,9 @@ type Answer struct {
 	Kind string `json:"kind"`
 	// A next action: Label, and whether it submits.
 	Submits bool `json:"submits"`
+	// A scrub rule: the attribute that holds the value, or none for the
+	// element's text.
+	Attribute string `json:"attribute"`
 }
 
 // RecipeFields are the recipe's own fields that the studio edits.
@@ -90,6 +99,7 @@ const (
 	errNoFill      Error = "The step has no such field."
 	errUnknownEdit Error = "The studio does not have this change."
 	errAnswer      Error = "The studio does not know this answer."
+	errCollect     Error = "A scrub rule has a kind of lowercase letters, a matcher, and an attribute name or none for the element's text."
 )
 
 var fieldPattern = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
@@ -116,6 +126,20 @@ func Apply(r *guide.Recipe, e Edit) error {
 		r.Title, r.Service, r.Credential, r.TokenForm, r.Open = f.Title, f.Service, f.Credential, f.TokenForm, f.Open
 		r.Routes, r.Languages = slices.Clone(f.Routes), slices.Clone(f.Languages)
 		return nil
+	case "setCollect":
+		return setCollect(r, e.Collect)
+	}
+	// A scrub rule belongs to the recipe, whichever step or page state the
+	// pick was for.
+	if e.Op == "answer" && e.Answer != nil && e.Answer.As == "collect" {
+		if e.Matcher == nil {
+			return errNoMatcher
+		}
+		rules := []*guide.Collect{}
+		if r.Scrub != nil {
+			rules = slices.Clone(r.Scrub.Collect)
+		}
+		return setCollect(r, append(rules, &guide.Collect{Kind: e.Answer.Kind, Control: e.Matcher, Attribute: e.Answer.Attribute}))
 	}
 	if e.State {
 		return applyState(r, e)
@@ -147,6 +171,14 @@ func Apply(r *guide.Recipe, e Edit) error {
 		return removeControl(r, step, e.Path)
 	case "setDone":
 		step.Done = conditions(e.Done)
+	case "setWhen":
+		if step.Next == nil {
+			return errNoControl
+		}
+		step.Next.When = conditions(e.When)
+		if len(step.Next.When) == 0 {
+			step.Next.When = nil
+		}
 	case "setPreset":
 		return setPreset(r, step, e)
 	case "answer":
@@ -188,6 +220,28 @@ func applyState(r *guide.Recipe, e Edit) error {
 		state.Recognize = nil
 	default:
 		return errState
+	}
+	return nil
+}
+
+// attributePattern is an HTML attribute's name.
+var attributePattern = regexp.MustCompile(`^[A-Za-z_:][-A-Za-z0-9_:.]*$`)
+
+// setCollect replaces the recipe's scrub rules; none removes its scrub.
+func setCollect(r *guide.Recipe, rules []*guide.Collect) error {
+	out := []*guide.Collect{}
+	for _, rule := range rules {
+		if rule == nil || !kindPattern.MatchString(rule.Kind) || rule.Control == nil ||
+			rule.Attribute != "" && !attributePattern.MatchString(rule.Attribute) {
+			return errCollect
+		}
+		copied := *rule
+		out = append(out, &copied)
+	}
+	if len(out) == 0 {
+		r.Scrub = nil
+	} else {
+		r.Scrub = &guide.Scrub{Collect: out}
 	}
 	return nil
 }
@@ -439,6 +493,46 @@ func setPreset(r *guide.Recipe, step *guide.Step, e Edit) error {
 		dropParameter(r, parameter)
 	}
 	return nil
+}
+
+// presetNotes returns each preset of a field set by choosing an option
+// whose parameter, in the opening address as the guide opens it, carries a
+// value that none of the field's options names: such as expires_in=1 for
+// an expiry menu of 7, 30, 60, and 90 days. The page then shows a value
+// that Fill this step cannot choose and Done cannot confirm.
+func presetNotes(r *guide.Recipe, address string) []presetNote {
+	out := []presetNote{}
+	u, err := url.Parse(address)
+	if err != nil {
+		return out
+	}
+	query := u.Query()
+	for i, step := range r.Steps {
+		for _, preset := range step.Preset {
+			fill := fillOf(step, preset.Fill)
+			if fill == nil || fill.Set != guide.SetOption || len(fill.Options) == 0 || !query.Has(preset.Parameter) {
+				continue
+			}
+			value := query.Get(preset.Parameter)
+			if _, ok := fill.Options[value]; ok {
+				continue
+			}
+			options := make([]string, 0, len(fill.Options))
+			for key := range fill.Options {
+				options = append(options, key)
+			}
+			slices.SortFunc(options, func(a, b string) int {
+				x, errA := strconv.Atoi(a)
+				y, errB := strconv.Atoi(b)
+				if errA == nil && errB == nil {
+					return x - y
+				}
+				return strings.Compare(a, b)
+			})
+			out = append(out, presetNote{Step: i, Fill: fill.Field, Parameter: preset.Parameter, Value: value, Options: options})
+		}
+	}
+	return out
 }
 
 func appValue(name string) (guide.AppValue, bool) {

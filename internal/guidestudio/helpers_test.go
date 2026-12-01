@@ -27,7 +27,7 @@ func (w *fakeWindow) Address() string { w.mu.Lock(); defer w.mu.Unlock(); return
 func (w *fakeWindow) NextAction() int { return -1 }
 func (w *fakeWindow) Close()          { w.mu.Lock(); w.closed = true; w.mu.Unlock() }
 
-func (w *fakeWindow) Reload(r *guide.Recipe) {
+func (w *fakeWindow) Reload(r *guide.Recipe, _ guide.Values) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.reloads = append(w.reloads, r)

@@ -117,14 +117,14 @@ func (w *GuideWindow) Address() string {
 	return w.url
 }
 
-// Reload runs another version of the recipe on the page that is loaded,
-// for the guide studio. The page does not navigate: the host reads it
-// again with the new recipe's tables.
-func (w *GuideWindow) Reload(recipe *guide.Recipe) {
+// Reload runs another version of the recipe, with the app's values, on the
+// page that is loaded, for the guide studio. The page does not navigate:
+// the host reads it again with the new recipe's tables.
+func (w *GuideWindow) Reload(recipe *guide.Recipe, values guide.Values) {
 	w.mu.Lock()
 	w.origin = recipe.Origin
 	w.mu.Unlock()
-	w.apply(w.host.Reload(recipe))
+	w.apply(w.host.Reload(recipe, values))
 }
 
 var (

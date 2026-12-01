@@ -214,12 +214,12 @@ test('the token field is offered only on the last step', async t => {
   assert.deepEqual(edit, { op: 'answer', step: 1, state: false, matcher: { named: 'token_name' }, answer: { as: 'token' } });
 });
 
-test('a page state offers only its Recognize marker and a personal value', async t => {
+test('a page state offers only its Recognize marker, a personal value, and a scrub rule', async t => {
   const page = await openStudio(t, opened({ recipe: { ...opened().recipe, states: [{ id: 'sign-in', label: 'Sign in', byHand: 'Sign in.' }] }, stateExact: [false] }));
   await page.locator('[data-state="true"]').getByRole('button', { name: 'Pick', exact: true }).click();
   await page.evaluate(picked => { window.state = { ...window.state, picked }; }, picked);
   await page.locator('#pick h3', { hasText: 'page state 1' }).waitFor();
-  assert.deepEqual(await page.locator('#pick input[type=radio]').evaluateAll(radios => radios.map(radio => radio.value)), ['recognize', 'personal']);
+  assert.deepEqual(await page.locator('#pick input[type=radio]').evaluateAll(radios => radios.map(radio => radio.value)), ['recognize', 'personal', 'collect']);
   assert.deepEqual((await bodies(page, 'studio.pick'))[0], { step: 0, state: true, container: false, scope: null });
 });
 
@@ -536,4 +536,127 @@ test('a proposal chosen with Use stays chosen after a redraw', async t => {
   await page.evaluate(() => { window.state = { ...window.state, notice: 'Redrawn.' }; });
   await page.locator('#notice').waitFor();
   assert.equal(await page.inputValue('#picked-matcher'), '{"label":"Token name"}');
+});
+
+// ---- 8: before the GitHub recipes ----
+
+test('Snapshot this page sends its name, shows what was replaced, and writes or discards', async t => {
+  const snapshot = { file: '.studio-snapshots/example-token/sign-in.html', size: 3000, address: 'https://example.com/login', report: [
+    { kind: 'token', placeholder: 'TOKEN_PLACEHOLDER', count: 1 }, { kind: 'login', value: 'example-user', placeholder: 'login-placeholder', count: 2 },
+  ] };
+  const page = await openStudio(t, opened({ new: true, recipe: { ...opened().recipe, steps: [] }, exact: [] }), {
+    'studio.snapshot': [{ result: { snapshot }, state: opened({ snapshot }) }],
+  });
+  await page.fill('#snapshot-name', 'sign-in');
+  await page.getByRole('button', { name: 'Snapshot this page' }).click();
+  await page.locator('#snapshot-pending').waitFor();
+  assert.deepEqual(await bodies(page, 'studio.snapshot'), [{ name: 'sign-in' }]);
+  assert.equal(await page.locator('#snapshot-pending h3').textContent(), 'Snapshot .studio-snapshots/example-token/sign-in.html, 3 KB');
+  assert.deepEqual(await page.locator('#snapshot-report li').allTextContents(),
+    ['token → TOKEN_PLACEHOLDER × 1', 'login “example-user” → login-placeholder × 2']);
+  assert.match(await page.locator('#snapshot-pending').textContent(), /Git ignores it/);
+  await page.getByRole('button', { name: 'Write the snapshot' }).click();
+  await page.getByRole('button', { name: 'Discard the snapshot' }).click();
+  await page.waitForFunction(() => window.bodies.some(([a]) => a === 'studio.discardSnapshot'));
+  assert.deepEqual((await actions(page)).filter(a => a.includes('napshot')), ['studio.snapshot', 'studio.writeSnapshot', 'studio.discardSnapshot']);
+  const closed = await openStudio(t, opened({ window: false }));
+  assert.equal(await closed.getByRole('button', { name: 'Snapshot this page' }).isDisabled(), true);
+});
+
+test('a page state saved before the first step says that it is held, and the first step writes it', async t => {
+  const blank = { ...opened().recipe, steps: [], states: [{ id: 'sign-in', label: 'Sign in', recognize: { role: 'heading', text: 'Sign in' }, byHand: 'Sign in.' }] };
+  const hold = { file: 'sign-in.html', size: 1024, report: [], hold: true };
+  const page = await openStudio(t, opened({ new: true, recipe: blank, exact: [], stateExact: [true] }), {
+    'studio.save': [{ result: { pending: hold }, state: opened({ new: true, recipe: blank, exact: [], stateExact: [true], pending: hold }) }],
+    'studio.write': [{ result: { held: true }, state: opened({ new: true, recipe: blank, exact: [], stateExact: [true], held: [{ id: 'sign-in', file: 'sign-in.html' }] }) }],
+  });
+  assert.match(await page.locator('#start-here').textContent(), /sign-in, two-factor, or confirm-access page first, press Add a page state/);
+  await page.locator('[data-state="true"] .save-step').click();
+  await page.locator('#pending', { hasText: 'holds this page state' }).waitFor();
+  assert.deepEqual(await bodies(page, 'studio.save'), [{ fixture: true, step: 0, state: true, as: '' }]);
+  await page.getByRole('button', { name: 'Write' }).click();
+  await page.locator('[data-state="true"] .held').waitFor();
+  assert.equal(await page.locator('[data-state="true"] .held').textContent(), 'Held in memory: sign-in.html. The first saved step writes it.');
+  const first = await openStudio(t, opened({ new: true, pending: { file: 'access.html', size: 1024, report: [], held: ['sign-in.html'] } }));
+  assert.equal(await first.locator('#held-with').textContent(), 'Write also writes the held page states: sign-in.html.');
+});
+
+test('a hand edit during unsaved work asks to reload from disk or keep the working copy', async t => {
+  const page = await openStudio(t, opened({ disk: true }), { 'studio.keepMine': [{ state: opened() }] });
+  assert.match(await page.locator('#disk').textContent(), /The recipe file changed on disk.*Saving waits for your choice/);
+  await page.getByRole('button', { name: 'Reload from disk' }).click();
+  await page.getByRole('button', { name: 'Keep mine' }).click();
+  await page.locator('#disk').waitFor({ state: 'detached' });
+  assert.deepEqual(await actions(page), ['studio.reloadDisk', 'studio.keepMine']);
+  const calm = await openStudio(t, opened());
+  assert.equal(await calm.locator('#disk').count(), 0);
+  // A file that fails the check can only be kept over.
+  const broken = await openStudio(t, opened({ disk: true, diskFails: true }));
+  assert.match(await broken.locator('#disk').textContent(), /fails the check/);
+  assert.equal(await broken.getByRole('button', { name: 'Reload from disk' }).count(), 0);
+  assert.equal(await broken.getByRole('button', { name: 'Keep mine' }).count(), 1);
+});
+
+test('the scrub rules editor adds, edits, and removes rules', async t => {
+  const page = await openStudio(t, opened({ recipe: { ...opened().recipe, scrub: { collect: [
+    { kind: 'login', control: { css: 'meta[name=user-login]' }, attribute: 'content' }, { kind: 'name', control: { css: '.vcard-fullname' } },
+  ] } } }));
+  const rules = page.locator('#scrub-rules');
+  await rules.locator('summary').click();
+  assert.equal(await rules.locator('summary').textContent(), 'Scrub rules (2)');
+  await rules.locator('.collect').nth(1).getByRole('button', { name: 'Remove' }).click();
+  await rules.getByRole('button', { name: 'Add a rule' }).click();
+  await rules.locator('.collect').nth(1).getByLabel('Kind').fill('org');
+  await rules.locator('.collect').nth(1).getByLabel('Matcher').fill('{"css":"a.org"}');
+  await rules.getByRole('button', { name: 'Apply the rules' }).click();
+  assert.deepEqual(await bodies(page, 'studio.edit'), [{ op: 'setCollect', collect: [
+    { kind: 'login', control: { css: 'meta[name=user-login]' }, attribute: 'content' }, { kind: 'org', control: { css: 'a.org' } },
+  ] }]);
+});
+
+test('a scrub rule answer takes its kind and attribute', async t => {
+  const { edit } = await answer(t, 'A scrub rule', async pick => {
+    await pick.getByLabel('Kind').selectOption('name');
+    await pick.getByLabel('Attribute', { exact: true }).fill('alt');
+  });
+  assert.deepEqual(edit, { op: 'answer', step: 0, state: false, matcher: { named: 'token_name' }, answer: { as: 'collect', kind: 'name', attribute: 'alt' } });
+});
+
+test('a next action has its When editor, and a step without one has none', async t => {
+  const next = { label: 'Regenerate', control: { role: 'button', text: 'Regenerate' } };
+  const page = await openStudio(t, opened({ recipe: { ...opened().recipe, steps: [
+    step('one', { read: { expires: { kind: 'date', control: { css: '#expires' } } }, next }), step('two'),
+  ] } }));
+  assert.equal(await page.locator('[data-step="1"] details.when').count(), 0);
+  const card = page.locator('[data-step="0"][data-state="false"]');
+  await card.locator('summary', { hasText: 'Next action offered when (0)' }).click();
+  await card.locator('details.when').getByRole('button', { name: 'Add a condition' }).click();
+  await card.locator('details.when').getByLabel('Operator').selectOption('before');
+  await card.locator('details.when').getByLabel('Days').fill('7');
+  await card.getByRole('button', { name: 'Apply When' }).click();
+  assert.deepEqual(await bodies(page, 'studio.edit'), [{ op: 'setWhen', step: 0, when: [{ reading: 'expires', op: 'before', days: 7 }] }]);
+});
+
+test('the repositories that the app fills in are sent as a list, from the recipe screen too', async t => {
+  const page = await openStudio(t, opened({ values: { ...home().values, allRepositories: false, repositories: ['octo/one'] } }));
+  const values = page.locator('#values');
+  assert.equal(await values.getByLabel('Repositories', { exact: true }).inputValue(), 'octo/one');
+  await values.getByLabel('Repositories', { exact: true }).fill('octo/one\nocto/two, octo/three');
+  await values.getByRole('button', { name: 'Use these values' }).click();
+  assert.deepEqual((await bodies(page, 'studio.values'))[0].repositories, ['octo/one', 'octo/two', 'octo/three']);
+  assert.match(await values.locator('p.mu').textContent(), /Done conditions on the open page, at once/);
+});
+
+test('a preset whose value none of its field\'s options has is named', async t => {
+  const page = await openStudio(t, opened({
+    recipe: { ...opened().recipe, steps: [step('one', {
+      fill: [{ field: 'expiry', label: 'Expiry', control: { label: 'Expiration' }, set: 'option', app: 'expiryDays', options: { 7: '7 days', 30: '30 days' }, reading: 'expiry' }],
+      preset: [{ fill: 'expiry', parameter: 'expires_in' }],
+    }), step('two')] },
+    presetNotes: [{ step: 0, fill: 'expiry', parameter: 'expires_in', value: '1', options: ['7', '30'] }],
+  }));
+  const text = 'expires_in=1 is none of the options of expiry (7, 30): the page shows a value that Fill this step cannot choose and Done cannot confirm. Choose one of the options in Values the app fills in, or add an option for it.';
+  assert.equal(await page.locator('#preset-notes li').textContent(), text);
+  assert.equal(await page.locator('[data-step="0"] .preset-note').textContent(), text);
+  assert.equal(await page.locator('[data-step="0"] details.preset').getAttribute('open'), '');
 });
