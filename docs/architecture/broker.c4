@@ -44,6 +44,9 @@ model {
   keychain = system 'macOS Keychain' 'Stores items in the broker’s signed access group.' {
     #external
   }
+  launchd = system 'launchd' 'Runs the launch agent that starts the daemon on a Mac without a harness.' {
+    #external
+  }
   github = system 'GitHub' 'Git hosting, APIs, and GitHub Apps.' {
     #external
   }
@@ -108,6 +111,9 @@ model {
   broker.keeperHelper -> keeper 'Lists record and field names and saves a new secret' 'Keeper Commander modules'
   broker.configApp -> onePassword 'Lists vault, item, and field names and saves a new secret' '1Password SDK'
   broker.configApp -> keychain 'Saves an isle’s items' 'Security framework'
+  broker.configApp -> broker.daemon 'Sends sealed unlock input and reads state' 'HTTP over Unix socket'
+  broker.configApp -> launchd 'Registers and starts the launch agent' 'launchctl'
+  launchd -> broker.daemon 'Starts the daemon at login' 'Launch agent'
 }
 
 views {

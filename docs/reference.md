@@ -16,22 +16,26 @@ This document describes the broker's files, configuration, commands, exit codes,
 | `STATE/sign-*/` | Socket directory of a private SSH agent. It exists only while that signer runs. |
 | `PREFIX/versions/VERSION-BUILD/` | Immutable package. The manifest ID is `agent-credentials-broker`. |
 | `PREFIX/current` | Symbolic link to the latest installed package. |
+| `PREFIX/starter` | How this installation starts the daemon: `harness`, where a harness such as OpenChamber starts and stops it, or `launch-agent`, where the configuration app's launch agent starts it. Each install writes it. |
 | `BROKER_BIN/` | Installed `agent-credentials-broker`, `gh`, `bkt`, `gh-agent`, `broker-ssh-keygen`, `git-remote-agent-credentials-broker-refused`, `keeper-recipient`, `checkout-route.mjs`, and `routed-shell.sh`. A signed build adds `AgentCredentialsBroker.app`. |
+| `~/Applications/Agent Credentials Broker.app` | The configuration app, from a signed install. A harness opens it by its bundle ID, `BROKER_BUNDLE_ID.config`, wherever you move it. |
+| `~/Library/LaunchAgents/BROKER_BUNDLE_ID.daemon.plist` | The launch agent that the configuration app registers when the starter is `launch-agent`. It runs `PREFIX/current/bin/agent-credentials-broker serve` at login. `BROKER_BUNDLE_ID` is the broker's bundle ID. |
 
 ## Build
 
-`bun run install-extension [-- --prefix DIR]` installs locked build dependencies, publishes a complete package in a new directory, and switches `current`. It does not activate the package in OpenChamber. `bun run install-extension -- --prune [--prefix DIR]` retains `current` and one previous build. It does not check which packages other processes still use.
+`bun run install-extension [-- [--standalone] [--prefix DIR]]` installs locked build dependencies, publishes a complete package in a new directory, switches `current`, and writes `PREFIX/starter`: `harness`, or `launch-agent` with `--standalone`, for a Mac without a harness. A signed install also installs the configuration app at `~/Applications/Agent Credentials Broker.app`, and replaces an installed app only after the new bundle verifies. The install does not activate the package in OpenChamber. `bun run install-extension -- --prune [--prefix DIR]` retains `current` and one previous build. It does not check which packages other processes still use.
 
-For local development, `bun run build` writes programs to the checkout's `bin/` and the Work Status page to `status/`. `bun run build -- --out DIR` writes the programs to `DIR` and the page to `DIR/status/` for testing. Neither command installs the extension.
+For local development, `bun run build` writes programs to the checkout's `bin/` and the Work Status page to `status/`. `bun run build -- --out DIR` writes the programs to `DIR` and the page to `DIR/status/` for testing. `--prefix DIR` names the installation whose `starter` and `current` a signed build's configuration app uses; it defaults to `~/.local/opt/agent-credentials-broker`. Neither command installs the extension.
 
-Without signing variables, the build requests no Keychain entitlement. To build for the Keychain store, set both variables. Setting only one fails the build.
+Without signing variables, the build requests no Keychain entitlement and builds no configuration app. To build for the Keychain store, set all three variables. Setting only some fails the build.
 
 | Variable | Value |
 | --- | --- |
 | `BROKER_SIGNING_IDENTITY` | The **Developer ID Application** signing identity. |
-| `BROKER_PROVISIONING_PROFILE` | Path to the Developer ID provisioning profile for the broker's explicit App ID. |
+| `BROKER_PROVISIONING_PROFILE` | Path to the Developer ID provisioning profile for the broker's explicit App ID, `BROKER_BUNDLE_ID`. |
+| `BROKER_CONFIG_PROVISIONING_PROFILE` | Path to the Developer ID provisioning profile for the configuration app's explicit App ID, `BROKER_BUNDLE_ID.config`, in the same team. |
 
-A signed build puts the executable in `AgentCredentialsBroker.app`, and `agent-credentials-broker` links to it. The command paths are unchanged. A build without those variables has no such bundle and does not support the Keychain store. If signing or signature verification fails, the previous output and `current` stay unchanged.
+A signed build puts the executable in `AgentCredentialsBroker.app`, and `agent-credentials-broker` links to it. The command paths are unchanged. It also builds the configuration app, `Agent Credentials Broker.app`. Both bundles are signed for exactly one Keychain access group, the broker's `TEAM_ID.BROKER_BUNDLE_ID`, and the build refuses a profile that does not authorize it. A build without those variables has no such bundles and does not support the Keychain store. If signing or signature verification fails, the previous output and `current` stay unchanged.
 
 ## config.json
 
@@ -578,7 +582,7 @@ Runs the shell hook with temporary state and a copy of `STATE/config.json`. It c
 
 ### tools/check-install.mjs
 
-`node tools/check-install.mjs PREFIX` checks a scratch install. It prints the package tree and exercises the installed service, plugin, route commands, and wrappers through `PREFIX/current`. The service uses a stub daemon and temporary state. The check contacts no provider.
+`node tools/check-install.mjs PREFIX` checks a scratch install. Run it with the `HOME` that the install used. It prints the package tree, checks `PREFIX/starter`, checks that a signed install put the configuration app in `~/Applications` and an unsigned one did not, and exercises the installed service, plugin, route commands, and wrappers through `PREFIX/current`. The service uses a stub daemon and temporary state. The check contacts no provider.
 
 ### tools/keeper-field-labels.cjs
 

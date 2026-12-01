@@ -15,6 +15,7 @@ import (
 	"time"
 
 	brokerconfig "github.com/deinspanjer/agent-credentials-broker/internal/config"
+	"github.com/deinspanjer/agent-credentials-broker/internal/daemon"
 )
 
 const appUsage = "usage: agent-credentials-broker github-app status NAME | github-app run NAME SET -- git|gh ARGS..."
@@ -134,7 +135,7 @@ func (b *broker) appCommand(ctx context.Context, cfg storeConfig, r appCommandRe
 }
 
 func requestAppCommand(dir, endpoint string, r appCommandRequest) (appCommandReply, io.Closer) {
-	client, err := socketClient(dir)
+	client, err := daemon.Client(dir)
 	unavailable := appCommandFailure(unavailableBroker())
 	if err != nil {
 		return unavailable, nil

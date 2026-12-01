@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -18,31 +17,17 @@ import (
 	"time"
 
 	brokerconfig "github.com/deinspanjer/agent-credentials-broker/internal/config"
+	"github.com/deinspanjer/agent-credentials-broker/internal/daemon"
 	"github.com/deinspanjer/agent-credentials-broker/internal/keychain"
 )
 
-const timeout = 2 * time.Minute
-
-func stateDir(home string) string {
-	return filepath.Join(home, ".local", "state", "agent-credentials-broker")
-}
+const timeout = daemon.CommandTimeout
 
 func privateDir(dir string) error {
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return err
 	}
-	return checkPrivateDir(dir)
-}
-
-func checkPrivateDir(dir string) error {
-	info, err := os.Lstat(dir)
-	if err != nil {
-		return err
-	}
-	if !info.IsDir() || info.Mode().Perm() != 0700 || info.Sys().(*syscall.Stat_t).Uid != uint32(os.Getuid()) {
-		return errors.New("broker directory must be owned by this user with mode 0700")
-	}
-	return nil
+	return daemon.CheckDir(dir)
 }
 
 func (b *broker) ServeHTTP(w http.ResponseWriter, h *http.Request) {
@@ -128,39 +113,19 @@ func serve(ctx context.Context, dir string, b *broker) error {
 }
 
 func call(dir string, r request) reply {
-	client, err := socketClient(dir)
-	if err != nil {
-		return unavailableBroker()
-	}
-	payload, err := json.Marshal(r)
-	if err != nil {
-		return failure(64, "cannot encode command")
-	}
-	resp, err := client.Post("http://broker/command", "application/json", bytes.NewReader(payload))
-	if err != nil {
-		return unavailableBroker()
-	}
-	defer resp.Body.Close()
 	var result reply
 	limit := int64(4096)
 	if r.Action == "gh-upstream" || r.Action == "status" || r.Action == "lock" {
 		limit = 2 << 20
 	}
-	if resp.StatusCode != 200 || json.NewDecoder(io.LimitReader(resp.Body, limit)).Decode(&result) != nil {
+	switch err := daemon.Command(dir, r, limit, &result); err {
+	case nil:
+		return result
+	case daemon.ErrResponse:
 		return failure(69, "invalid broker response")
+	default:
+		return unavailableBroker()
 	}
-	return result
-}
-
-func socketClient(dir string) (*http.Client, error) {
-	if err := checkPrivateDir(dir); err != nil {
-		return nil, err
-	}
-	transport := &http.Transport{DisableKeepAlives: true, DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-		var dial net.Dialer
-		return dial.DialContext(ctx, "unix", filepath.Join(dir, "broker.sock"))
-	}}
-	return &http.Client{Transport: transport, Timeout: timeout + 5*time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, nil
 }
 
 const brokerNotRunning = "agent-credentials-broker: the broker is not running."
@@ -242,7 +207,7 @@ func dispatchGHAgent(args []string, publicBaseURL string, currentUser func() (*u
 	if err != nil {
 		return 78
 	}
-	return runGHAgent(stateDir(u.HomeDir), args[1:], out, errOut)
+	return runGHAgent(daemon.StateDir(u.HomeDir), args[1:], out, errOut)
 }
 
 func run() int {
@@ -253,7 +218,7 @@ func run() int {
 			fmt.Fprintln(os.Stderr, "cannot locate account home")
 			return 78
 		}
-		return runProviderCLI(stateDir(u.HomeDir), tool, os.Args[1:], os.Stderr)
+		return runProviderCLI(daemon.StateDir(u.HomeDir), tool, os.Args[1:], os.Stderr)
 	}
 	if filepath.Base(os.Args[0]) == "git-remote-agent-credentials-broker-refused" {
 		return refuseCheckout(os.Stderr)
@@ -291,7 +256,7 @@ func run() int {
 		if err != nil {
 			return 78
 		}
-		return runGitHelper(stateDir(u.HomeDir), os.Args[2])
+		return runGitHelper(daemon.StateDir(u.HomeDir), os.Args[2])
 	}
 	if len(os.Args) == 4 && os.Args[1] == "credential" && os.Args[2] == "--github-app-command" {
 		return runAppGitCommandHelper(os.Args[3])
@@ -301,7 +266,7 @@ func run() int {
 		if err != nil {
 			return 78
 		}
-		return runGitHelperAt(stateDir(u.HomeDir), os.Args[5], os.Args[3], os.Args[4])
+		return runGitHelperAt(daemon.StateDir(u.HomeDir), os.Args[5], os.Args[3], os.Args[4])
 	}
 	if len(os.Args) >= 2 && os.Args[1] == "github-app" {
 		u, err := user.Current()
@@ -309,7 +274,7 @@ func run() int {
 			fmt.Fprintln(os.Stderr, "cannot locate account home")
 			return 78
 		}
-		return runAppCLI(stateDir(u.HomeDir), os.Args[2:])
+		return runAppCLI(daemon.StateDir(u.HomeDir), os.Args[2:])
 	}
 	return runDaemonCLI(os.Args[1:], user.Current)
 }
@@ -334,7 +299,7 @@ func runDaemonCLI(args []string, account func() (*user.User, error)) int {
 		fmt.Fprintln(os.Stderr, "cannot locate account home")
 		return 78
 	}
-	dir := stateDir(u.HomeDir)
+	dir := daemon.StateDir(u.HomeDir)
 	r := request{Action: args[0]}
 	switch r.Action {
 	case "config-check":

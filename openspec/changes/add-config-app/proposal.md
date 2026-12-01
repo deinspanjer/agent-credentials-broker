@@ -57,11 +57,12 @@ The owner approved each of these on 2026-11-29 and 2026-11-30.
 
 - `secret-stores`: the app is a second place for unlock input, and a locked operation names both places.
 - `config-diagnostics`: Work Status shows every configuration failure.
+- `keychain-store`: a signed build also needs the configuration app's profile, and fails when only some signing variables are set.
 - `github-identities`: the identity check reports the token's expiry.
 
 ## Impact
 
-- **New program:** the app, its Objective-C layer, its build, signing, and installation. The owner creates its App ID with Keychain Sharing and its Developer ID provisioning profile.
+- **New program:** the app, its Objective-C layer, its build, signing, and installation. The owner registers its App ID, with no capability, and creates its Developer ID provisioning profile.
 - **Install script:** builds and signs the app, installs it to `~/Applications`, and records the installation's daemon starter.
 - **Daemon:** the `status` reply carries every configuration failure; `identity` reports the token's expiry.
 - **Extension package:** Work Status shows the run state, the failure list, and **Open configuration**; the service gains a route that opens the app by bundle ID.

@@ -105,25 +105,36 @@ To unlock from a phone, also create a service account with read-only access to a
 
 ### Keychain
 
-The Keychain store needs a signed build.
+The Keychain store needs a signed build. The build signs two programs: the broker, and the configuration app, which saves Keychain items for the broker. Each needs its own App ID and provisioning profile. Below, `BUNDLE_ID` is a bundle ID that you choose for the broker, such as `com.example.agent-credentials-broker`, and `TEAMID` is your team ID.
 
-1. In Apple Developer, register an explicit macOS App ID with Keychain Sharing enabled.
-2. Create a **Developer ID** provisioning profile for that App ID, and download it to the Mac.
-3. Install with your **Developer ID Application** identity and the profile:
+1. In Apple Developer, open **Certificates, IDs & Profiles → Identifiers** and register two explicit macOS App IDs: `BUNDLE_ID` for the broker and `BUNDLE_ID.config` for the configuration app. Enable no capabilities. Keychain sharing needs none: the provisioning profile authorizes the access groups.
+2. Create a **Developer ID** provisioning profile for each App ID, and download both to the Mac.
+3. Check that each profile authorizes your team's access groups:
+
+	```sh
+	security cms -D -i /absolute/path/to/broker.provisionprofile | plutil -extract Entitlements.keychain-access-groups xml1 -o - -
+	```
+
+	The output lists `TEAMID.*`. Run the same command for the configuration app's profile. Both programs use the access group `TEAMID.BUNDLE_ID`, so the broker reads the items that the app saves. The build refuses a profile that does not authorize that group.
+
+4. Install with your **Developer ID Application** identity and both profiles:
 
 	```sh
 	BROKER_SIGNING_IDENTITY='Developer ID Application: YOUR NAME (TEAMID)' \
 	BROKER_PROVISIONING_PROFILE='/absolute/path/to/broker.provisionprofile' \
+	BROKER_CONFIG_PROVISIONING_PROFILE='/absolute/path/to/config.provisionprofile' \
 	bun run install-extension
 	```
 
-4. Set `BROKER_BIN` and add the extension from [Install the extension](#install-the-extension). Then store each credential from the terminal. Replace `default` with your isle name. Enter the same isle password for every item. The first item asks for it twice.
+	The install puts the configuration app at `~/Applications/Agent Credentials Broker.app`.
+
+5. Set `BROKER_BIN` and add the extension from [Install the extension](#install-the-extension). Then store each credential from the terminal. Replace `default` with your isle name. Enter the same isle password for every item. The first item asks for it twice.
 
 	```sh
 	"$BROKER_BIN/agent-credentials-broker" keychain-set default 'ITEM NAME'
 	```
 
-5. Check the items:
+6. Check the items:
 
 	```sh
 	"$BROKER_BIN/agent-credentials-broker" keychain-check default 'ITEM NAME'

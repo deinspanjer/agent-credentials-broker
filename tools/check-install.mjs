@@ -2,20 +2,42 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
-import { copyFileSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
+import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { checkProviderGit } from './check-provider-git.mjs';
 
 assert.equal(process.argv.length, 3, 'Expected the scratch install prefix');
-const current = join(resolve(process.argv[2]), 'current');
+const prefix = realpathSync(resolve(process.argv[2]));
+const current = join(prefix, 'current');
 const release = realpathSync(current);
 const bin = join(current, 'bin');
 const daemon = join(bin, 'agent-credentials-broker');
 assert.match(readlinkSync(current), /^versions\/\d+\.\d+\.\d+.*-[a-f0-9]{12}$/);
 console.log(`current -> ${readlinkSync(current)}`);
+
+// The install records the daemon starter beside current, and puts a signed
+// build's configuration app in the installing account's ~/Applications.
+const starter = readFileSync(join(prefix, 'starter'), 'utf8');
+assert.match(starter, /^(harness|launch-agent)\n$/);
+console.log(`starter: ${starter.trim()}`);
+assert.ok(!readdirSync(bin).includes('Agent Credentials Broker.app'), 'The package holds no configuration app');
+const installedApp = join(homedir(), 'Applications/Agent Credentials Broker.app');
+const appInfo = key => spawnSync('/usr/bin/plutil', ['-extract', key, 'raw', '-o', '-', join(installedApp, 'Contents/Info.plist')],
+  { encoding: 'utf8' }).stdout.trim();
+if (existsSync(join(bin, 'AgentCredentialsBroker.app'))) {
+  const broker = spawnSync('/usr/bin/plutil', ['-extract', 'CFBundleIdentifier', 'raw', '-o', '-',
+    join(bin, 'AgentCredentialsBroker.app/Contents/Info.plist')], { encoding: 'utf8' }).stdout.trim();
+  assert.equal(appInfo('CFBundleIdentifier'), `${broker}.config`);
+  assert.equal(appInfo('BrokerPrefix'), prefix);
+  console.log(`configuration app: ${installedApp}`);
+} else {
+  assert.ok(!existsSync(installedApp) || appInfo('BrokerPrefix') !== prefix, 'An unsigned build installed an app');
+  console.log('configuration app: none (unsigned build)');
+}
 
 function tree(dir, prefix = '') {
   for (const entry of readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {

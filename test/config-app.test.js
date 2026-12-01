@@ -45,3 +45,73 @@ test('the interface follows the system appearance without a reload', async t => 
   assert.deepEqual(await palette(page), { background: 'rgb(246, 248, 247)', text: 'rgb(18, 48, 63)' });
   assert.equal(await page.evaluate(() => window.loaded), true);
 });
+
+// A stub router answers the interface's actions in order; the last reply
+// repeats. It records each action.
+async function stubRouter(page, replies) {
+  await page.addInitScript(replies => {
+    window.calls = [];
+    window.webkit = { messageHandlers: { broker: { postMessage: async message => {
+      const { action } = JSON.parse(message);
+      window.calls.push(action);
+      const queue = replies[action];
+      return JSON.stringify(queue.length > 1 ? queue.shift() : queue[0]);
+    } } } };
+  }, replies);
+}
+
+const show = (page, screen) => page.evaluate(([url, screen]) => import(url).then(m => m.show(screen)), [`${origin}/app.js`, screen]);
+const notice = page => page.getByRole('status');
+const lines = async page => (await notice(page).innerText()).split(/\n+/);
+const startButton = page => page.getByRole('button', { name: 'Start' });
+
+for (const screen of ['unlock', 'home']) {
+  test(`with a harness starter and no daemon, the ${screen} screen says the harness starts it and offers no Start`, async t => {
+    const page = await openInterface(t);
+    await stubRouter(page, { 'daemon.state': [{ result: { running: false, starter: 'harness' } }] });
+    await page.goto(`${origin}/index.html`);
+    await show(page, screen);
+    assert.equal(await notice(page).innerText(),
+      'The broker is not running. Open the harness that you installed it in, such as OpenChamber, to start it.');
+    assert.equal(await startButton(page).count(), 0);
+    assert.deepEqual(await page.evaluate(() => window.calls), ['daemon.state']);
+  });
+
+  test(`with a launch-agent starter and no daemon, Start on the ${screen} screen starts it`, async t => {
+    const page = await openInterface(t);
+    await stubRouter(page, {
+      'daemon.state': [{ result: { running: false, starter: 'launch-agent' } }],
+      'daemon.start': [{ result: { running: true, starter: 'launch-agent' } }],
+    });
+    await page.goto(`${origin}/index.html`);
+    await show(page, screen);
+    assert.deepEqual(await lines(page), ['The broker is not running.', 'Start', 'Start runs the broker now and at each login.']);
+    await startButton(page).click();
+    await notice(page).waitFor({ state: 'hidden' });
+    assert.deepEqual(await page.evaluate(() => window.calls), ['daemon.state', 'daemon.start']);
+  });
+}
+
+test('a failed Start shows the fixed text and offers Start again', async t => {
+  const page = await openInterface(t);
+  await stubRouter(page, {
+    'daemon.state': [{ result: { running: false, starter: 'launch-agent' } }],
+    'daemon.start': [{ error: 'The broker did not start.' }],
+  });
+  await page.goto(`${origin}/index.html`);
+  await show(page, 'unlock');
+  await startButton(page).click();
+  await page.getByText('The broker did not start.').waitFor();
+  assert.equal(await startButton(page).isEnabled(), true);
+});
+
+test('a running daemon needs no line, and an install without a starter says to reinstall', async t => {
+  const page = await openInterface(t);
+  await stubRouter(page, { 'daemon.state': [{ result: { running: true, starter: 'harness' } }, { result: { running: false, starter: '' } }] });
+  await page.goto(`${origin}/index.html`);
+  await show(page, 'unlock');
+  assert.equal(await notice(page).isVisible(), false);
+  await show(page, 'home');
+  assert.equal(await notice(page).innerText(), 'The broker is not running. Install the broker again to record how it starts.');
+  assert.equal(await startButton(page).count(), 0);
+});

@@ -36,6 +36,7 @@ func (m *mac) probes(tools map[string]string) Probes {
 			return []byte("git version 2.47.1\n"), nil
 		},
 		AccessGroups: func() []string { return m.groups },
+		BrokerGroup:  signedGroup,
 		TouchID:      func() bool { return m.touchID },
 	}
 }
@@ -84,7 +85,9 @@ func TestOnePasswordInstalled(t *testing.T) {
 }
 
 func TestAProgramWithoutTheAccessGroup(t *testing.T) {
-	for _, groups := range [][]string{nil, {signedGroup, "TEAMID1234.other"}} {
+	// Signed for another single group, the program would save items that the
+	// daemon cannot read.
+	for _, groups := range [][]string{nil, {signedGroup, "TEAMID1234.other"}, {"TEAMID1234.other"}} {
 		got := Detect(t.Context(), (&mac{groups: groups}).probes(nil))
 		if got.Keychain != (Keychain{false, NotSigned}) {
 			t.Fatalf("groups %v: %+v", groups, got.Keychain)
@@ -127,4 +130,12 @@ func TestGitResolution(t *testing.T) {
 			t.Fatalf("Git at %q", got)
 		}
 	})
+}
+
+func TestABuildThatRecordedNoBrokerGroup(t *testing.T) {
+	probes := (&mac{groups: []string{signedGroup}}).probes(nil)
+	probes.BrokerGroup = ""
+	if got := Detect(t.Context(), probes); got.Keychain != (Keychain{false, NotSigned}) {
+		t.Fatalf("%+v", got.Keychain)
+	}
 }

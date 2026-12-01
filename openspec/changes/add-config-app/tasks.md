@@ -2,7 +2,7 @@
 
 Run `bun install --frozen-lockfile` once before the first test. Each task ends with `go test -race ./...`, `go vet ./...`, and `bun run test` passing. Interface tests drive the embedded interface with stub packages and a stub daemon; none opens a store or contacts a provider. Group 8 is a live check.
 
-Before group 2, the owner creates the app's explicit App ID with Keychain Sharing and its Developer ID provisioning profile.
+Before group 2, the owner registers the app's explicit App ID, with no capability, and creates its Developer ID provisioning profile, whose `keychain-access-groups` lists `TEAM_ID.*`.
 
 ## 1. The app shell
 
@@ -11,15 +11,15 @@ Before group 2, the owner creates the app's explicit App ID with Keychain Sharin
 
 ## 2. Bundle, signing, and install
 
-- [ ] 2.1 In `tools/build.mjs`, build and sign `BROKER_BUNDLE_ID.config` with `BROKER_CONFIG_PROVISIONING_PROFILE`, an entitlements file with exactly the broker's access group, and the existing profile check. Fail the build when only some signing variables are set. Verify with fixture profiles: a profile whose allowlist covers the group builds; one that does not fails with the profile message and leaves the previous output.
-- [ ] 2.2 In `tools/install.mjs`, install the app at `~/Applications/Agent Credentials Broker.app`, replacing it only after the new bundle verifies, and record `PREFIX/starter` as `harness`, or `launch-agent` with `--standalone`. Verify with a scratch `HOME` and `PREFIX` in `tools/check-install.mjs`.
-- [ ] 2.3 Add `BROKER_CONFIG_PROVISIONING_PROFILE`, the app's path, and `PREFIX/starter` to `docs/reference.md`, and the App ID and profile steps to `docs/setup.md`. Verify with `node tools/check-doc-links.mjs`.
+- [x] 2.1 In `tools/build.mjs`, build and sign `BROKER_BUNDLE_ID.config` with `BROKER_CONFIG_PROVISIONING_PROFILE`, an entitlements file with exactly the broker's access group, and the existing profile check. Fail the build when only some signing variables are set. Verify with fixture profiles: a profile whose allowlist covers the group builds; one that does not fails with the profile message and leaves the previous output.
+- [x] 2.2 In `tools/install.mjs`, install the app at `~/Applications/Agent Credentials Broker.app`, replacing it only after the new bundle verifies, and record `PREFIX/starter` as `harness`, or `launch-agent` with `--standalone`. Verify with a scratch `HOME` and `PREFIX` in `tools/check-install.mjs`.
+- [x] 2.3 Add `BROKER_CONFIG_PROVISIONING_PROFILE`, the app's path, and `PREFIX/starter` to `docs/reference.md`, and the App ID and profile steps to `docs/setup.md`. Verify with `node tools/check-doc-links.mjs`.
 
 ## 3. Daemon access and starter
 
-- [ ] 3.1 Give the app the Go socket client that the CLI uses, with the directory rule, and seal unlock input with the daemon's public key in Go, clearing the input after sending. Verify against a stub daemon that the request holds ciphertext only and that the stub's key decrypts it.
-- [ ] 3.2 For `launch-agent`, write `~/Library/LaunchAgents/BROKER_BUNDLE_ID.daemon.plist` and load it with `launchctl bootstrap`. Verify with a scratch `HOME` and a recording `launchctl` stub.
-- [ ] 3.3 Make the Unlock step and the home screen say how the installation starts the daemon when none runs, and offer **Start** only for `launch-agent`. Verify with interface tests for both starters.
+- [x] 3.1 Give the app the Go socket client that the CLI uses, with the directory rule, and seal unlock input with the daemon's public key in Go, clearing the input after sending. Verify against a stub daemon that the request holds ciphertext only and that the stub's key decrypts it.
+- [x] 3.2 For `launch-agent`, write `~/Library/LaunchAgents/BROKER_BUNDLE_ID.daemon.plist` and load it with `launchctl bootstrap`. Verify with a scratch `HOME` and a recording `launchctl` stub.
+- [x] 3.3 Make the Unlock step and the home screen say how the installation starts the daemon when none runs, and offer **Start** only for `launch-agent`. Verify with interface tests for both starters.
 
 ## 4. Store step
 

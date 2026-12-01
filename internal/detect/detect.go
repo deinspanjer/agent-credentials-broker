@@ -59,6 +59,7 @@ type Probes struct {
 	BundleID     func(app string) string // an app bundle's identifier, "" when none
 	Run          func(ctx context.Context, path string, args ...string) ([]byte, error)
 	AccessGroups func() []string // the running program's keychain-access-groups entitlement
+	BrokerGroup  string          // the broker's access group, TEAM_ID.BROKER_BUNDLE_ID, as the build recorded it
 	TouchID      func() bool     // Touch ID can authenticate now, asked without a prompt
 }
 
@@ -76,8 +77,9 @@ func Detect(ctx context.Context, p Probes) Report {
 	if info, err := p.Stat(onePasswordApp); err == nil && info.IsDir() {
 		r.OnePassword = p.BundleID(onePasswordApp) == onePasswordBundle
 	}
-	// The daemon reads the Keychain only under exactly one access group.
-	if len(p.AccessGroups()) == 1 {
+	// The daemon reads the Keychain only under exactly one access group, so a
+	// program shares its items only when that one group is the broker's.
+	if groups := p.AccessGroups(); p.BrokerGroup != "" && len(groups) == 1 && groups[0] == p.BrokerGroup {
 		r.Keychain.Usable = true
 	} else {
 		r.Keychain.Reason = NotSigned

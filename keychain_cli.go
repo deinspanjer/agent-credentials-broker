@@ -15,6 +15,7 @@ import (
 	"golang.org/x/term"
 
 	brokerconfig "github.com/deinspanjer/agent-credentials-broker/internal/config"
+	"github.com/deinspanjer/agent-credentials-broker/internal/daemon"
 	"github.com/deinspanjer/agent-credentials-broker/internal/keychain"
 )
 
@@ -50,7 +51,7 @@ func readKeychainMappings(isle string) (map[string]string, error) {
 	if err != nil {
 		return nil, errors.New("cannot locate account home")
 	}
-	cfg, err := loadConfig(filepath.Join(stateDir(u.HomeDir), "config.json"), storeTypes)
+	cfg, err := loadConfig(filepath.Join(daemon.StateDir(u.HomeDir), "config.json"), storeTypes)
 	if err != nil {
 		return nil, err
 	}

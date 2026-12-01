@@ -48,8 +48,9 @@ import (
 )
 
 // System returns the probes of this Mac and of the running program. Tools
-// come from config.json at configPath when it is valid.
-func System(configPath string) Probes {
+// come from config.json at configPath when it is valid. brokerGroup is the
+// broker's access group that the build recorded in the app, "" when none.
+func System(configPath, brokerGroup string) Probes {
 	var tools map[string]string
 	if read := config.Read(configPath); read.Config != nil {
 		tools = read.Config.Tools
@@ -76,7 +77,8 @@ func System(configPath string) Probes {
 			}
 			return strings.Split(groups, "\n")
 		},
-		TouchID: func() bool { return bool(C.detect_touch_id()) },
+		TouchID:     func() bool { return bool(C.detect_touch_id()) },
+		BrokerGroup: brokerGroup,
 	}
 }
 
