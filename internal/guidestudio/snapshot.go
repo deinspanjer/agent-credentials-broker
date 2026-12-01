@@ -49,6 +49,24 @@ func (s Store) snapshotDir(recipe string) string {
 	return filepath.Join(s.Root, SnapshotDir, recipe)
 }
 
+// snapshotManifest reads a recipe's snapshot manifest; none is empty.
+func (s Store) snapshotManifest(recipe string) (SnapshotManifest, error) {
+	var m SnapshotManifest
+	data, err := os.ReadFile(filepath.Join(s.snapshotDir(recipe), "manifest.json"))
+	if errors.Is(err, fs.ErrNotExist) {
+		return m, nil
+	}
+	if err != nil {
+		return m, err
+	}
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.DisallowUnknownFields()
+	if decoder.Decode(&m) != nil {
+		return m, errors.New("the snapshot manifest is not valid")
+	}
+	return m, nil
+}
+
 // SnapshotExists reports whether a snapshot of that name exists.
 func (s Store) SnapshotExists(recipe, name string) bool {
 	_, err := os.Stat(filepath.Join(s.snapshotDir(recipe), name+".html"))
@@ -94,14 +112,8 @@ func (s Store) WriteSnapshot(recipe string, html []byte, entry SnapshotEntry, pe
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
-	var m SnapshotManifest
-	if data, err := os.ReadFile(filepath.Join(dir, "manifest.json")); err == nil {
-		decoder := json.NewDecoder(bytes.NewReader(data))
-		decoder.DisallowUnknownFields()
-		if decoder.Decode(&m) != nil {
-			return errors.New("the snapshot manifest is not valid")
-		}
-	} else if !errors.Is(err, fs.ErrNotExist) {
+	m, err := s.snapshotManifest(recipe)
+	if err != nil {
 		return err
 	}
 	write := writeNew
@@ -113,7 +125,7 @@ func (s Store) WriteSnapshot(recipe string, html []byte, entry SnapshotEntry, pe
 	}
 	m.Snapshots = slices.DeleteFunc(m.Snapshots, func(e SnapshotEntry) bool { return e.File == entry.File })
 	m.Snapshots = append(m.Snapshots, entry)
-	slices.SortFunc(m.Snapshots, func(a, b SnapshotEntry) int { return strings.Compare(a.File, b.File) })
+	slices.SortFunc(m.Snapshots, func(a, b SnapshotEntry) int { return snapshotOrder(a.File, b.File) })
 	data, err := json.MarshalIndent(m, "", "  ")
 	if err != nil {
 		return err
@@ -151,19 +163,60 @@ func writeNew(dir, name string, data []byte) error {
 	return nil
 }
 
-// freeSnapshotName returns name, or, when a snapshot has it, the first of
-// NAME-2, NAME-3, and so on that none has, so that a proposed name never
-// replaces a snapshot.
+// freeSnapshotName returns name when no snapshot of the recipe has it or
+// NAME-N, and otherwise NAME-N for one above the highest N that a snapshot
+// has, NAME itself counting as 1, so that a proposed name never replaces a
+// snapshot and the newest snapshot of a page has the highest number. A
+// snapshot is any file of the directory, in any case, or entry of its
+// manifest.
 func (s Store) freeSnapshotName(recipe, name string) string {
-	if !s.SnapshotExists(recipe, name) {
-		return name
+	taken := map[string]bool{}
+	files, _ := os.ReadDir(s.snapshotDir(recipe))
+	for _, file := range files {
+		taken[strings.ToLower(strings.TrimSuffix(file.Name(), ".html"))] = true
 	}
-	for n := 2; ; n++ {
-		if candidate := name + "-" + strconv.Itoa(n); !s.SnapshotExists(recipe, candidate) {
-			return candidate
+	if m, err := s.snapshotManifest(recipe); err == nil {
+		for _, entry := range m.Snapshots {
+			taken[strings.ToLower(strings.TrimSuffix(entry.File, ".html"))] = true
 		}
 	}
+	highest := 0
+	if taken[name] {
+		highest = 1
+	}
+	suffixed := regexp.MustCompile(`^` + regexp.QuoteMeta(name) + `-([1-9][0-9]{0,8})$`)
+	for stem := range taken {
+		if match := suffixed.FindStringSubmatch(stem); match != nil {
+			n, _ := strconv.Atoi(match[1])
+			highest = max(highest, n)
+		}
+	}
+	if highest == 0 {
+		return name
+	}
+	return name + "-" + strconv.Itoa(highest+1)
 }
+
+// snapshotOrder orders snapshot files by name, and NAME, NAME-2, NAME-10
+// by their number rather than as text.
+func snapshotOrder(a, b string) int {
+	split := func(file string) (string, int) {
+		stem := strings.TrimSuffix(file, ".html")
+		if match := numbered.FindStringSubmatch(stem); match != nil {
+			n, _ := strconv.Atoi(match[2])
+			return match[1], n
+		}
+		return stem, 1
+	}
+	stemA, nA := split(a)
+	stemB, nB := split(b)
+	if c := strings.Compare(stemA, stemB); c != 0 {
+		return c
+	}
+	return nA - nB
+}
+
+var numbered = regexp.MustCompile(`^(.+)-([1-9][0-9]{0,8})$`)
 
 // writeReplacing writes data beside dir/name and renames it over the file.
 func writeReplacing(dir, name string, data []byte) error {

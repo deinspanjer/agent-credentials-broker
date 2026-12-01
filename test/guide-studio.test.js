@@ -768,3 +768,22 @@ test('a snapshot whose name is in use says so and is written only with Replace t
   await page.waitForFunction(() => window.bodies.some(([a]) => a === 'studio.writeSnapshot'));
   assert.deepEqual(await bodies(page, 'studio.writeSnapshot'), [{ replace: true }]);
 });
+
+test('a personal value takes the part of the element\'s text or attribute that the developer clicks', async t => {
+  const values = [{ from: 'text', value: 'Signed in as example-user · example-user/dotfiles' }, { from: 'alt', value: '@example-user' }];
+  const page = await openStudio(t, opened({ picked: { ...picked, values } }));
+  await page.locator('[data-step="0"][data-state="false"]').getByRole('button', { name: 'Pick', exact: true }).click();
+  await page.evaluate(p => { window.state = { ...window.state, picking: false, picked: p }; }, { ...picked, values });
+  await page.locator('#pick h3').waitFor();
+  await page.getByRole('radio', { name: 'A personal value of yours' }).check();
+  const pick = page.locator('#pick');
+  assert.equal(await pick.getByLabel('Value', { exact: true }).inputValue(), 'Signed in as example-user · example-user/dotfiles');
+  assert.deepEqual(await pick.locator('#value-parts .part').allTextContents(), ['Signed', 'in', 'as', 'example-user', 'dotfiles']);
+  await pick.locator('#value-parts .part', { hasText: 'example-user' }).click();
+  await pick.getByLabel('From').selectOption('alt');
+  assert.equal(await pick.getByLabel('Value', { exact: true }).inputValue(), '@example-user');
+  await pick.locator('#value-parts .part', { hasText: 'example-user' }).click();
+  await pick.getByRole('button', { name: 'Apply' }).click();
+  await page.waitForFunction(() => window.bodies.some(([a]) => a === 'studio.markPersonal'));
+  assert.deepEqual(await bodies(page, 'studio.markPersonal'), [{ kind: 'login', matcher: { named: 'token_name' }, value: 'example-user' }]);
+});

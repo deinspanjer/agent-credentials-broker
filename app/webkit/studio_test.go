@@ -124,8 +124,14 @@ type studioState struct {
 	OpenAddress string `json:"openAddress"`
 }
 
+type pickedValue struct {
+	From  string `json:"from"`
+	Value string `json:"value"`
+}
+
 type picked struct {
-	Tag       string `json:"tag"`
+	Values    []pickedValue `json:"values"`
+	Tag       string        `json:"tag"`
 	Proposals []struct {
 		Matcher *guide.Matcher `json:"matcher"`
 		Count   int            `json:"count"`
@@ -925,5 +931,47 @@ func TestPickAContainerProposesMatchersThatOutliveTheControlsValue(t *testing.T)
 	p = s.pick(map[string]any{"step": 1, "container": true}, "[data-permission=Issues] button")
 	if len(p.Proposals) == 0 || !p.Proposals[0].One || *p.Proposals[0].Matcher != (guide.Matcher{Role: "listitem", Text: "Issues. More information available below."}) {
 		t.Fatalf("proposals %+v", p.Proposals)
+	}
+}
+
+// A personal value that is part of an element's text: the developer marks
+// the part, and every other place the page shows it is scrubbed too.
+func TestAMarkedPartOfATextIsScrubbedEverywhere(t *testing.T) {
+	s := openStudio(t)
+	s.must("studio.new", map[string]string{"name": "example-token", "address": "https://guide.test/settings"})
+	s.loaded("https://guide.test/settings")
+	s.visit("/cases/tokens")
+	// The pick offers the element's whole text, its children's included.
+	p := s.pick(map[string]any{"step": -1}, "#owner")
+	if len(p.Values) == 0 || p.Values[0] != (pickedValue{From: "text", Value: "Signed in as example-user · example-user/dotfiles"}) {
+		t.Fatalf("values %+v", p.Values)
+	}
+	owner := p.Proposals[len(p.Proposals)-1].Matcher
+	if _, err := s.do("studio.markPersonal", map[string]any{"kind": "login", "matcher": owner, "value": "someone-else"}); err == nil {
+		t.Fatal("a part that the element does not hold was taken")
+	}
+	s.must("studio.markPersonal", map[string]any{"kind": "login", "matcher": owner, "value": "EXAMPLE-USER"})
+	// An element that holds the value only in an attribute: the avatar.
+	s.must("studio.cancelPick", nil)
+	p = s.pick(map[string]any{"step": -1}, "header img")
+	if !slices.Contains(p.Values, pickedValue{From: "alt", Value: "@example-user"}) {
+		t.Fatalf("values %+v", p.Values)
+	}
+	s.must("studio.markPersonal", map[string]any{"kind": "other", "matcher": p.Proposals[len(p.Proposals)-1].Matcher, "value": "1234567"})
+	if st := s.state(); !slices.Contains(st.Personal, guidestudio.Personal{Kind: "login", Value: "example-user"}) ||
+		!slices.Contains(st.Personal, guidestudio.Personal{Kind: "other", Value: "1234567"}) {
+		t.Fatalf("personal %+v", st.Personal)
+	}
+	s.must("studio.snapshot", map[string]string{})
+	if st := s.state(); st.Snapshot == nil {
+		t.Fatalf("no snapshot: leaks %+v", st.Leaks)
+	}
+	s.must("studio.writeSnapshot", nil)
+	html := tree(t, s.root)[filepath.Join(s.root, ".studio-snapshots", "example-token", "cases-tokens.html")]
+	if html == "" || strings.Contains(html, "example-user") || strings.Contains(html, "1234567") {
+		t.Fatalf("the snapshot holds the login or the user ID, or is missing: %d bytes", len(html))
+	}
+	if !strings.Contains(html, "login-placeholder/dotfiles") {
+		t.Fatal("the rest of the text went with the login")
 	}
 }

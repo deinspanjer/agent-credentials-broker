@@ -47,6 +47,7 @@ const (
 	errNothing       Error = "Nothing waits to be written."
 	errPersonal      Error = "A personal value has a kind of lowercase letters and a value of two characters or more."
 	errPersonalPick  Error = "The picked element shows no value that the studio can keep: pick one element that shows two characters or more and no token."
+	errPersonalPart  Error = "The picked element holds no such part in its text or attributes: take a part of two characters or more that it shows, with no token."
 	errValues        Error = "The app values are not valid."
 	errWriteFailed   Error = "The save failed. Nothing was replaced."
 	errRecipeWritten Error = "The fixtures were written; the recipe file was not. Press Write again."
@@ -520,11 +521,15 @@ func (st *Studio) addPersonal(p Personal) bool {
 }
 
 // markPersonal adds the text of the one element that a matcher finds on
-// the page to the session's personal values, as if the developer typed it.
+// the page to the session's personal values, as if the developer typed it;
+// with Value, the part of its text or of one of its attributes that the
+// developer took, such as the login in "Signed in as LOGIN", which the page
+// confirms the element holds.
 func (st *Studio) markPersonal(body json.RawMessage) (any, error) {
 	var request struct {
 		Kind    string         `json:"kind"`
 		Matcher *guide.Matcher `json:"matcher"`
+		Value   string         `json:"value"`
 	}
 	if err := decode(body, &request); err != nil {
 		return nil, err
@@ -541,7 +546,11 @@ func (st *Studio) markPersonal(body json.RawMessage) (any, error) {
 		st.mu.Unlock()
 		return nil, errNoWindow
 	}
-	input, _ := json.Marshal(map[string]any{"call": "personal", "origin": s.recipe.Origin, "matcher": request.Matcher})
+	call := map[string]any{"call": "personal", "origin": s.recipe.Origin, "matcher": request.Matcher}
+	if part := strings.TrimSpace(request.Value); part != "" {
+		call["part"] = part
+	}
+	input, _ := json.Marshal(call)
 	w := s.window
 	st.mu.Unlock()
 	output, ok := runWait(w, input, st.wait)
@@ -560,6 +569,9 @@ func (st *Studio) markPersonal(body json.RawMessage) (any, error) {
 	value := strings.Join(strings.Fields(reply.Value), " ")
 	known := slices.ContainsFunc(st.personal, func(p Personal) bool { return strings.EqualFold(p.Value, value) })
 	if !known && !st.addPersonal(Personal{Kind: request.Kind, Value: value}) {
+		if strings.TrimSpace(request.Value) != "" {
+			return nil, errPersonalPart
+		}
 		return nil, errPersonalPick
 	}
 	s.picked, s.extra = nil, nil

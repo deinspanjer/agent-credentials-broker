@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -51,7 +52,7 @@ func TestTwoSnapshotsOfOnePageKeepBoth(t *testing.T) {
 		!strings.Contains(files[".studio-snapshots/example-token/settings-tokens-new-2.html"], "menu open") {
 		t.Fatalf("files %v", files)
 	}
-	if got := snapshotFiles(t, ts.root); !slices.Equal(got, []string{"settings-tokens-new-2.html", "settings-tokens-new.html"}) {
+	if got := snapshotFiles(t, ts.root); !slices.Equal(got, []string{"settings-tokens-new.html", "settings-tokens-new-2.html"}) {
 		t.Fatalf("manifest %v", got)
 	}
 }
@@ -165,4 +166,98 @@ func TestHoldingAPageStateAgainNamesTheHeldFixture(t *testing.T) {
 		t.Fatalf("Write without Replace: %v", err)
 	}
 	ts.must(t, "studio.write", map[string]bool{"replace": true})
+}
+
+// A proposed snapshot name counts up past -2 and never lands on a
+// snapshot: the newest snapshot of a page always has the highest number,
+// whatever files, gaps, manifest entries, or cases the directory holds.
+func TestAProposedSnapshotNameIsAboveEveryTakenOne(t *testing.T) {
+	for name, c := range map[string]struct {
+		files, manifest []string
+		want            string
+	}{
+		"none":                          {nil, nil, "page"},
+		"the base":                      {[]string{"page"}, nil, "page-2"},
+		"base to -10":                   {[]string{"page", "page-2", "page-3", "page-4", "page-5", "page-6", "page-7", "page-8", "page-9", "page-10"}, nil, "page-11"},
+		"-2 without the base":           {[]string{"page-2"}, nil, "page-3"},
+		"a gap":                         {[]string{"page", "page-3"}, nil, "page-4"},
+		"another case":                  {[]string{"PAGE"}, nil, "page-2"},
+		"only a manifest entry":         {nil, []string{"page-4.html"}, "page-5"},
+		"a name that only starts alike": {[]string{"page-two", "pages-9", "page-2-2"}, nil, "page"},
+		"a number with a leading zero":  {[]string{"page", "page-07"}, nil, "page-2"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			store := Store{Root: t.TempDir()}
+			dir := store.snapshotDir("example-token")
+			if err := os.MkdirAll(dir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			for _, file := range c.files {
+				if err := os.WriteFile(filepath.Join(dir, file+".html"), []byte("<p>x</p>"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if c.manifest != nil {
+				var m SnapshotManifest
+				for _, file := range c.manifest {
+					m.Snapshots = append(m.Snapshots, SnapshotEntry{File: file})
+				}
+				data, _ := json.Marshal(m)
+				os.WriteFile(filepath.Join(dir, "manifest.json"), data, 0o644)
+			}
+			if got := store.freeSnapshotName("example-token", "page"); got != c.want {
+				t.Fatalf("got %s, want %s", got, c.want)
+			}
+		})
+	}
+}
+
+// Twelve snapshots of one page with the name left empty: twelve files,
+// none replaced, listed in the manifest by number.
+func TestTwelveSnapshotsOfOnePageCountUpAndListInOrder(t *testing.T) {
+	ts := blankStudio(t, "https://guide.test/settings/tokens/new", pageAt("https://guide.test/settings/tokens/new", "<p>0</p>", `[]`))
+	for i := range 12 {
+		ts.window(t).mu.Lock()
+		ts.window(t).answer = pageAt("https://guide.test/settings/tokens/new", "<p>snapshot "+strconv.Itoa(i)+"</p>", `[]`)
+		ts.window(t).mu.Unlock()
+		ts.must(t, "studio.snapshot", map[string]string{})
+		ts.must(t, "studio.writeSnapshot", nil)
+	}
+	files := tree(t, ts.root)
+	want := []string{"settings-tokens-new.html"}
+	for n := 2; n <= 12; n++ {
+		want = append(want, "settings-tokens-new-"+strconv.Itoa(n)+".html")
+	}
+	for i, file := range want {
+		if got := files[".studio-snapshots/example-token/"+file]; got != "<p>snapshot "+strconv.Itoa(i)+"</p>" {
+			t.Fatalf("%s holds %q", file, got)
+		}
+	}
+	if got := snapshotFiles(t, ts.root); !slices.Equal(got, want) {
+		t.Fatalf("manifest %v", got)
+	}
+}
+
+// A snapshot whose proposed suffix another program takes before the write
+// is not replaced, and the next proposal is above it.
+func TestASuffixedSnapshotNameTakenBeforeTheWriteIsNotReplaced(t *testing.T) {
+	ts := blankStudio(t, "https://guide.test/settings", pageAt("https://guide.test/settings", "<p>mine</p>", `[]`))
+	ts.must(t, "studio.snapshot", map[string]string{})
+	ts.must(t, "studio.writeSnapshot", nil)
+	if result := ts.must(t, "studio.snapshot", map[string]string{}).(saveResult); result.Snapshot.File != ".studio-snapshots/example-token/settings-2.html" {
+		t.Fatalf("snapshot %+v", result.Snapshot)
+	}
+	dir := filepath.Join(ts.root, SnapshotDir, "example-token")
+	if err := os.WriteFile(filepath.Join(dir, "settings-2.html"), []byte("<p>theirs</p>"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ts.do(t, "studio.writeSnapshot", nil); err != errSnapshotChanged {
+		t.Fatalf("write: %v", err)
+	}
+	if got := tree(t, ts.root)[".studio-snapshots/example-token/settings-2.html"]; got != "<p>theirs</p>" {
+		t.Fatalf("replaced: %q", got)
+	}
+	if result := ts.must(t, "studio.snapshot", map[string]string{}).(saveResult); result.Snapshot.File != ".studio-snapshots/example-token/settings-3.html" {
+		t.Fatalf("the next proposal %+v", result.Snapshot)
+	}
 }

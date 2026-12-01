@@ -146,7 +146,7 @@ The studio SHALL build the recipe's opening address from its preset fields: the 
 - **AND** the form shows that name
 
 ### Requirement: The developer marks personal values on the page
-A pick SHALL be able to mark the element's text as a personal value of the developer, with its kind, which then serves the session as a typed value does, also with no step or page state to pick for. The values that the recipe's scrub rules find on a page SHALL join the session's personal values when the page loads in the studio, shown as collected. No personal value SHALL be written to a file, and none SHALL need to be typed before the developer starts.
+A pick SHALL be able to mark the element's text, or a part of its text or an attribute that the developer clicks, as a personal value with its kind, which then serves as a typed value does, also with no step or page state. The values that the recipe's scrub rules find on a page SHALL join the session's personal values when the page loads in the studio, shown as collected. No personal value SHALL be written to a file, and none SHALL need to be typed before the developer starts.
 
 #### Scenario: Marking the login
 - **WHEN** the developer picks their login on the page, answers that it is a personal value of kind login, and saves a step
@@ -156,6 +156,14 @@ A pick SHALL be able to mark the element's text as a personal value of the devel
 #### Scenario: A collected login
 - **WHEN** a page that the recipe's scrub rule names the login on loads in the studio
 - **THEN** the personal values list the login as collected
+
+#### Scenario: Part of a sentence
+- **WHEN** the developer picks the line "Signed in as LOGIN · LOGIN/dotfiles" and takes LOGIN from its parts
+- **THEN** LOGIN joins the personal values, and every place on the page that shows it is scrubbed, while "/dotfiles" stays
+
+#### Scenario: A value in an attribute only
+- **WHEN** the developer picks an avatar whose login is only in its alt text
+- **THEN** the studio offers the alt text and its parts to take the login from
 
 #### Scenario: A pick for the recipe
 - **WHEN** the developer, on a recipe without steps, presses **Pick on the page** and picks their name
@@ -249,7 +257,7 @@ The studio SHALL NOT replace or remove a fixture or a snapshot that the develope
 
 #### Scenario: Two snapshots of one page
 - **WHEN** the developer snapshots the new-token form without presets and then with its expiry menu open, leaving the name empty both times
-- **THEN** both snapshots are written, the second with the next free name
+- **THEN** both snapshots are written, the second with the next number, and an eleventh with `-11`, each above every snapshot of that name, and the manifest lists them by number
 
 #### Scenario: A step saved again
 - **WHEN** the developer saves a step whose fixture is written

@@ -169,6 +169,7 @@ async function guideStudio(input) {
               role: role(el),
               proposals: proposals(el, input.scopes ?? [], input.roles ?? []),
               options: options.filter(option => !holdsToken(option)).slice(0, 50),
+              values: valueSources(el),
             },
           });
         },
@@ -347,6 +348,38 @@ async function guideStudio(input) {
     return values.sort((a, b) => b.value.length - a.value.length);
   }
 
+  // The attributes that may hold a personal value where an element shows
+  // none, such as an avatar's alt text or a profile link.
+  const sourceAttributes = ['alt', 'title', 'aria-label', 'href', 'src', 'value', 'content', 'datetime'];
+
+  // valueSources lists where a picked element holds a value: its text, as
+  // it shows with its children's text, and each attribute of
+  // sourceAttributes, each scrubbed of token forms, email addresses, session
+  // values, and IPv4 addresses, so that the developer can take a personal
+  // value, or the part of one, without typing it.
+  function valueSources(el) {
+    const out = [];
+    const add = (from, text) => {
+      const value = norm(scrub(String(text ?? ''), [], {}, { session: false }));
+      if (value.length >= 2 && value.length <= 300 && !out.some(source => source.value === value)) out.push({ from, value });
+    };
+    add('text', shownValue(el));
+    for (const name of sourceAttributes) if (el.hasAttribute(name)) add(name, el.getAttribute(name));
+    return out;
+  }
+
+  // partOf returns part as the element shows it, in its text or one of its
+  // attributes, ignoring case; '' when the element holds no such part.
+  function partOf(el, part) {
+    part = norm(part);
+    if (part.length < 2) return '';
+    for (const text of [shownValue(el), ...sourceAttributes.map(name => el.getAttribute(name) ?? '')].map(norm)) {
+      const at = text.toLowerCase().indexOf(part.toLowerCase());
+      if (at >= 0) return text.slice(at, at + part.length);
+    }
+    return '';
+  }
+
   // shownValue is the text that an element shows: a control's value, a
   // select's chosen option, or its text; never a password's value.
   function shownValue(el) {
@@ -387,9 +420,11 @@ async function guideStudio(input) {
     }
     case 'personal': {
       // The text of the one element that the developer marked as a
-      // personal value; it joins the session's values in memory.
+      // personal value, or the part of its text or an attribute that the
+      // developer took; it joins the session's values in memory.
       const found = find(input.matcher);
-      const value = exactlyOne(found) ? norm(shownValue(found[0])) : '';
+      let value = '';
+      if (exactlyOne(found)) value = input.part === undefined ? norm(shownValue(found[0])) : partOf(found[0], input.part);
       return { page: 'ok', value: holdsToken(value) ? '' : value };
     }
     case 'visit': {

@@ -830,8 +830,27 @@ function answerFields(d, picked) {
       d.kind ??= 'login';
       const kind = kindSelect(d.kind);
       kind.addEventListener('change', () => { d.kind = kind.value; });
-      return [h('label', {}, 'Kind', kind),
-        h('p', { class: 'mu' }, 'The element\'s text joins your personal values for this session, as if you typed it. It is never written.')];
+      const sources = picked.values ?? [];
+      if (sources.length === 0) {
+        return [h('label', {}, 'Kind', kind), h('p', { class: 'mu' }, 'The element shows no text or attribute to take a value from: pick another.')];
+      }
+      if (!sources.some(source => source.from === d.from)) d.from = sources[0].from;
+      const source = sources.find(s => s.from === d.from);
+      d.value ??= source.value;
+      const from = select('from', 'From', sources.map(s => [s.from, s.from === 'text' ? 'its text' : `its ${s.from} attribute`]), () => {
+        d.value = sources.find(s => s.from === d.from).value;
+        redraw();
+      });
+      // The parts of the source, so that the developer takes the personal
+      // part of a sentence or a path, such as LOGIN in "Signed in as LOGIN"
+      // or in "LOGIN/repo-name", by a click.
+      const parts = [...new Set(source.value.split(/[\s/@:,;()|·#?=&]+/).filter(part => part.length >= 2))];
+      return [h('label', {}, 'Kind', kind), from,
+        h('div', { class: 'row', id: 'value-parts' }, h('span', { class: 'mu' }, 'Take'),
+          h('button', { onclick: () => { d.value = source.value; redraw(); } }, 'all of it'),
+          ...parts.filter(part => part !== source.value).map(part => h('button', { class: 'part', onclick: () => { d.value = part; redraw(); } }, part))),
+        input('value', 'Value', 40),
+        h('p', { class: 'mu' }, 'Take only the personal part, such as the login in "Signed in as LOGIN", so that every other place that shows it is scrubbed too. The studio checks that the element holds it. It joins your personal values for this session and is never written.')];
     }
     case 'collect': {
       d.kind ??= 'login';
@@ -855,7 +874,7 @@ function applyAnswer(matcherInputEl) {
   }
   const d = draft;
   if (d.as === 'personal') {
-    markPersonal(d.kind ?? 'login', matcher);
+    markPersonal(d.kind ?? 'login', matcher, (d.value ?? '').trim());
     return;
   }
   const answer = { as: d.as };
@@ -881,9 +900,9 @@ function applyAnswer(matcherInputEl) {
   edit({ op: 'answer', step: target.step, state: target.state, matcher, answer }, 'answer-error');
 }
 
-async function markPersonal(kind, matcher) {
+async function markPersonal(kind, matcher, value) {
   try {
-    await call('studio.markPersonal', { kind, matcher });
+    await call('studio.markPersonal', { kind, matcher, ...(value ? { value } : {}) });
     draft = null;
     await refresh(true);
   } catch (error) {

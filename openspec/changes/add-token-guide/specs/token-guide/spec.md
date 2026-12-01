@@ -293,7 +293,7 @@ The review guide SHALL have the steps **Pick the token** on the list, then, on t
 - **THEN** the strip offers no **Update** and says to press it on the page only after a change by hand
 
 ### Requirement: Missing repositories are added by hand
-The review guide SHALL list each repository that the route grants and the token lacks, for the user to add on the page, and SHALL NOT fill one: GitHub's repository picker searches as the user types.
+The review guide SHALL list each repository that the route grants and the token lacks, for the user to add on the page, and SHALL NOT fill one until a fill can add each item of a list.
 
 #### Scenario: A missing repository
 - **WHEN** the token's page lacks a repository that the route grants
