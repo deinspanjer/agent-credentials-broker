@@ -126,6 +126,18 @@ test('a configuration app profile that covers the broker group builds and signs 
   expect(leftovers()).toEqual([]);
 }, 300_000);
 
+test('the build output holds no guide studio', () => {
+  // The previous test built and signed both bundles into out.
+  const files = Object.keys(snapshot(out));
+  expect(files.filter(file => /guide-?studio/i.test(file))).toEqual([]);
+  const app = readFileSync(join(out, configApp, 'Contents/MacOS/agent-credentials-broker-config'));
+  for (const marker of ['async function guideStudio', 'internal/guidestudio', 'cmd/guide-studio']) {
+    expect(app.includes(marker)).toBe(false);
+  }
+  // A text that the app does carry is found the same way.
+  expect(app.includes('Agent Credentials Broker')).toBe(true);
+});
+
 test('a profile that names the broker group explicitly also builds', async () => {
   signingEnv(profiles.configNamed);
   await build(out, { prefix, tools });

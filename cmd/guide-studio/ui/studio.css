@@ -1,0 +1,53 @@
+:root {
+  color-scheme: dark light;
+  --bg: #0d2230;
+  --sf: #14303f;
+  --ln: #2e5466;
+  --tx: #eef3ee;
+  --mu: #a6bcc3;
+  --ok: #8ccbd2;
+  --warn: #f0a630;
+  --code: #091922;
+}
+
+@media (prefers-color-scheme: light) {
+  :root {
+    color-scheme: light;
+    --bg: #f6f8f7;
+    --sf: #ffffff;
+    --ln: #c4d5d9;
+    --tx: #12303f;
+    --mu: #4a6672;
+    --ok: #2a6672;
+    --warn: #8f5800;
+    --code: #eef3f2;
+  }
+}
+
+body { margin: 0; font: 13px/1.45 system-ui, sans-serif; color: var(--tx); background: var(--bg); }
+main { padding: 16px 20px 40px; max-width: 1100px; }
+h1 { font-size: 18px; margin: 0 0 8px; }
+h2 { font-size: 13px; margin: 18px 0 6px; color: var(--mu); }
+h3 { font-size: 13px; margin: 0; }
+p { margin: 4px 0; }
+.mu { color: var(--mu); }
+section, .card { background: var(--sf); border: 1px solid var(--ln); border-radius: 6px; padding: 10px 12px; margin: 10px 0; }
+.card.selected { border-color: var(--ok); }
+.row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 4px 0; }
+label { display: inline-flex; gap: 4px; align-items: center; }
+input, select, textarea, button { font: inherit; color: inherit; }
+input, select, textarea { background: var(--code); border: 1px solid var(--ln); border-radius: 4px; padding: 3px 6px; }
+input.matcher, textarea { font-family: ui-monospace, monospace; font-size: 12px; }
+input.matcher { width: 420px; }
+textarea { width: 100%; box-sizing: border-box; }
+button { background: transparent; border: 1px solid var(--ln); border-radius: 4px; padding: 3px 9px; cursor: pointer; }
+button.primary { background: var(--tx); color: var(--bg); border-color: var(--tx); }
+button:disabled { opacity: 0.45; cursor: default; }
+table { border-collapse: collapse; width: 100%; }
+td, th { text-align: left; padding: 3px 6px; border-bottom: 1px solid var(--ln); vertical-align: top; }
+code { font-family: ui-monospace, monospace; font-size: 12px; }
+.count { display: inline-block; min-width: 18px; text-align: center; border-radius: 9px; padding: 0 6px; font-weight: 600; }
+.count.one { background: var(--ok); color: var(--bg); }
+.count.off { background: var(--warn); color: var(--bg); }
+.error, .alert { color: var(--warn); }
+ul { margin: 4px 0; padding-left: 18px; }

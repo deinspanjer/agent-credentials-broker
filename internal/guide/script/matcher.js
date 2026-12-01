@@ -125,5 +125,5 @@ const guideMatcher = (() => {
   // exactlyOne reports whether found is one element and not ambiguous.
   const exactlyOne = found => found.length === 1 && !found.ambiguous;
 
-  return { find, exactlyOne, norm, role, accessibleName, labelTexts, textOf, rendered };
+  return { find, exactlyOne, norm, role, accessibleName, labelTexts, textOf, rendered, controls };
 })();

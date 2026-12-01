@@ -588,6 +588,28 @@ Runs the shell hook with temporary state and a copy of `STATE/config.json`. It c
 
 Redeems the One-Time Share in the environment variable `KEEPER_LABEL_SHARE` and prints the record's custom field labels as JSON, without values. It withholds a label that looks like a secret. Redeeming the link spends it.
 
+### cmd/guide-studio
+
+```text
+go run ./cmd/guide-studio
+```
+
+The guide studio authors and repairs a token guide's recipe on the provider's live page. Run it from the root of a clone: it refuses to start where `go.mod` names another module. It is a developer program. `bun run build` and `bun run install-extension` never build or install it, and the configuration app contains none of its code.
+
+The studio opens on a list of the recipes in `guides/`. **New recipe** takes a name of lowercase letters, digits, and hyphens and an HTTPS address, and opens the address in a guide window, the same window that the configuration app uses, with a data store that ends when the window closes. Sign in there with your own account. The studio runs the recipe with the guide's engine, shows how many elements each matcher finds on the page, and reloads the recipe when you edit its file. It presses no page button and reads no token: where the guide would relay a next action, it outlines the button for you to press. **Pick** selects an element without the click reaching the page and proposes a matcher for it.
+
+**Save step** writes, after you press **Write**:
+
+| Path | Content |
+| --- | --- |
+| `guides/NAME.json` | The recipe, after it passes the recipe check. Each save that changes it raises its `version`. |
+| `testdata/guides/NAME/STEP.html` | The page as it showed when the step was saved, scrubbed in the page. `STEP--STATE.html` is a further state of the same page, such as `unprefilled`. |
+| `testdata/guides/NAME/manifest.json` | Per fixture: its file, its step, the service, the recipe version, the capture date, and the scrubbed page address. |
+
+Enter your personal values on the home screen once per session: your login, your name, and any other value that identifies you on the provider, each with a kind such as `login`. The studio keeps them in memory and never saves them. The scrub replaces them with a placeholder named for the kind, such as `login-placeholder`, together with token values, email addresses, session values, and IPv4 addresses, and shows each replacement before anything is written. The studio refuses to write a fixture or a recipe that still holds a token form, an email address, or one of your personal values, and offers no override.
+
+A recipe or fixture reaches users only through a new signed build of the configuration app.
+
 ### tools/build-status.mjs
 
 `bun run build` runs it. It bundles `status/ui.js` into `controls-<hash>.js`, writes `index.html` from `status/frame.template.html`, and deletes older bundles in the output directory.

@@ -246,6 +246,26 @@ void guide_call(uint64_t ident, uint64_t seq, const char *body, const char *inpu
     });
 }
 
+void guide_run(uint64_t ident, uint64_t token, const char *body, const char *input) {
+    NSString *function = @(body);
+    NSString *argument = @(input);
+    dispatch_async(dispatch_get_main_queue(), ^{
+        GuideWindow *guide = guideFor(ident);
+        if (guide == nil || guide.closed) {
+            goGuideRun(token, NULL, 0, 0);
+            return;
+        }
+        [guide.page callAsyncJavaScript:function arguments:@{@"input" : argument} inFrame:nil inContentWorld:guide.world completionHandler:^(id result, NSError *error) {
+            if (error != nil || ![result isKindOfClass:NSString.class]) {
+                goGuideRun(token, NULL, 0, 0);
+                return;
+            }
+            NSData *data = [(NSString *)result dataUsingEncoding:NSUTF8StringEncoding];
+            goGuideRun(token, (void *)data.bytes, data.length, 1);
+        }];
+    });
+}
+
 void guide_strip(uint64_t ident, const char *json) {
     NSString *state = @(json);
     dispatch_async(dispatch_get_main_queue(), ^{

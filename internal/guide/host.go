@@ -69,6 +69,12 @@ type Host struct {
 	held        *Token
 	tokenFailed bool
 	byHand      bool
+
+	// address is the page's last address, so that a reload can place it.
+	address string
+	// noRelay is the guide studio's mode: no next action is relayed and
+	// no token is read.
+	noRelay bool
 }
 
 type pending struct {
@@ -89,13 +95,57 @@ type fillRun struct {
 
 // NewHost returns the host for a parsed recipe and the app's values.
 func NewHost(recipe *Recipe, values Values) *Host {
-	h := &Host{recipe: recipe, values: values, place: placeLoading}
+	h := &Host{values: values, place: placeLoading}
+	h.setRecipe(recipe)
+	return h
+}
+
+func (h *Host) setRecipe(recipe *Recipe) {
+	h.recipe = recipe
 	h.tables = h.buildTables()
 	h.steps = make([]StepView, len(recipe.Steps))
 	for i, step := range recipe.Steps {
 		h.steps[i] = StepView{Label: step.Label, Status: StatusOpen, Values: h.stepValues(step)}
 	}
-	return h
+}
+
+// NoRelay puts the host in the guide studio's mode: the strip relays no
+// next action and reads no token. Where the guide would offer either, the
+// strip tells the developer to act on the page. The configuration app never
+// calls it.
+func (h *Host) NoRelay() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.noRelay = true
+}
+
+// Reload runs another version of the recipe on the page that is loaded,
+// for the guide studio's live reload. The host forgets what it read and
+// what was in flight, and reads the page again; the page does not navigate.
+func (h *Host) Reload(recipe *Recipe) Effect {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.setRecipe(recipe)
+	h.pending, h.run, h.snap = nil, nil, nil
+	h.stopped, h.relayed, h.mismatch, h.tokenFailed = "", "", false, false
+	if h.address != "" {
+		h.place = h.placeOf(h.address)
+	}
+	if h.place != placePage || h.held != nil {
+		return Effect{}
+	}
+	return Effect{Call: h.call("read", nil, nil)}
+}
+
+// NextAction returns the index of the current step when the guide would
+// offer its next action now, or -1.
+func (h *Host) NextAction() int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if _, offer := h.guideStrip(); offer == offerNext {
+		return h.current()
+	}
+	return -1
 }
 
 // OpenAddress returns the recipe's opening address with each app value
@@ -135,6 +185,7 @@ func (h *Host) Navigated(address string) {
 		h.run = nil
 	}
 	h.relayed = ""
+	h.address = address
 	h.place = h.placeOf(address)
 	h.snap = nil
 	h.mismatch = false
@@ -554,6 +605,8 @@ const (
 	textHeldTitle    = "Token held"
 	textCompare      = "Check the values before you press the button."
 	textRelayed      = "Waiting for the page…"
+	textNoRelay      = "The studio relays no click."
+	textNoToken      = "The studio reads no token. Delete the token at the provider when the recipe is saved."
 )
 
 // Strip returns what the strip shows now.
@@ -563,32 +616,56 @@ func (h *Host) Strip() Strip {
 	return h.strip()
 }
 
+// What the strip's button offers besides a fill.
+const (
+	offerNone = iota
+	offerNext
+	offerToken
+)
+
 func (h *Host) strip() Strip {
+	s, offer := h.guideStrip()
+	if h.noRelay && offer != offerNone {
+		// The studio leaves the click, or the copy, to the developer.
+		if offer == offerNext {
+			s.Status = "Press " + s.Button + " on the page. " + textNoRelay
+		} else {
+			s.Status = textNoToken
+		}
+		s.Button, s.Copied = "", false
+	}
+	return s
+}
+
+// guideStrip returns the strip as the guide shows it, and what its button
+// offers.
+func (h *Host) guideStrip() (Strip, int) {
 	if h.held != nil {
-		return Strip{Title: textHeldTitle, Status: textHeld, Button: ButtonClose, Held: true}
+		return Strip{Title: textHeldTitle, Status: textHeld, Button: ButtonClose, Held: true}, offerNone
 	}
 	s := Strip{Title: h.recipe.Title}
 	switch h.place {
 	case placeLoading:
 		s.Status = textLoading
-		return s
+		return s, offerNone
 	case placeOutside:
 		s.Status = textOutside + strings.TrimPrefix(h.recipe.Origin, "https://") + "."
-		return s
+		return s, offerNone
 	case placeElsewhere:
 		s.Status = textElsewhere
-		return s
+		return s, offerNone
 	}
 	if h.mismatch {
 		s.Status = textMismatch
-		return s
+		return s, offerNone
 	}
 	if h.snap == nil {
 		s.Status = textLoading
-		return s
+		return s, offerNone
 	}
+	offer := offerNone
 	current := h.current()
-	if h.unsupported() {
+	if h.unsupported() && len(h.recipe.Steps) > 0 {
 		// The matchers' texts do not fit the page: name the step that is
 		// open and say how to do it by hand.
 		open := current
@@ -606,17 +683,17 @@ func (h *Host) strip() Strip {
 		if h.snap.lang != "" {
 			s.Status = textPageLanguage + ": " + h.snap.lang + "."
 		}
-		return s
+		return s, offer
 	}
 	for _, state := range h.recipe.States {
 		if slices.Contains(h.snap.states, state.ID) {
 			s.Title, s.Status = state.Label, state.ByHand
-			return s
+			return s, offer
 		}
 	}
 	if current < 0 {
 		s.Status = textNoStep
-		return s
+		return s, offer
 	}
 	step := h.recipe.Steps[current]
 	s.Number, s.Title = current+1, step.Label
@@ -627,7 +704,7 @@ func (h *Host) strip() Strip {
 		s.Busy, s.Done, s.Total = true, h.run.set, h.run.total
 		if h.run.stopping {
 			s.Status = textStopping
-			return s
+			return s, offer
 		}
 		if h.run.now != nil {
 			s.Status = "Setting " + h.run.now.Label
@@ -648,14 +725,14 @@ func (h *Host) strip() Strip {
 			s.Status = textDiffers + " " + s.Status
 		}
 	case step.Token != nil:
-		s.Button, s.Copied = ButtonToken, true
+		s.Button, s.Copied, offer = ButtonToken, true, offerToken
 		if h.tokenFailed {
 			s.Status = textTokenFailed
 		}
 	case h.relayed == step.ID:
 		s.Status = textRelayed
 	case step.Next != nil && h.allHold(step, step.Next.When, h.snap.steps[step.ID]):
-		s.Button = step.Next.Label
+		s.Button, offer = step.Next.Label, offerNext
 		if step.Next.Submits {
 			s.Status = textCompare
 			s.Items = nil
@@ -666,7 +743,7 @@ func (h *Host) strip() Strip {
 	default:
 		s.Status, s.ByHand = textByHand, step.ByHand
 	}
-	return s
+	return s, offer
 }
 
 // items lists a recognized step's fills and whether the page shows each.

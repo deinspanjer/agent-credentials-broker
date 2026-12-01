@@ -227,3 +227,44 @@ func TestAFailedRelayStopsTheStep(t *testing.T) {
 		t.Fatalf("after Retry: %q", got)
 	}
 }
+
+func TestANoRelayHostRelaysNoClickAndReadsNoToken(t *testing.T) {
+	h := testHost(t, "form.json")
+	h.NoRelay()
+	reply(t, h, "https://guide.test/tokens/new", generateRead)
+	if got := h.NextAction(); got != 3 {
+		t.Fatalf("next action of step %d", got)
+	}
+	if strip := h.Strip(); strip.Button != "" || strip.Status != "Press Generate token on the page. "+textNoRelay {
+		t.Fatalf("strip: %+v", strip)
+	}
+	if effect := h.Press(); effect.Call != nil {
+		t.Fatal("a press made a call")
+	}
+	reply(t, h, "https://guide.test/tokens/created", `{"page":"ok","lang":"en","states":[],"steps":{"use-token":{"shown":1}}}`)
+	if strip := h.Strip(); strip.Button != "" || strip.Copied || strip.Status != textNoToken {
+		t.Fatalf("token strip: %+v", strip)
+	}
+	if effect := h.Press(); effect.Call != nil {
+		t.Fatal("a press on the token step made a call")
+	}
+}
+
+func TestReloadReadsTheSamePageWithTheNewRecipe(t *testing.T) {
+	h := testHost(t, "form.json")
+	reply(t, h, "https://guide.test/tokens/new", formRead)
+	recipe, failures := Parse(edit(t, "form.json", func(doc map[string]any) {
+		step(doc, 1)["label"] = "Which repositories"
+	}))
+	if failures != nil {
+		t.Fatal(failures)
+	}
+	read := h.Reload(recipe).Call
+	if read == nil || !strings.Contains(string(read.Input), `"call":"read"`) {
+		t.Fatal("a reload did not read the page")
+	}
+	h.Result(read.Seq, []byte(formRead), true)
+	if got := h.Strip().Title; got != "Which repositories" {
+		t.Fatalf("strip title %q", got)
+	}
+}
