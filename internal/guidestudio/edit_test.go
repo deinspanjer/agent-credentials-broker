@@ -109,7 +109,11 @@ func TestAnAnswerThatTheRecipeCannotHoldIsRefusedAndChangesNothing(t *testing.T)
 		`{"op":"answer","step":1,"matcher":{"label":"X"},"answer":{"as":"fill","field":"x","set":"text"}}`:                                errFillValue,
 		`{"op":"answer","step":1,"matcher":{"label":"X"},"answer":{"as":"fill","field":"x","set":"check","option":"Yes"}}`:                errFillValue,
 		`{"op":"answer","step":0,"state":true,"matcher":{"label":"X"},"answer":{"as":"fill","field":"x","set":"text","app":"tokenName"}}`: errState,
-		`{"op":"setPreset","step":0,"fill":"name","parameter":"title"}`:                                                                   errNoParameter,
+		`{"op":"setPreset","step":0,"fill":"name","parameter":"a b"}`:                                                                     errParameter,
+		`{"op":"setPreset","step":0,"fill":"name","parameter":"repos","app":"repositories"}`:                                              errPresetValue,
+		`{"op":"setPreset","step":0,"fill":"name","parameter":"name","app":"tokenName","value":"x"}`:                                      errPresetValue,
+		`{"op":"setPreset","step":0,"fill":"name","parameter":"name","value":"{tokenName}"}`:                                              errPresetValue,
+		`{"op":"setPreset","step":0,"fill":"title","parameter":"title"}`:                                                                  errNoFill,
 	} {
 		if err := apply(t, r, edit); !errors.Is(err, want) {
 			t.Errorf("%s: %v", edit, err)

@@ -38,11 +38,13 @@ const (
 	errNoWindow      Error = "The page is closed. Open the page first."
 	errNotExact      Error = "Each matcher of the step must find exactly one element on the page."
 	errElsewhere     Error = "The page is not on the recipe's origin."
+	errOpenAddress   Error = "The opening address is not on the recipe's origin."
 	errRoute         Error = "The route does not cover the page's path."
 	errStateName     Error = "A fixture state has lowercase letters, digits, and hyphens."
 	errPage          Error = "The studio could not read the page."
 	errNothing       Error = "Nothing waits to be written."
 	errPersonal      Error = "A personal value has a kind of lowercase letters and a value of two characters or more."
+	errPersonalPick  Error = "The picked element shows no value that the studio can keep: pick one element that shows two characters or more and no token."
 	errValues        Error = "The app values are not valid."
 	errWriteFailed   Error = "The save failed. Nothing was replaced."
 	errRecipeWritten Error = "The fixtures were written; the recipe file was not. Press Write again."
@@ -164,20 +166,22 @@ type Handler func(body json.RawMessage) (any, error)
 // Handlers returns the studio's actions.
 func (st *Studio) Handlers() map[string]Handler {
 	return map[string]Handler{
-		"studio.state":      st.state,
-		"studio.values":     st.setValues,
-		"studio.personal":   st.setPersonal,
-		"studio.new":        st.newRecipe,
-		"studio.open":       st.openRecipe,
-		"studio.close":      st.closeRecipe,
-		"studio.reopen":     st.reopen,
-		"studio.edit":       st.edit,
-		"studio.count":      st.countExtra,
-		"studio.pick":       st.pick,
-		"studio.cancelPick": st.cancelPick,
-		"studio.save":       st.save,
-		"studio.write":      st.write,
-		"studio.discard":    st.discard,
+		"studio.state":        st.state,
+		"studio.values":       st.setValues,
+		"studio.personal":     st.setPersonal,
+		"studio.markPersonal": st.markPersonal,
+		"studio.openPresets":  st.openPresets,
+		"studio.new":          st.newRecipe,
+		"studio.open":         st.openRecipe,
+		"studio.close":        st.closeRecipe,
+		"studio.reopen":       st.reopen,
+		"studio.edit":         st.edit,
+		"studio.count":        st.countExtra,
+		"studio.pick":         st.pick,
+		"studio.cancelPick":   st.cancelPick,
+		"studio.save":         st.save,
+		"studio.write":        st.write,
+		"studio.discard":      st.discard,
 	}
 }
 
@@ -252,6 +256,10 @@ type recipeView struct {
 	Picked    json.RawMessage  `json:"picked"`
 	Pending   *pendingView     `json:"pending"`
 	AppValues []guide.AppValue `json:"appValues"`
+	Personal  []Personal       `json:"personal"`
+	// OpenAddress is the opening address with the current app values, as
+	// the guide opens it.
+	OpenAddress string `json:"openAddress"`
 	// Exact and StateExact tell, per step and page state, whether each
 	// matcher that must find one element does; Save step needs it.
 	Exact      []bool `json:"exact"`
@@ -277,6 +285,7 @@ func (st *Studio) state(json.RawMessage) (any, error) {
 		Open: true, Name: s.name, New: s.saved == nil, Recipe: cloneRecipe(s.recipe), Window: s.window != nil,
 		Counts: s.counts, Next: -1, Failures: s.failures, Leaks: s.leaks, Notice: s.notice,
 		Picking: s.picking, Picked: s.picked, AppValues: guide.AppValues(),
+		Personal: slices.Clone(st.personal), OpenAddress: guide.NewHost(cloneRecipe(s.recipe), st.values).OpenAddress(),
 	}
 	if s.window != nil {
 		view.Address = s.window.Address()
@@ -339,25 +348,148 @@ func (st *Studio) setPersonal(body json.RawMessage) (any, error) {
 	}
 	for i, p := range request.Values {
 		request.Values[i].Value = strings.TrimSpace(p.Value)
+		request.Values[i].Collected = false
 		if !kindPattern.MatchString(p.Kind) || len(request.Values[i].Value) < 2 {
 			return nil, errPersonal
 		}
 	}
 	st.mu.Lock()
 	defer st.mu.Unlock()
-	st.personal = request.Values
+	// The interface sends the values that the developer typed or marked;
+	// the collected ones stay while their rule finds them.
+	collected := slices.DeleteFunc(st.personal, func(p Personal) bool { return !p.Collected })
+	st.personal = nil
+	for _, p := range append(request.Values, collected...) {
+		st.addPersonal(p)
+	}
 	return nil, nil
 }
 
-// serviceOf names a new recipe's service after its host, such as github
-// for github.com.
+// maxPersonal bounds the session's personal values, which a recipe's rule
+// can add to on each page.
+const maxPersonal = 200
+
+// addPersonal adds a personal value to the session, once in any case,
+// unless it is too short, has no valid kind, or holds a token form. The
+// caller holds st.mu.
+func (st *Studio) addPersonal(p Personal) bool {
+	p.Value = strings.Join(strings.Fields(p.Value), " ")
+	if !kindPattern.MatchString(p.Kind) || len(p.Value) < 2 || len(st.personal) >= maxPersonal {
+		return false
+	}
+	for _, leak := range Leaks("personal", p.Value, nil) {
+		if leak.Kind != emailKind {
+			return false
+		}
+	}
+	for _, have := range st.personal {
+		if strings.EqualFold(have.Value, p.Value) {
+			return false
+		}
+	}
+	st.personal = append(st.personal, p)
+	return true
+}
+
+// markPersonal adds the text of the one element that a matcher finds on
+// the page to the session's personal values, as if the developer typed it.
+func (st *Studio) markPersonal(body json.RawMessage) (any, error) {
+	var request struct {
+		Kind    string         `json:"kind"`
+		Matcher *guide.Matcher `json:"matcher"`
+	}
+	if err := decode(body, &request); err != nil {
+		return nil, err
+	}
+	if !kindPattern.MatchString(request.Kind) {
+		return nil, errPersonal
+	}
+	if request.Matcher == nil {
+		return nil, errNoMatcher
+	}
+	st.mu.Lock()
+	s := st.s
+	if s == nil || s.window == nil {
+		st.mu.Unlock()
+		return nil, errNoWindow
+	}
+	input, _ := json.Marshal(map[string]any{"call": "personal", "origin": s.recipe.Origin, "matcher": request.Matcher})
+	w := s.window
+	st.mu.Unlock()
+	output, ok := runWait(w, input, st.wait)
+	var reply struct {
+		Page  string `json:"page"`
+		Value string `json:"value"`
+	}
+	if !ok || json.Unmarshal(output, &reply) != nil || reply.Page != "ok" {
+		return nil, errPage
+	}
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	if st.s != s {
+		return nil, errNoRecipe
+	}
+	value := strings.Join(strings.Fields(reply.Value), " ")
+	known := slices.ContainsFunc(st.personal, func(p Personal) bool { return strings.EqualFold(p.Value, value) })
+	if !known && !st.addPersonal(Personal{Kind: request.Kind, Value: value}) {
+		return nil, errPersonalPick
+	}
+	s.picked, s.extra = nil, nil
+	return nil, nil
+}
+
+// openPresets loads the opening address, with the current app values, in
+// the window, as the guide opens it.
+func (st *Studio) openPresets(json.RawMessage) (any, error) {
+	st.mu.Lock()
+	s := st.s
+	if s == nil || s.window == nil {
+		st.mu.Unlock()
+		return nil, errNoWindow
+	}
+	if pageOf(s.recipe, s.window.Address()) == "" {
+		st.mu.Unlock()
+		return nil, errElsewhere
+	}
+	address := guide.NewHost(cloneRecipe(s.recipe), st.values).OpenAddress()
+	if pageOf(s.recipe, address) == "" {
+		st.mu.Unlock()
+		return nil, errOpenAddress
+	}
+	input, _ := json.Marshal(map[string]any{"call": "visit", "origin": s.recipe.Origin, "address": address})
+	w := s.window
+	st.mu.Unlock()
+	w.Run(input, func([]byte, bool) {})
+	return nil, nil
+}
+
+// serviceOf names a new recipe's service after its host's registrable
+// label, such as github for api.github.com.
 func serviceOf(host string) string {
-	labels := strings.Split(strings.TrimPrefix(host, "www."), ".")
-	service := strings.Trim(regexp.MustCompile(`[^a-z0-9]+`).ReplaceAllString(strings.ToLower(labels[0]), "-"), "-")
+	service := siteLabel(host)
 	if service == "" {
 		return "service"
 	}
 	return service
+}
+
+// secondLevels are the labels that, under a two-letter country domain,
+// stand for a kind of registrant, as co in example.co.uk.
+var secondLevels = []string{"ac", "co", "com", "edu", "gov", "net", "org"}
+
+// siteLabel returns the label of a host that names the site, such as
+// github for github.com and bitbucket for api.bitbucket.org, in lowercase
+// letters, digits, and hyphens; "" for an IP address or a single label.
+func siteLabel(host string) string {
+	labels := strings.Split(strings.Trim(strings.ToLower(host), "."), ".")
+	if len(labels) < 2 || allDigits(labels[len(labels)-1]) {
+		return ""
+	}
+	i := len(labels) - 2
+	if i > 0 && len(labels[i+1]) == 2 && slices.Contains(secondLevels, labels[i]) {
+		i--
+	}
+	return strings.Trim(regexp.MustCompile(`[^a-z0-9]+`).ReplaceAllString(labels[i], "-"), "-")
 }
 
 func (st *Studio) newRecipe(body json.RawMessage) (any, error) {
@@ -502,6 +634,10 @@ func (st *Studio) edit(body json.RawMessage) (any, error) {
 		st.mu.Unlock()
 		return nil, errNoRecipe
 	}
+	e.Page = ""
+	if s.window != nil {
+		e.Page = s.window.Address()
+	}
 	if err := Apply(s.recipe, e); err != nil {
 		st.mu.Unlock()
 		return nil, err
@@ -580,7 +716,13 @@ func (st *Studio) startCount(s *session) (Window, []byte) {
 	if i := s.window.NextAction(); i >= 0 && i < len(s.recipe.Steps) && s.recipe.Steps[i].Next != nil {
 		outline = s.recipe.Steps[i].Next.Control
 	}
-	input, _ := json.Marshal(map[string]any{"call": "count", "origin": s.recipe.Origin, "matchers": all, "outline": outline})
+	// Each count also runs the recipe's scrub rules, so that the values
+	// they find on each page join the session's personal values.
+	var collect []*guide.Collect
+	if s.recipe.Scrub != nil {
+		collect = s.recipe.Scrub.Collect
+	}
+	input, _ := json.Marshal(map[string]any{"call": "count", "origin": s.recipe.Origin, "matchers": all, "outline": outline, "collect": collect})
 	s.counting = true
 	return s.window, input
 }
@@ -593,14 +735,18 @@ func (st *Studio) counted(s *session, output []byte, ok bool) {
 	}
 	s.counting = false
 	var reply struct {
-		Page   string           `json:"page"`
-		Counts map[string]Count `json:"counts"`
+		Page      string           `json:"page"`
+		Counts    map[string]Count `json:"counts"`
+		Collected []Personal       `json:"collected"`
 	}
 	if !ok || json.Unmarshal(output, &reply) != nil || reply.Page != "ok" {
 		s.counts = nil
 		return
 	}
 	s.counts = reply.Counts
+	for _, p := range reply.Collected {
+		st.addPersonal(Personal{Kind: p.Kind, Value: p.Value, Collected: true})
+	}
 }
 
 // ---- Picking ----

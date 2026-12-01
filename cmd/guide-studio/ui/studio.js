@@ -8,9 +8,16 @@ export async function call(action, body) {
   return reply.result;
 }
 
+// What the developer types into the studio is code, matchers, labels, and
+// names: no field capitalizes, corrects, or checks its spelling.
+const plainText = { autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false' };
+
 // h builds an element: attributes, event handlers (on*), and children.
 function h(tag, attributes = {}, ...children) {
   const el = document.createElement(tag);
+  if (tag === 'input' || tag === 'textarea') {
+    for (const [key, value] of Object.entries(plainText)) el.setAttribute(key, value);
+  }
   for (const [key, value] of Object.entries(attributes)) {
     if (value === undefined || value === null || value === false) continue;
     if (key.startsWith('on')) el.addEventListener(key.slice(2), value);
@@ -91,32 +98,84 @@ function homeScreen() {
     appValues());
 }
 
+// secondLevels are the labels that, under a two-letter country domain,
+// stand for a kind of registrant, as co in example.co.uk.
+const secondLevels = ['ac', 'co', 'com', 'edu', 'gov', 'net', 'org'];
+
+// siteLabel is the label of a host that names the site: github for
+// github.com, bitbucket for api.bitbucket.org; '' for an IP address or a
+// single label. The studio's Go side names a new recipe's service the same way.
+export function siteLabel(host) {
+  const labels = host.toLowerCase().replace(/^\.+|\.+$/g, '').split('.');
+  if (labels.length < 2 || /^\d+$/.test(labels[labels.length - 1])) return '';
+  let i = labels.length - 2;
+  if (i > 0 && labels[i + 1].length === 2 && secondLevels.includes(labels[i])) i--;
+  return labels[i].replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+}
+
+// suggestName is the start of a recipe name for a starting address: the
+// site's label and a hyphen, for the developer to finish.
+function suggestName(address) {
+  let host;
+  try {
+    host = new URL(address.trim()).hostname;
+  } catch {
+    return '';
+  }
+  return host ? `${siteLabel(host) || 'recipe'}-` : '';
+}
+
 function newRecipe() {
-  const name = h('input', { id: 'new-name', 'aria-label': 'Name', placeholder: 'github-new-token' });
-  const address = h('input', { id: 'new-address', 'aria-label': 'Starting address', placeholder: 'https://', size: 50 });
+  const address = h('input', { id: 'new-address', 'aria-label': 'Starting address', placeholder: 'https://github.com/settings/tokens', size: 50 });
+  const name = h('input', { id: 'new-name', 'aria-label': 'Name', placeholder: 'github-new-token', size: 24 });
+  // The name follows the address until the developer changes it.
+  let suggested = '';
+  address.addEventListener('input', () => {
+    const next = suggestName(address.value);
+    if (name.value === suggested) name.value = next;
+    suggested = next;
+  });
+  // Focus leaves the caret after the suggestion, so typing finishes it.
+  name.addEventListener('focus', () => setTimeout(() => name.setSelectionRange(name.value.length, name.value.length)));
   return h('section', { id: 'new' },
     h('h2', {}, 'New recipe'),
-    h('div', { class: 'row' }, name, address,
+    h('div', { class: 'row' }, h('label', {}, 'Starting address', address)),
+    h('p', { class: 'mu' }, 'Any page of the provider\'s site to start on, such as its settings page; its origin becomes the recipe\'s. The studio builds the opening address later, from the fields you mark as preset.'),
+    h('div', { class: 'row' }, h('label', {}, 'Name', name),
       h('button', { class: 'primary', onclick: () => act('studio.new', { name: name.value.trim(), address: address.value.trim() }, 'new-error') }, 'New recipe')),
+    h('p', { class: 'mu', id: 'name-help' }, 'The name is the recipe\'s file, guides/NAME.json, and the name by which the configuration app finds the guide, such as github-new-token.'),
     h('p', { class: 'mu' }, 'The page opens in a window of its own. Sign in there.'),
     h('p', { id: 'new-error', class: 'error', role: 'alert' }));
+}
+
+// The kinds of personal value that the studio offers; a recipe's scrub
+// rule may collect others.
+const personalKinds = [['login', 'login'], ['name', 'name'], ['org', 'org'], ['tokenname', 'token name'], ['other', 'other']];
+
+function kindSelect(kind, attributes = {}) {
+  const kinds = personalKinds.some(([value]) => value === kind) ? personalKinds : [...personalKinds, [kind, kind]];
+  return h('select', { 'aria-label': 'Kind', ...attributes }, ...kinds.map(([value, text]) => h('option', { value, selected: value === kind }, text)));
 }
 
 function personalValues() {
   const rows = h('div', {});
   const addRow = (kind = 'login', value = '') => rows.append(h('div', { class: 'row personal' },
-    h('input', { class: 'kind', 'aria-label': 'Kind', value: kind, size: 8 }),
+    kindSelect(kind, { class: 'kind' }),
     h('input', { class: 'value', 'aria-label': 'Value', value, size: 30 }),
     h('button', { onclick: event => event.target.parentElement.remove() }, 'Remove')));
-  (view.personal ?? []).forEach(p => addRow(p.kind, p.value));
+  const all = view.personal ?? [];
+  all.filter(p => !p.collected).forEach(p => addRow(p.kind, p.value));
+  const collected = all.filter(p => p.collected);
   const save = () => act('studio.personal', {
-    values: [...rows.querySelectorAll('.personal')].map(row => ({ kind: row.querySelector('.kind').value.trim(), value: row.querySelector('.value').value }))
+    values: [...rows.querySelectorAll('.personal')].map(row => ({ kind: row.querySelector('.kind').value, value: row.querySelector('.value').value }))
       .filter(p => p.value.trim() !== ''),
   }, 'personal-error');
   return h('section', { id: 'personal' },
     h('h2', {}, 'Your personal values'),
-    h('p', { class: 'mu' }, 'Your login, name, and other values that identify you on the provider. Fixtures show a placeholder in their place, and the studio refuses to write a fixture or recipe that still holds one. They stay in memory until the studio quits.'),
+    h('p', { class: 'mu' }, 'Your login, name, and other values that identify you on the provider: type them here, or pick one on the page and answer that it is a personal value. Fixtures show a placeholder in their place, and the studio refuses to write a fixture or recipe that still holds one. They stay in memory until the studio quits and are never written.'),
     rows,
+    collected.length ? h('ul', { id: 'collected' }, ...collected.map(p => h('li', { class: 'collected' },
+      `${p.kind} “${p.value}”`, ' ', h('span', { class: 'mu' }, 'collected by the recipe\'s scrub rule')))) : null,
     h('div', { class: 'row' }, h('button', { onclick: () => addRow() }, 'Add value'), h('button', { class: 'primary', onclick: save }, 'Use these values')),
     h('p', { id: 'personal-error', class: 'error', role: 'alert' }));
 }
@@ -131,8 +190,8 @@ function appValues() {
   const pulls = level('Pull requests', v.pullRequests);
   const all = h('input', { type: 'checkbox', 'aria-label': 'All repositories', checked: v.allRepositories });
   return h('section', { id: 'values' },
-    h('h2', {}, 'App values'),
-    h('p', { class: 'mu' }, 'Fill this step uses these values. A change applies to the next page you open.'),
+    h('h2', {}, 'Values the app fills in'),
+    h('p', { class: 'mu' }, 'These are the values that the configuration app types into the form when the guide fills a step. The studio uses them to test Fill this step, from the next page you open, and to build the opening address.'),
     h('div', { class: 'row' }, name, expiry, contents, issues, pulls, h('label', {}, all, 'All repositories'),
       h('button', {
         onclick: () => act('studio.values', {
@@ -183,12 +242,17 @@ function recipeScreen() {
       h('button', { onclick: () => act('studio.save', { fixture: false }, 'error'), title: 'Saves the order of the steps, removed steps, and the recipe\'s own fields. A new or changed step is saved with its own Save step, on its page.' }, 'Save recipe'),
       h('button', { onclick: () => act('studio.close') }, 'Close')),
     h('p', { id: 'address', class: 'mu' }),
+    h('div', { class: 'row', id: 'opening' },
+      h('span', { class: 'mu' }, 'Opening address'), h('code', { id: 'open-address' }, view.openAddress ?? ''),
+      h('button', { onclick: () => act('studio.openPresets', null, 'error'), disabled: !view.window }, 'Open with presets')),
+    h('p', { class: 'mu' }, 'The studio builds it from the fields marked as preset and the values the app fills in.'),
     view.notice ? h('p', { role: 'status', id: 'notice' }, view.notice) : null,
     h('p', { id: 'error', class: 'error', role: 'alert' }),
     failures(),
     pendingPanel(),
     routePanel(),
     pickPanel(),
+    personalValues(),
     recipeFields(r),
     h('h2', {}, 'Steps'),
     h('button', { onclick: () => edit({ op: 'addStep', step: -1 }) }, 'Add a step at the start'),
@@ -262,7 +326,7 @@ function recipeFields(r) {
     h('summary', {}, 'The recipe: title, service, address, routes'),
     h('div', { class: 'row' }, 'Title', title, 'Service', service, 'Credential', credential, 'Token form', tokenForm),
     h('div', { class: 'row' }, 'Opening address', open),
-    h('p', { class: 'mu' }, 'Replace a query value with {tokenName}, {expiryDays}, or another app value.'),
+    h('p', { class: 'mu' }, 'Marking a field as preset sets its query parameter here. {tokenName}, {expiryDays}, and the other app values stand for the values the app fills in.'),
     h('div', { class: 'row' }, 'Routes', routes, 'Languages', languages),
     h('button', { onclick: apply }, 'Apply'));
 }
@@ -365,15 +429,49 @@ function doneEditor(step, i) {
       h('button', { onclick: apply }, 'Apply Done')));
 }
 
+// openValue returns what a query parameter of the opening address carries:
+// { app } for an app value written {NAME}, or { fixed } text.
+function openValue(open, parameter) {
+  const query = (open ?? '').split('?')[1] ?? '';
+  for (const part of query.split('&')) {
+    const [key, value = ''] = part.split('=');
+    if (key !== parameter) continue;
+    const app = /^\{(\w+)\}$/.exec(value);
+    if (app) return { app: app[1] };
+    try {
+      return { fixed: decodeURIComponent(value) };
+    } catch {
+      return { fixed: value };
+    }
+  }
+  return null;
+}
+
 function presetEditor(step, i) {
   if (!(step.fill ?? []).length) return null;
+  const apps = view.appValues.filter(v => v.kind !== 'list');
   return h('details', { class: 'preset' },
-    h('summary', {}, 'Fields that the opening address presets'),
+    h('summary', {}, `Fields that the opening address presets (${(step.preset ?? []).length})`),
+    h('p', { class: 'mu' }, 'Mark a field as preset on the page that shows it: name the query parameter that sets it and the value it carries. The studio adds the parameter to the opening address, on this page.'),
     ...step.fill.map(fill => {
       const current = (step.preset ?? []).find(p => p.fill === fill.field)?.parameter ?? '';
+      const carries = (current && openValue(view.recipe.open, current)) || (fill.app ? { app: fill.app } : { fixed: '' });
       const parameter = h('input', { 'aria-label': `Parameter of ${fill.field}`, value: current, size: 16, placeholder: 'query parameter' });
-      parameter.addEventListener('change', () => edit({ op: 'setPreset', step: i, fill: fill.field, parameter: parameter.value.trim() }));
-      return h('div', { class: 'row' }, fill.field, parameter);
+      const source = h('select', { 'aria-label': `Value of ${fill.field}` },
+        ...apps.map(v => h('option', { value: v.name, selected: carries.app === v.name }, `app value ${v.name}`)),
+        h('option', { value: '', selected: carries.app === undefined }, 'fixed text'));
+      const fixed = h('input', { 'aria-label': `Fixed text of ${fill.field}`, value: carries.fixed ?? '', size: 12, placeholder: 'such as write' });
+      const set = () => {
+        const body = { op: 'setPreset', step: i, fill: fill.field, parameter: parameter.value.trim() };
+        if (body.parameter) {
+          if (source.value) body.app = source.value;
+          else body.value = fixed.value.trim();
+        }
+        edit(body);
+      };
+      return h('div', { class: 'row' }, fill.field, parameter, source, fixed,
+        h('button', { onclick: set }, current ? 'Change the preset' : 'Mark as preset'),
+        current ? h('button', { onclick: () => edit({ op: 'setPreset', step: i, fill: fill.field, parameter: '' }) }, 'Not preset') : null);
     }));
 }
 
@@ -413,9 +511,10 @@ function pickPanel() {
   matcher.addEventListener('input', sendCount);
   sendCount();
   const last = !target.state && target.step === view.recipe.steps.length - 1;
-  const kinds = target.state ? [['recognize', 'The Recognize marker']] : [
+  const personal = ['personal', 'A personal value of yours, such as your login'];
+  const kinds = target.state ? [['recognize', 'The Recognize marker'], personal] : [
     ['recognize', 'The step\'s Recognize marker'], ['fill', 'A field to fill'], ['read', 'A state to read'],
-    ['next', 'The step\'s next action'], ...(last ? [['token', 'The token field']] : [])];
+    ['next', 'The step\'s next action'], ...(last ? [['token', 'The token field']] : []), personal];
   draft ??= { as: kinds[0][0] };
   const details = h('div', { id: 'answer-details' });
   const showDetails = () => details.replaceChildren(...answerFields(draft, picked));
@@ -483,6 +582,13 @@ function answerFields(d, picked) {
     case 'next':
       return [input('label', 'Label as the strip shows it', 24), h('label', {},
         h('input', { type: 'checkbox', 'aria-label': 'Submits', checked: d.submits, onchange: event => { d.submits = event.target.checked; } }), 'It submits the form')];
+    case 'personal': {
+      d.kind ??= 'login';
+      const kind = kindSelect(d.kind);
+      kind.addEventListener('change', () => { d.kind = kind.value; });
+      return [h('label', {}, 'Kind', kind),
+        h('p', { class: 'mu' }, 'The element\'s text joins your personal values for this session, as if you typed it. It is never written.')];
+    }
     default:
       return [];
   }
@@ -497,6 +603,10 @@ function applyAnswer(matcherInputEl) {
     return;
   }
   const d = draft;
+  if (d.as === 'personal') {
+    markPersonal(d.kind ?? 'login', matcher);
+    return;
+  }
   const answer = { as: d.as };
   if (d.as === 'fill') {
     Object.assign(answer, { field: d.field ?? '', label: d.label ?? '', set: d.set });
@@ -512,4 +622,15 @@ function applyAnswer(matcherInputEl) {
   }
   draft = null;
   edit({ op: 'answer', step: target.step, state: target.state, matcher, answer }, 'answer-error');
+}
+
+async function markPersonal(kind, matcher) {
+  try {
+    await call('studio.markPersonal', { kind, matcher });
+    draft = null;
+    await refresh(true);
+  } catch (error) {
+    await refresh(true);
+    showError('answer-error', error.message);
+  }
 }
