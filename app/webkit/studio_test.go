@@ -52,7 +52,7 @@ func openStudio(t *testing.T) *studioSession {
 	s := &studioSession{t: t, root: root, net: newTestNetwork(t), rec: &recorder{}}
 	s.studio = guidestudio.New(root, func(recipe *guide.Recipe, values guide.Values, closed func()) guidestudio.Window {
 		w := OpenGuide(Guide{
-			Recipe: recipe, Values: testValues(), Scripts: []string{guide.PageScript()}, NoRelay: true,
+			Recipe: recipe, Values: testValues(), Scripts: []string{guide.PageScript()}, NoRelay: true, StartScripts: []string{guidestudio.StartScript()},
 			OnClose: func(guide.Outcome) { closed() },
 			hidden:  true, anchor: s.net.certificate, proxy: s.net.proxyPort, observe: s.rec.observe,
 		})
@@ -431,7 +431,7 @@ func TestTheFixtureIsScrubbedInThePage(t *testing.T) {
 	s.putRecipe("form.json", "test-form", nil)
 	s.must("studio.personal", map[string]any{"values": []guidestudio.Personal{{Kind: "login", Value: "example-user"}, {Kind: "name", Value: "Ada Lovelace"}}})
 	s.must("studio.open", map[string]string{"name": "test-form"})
-	s.visit("/cases/scrub?user=example-user&mail=someone%40example.org&from=203.0.113.77")
+	s.visit("/cases/scrub?user=example-user&mail=someone%40example.org&from=203.0.113.77&session=planted-session-address-0123")
 	fine := s.eval(`return document.getElementById('new-token').value`)
 	classic := s.eval(`return document.getElementById('classic').dataset.token`)
 	if !strings.HasPrefix(fine, "github_pat_") || !strings.HasPrefix(classic, "ghp_") {
@@ -453,7 +453,7 @@ func TestTheFixtureIsScrubbedInThePage(t *testing.T) {
 		counts[item.Kind+":"+item.Value] = item.Count
 	}
 	want := map[string]int{
-		"token:": 2, "email:": 7, "session:": 3, "ip:": 2,
+		"token:": 2, "email:": 7, "session:": 7, "ip:": 2,
 		"login:example-user": 7, "name:Ada Lovelace": 4,
 	}
 	for key, n := range want {
@@ -469,7 +469,7 @@ func TestTheFixtureIsScrubbedInThePage(t *testing.T) {
 	var manifest guidestudio.Manifest
 	data, _ := os.ReadFile(filepath.Join(s.root, "testdata", "guides", "test-form", "manifest.json"))
 	json.Unmarshal(data, &manifest)
-	planted := []string{fine, classic, "someone", "other%40", "json\\u0040", "planted-csrf", "planted-password", "203.0.113.77",
+	planted := []string{fine, classic, "someone", "other%40", "json\\u0040", "planted-csrf", "planted-session", "planted-password", "203.0.113.77",
 		"example-user", "Example-User", "Ada Lovelace", "Ada%20Lovelace", "Ada+Lovelace"}
 	for _, value := range append(slices.Clone(planted), "<script", "<iframe", "onsubmit", "onclick") {
 		if strings.Contains(string(html), value) || strings.Contains(string(data), value) {
@@ -481,7 +481,7 @@ func TestTheFixtureIsScrubbedInThePage(t *testing.T) {
 			t.Errorf("the fixture lacks %q", kept)
 		}
 	}
-	if address := manifest.Fixtures[0].Address; address != "https://guide.test/cases/scrub?user=login-placeholder&mail=email-placeholder&from=192.0.2.1" {
+	if address := manifest.Fixtures[0].Address; address != "https://guide.test/cases/scrub?user=login-placeholder&mail=email-placeholder&from=192.0.2.1&session=SCRUBBED" {
 		t.Errorf("address %s", address)
 	}
 	// The page's messages to Go hold no original value, not even the
@@ -518,5 +518,20 @@ func TestARecipesScrubRuleCollectsAPersonalValueFromAnElementThatIsNotRendered(t
 	}
 	if strings.Contains(strings.ToLower(string(html)), "example-user") {
 		t.Fatal("the fixture holds the collected login")
+	}
+}
+
+func TestAPickReachesNoListenerOfThePageNotEvenOneOnTheWindow(t *testing.T) {
+	s := openStudio(t)
+	s.putRecipe("form.json", "test-form", nil)
+	s.must("studio.open", map[string]string{"name": "test-form"})
+	s.visit("/cases/shared")
+	s.pick(map[string]any{"step": 0}, "#account-access")
+	if got := s.eval(`return window.pageEvents.join(",")`); got != "" {
+		t.Fatalf("the page's window listeners received %s", got)
+	}
+	s.eval(`document.getElementById('account-access').click(); return 1`)
+	if got := s.eval(`return window.pageEvents.join(",")`); got != "click" {
+		t.Fatalf("after the pick, the page received %q", got)
 	}
 }

@@ -180,7 +180,7 @@ function recipeScreen() {
       h('h1', {}, r.name),
       h('span', { class: 'mu' }, view.new ? 'New, not yet written' : `Version ${r.version}`),
       view.window ? null : h('button', { onclick: () => act('studio.reopen') }, 'Open the page'),
-      h('button', { onclick: () => act('studio.save', { fixture: false }, 'error') }, 'Save recipe'),
+      h('button', { onclick: () => act('studio.save', { fixture: false }, 'error'), title: 'Saves the order of the steps, removed steps, and the recipe\'s own fields. A new or changed step is saved with its own Save step, on its page.' }, 'Save recipe'),
       h('button', { onclick: () => act('studio.close') }, 'Close')),
     h('p', { id: 'address', class: 'mu' }),
     view.notice ? h('p', { role: 'status', id: 'notice' }, view.notice) : null,
@@ -381,8 +381,11 @@ function presetEditor(step, i) {
 
 async function pick(container) {
   draft = null;
+  // A scope serves the next pick only.
+  const within = scope;
+  scope = null;
   try {
-    await call('studio.pick', { step: target.step, state: target.state, container, scope });
+    await call('studio.pick', { step: target.step, state: target.state, container, scope: within });
   } catch (error) {
     showError('error', error.message);
   }

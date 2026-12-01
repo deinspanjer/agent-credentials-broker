@@ -598,7 +598,7 @@ The guide studio authors and repairs a token guide's recipe on the provider's li
 
 The studio opens on a list of the recipes in `guides/`. **New recipe** takes a name of lowercase letters, digits, and hyphens and an HTTPS address, and opens the address in a guide window, the same window that the configuration app uses, with a data store that ends when the window closes. Sign in there with your own account. The studio runs the recipe with the guide's engine, shows how many elements each matcher finds on the page, and reloads the recipe when you edit its file. It presses no page button and reads no token: where the guide would relay a next action, it outlines the button for you to press. **Pick** selects an element without the click reaching the page and proposes a matcher for it.
 
-**Save step** writes, after you press **Write**:
+**Save step** saves one step, on the page that shows it, after each of its matchers finds exactly one element there; another step's unsaved change waits for that step's own **Save step**. **Save recipe** saves only the order of the steps, removed steps, and the recipe's own fields. After you press **Write**, the studio writes:
 
 | Path | Content |
 | --- | --- |

@@ -21,6 +21,7 @@
 <h1>Values to scrub</h1>
 <form onsubmit="return false" onclick="window.noted = 1">
   <input type="hidden" name="authenticity_token" value="planted-csrf-input-0123456789">
+  <input type="hidden" name="session_id" value="planted-session-input-0123456789">
   <p><label for="new-token">New token</label> <input id="new-token" readonly size="100"></p>
   <p><label for="typed">Your name</label> <input id="typed" name="typed"></p>
   <p><label for="secret">Password</label> <input id="secret" type="password" value="planted-password"></p>
@@ -30,6 +31,7 @@
 <div data-props='{"csrf_token":"planted-csrf-json-0123456789","login":"example-user","mail":"json\u0040example.org"}'></div>
 <p>Search for <a href="/search?q=Ada%20Lovelace">Ada Lovelace</a> or <a href="/search?q=Ada+Lovelace">this</a>.</p>
 <p>Last used from 203.0.113.77.</p>
+<p data-session-key="planted-session-attribute-0123"><a href="/settings?tab=1&amp;session_id=planted-session-link-0123456">Back</a></p>
 <img src="/assets/octocat@2x.png" alt="">
 <iframe src="/settings"></iframe>
 </body>

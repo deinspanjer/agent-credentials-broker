@@ -8,7 +8,7 @@ Pages and test recipes for the token guide's engine, page script, host checks, a
 | `wizard.json`: a two-page wizard | `wizard/1` and `wizard/2` |
 | `review.json`: a list match and an expiry with a conditional next action | `review/1` (`?repositories=a,b` and `?expires=YYYY-MM-DD` set its content) |
 
-The guide studio's page tests use two more pages: `cases/shared`, two controls labelled Access in two regions, for scoped matchers; and `cases/scrub`, which holds each kind of value that a fixture's scrub replaces or keeps. Its token values are built at run time.
+The guide studio's page tests use two more pages: `cases/shared`, two controls labelled Access in two regions, for scoped matchers, with the page's own capture listeners on the window; and `cases/scrub`, which holds each kind of value that a fixture's scrub replaces or keeps. Its token values are built at run time.
 
 `settings` is a page of the origin outside every route. `idp.test/sso` is an identity provider on another origin, and `login` links to `http://plain.test/` to show that the guide loads only HTTPS.
 

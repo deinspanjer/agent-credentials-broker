@@ -16,6 +16,7 @@ import (
 	"mime"
 	"net/url"
 	"path"
+	"strings"
 	"sync"
 	"unsafe"
 
@@ -41,6 +42,10 @@ type Guide struct {
 	// NoRelay is the guide studio's mode: the strip relays no next action
 	// and reads no token. The configuration app never sets it.
 	NoRelay bool
+	// StartScripts run in the guide's content world when each document of
+	// the main frame starts, before the page's own scripts. Only the guide
+	// studio passes any.
+	StartScripts []string
 
 	// For tests.
 	hidden  bool
@@ -93,7 +98,12 @@ func OpenGuide(g Guide) *GuideWindow {
 	if g.hidden {
 		visible = 0
 	}
-	C.guide_open(C.uint64_t(w.id), title, address, visible, anchor, C.size_t(len(g.anchor)), C.int(g.proxy))
+	var start *C.char
+	if len(g.StartScripts) > 0 {
+		start = C.CString(strings.Join(g.StartScripts, "\n;\n"))
+		defer C.free(unsafe.Pointer(start))
+	}
+	C.guide_open(C.uint64_t(w.id), title, address, start, visible, anchor, C.size_t(len(g.anchor)), C.int(g.proxy))
 	return w
 }
 

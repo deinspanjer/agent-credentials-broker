@@ -2,11 +2,12 @@
 #include <stdint.h>
 
 // Opens guide window id: a strip view and a page view with a
-// non-persistent data store of its own, loading url. Safe to call from any
-// thread. anchor and proxyPort are for tests: a server certificate (DER) to
-// trust, and an HTTP CONNECT proxy on 127.0.0.1 for every connection of the
-// page view. Pass NULL, 0, and 0 otherwise.
-void guide_open(uint64_t id, const char *title, const char *url, int visible,
+// non-persistent data store of its own, loading url. start, or NULL, runs
+// in the guide's content world when each main-frame document starts. Safe
+// to call from any thread. anchor and proxyPort are for tests: a server
+// certificate (DER) to trust, and an HTTP CONNECT proxy on 127.0.0.1 for
+// every connection of the page view. Pass NULL, 0, and 0 otherwise.
+void guide_open(uint64_t id, const char *title, const char *url, const char *start, int visible,
                 const void *anchor, size_t anchorLength, int proxyPort);
 
 // Runs body as an async function in the page view's guide content world,

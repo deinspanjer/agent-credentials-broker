@@ -32,7 +32,7 @@ func (w window) NextAction() int { return w.Host().NextAction() }
 
 func open(recipe *guide.Recipe, values guide.Values, closed func()) guidestudio.Window {
 	return window{webkit.OpenGuide(webkit.Guide{
-		Recipe: recipe, Values: values, Scripts: []string{guide.PageScript()}, NoRelay: true,
+		Recipe: recipe, Values: values, Scripts: []string{guide.PageScript()}, NoRelay: true, StartScripts: []string{guidestudio.StartScript()},
 		OnClose: func(outcome guide.Outcome) {
 			outcome.Token.Clear() // The studio reads no token; nothing is held.
 			closed()

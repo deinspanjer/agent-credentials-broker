@@ -4,6 +4,12 @@
 <meta charset="utf-8">
 <title>Two controls with one label · Guide test</title>
 <script src="/assets/form.js"></script>
+<script>
+  // The page's own capture listeners on the window, registered before any
+  // script of the studio could be: they count each event that reaches them.
+  window.pageEvents = [];
+  for (const type of ['pointerdown', 'mousedown', 'click']) addEventListener(type, () => window.pageEvents.push(type), true);
+</script>
 </head>
 <body>
 <h1>Permissions</h1>

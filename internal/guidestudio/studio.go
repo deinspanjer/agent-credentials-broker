@@ -691,13 +691,13 @@ func (st *Studio) cancelPick(json.RawMessage) (any, error) {
 
 // ---- Saving ----
 
-// candidate is the working copy as the next save writes it: version 1 for
-// a new recipe, and the saved version raised by one when anything changed.
-func (s *session) candidate() *guide.Recipe {
-	c := cloneRecipe(s.recipe)
+// setVersion gives c, the working copy as the next save writes it, its
+// version: 1 for a new recipe, and the saved version raised by one when
+// anything changed.
+func (s *session) setVersion(c *guide.Recipe) {
 	if s.saved == nil {
 		c.Version = 1
-		return c
+		return
 	}
 	c.Version = s.saved.Version
 	now, _ := guide.Format(c)
@@ -705,8 +705,44 @@ func (s *session) candidate() *guide.Recipe {
 	if !bytes.Equal(now, before) {
 		c.Version = s.saved.Version + 1
 	}
-	return c
 }
+
+// otherChanges names each step and page state of c, other than the one
+// whose id is keep, that is new or differs from the saved version. A save
+// writes only its own step's changes, which its page has just verified:
+// another step's change waits for that step's own Save step. Order,
+// removals, and the recipe's own fields need no page.
+func otherChanges(c, saved *guide.Recipe, keep string) []guide.Failure {
+	encode := func(v any) string {
+		data, _ := json.Marshal(v)
+		return string(data)
+	}
+	savedSteps, savedStates := map[string]string{}, map[string]string{}
+	if saved != nil {
+		for _, step := range saved.Steps {
+			savedSteps[step.ID] = encode(step)
+		}
+		for _, state := range saved.States {
+			savedStates[state.ID] = encode(state)
+		}
+	}
+	var out []guide.Failure
+	for i, step := range c.Steps {
+		if step.ID != keep && savedSteps[step.ID] != encode(step) {
+			out = append(out, guide.Failure{Path: "steps." + strconv.Itoa(i), Text: textUnsavedStep})
+		}
+	}
+	for i, state := range c.States {
+		if state.ID != keep && savedStates[state.ID] != encode(state) {
+			out = append(out, guide.Failure{Path: "states." + strconv.Itoa(i), Text: textUnsavedStep})
+		}
+	}
+	return out
+}
+
+// textUnsavedStep is the failure of a save that would write another
+// step's unsaved change.
+const textUnsavedStep = "this step has unsaved changes: save it with its own Save step, on its page"
 
 // exactKeys are the matchers of a step or page state that must find
 // exactly one element where it is saved. A count reading counts, and a
@@ -813,7 +849,7 @@ func (st *Studio) save(body json.RawMessage) (any, error) {
 		return nil, errNoRecipe
 	}
 	s.failures, s.leaks, s.pending = nil, nil, nil
-	c := s.candidate()
+	c := cloneRecipe(s.recipe)
 	var id, address string
 	if request.Fixture {
 		list := len(c.Steps)
@@ -862,6 +898,12 @@ func (st *Studio) save(body json.RawMessage) (any, error) {
 			c.Routes = append(c.Routes, request.Route)
 		}
 	}
+	if failures := otherChanges(c, s.saved, id); failures != nil {
+		s.failures = failures
+		st.mu.Unlock()
+		return saveResult{Failures: failures}, nil
+	}
+	s.setVersion(c)
 	data, err := guide.Format(c)
 	if err != nil {
 		st.mu.Unlock()

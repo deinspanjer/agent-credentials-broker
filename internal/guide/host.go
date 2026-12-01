@@ -151,6 +151,8 @@ func (h *Host) NextAction() int {
 // OpenAddress returns the recipe's opening address with each app value
 // in place, query-encoded with %20 for a space.
 func (h *Host) OpenAddress() string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
 	return placeholder.ReplaceAllStringFunc(h.recipe.Open, func(match string) string {
 		value, _ := h.values.text(match[1 : len(match)-1])
 		return strings.ReplaceAll(url.QueryEscape(value), "+", "%20")
@@ -160,6 +162,8 @@ func (h *Host) OpenAddress() string {
 // Allowed reports whether the guide may run its page script on an address:
 // HTTPS, the recipe's exact origin, and one of its routes.
 func (h *Host) Allowed(address string) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
 	return h.placeOf(address) == placePage
 }
 

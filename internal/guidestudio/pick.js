@@ -7,7 +7,9 @@
 async function guideStudio(input) {
   const { find, exactlyOne, norm, role, accessibleName, labelTexts, textOf, controls } = guideMatcher;
   if (location.protocol !== 'https:' || location.origin !== input.origin) return { page: 'outside' };
-  const state = (globalThis.guideStudioState ??= { pick: null });
+  // The listeners are in place from the document's start in the studio's
+  // window; registering here covers a page that loaded without them.
+  const state = guideStudioListen();
   const mark = 'data-guide-studio';
 
   // ---- Outlines: boxes of the studio's own over the page ----
@@ -125,6 +127,8 @@ async function guideStudio(input) {
     return [...el.querySelectorAll('input[type=radio], [role=radio]')].map(radio => accessibleName(radio));
   }
 
+  const hovered = ['pointermove', 'pointerover', 'mousemove', 'mouseover'];
+
   function pick(input) {
     finishPick(null);
     return new Promise(resolve => {
@@ -132,32 +136,20 @@ async function guideStudio(input) {
         event.stopImmediatePropagation();
         event.preventDefault();
       };
-      const hover = event => {
-        block(event);
-        outline(subject(event.target, input.container), 'pick');
-      };
-      const click = event => {
-        block(event);
-        finishPick(subject(event.target, input.container));
-      };
-      const key = event => {
-        if (event.key !== 'Escape') return;
-        block(event);
-        finishPick(null);
-      };
-      const blocked = ['pointerdown', 'pointerup', 'pointercancel', 'pointerout', 'pointerenter', 'pointerleave', 'mousedown', 'mouseup',
-        'mouseout', 'mouseenter', 'mouseleave', 'dblclick', 'auxclick', 'contextmenu', 'touchstart', 'touchend', 'touchmove'];
-      const hovered = ['pointermove', 'pointerover', 'mousemove', 'mouseover'];
-      for (const type of blocked) addEventListener(type, block, true);
-      for (const type of hovered) addEventListener(type, hover, true);
-      addEventListener('click', click, true);
-      addEventListener('keydown', key, true);
       state.pick = {
+        // handle takes each event of guideStudioTypes while pick mode is on.
+        handle(event) {
+          if (event.type === 'keydown') {
+            if (event.key !== 'Escape') return;
+            block(event);
+            this.finish(null);
+            return;
+          }
+          block(event);
+          if (hovered.includes(event.type)) outline(subject(event.target, input.container), 'pick');
+          else if (event.type === 'click') this.finish(subject(event.target, input.container));
+        },
         finish(el) {
-          for (const type of blocked) removeEventListener(type, block, true);
-          for (const type of hovered) removeEventListener(type, hover, true);
-          removeEventListener('click', click, true);
-          removeEventListener('keydown', key, true);
           outline(null, 'pick');
           state.pick = null;
           if (!el) return resolve({ page: 'ok', cancelled: true });
@@ -232,11 +224,13 @@ async function guideStudio(input) {
   }
 
   const SESSION_META = /nonce|hmac|csrf|token|actor|visitor|request-id|hovercard-subject|octolytics|session|client-id|analytics/i;
-  const SESSION_ATTRIBUTE = /csrf|authenticity|nonce|hmac|visitor|^data-hydro/i;
-  const SESSION_INPUT = /^(?:authenticity_token|timestamp|timestamp_secret)$|csrf|nonce|secret/i;
+  const SESSION_ATTRIBUTE = /csrf|authenticity|nonce|hmac|visitor|session|^data-hydro/i;
+  const SESSION_INPUT = /^(?:authenticity_token|timestamp|timestamp_secret)$|csrf|nonce|secret|session/i;
   const QUOTE = String.raw`(?:"|&quot;)`;
   const SESSION_JSON = new RegExp(
-    String.raw`(${QUOTE}[A-Za-z_]*(?:csrf|authenticity|nonce|hmac|secret|visitor)[A-Za-z_]*${QUOTE}\s*:\s*${QUOTE})((?:(?!&quot;)[^"\\]|\\.){8,})(?=${QUOTE})`, 'gi');
+    String.raw`(${QUOTE}[A-Za-z_]*(?:csrf|authenticity|nonce|hmac|secret|visitor|session)[A-Za-z_]*${QUOTE}\s*:\s*${QUOTE})((?:(?!&quot;)[^"\\]|\\.){8,})(?=${QUOTE})`, 'gi');
+  // A session value in a query string, in a link or in the page address.
+  const SESSION_QUERY = /((?:[?&]|&amp;)[A-Za-z_-]*(?:csrf|authenticity|nonce|hmac|secret|visitor|session)[A-Za-z_-]*=)([^&#"'\s<>]{8,})/gi;
   const CSRF_TOKENS = new RegExp(String.raw`(${QUOTE}csrf_tokens${QUOTE}\s*:\s*)\{(?:[^{}]|\{[^{}]*\})*\}`, 'g');
   // An IPv4 address, not part of a longer dotted number; a sentence may
   // end after it.
@@ -245,15 +239,21 @@ async function guideStudio(input) {
   const ATTRIBUTE = /([^\s=>/]+)(?:\s*=\s*("[^"]*"|'[^']*'|[^\s>"']+))?/g;
 
   // scrub replaces, in text, token forms, email addresses, session values
-  // in attributes, meta tags, hidden inputs, and inline JSON, the personal
-  // values, and IPv4 addresses, and counts each replacement in tally.
+  // in query strings, and, unless session is false, in attributes, meta
+  // tags, hidden inputs, and inline JSON, the personal values, and IPv4
+  // addresses, and counts each replacement in tally.
   function scrub(text, personal, tally, { session = true } = {}) {
+    // session: whether text is markup, whose tags and JSON hold session values.
     const counted = (kind, replacement) => () => {
       tally[kind] = (tally[kind] ?? 0) + 1;
       return replacement;
     };
     text = text.replace(tokenPattern(), counted('token', placeholder.token));
     text = text.replace(emailPattern(), counted('email', placeholder.email));
+    text = text.replace(SESSION_QUERY, (match, head) => {
+      counted('session')();
+      return head + placeholder.session;
+    });
     if (session) {
       text = text.replace(TAG, (tag, name, attributes, close) => scrubTag(tag, name, attributes, close, counted('session', `"${placeholder.session}"`)));
       text = text.replace(CSRF_TOKENS, (match, head) => {

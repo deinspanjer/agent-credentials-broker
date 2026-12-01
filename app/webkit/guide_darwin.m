@@ -42,7 +42,7 @@ static void sendString(void (*send)(uint64_t, void *, size_t), uint64_t ident, N
 
 @implementation GuideWindow
 
-- (void)openURL:(NSURL *)url visible:(BOOL)visible proxyPort:(int)proxyPort {
+- (void)openURL:(NSURL *)url start:(NSString *)start visible:(BOOL)visible proxyPort:(int)proxyPort {
     // The strip: the app's own view.
     WKWebViewConfiguration *stripConfiguration = [WKWebViewConfiguration new];
     stripConfiguration.websiteDataStore = WKWebsiteDataStore.nonPersistentDataStore;
@@ -51,7 +51,14 @@ static void sendString(void (*send)(uint64_t, void *, size_t), uint64_t ident, N
 
     // The page: the provider's own page, in a data store that lives in
     // memory and ends with this window.
+    self.world = [WKContentWorld worldWithName:@"guide"];
     WKWebViewConfiguration *pageConfiguration = [WKWebViewConfiguration new];
+    if (start != nil) {
+        [pageConfiguration.userContentController addUserScript:[[WKUserScript alloc] initWithSource:start
+                                                                                       injectionTime:WKUserScriptInjectionTimeAtDocumentStart
+                                                                                    forMainFrameOnly:YES
+                                                                                      inContentWorld:self.world]];
+    }
     pageConfiguration.websiteDataStore = WKWebsiteDataStore.nonPersistentDataStore;
     pageConfiguration.preferences.javaScriptCanOpenWindowsAutomatically = NO;
     if (proxyPort > 0) {
@@ -60,7 +67,6 @@ static void sendString(void (*send)(uint64_t, void *, size_t), uint64_t ident, N
             pageConfiguration.websiteDataStore.proxyConfigurations = @[ nw_proxy_config_create_http_connect(endpoint, NULL) ];
         }
     }
-    self.world = [WKContentWorld worldWithName:@"guide"];
 
     NSRect frame = NSMakeRect(0, 0, 1100, 820);
     self.window = [[NSWindow alloc] initWithContentRect:frame
@@ -207,9 +213,10 @@ static void sendString(void (*send)(uint64_t, void *, size_t), uint64_t ident, N
 
 @end
 
-void guide_open(uint64_t ident, const char *title, const char *url, int visible, const void *anchor, size_t anchorLength, int proxyPort) {
+void guide_open(uint64_t ident, const char *title, const char *url, const char *start, int visible, const void *anchor, size_t anchorLength, int proxyPort) {
     NSString *windowTitle = @(title);
     NSURL *address = [NSURL URLWithString:@(url)];
+    NSString *startScript = start ? @(start) : nil;
     NSData *trusted = anchor ? [NSData dataWithBytes:anchor length:anchorLength] : nil;
     dispatch_async(dispatch_get_main_queue(), ^{
         if (guides == nil) {
@@ -220,7 +227,7 @@ void guide_open(uint64_t ident, const char *title, const char *url, int visible,
         guide.title = windowTitle;
         guide.anchor = trusted;
         guides[@(ident)] = guide;
-        [guide openURL:address visible:visible proxyPort:proxyPort];
+        [guide openURL:address start:startScript visible:visible proxyPort:proxyPort];
     });
 }
 
