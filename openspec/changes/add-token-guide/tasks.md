@@ -1,32 +1,40 @@
 # Tasks
 
-Run `bun install --frozen-lockfile` once before the first test. Each task ends with `go test -race ./...`, `go vet ./...`, and `bun run test` passing. Page tests run the page script against captured fixtures in a headless WebKit view; none loads a live provider page. Group 6 is a live check.
+Run `bun install --frozen-lockfile` once before the first test. Each task ends with `go test -race ./...`, `go vet ./...`, and `bun run test` passing. Page tests run the page script in a headless WebKit view with every network request blocked except the test HTTPS origin that serves the pages: groups 1 to 3 use the hand-made pages in `testdata/guide-pages/`, and group 5 uses the fixtures that the guide studio saves in `testdata/guides/`. None loads a live provider page. Group 7 is a live check.
 
-## 1. Capture GitHub's pages
+Groups 1 to 3 come first, because `add-guide-studio` links their recipe package, page script, host checks, and guide window. Group 4 is that change's work. Groups 5 to 7 follow it.
 
-- [ ] 1.1 Capture, in English, GitHub's new fine-grained token form opened from the prefill URL of design.md and opened without parameters, the list of fine-grained tokens, one token's page, its regenerate page, and the page that shows a new token, each signed in and with every personal value replaced by a placeholder. Commit them under `testdata/token-guide/github/`. Verify with a test that fails on any `github_pat_` or `ghp_` value or any email address in the fixtures.
+## 1. Recipes and the step engine
 
-## 2. The step engine
+- [ ] 1.1 In `internal/guide`, define the recipe types of design.md, the fixed list of app values, and the recipe check with fixed failure text at a path. Verify with Go tests that the check names the path of: an unknown key, a step without Recognize, Read, Done, or By hand, a fill naming an unknown app value, a preset field whose parameter the opening address lacks, an `http:` route, and a token field on a step other than the last.
+- [ ] 1.2 Add `testdata/guide-pages/`: a one-page form and a two-page wizard, each with a test recipe, and pages with two matching controls, a disabled control, a token page, a sign-in page, and a page in another language. Implement the engine: the current step as the first recognized step whose Done is false, unrecognized earlier steps as passed, page states, verify steps, and Done operators. Verify against these pages that each page's current step is recognized, that the wizard's second page shows its own step and the first page's step as done, that going back shows the first page's step again, that a prefilled verify step needs no fill and a differing one fills only the differing field, and that renaming a step's label in a test recipe changes the strip and step list fixtures.
 
-- [ ] 2.1 Define the guide and step types of design.md in Go and compile the GitHub new-token and review definitions into the app. Generate the page script's per-step tables from them. Verify with a test that every step has Recognize, Read, Done, and By hand, and that renaming a step's label changes the strip and step list fixtures.
-- [ ] 2.2 Write the page script: recognize the current step, read states only, fill one control at a time on exactly one match, and relay one click. Verify against each fixture: the current step is recognized; a reading holds no field text; two matching controls stop the fill; a fill never presses a button named in a list of forbidden labels; a navigation during a fill discards its result.
-- [ ] 2.3 In the host, check each reply against the step's allowed reads and discard any other, inject the script only on the definition's origin and routes, load only HTTPS, and expose only the guide's commands to the strip. Verify with fixtures for a wrong-step reply, a federated sign-in origin, and an HTTP address.
+## 2. The page script and the host's checks
+
+- [ ] 2.1 Write the page script: take the recipe's tables as data, recognize the current step, read states only, fill one control at a time on exactly one match, and relay one click. Verify against the hand-made pages: the current step is recognized; a reading holds no field text; a match of a wrong name returns only not equal, and a match of a repository list returns only the host's missing items; two matching controls stop the fill; a fill never presses a button named in a list of forbidden labels; a navigation during a fill discards its result.
+- [ ] 2.2 In the host, check each reply against the step's allowed reads and discard any other, inject the script only on the recipe's origin and routes, load only HTTPS, and expose only the guide's commands to the strip. Verify with hand-made pages for a wrong-step reply, a federated sign-in origin, and an HTTP address.
 
 ## 3. The guide window
 
-- [ ] 3.1 Add the guide window to the Objective-C layer: a strip view and a page view with `WKWebsiteDataStore.nonPersistentDataStore`, the page host in the window title, and the one strip button with the labels of design.md. Verify with a test that two guide windows share no cookie and that closing a window leaves no website data on disk.
-- [ ] 3.2 Hold a read token in a non-printable, non-serializable type, accept only `github_pat_` values, and clear it on save or discard. Verify with tests that the interface receives only a held flag, that formatting the type prints no value, and that the clipboard is untouched.
+- [ ] 3.1 Add the guide window to `app/webkit`: a strip view and a page view with `WKWebsiteDataStore.nonPersistentDataStore`, the page host in the window title, and the one strip button with the labels of design.md. It takes the parsed recipe and the scripts to inject from its caller. Verify with a test that two guide windows share no cookie, that closing a window leaves no website data on disk, and that a window opened by the configuration app injects only the page script.
+- [ ] 3.2 Hold a read token in a non-printable, non-serializable type, accept only values of the recipe's token form, and clear it on save or discard. Verify with tests that the interface receives only a held flag, that formatting the type prints no value, and that the clipboard is untouched.
 
-## 4. The GitHub guides
+## 4. The GitHub recipes
 
-- [ ] 4.1 Implement the new-token guide: build the prefill URL with `name`, `expires_in`, `contents=write`, `issues=write`, and `pull_requests=write`; make **Name and expiry** and **Permissions** verify steps; keep **Repository access** with **All repositories** and **Generate token**; apply the defaults of 90 days and `agent-credentials-broker YYYY-MM-DD`, at most 40 characters and 366 days. Verify against the prefilled fixture that no fill runs for the verify steps, against the unprefilled fixture that the verify steps fill only the differing fields, and for a name of 41 characters and Metadata added by GitHub.
-- [ ] 4.2 Implement the review guide: pick by name on the list, read repository access, permissions, and expiry, list differences, fill what is missing without removing anything, relay **Update**, and offer **Regenerate** within 7 days of expiry. Verify against the token page fixture with one missing permission, an expired token, and a token that needs nothing.
+- [ ] 4.1 Complete `add-guide-studio`, whose group 6 authors `guides/github-new-token.json` and `guides/github-review-token.json` with the guide studio and saves their fixtures in `testdata/guides/`. Verify with that change's fixture test, which runs the recipe check on each file in `guides/`.
 
-## 5. App integration and documentation
+## 5. The GitHub guides
 
-- [ ] 5.1 Start the new-token guide from the Token step and the review guide from the home screen, and save a held token through `internal/items`. Verify with interface tests that **Cancel** leaves nothing held, that **I have a token** offers the entry field, and that **Discard token** says the token stays valid at GitHub.
-- [ ] 5.2 In `docs/setup.md`, describe both guides and their by-hand paths. In `docs/design.md`, record the decisions of design.md and the approved narrowing of proposal.md with its date. Verify with `node tools/check-doc-links.mjs`.
+- [ ] 5.1 Add the `guides` package, `guides/guides.go` with `//go:embed *.json`, whose test runs the check on each recipe, and make `tools/build.mjs` run `go test ./guides` before it compiles the configuration app. The configuration app takes its recipes only from this package. Verify with a `tools/build.mjs` fixture where a bad recipe stops the build before the app compiles, and with a test that no action of the configuration app's router takes a recipe or a file path.
+- [ ] 5.2 Implement the new-token guide on `guides/github-new-token.json`: build the prefill URL with `name`, `expires_in`, `contents=write`, `issues=write`, and `pull_requests=write`; make **Name and expiry** and **Permissions** verify steps; keep **Repository access** with **All repositories** and **Generate token**; apply the defaults of 90 days and `agent-credentials-broker YYYY-MM-DD`, at most 40 characters and 366 days. Verify against the studio's fixtures that no fill runs for the verify steps on the prefilled pages, that the verify steps fill only the differing fields on the `unprefilled` fixtures, and for a name of 41 characters and Metadata added by GitHub.
+- [ ] 5.3 Implement the review guide on `guides/github-review-token.json`: pick by name on the list, read repository access, permissions, and expiry, list differences, fill what is missing without removing anything, relay **Update**, and offer **Regenerate** within 7 days of expiry. Verify against the token page fixture and test-side edits of it, each named in its test: one missing permission, an expired token, and a token that needs nothing.
 
-## 6. Live check
+## 6. App integration and documentation
 
-- [ ] 6.1 With the owner's agreement, on a signed build: create a token with the new-token guide, save it, and unlock with it; then review it, fill one removed permission, and update it. Delete the test token at GitHub afterwards.
+- [ ] 6.1 Start the new-token guide from the Token step and the review guide from the home screen, and save a held token through `internal/items`. Verify with interface tests that **Cancel** leaves nothing held, that **I have a token** offers the entry field, and that **Discard token** says the token stays valid at GitHub.
+- [ ] 6.2 In `docs/architecture/broker.c4`, add `broker.configApp -> github` with the text of design.md, "Architecture model". Verify with `npx --yes likec4@1.61.1 validate docs/architecture --max-warnings 0` and `npx --yes likec4@1.61.1 format docs/architecture --check`.
+- [ ] 6.3 In `docs/setup.md`, describe both guides and their by-hand paths. In `docs/design.md`, record the decisions of design.md, including that recipes are embedded at build and the app reads none from disk, and the approved narrowing of proposal.md with its date. Verify with `node tools/check-doc-links.mjs`.
+
+## 7. Live check
+
+- [ ] 7.1 With the owner's agreement, on a signed build: create a token with the new-token guide, save it, and unlock with it; then review it, fill one removed permission, and update it. Delete the test token at GitHub afterwards.

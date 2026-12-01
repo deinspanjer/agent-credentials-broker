@@ -1,0 +1,134 @@
+## Purpose
+
+Defines how a developer authors and repairs a guide's recipe on the provider's live page, and saves a scrubbed fixture for each step.
+
+## ADDED Requirements
+
+### Requirement: The studio is a developer program outside the signed app
+The project SHALL provide the guide studio as a program that a developer builds and runs from a clone. The build that signs and installs the configuration app SHALL NOT build or install the studio, and the configuration app SHALL NOT contain the studio's code or its pick script.
+
+#### Scenario: A signed build
+- **WHEN** the configuration app is built and signed
+- **THEN** the build output holds no guide studio
+- **AND** the configuration app contains none of the studio's packages
+
+### Requirement: The studio runs the same guide as the configuration app
+The studio SHALL show a recipe in the same guide window as the configuration app, with the same non-persistent data store, page script, step engine, and host checks. Opening a recipe SHALL show the current step that the user's guide would show on the same page, and **Fill this step** SHALL set the same fields.
+
+#### Scenario: Opening a recipe on its first page
+- **WHEN** the developer opens the new-token recipe and signs in on the page
+- **THEN** the strip shows the step that the configuration app's guide shows for that page
+
+#### Scenario: A new session
+- **WHEN** the developer closes the studio after signing in and opens it again
+- **THEN** the page asks for a sign-in
+
+### Requirement: The studio runs recipes from the clone's files and reloads them live
+The studio SHALL read and run recipes from the recipe files of the clone it runs in, at run time, and SHALL run a new recipe from its working copy before the recipe is first written. A change that the developer makes in the studio SHALL apply to the running guide at once. A change to the open recipe's file on disk SHALL apply without a restart when the changed file passes the recipe check; when it fails, the studio SHALL keep running the last valid version and show each failure.
+
+#### Scenario: A hand edit of the open recipe
+- **WHEN** the developer changes a step's label in the open recipe's file with an editor and saves the file
+- **THEN** the studio's strip shows the new label without a restart and without reloading the page
+
+#### Scenario: A broken edit
+- **WHEN** the developer saves the open recipe's file with a step that has no By hand sentence
+- **THEN** the studio names the missing sentence and keeps running the previous version
+
+#### Scenario: A recipe built from scratch
+- **WHEN** the developer creates a new recipe and adds a Recognize marker to its first step before saving
+- **THEN** the studio shows the step as recognized on the page
+
+### Requirement: The studio submits nothing on the provider
+The studio SHALL NOT press any page button, submit a form, or relay a next action. Only a click that the developer makes on the page outside pick mode SHALL move the page on. Where the guide would relay a next action, the studio SHALL show the one element that the relay would click and how many elements match it.
+
+#### Scenario: A next action
+- **WHEN** the current step's fields are done and its next action is **Generate token**
+- **THEN** the studio outlines the page's **Generate token** button with a match count of one
+- **AND** the button receives no click until the developer clicks it on the page
+
+### Requirement: The home screen lists recipes and starts new ones
+The studio SHALL open on a home screen that lists each recipe in the repository with its name, service, version, and step count. **New recipe** SHALL ask for a name and a starting HTTPS address, and SHALL then open that address in the guide window for the developer to sign in.
+
+#### Scenario: A new recipe
+- **WHEN** the developer creates the recipe `example-token` with the address `https://example.com/settings/tokens/new`
+- **THEN** the guide window opens that address
+
+#### Scenario: A name in use
+- **WHEN** the developer enters the name of an existing recipe
+- **THEN** the studio says that the name is in use and opens nothing
+
+#### Scenario: An address that is not HTTPS
+- **WHEN** the developer enters `http://example.com/tokens`
+- **THEN** the studio says that the address must be HTTPS and opens nothing
+
+### Requirement: The developer edits steps while the recipe runs
+While a recipe runs, the studio SHALL let the developer add, remove, and reorder steps and add, change, and remove each step's controls. It SHALL show, for each matcher of the recipe, how many elements it finds on the current page.
+
+#### Scenario: A page that changed
+- **WHEN** the provider renames a field's label so that the step's matcher finds nothing
+- **THEN** the studio shows a count of zero for that matcher
+
+#### Scenario: Reordering steps
+- **WHEN** the developer moves a step up and saves
+- **THEN** the recipe file lists the step before the one it passed
+
+### Requirement: Pick mode keeps the click from the page and proposes a matcher
+In pick mode, a click on the page SHALL select an element for the studio and SHALL NOT reach the page or follow a link. The studio SHALL propose a matcher for the element, preferring its label, its accessible name, or its `name` attribute over a CSS path, and SHALL show how many elements on the page the matcher finds, by the guide's exactly-one-match rule.
+
+#### Scenario: Picking a button
+- **WHEN** the developer picks the page's **Generate token** button in pick mode
+- **THEN** the page does not submit
+- **AND** the studio proposes a matcher by the button's role and name with a count of one
+
+#### Scenario: A label that two controls share
+- **WHEN** the developer picks a control whose label text names two controls on the page
+- **THEN** the studio shows a count of two for the label matcher and proposes another matcher that finds one
+
+#### Scenario: Leaving pick mode
+- **WHEN** the developer presses **Esc** in pick mode
+- **THEN** pick mode ends with nothing selected and the next click reaches the page
+
+### Requirement: Pick mode asks what the element is
+After a pick, the studio SHALL ask whether the element is the step's Recognize marker, a field to fill with the app value that fills it, a state to read with its kind, the step's next action, or the token field. For the step, it SHALL ask for the By hand sentence, the Done condition, and which fields the opening address presets. A fill SHALL take its value only from the app's fixed list of values or a fixed option label.
+
+#### Scenario: A field to fill
+- **WHEN** the developer picks the token name field and answers that it is filled with the token name
+- **THEN** the step's fill sets that field from the app's token name
+
+#### Scenario: A preset field
+- **WHEN** the developer marks the expiry field as preset by the opening address's `expires_in` parameter
+- **THEN** the step becomes a verify step for that field
+
+### Requirement: A step is saved only when it is complete and exact
+The studio SHALL save a step only when each of its matchers finds exactly one element on the page and the whole recipe passes the same check as the build. It SHALL show each failure of the check at its place in the recipe and SHALL write nothing until the recipe passes.
+
+#### Scenario: A step without a By hand sentence
+- **WHEN** the developer saves a step that has no By hand sentence
+- **THEN** the studio names the missing sentence and writes nothing
+
+#### Scenario: Two matches
+- **WHEN** a step's fill matcher finds two elements on the page
+- **THEN** **Save step** is not available
+
+### Requirement: Each saved step saves a scrubbed fixture
+Saving a step SHALL also save the page as rendered as that step's fixture, with token values, email addresses, session values, and personal values replaced by placeholders. The scrub SHALL run inside the page, and no unscrubbed page SHALL be written to any file. Before writing, the studio SHALL show each kind of value replaced and how often. A manifest SHALL record, for each fixture, the service, the recipe version, the capture date, and the page's scrubbed address.
+
+#### Scenario: Saving the name step
+- **WHEN** the developer, signed in as `example-user`, saves the name and expiry step and presses **Write**
+- **THEN** the step's fixture holds `login-placeholder` where the page showed `example-user`
+- **AND** the manifest lists the fixture with the service, the recipe version, the date, and the address
+
+#### Scenario: What was replaced
+- **WHEN** the scrub replaced the login twice and one CSRF value
+- **THEN** the studio shows the login with a count of two and a session value with a count of one, before anything is written
+
+### Requirement: The studio refuses to write a fixture that still holds a secret or a personal value
+After the scrub, the studio SHALL check the fixture for every token form, every email address, and every personal value of the session. If any remains, it SHALL name each kind and line, SHALL write nothing, and SHALL offer no way to write anyway. A recipe file SHALL pass the same check before it is written.
+
+#### Scenario: A token on the page
+- **WHEN** the page shows a new token and its value survives the scrub in an attribute
+- **THEN** the studio names a token value at its line and writes neither the fixture nor the recipe
+
+#### Scenario: A personal value in a sentence
+- **WHEN** the developer types their login into a step's By hand sentence and saves
+- **THEN** the studio names a personal value in the recipe and writes nothing

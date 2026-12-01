@@ -1,0 +1,144 @@
+# Design
+
+## Context
+
+See proposal.md, Why. `add-token-guide` defines a guide as a recipe file, `guides/NAME.json`, that its Go package `internal/guide` parses and checks, and that the configuration app embeds. It runs a recipe in a guide window of `app/webkit`: a strip, and a page view with a non-persistent data store, into which the host injects the page script only on the recipe's origin and routes. Its design.md, "A recipe file drives everything", describes the recipe's fields. `add-config-app` provides `app/webkit` and the message router in `app`.
+
+An earlier attempt drove a headed Playwright WebKit browser from a Node script with a capture recipe per service. It could save and scrub pages, but it ran neither the guide's engine nor its matchers, so a developer still wrote each matcher by reading the saved HTML and found out only in tests whether it matched.
+
+## Goals / Non-Goals
+
+**Goals:**
+
+- A developer writes and repairs a recipe on the provider's live page, in the same view and with the same engine as the user's guide, and sees at once whether each matcher finds exactly one element.
+- Each step's fixture comes from the page on which the step was authored, with nothing personal or secret in it.
+- The signed configuration app gains no authoring code.
+
+**Non-Goals:**
+
+- Recipes for providers other than GitHub. Bitbucket's is next and needs no new studio feature.
+- A signed, installed, or distributed studio.
+
+## Decisions
+
+### A separate program, never in the signed bundle
+
+The studio is `cmd/guide-studio`, a Go program that links `app/webkit`, `app`, and `internal/guide`, plus its own package `internal/guidestudio` and its interface embedded from `cmd/guide-studio/ui`. A developer runs it with `go run ./cmd/guide-studio` from a clone. `tools/build.mjs` and `tools/install.mjs` never build or install it, and a test checks that `go list -deps ./cmd/config-app` names no studio package.
+
+Alternatives:
+
+- **An authoring mode inside the configuration app.** Lost: the pick script and the whole-page serializer would ship in the signed app, where a flag is the only thing between them and a user's provider page.
+- **The earlier Playwright capture script.** Lost: it runs a different host from the guide's, so a matcher that works there may not work in the guide, and it cannot run the engine to show the current step.
+
+### The studio works on recipe files; the app ships embedded recipes
+
+The two programs get recipes from different places, and that is the line between authoring and shipping:
+
+- **The studio** reads, runs, and writes the recipe files in the clone's `guides/` directory at run time. It runs a recipe that it is still building, including a brand-new one, from its working copy in memory, and it reloads live: each change made in the studio applies to the running guide at once, and a change to the open recipe's file on disk, such as a hand edit or a branch switch, is parsed and applied without a restart. A file that fails the check leaves the last valid version running and shows each failure at its path. A reload re-reads the current page; it does not navigate.
+- **The configuration app** runs only the recipes embedded in its binary when it was built, from the `guides` package of `add-token-guide`. It has no code that reads a recipe file, and a recipe file on disk, beside the app or in a clone, changes nothing in it.
+
+So a new or changed recipe reaches users only by committing it and rebuilding and signing the app. The disk loader and the file watcher live in `internal/guidestudio`, which the configuration app does not link.
+
+The guide window and the host take a parsed recipe from their caller, and the page script takes the recipe's tables as data, so a live reload re-injects the tables with the same page script. The studio writes a recipe file only when it passes the full check, so a build or `go test` never sees a half-written recipe; until then, a new recipe and an incomplete step live in the studio's working copy.
+
+### The studio runs the guide, and the developer makes every submitting click
+
+Opening a recipe starts the guide window with the recipe, as the configuration app does, so recognition, the current step, reads, Done, and **Fill this step** behave as the user's guide does. A fill sets fields and presses nothing, as `add-token-guide` requires.
+
+One difference is deliberate. Where the guide's strip shows a next action, such as **Generate token**, the studio highlights the one page element that the relay would click and shows its match count, but it relays no click. The developer clicks the page's own button. So the studio submits nothing on the provider: every create, update, or regenerate is a click the developer makes on the page, outside pick mode. Fixture tests in `add-token-guide` cover the relay itself.
+
+The studio never reads the token field's value into Go. On a token step it checks only that the token field matches exactly one element.
+
+The studio has no route or store, so it fills with app values that the developer sets in its interface, starting from the configuration app's defaults, such as the 90-day expiry and the dated token name. They live in memory for the session.
+
+### Home and new recipes
+
+The studio opens on a home screen that lists each `guides/*.json` with its name, service, version, step count, and the oldest capture date in its manifest. The studio finds the repository as its working directory and refuses to start where `go.mod` does not name this module. It creates `guides/` at the first write when it is missing.
+
+**New recipe** asks for a name, lowercase letters, digits, and hyphens, that no recipe has, and a starting HTTPS address. The recipe's origin is that address's origin, and its opening address is the address as given; the developer can then replace a query value with an app value. The studio opens the address in the guide window, and the developer signs in on the page. The new recipe runs from the studio's working copy and is written to disk at the first saved step, because a recipe without a complete step fails the check.
+
+### Authoring controls beside the strip
+
+Beside the strip, the studio shows the recipe's steps and states in order. For the current page it shows, for each control of each step, how many elements its matcher finds, so a changed page shows at once which matcher broke. The developer can add a step after any step, remove a step, move a step up or down, and change or remove any of a step's controls or fields. Removing a step removes its fixtures and their manifest entries in the same save.
+
+Every save writes the recipe through `internal/guide`, which formats it and runs the same check as the build. A recipe that fails the check is not written, and the studio shows each failure at its path. Each save that changes the recipe raises its `version` by one.
+
+### Pick mode
+
+**Pick** injects the studio's pick script into the page. Only the studio injects it. The pick script carries the page script's matcher code, and the studio injects it on any HTTPS page of the recipe's origin, not only on the recipe's routes, so the developer can author a step on a path that no route covers yet, such as a wizard's next page. While pick mode is on, the script takes pointer, mouse, and click events in the capture phase on the window, stops their propagation, and prevents their default, so no click reaches the page's own handlers or follows a link. It outlines the element under the pointer. A click ends pick mode and selects that element. **Esc** or the studio's **Cancel pick** ends pick mode with nothing selected.
+
+For the selected element, the script proposes matchers of the kinds in `add-token-guide`'s recipe format, in this order of preference, and keeps those that find exactly one element:
+
+1. the text of the element's label, for a form control;
+2. its accessible role and name;
+3. its `name` attribute;
+4. a CSS path from the nearest ancestor with an `id`, as a last resort.
+
+Where no matcher finds exactly one, the script tries each again scoped to the one match of a step's Recognize marker or of a picked container, such as a permission's row. The studio shows the proposal and its live match count, computed by the page script's own matcher code, which applies the engine's exactly-one-match rule. The developer may pick another proposal or edit the matcher; the count updates as they type. **Save step** stays disabled while any of the step's matchers finds other than exactly one element.
+
+Then the studio asks what the element is:
+
+| Answer | What the studio also asks |
+| --- | --- |
+| The step's **Recognize** marker | Nothing. A step has one. |
+| A field to **Fill** | How it is set: typed text, a chosen option, or a checked box; and the app value that fills it, from the fixed list of app values in `internal/guide`, or a fixed option label. |
+| A state to **Read** | Its kind: set, count, date, selection, or a match against an app value, and a name for the reading. |
+| The step's **Next action** | Its label as the strip shows it, and whether it submits. |
+| The **Token field** | Nothing. Allowed only on the recipe's last step. |
+
+For the step itself, the studio asks for the **By hand** sentence, the **Done** condition built from the step's readings and app values with the operators of the recipe format, and which of the step's fields the opening address presets. A preset field must name the query parameter that sets it, and that parameter must be in the opening address.
+
+A step can also be a page state of the recipe, such as a sign-in or a password confirmation, which has a Recognize marker and a By hand sentence and nothing else.
+
+A route is added to the recipe when a step is saved on a path that no route covers. The studio proposes the path with each all-digit segment replaced by `*`, and the developer confirms or edits it.
+
+### Fixtures are scrubbed in the page
+
+**Save step** saves the recipe and a fixture of the page as it shows now. The developer can also save the current page as a further fixture of the current step with a short state name, such as `unprefilled`.
+
+The pick script builds the fixture inside the page, so an unscrubbed page never leaves the page's process:
+
+1. **Serialize.** It clones the document, copies each control's live value, checked state, and selection into attributes, and removes every `script` element, inline event handler attribute, and `iframe`. A fixture is a static picture of the rendered page; page tests load it with every network request blocked.
+2. **Scrub.** It replaces, in the serialized text and in the page address: token forms, such as `github_pat_`, `ghp_`, other `gh?_` tokens, and Atlassian token forms, with `TOKEN_PLACEHOLDER`; email addresses, including encoded `@` forms, with `email-placeholder`; CSRF, nonce, session, and analytics values in attributes, meta tags, hidden inputs, and inline JSON with `SCRUBBED`; IPv4 addresses with `192.0.2.1`; and personal values with their placeholders. Personal values come from two places: the values that the developer enters once per studio session, each with a kind such as login or name, held in memory and never saved; and the recipe's `scrub.collect` rules, which name elements and attributes whose values are personal on that service, such as the signed-in login in a meta tag or the names and IDs of other tokens in a list. A personal value is replaced in its HTML, URL, and JSON escaped forms, and only as a whole word or number, by a placeholder named for its kind, such as `login-placeholder`.
+3. **Report.** It returns the scrubbed text, the scrubbed address, and a report of each replacement: its kind, its placeholder, and how many times it occurred. A personal value appears in the report as the developer entered or the rule collected it. A token or session value appears only by kind and count.
+
+The studio's Go side then checks the scrubbed text again for every token form, every email address, and every personal value of the session, in all their escaped forms. If any remains, it shows each kind and line, writes nothing, and offers no override. Otherwise it shows the report and the fixture's size, and writes only when the developer presses **Write**.
+
+The writer refuses before touching anything, then replaces two things, each whole: first the fixture directory `testdata/guides/NAME/`, staged beside it and swapped in by renames that restore the previous directory if the swap fails; then the recipe file, written beside it and renamed over it. If the recipe's rename fails after the fixtures were replaced, the studio says which was written, and the fixture test fails on a manifest entry whose recipe version is above the recipe's until a save succeeds. Fixtures are `testdata/guides/NAME/STEP.html` and `testdata/guides/NAME/STEP--STATE.html`. The manifest `testdata/guides/NAME/manifest.json` lists, per fixture, its file, the step's id, the service, the recipe version at capture, the capture date as `YYYY-MM-DD`, and the scrubbed page address. A test checks that each manifest entry has its file, each fixture has its entry, no entry's recipe version is above its recipe's, each step of the recipe has a fixture, and no fixture under `testdata/guides/` holds a token form or an email address.
+
+A recipe file goes through the same Go-side check before each save, so a personal value typed into a label or a By hand sentence is refused as well.
+
+### Reuse from the earlier attempt
+
+The earlier attempt's files, `tools/scrub-pages.mjs`, `tools/capture-pages.mjs`, and `tools/capture-recipes/github-token.mjs` on branch `feat/token-guide-capture`, are a source to port, not to merge:
+
+- the token and email patterns, with the encoded `@` forms and the asset-name exclusion, and `findLeaks`, for the in-page scrub and the Go-side check;
+- `scrubPage` and `scrubTag`, the session attribute, meta, hidden input, inline JSON, and `csrf_tokens` rules, for the in-page scrub;
+- `patternFor` and its escaped forms and whole-word rule, for personal values;
+- the GitHub collector in `github-token.mjs`, rewritten as the `scrub.collect` rules of the GitHub recipes;
+- `writeFixtures`, the refuse-then-stage-then-rename writer, for the Go writer;
+- the manifest shape, with the recipe version added.
+
+The Node capture runner, its Playwright browser, and its capture recipe format are not reused.
+
+### Architecture model
+
+No change. The C4 model in `docs/architecture` shows what the broker runs and installs. The studio is a developer tool that neither installs nor talks to the broker.
+
+## Risks / Trade-offs
+
+- **A scrub rule misses a personal value.** → The Go-side check refuses any token form, email address, or session personal value, and the developer reviews each replacement before writing. A value that no rule and no session entry names can still pass, which is why the developer enters their own identifying values each session.
+- **A static fixture differs from the live page.** → A fill against a fixture sets controls that no page script reacts to. Steps that depend on the provider's script, such as a menu that loads its options, need a fixture saved after the developer opened the menu.
+- **The developer creates real tokens while authoring.** → The studio says so on the token step and reminds the developer to delete the token at the provider when the recipe is saved.
+
+## Migration Plan
+
+None.
+
+## Open Questions
+
+None.
+
+## Candidate ADRs
+
+- **Author guide recipes and fixtures with an unsigned developer app that runs the real guide.** The alternatives, an authoring mode in the signed app and a separate capture script, both lost, and the choice constrains how every later recipe is written and verified.
