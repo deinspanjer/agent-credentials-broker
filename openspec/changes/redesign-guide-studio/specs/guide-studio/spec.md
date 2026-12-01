@@ -106,7 +106,7 @@ On a page of the site where the guide sees no step and no interruption, the pane
 - **THEN** the draft gains a step that the page shows, with a marker that finds exactly one element
 
 ### Requirement: The panel names the next action and what is left
-While a draft is open, the panel SHALL name one next action for the author on the page in the window and SHALL list everything that keeps the guide from being written: each failure of the recipe check, each step that is not verified, each failing part, each gap, each capture with a privacy finding, and a test token not yet deleted.
+While a draft is open, the panel SHALL name one next action for the author on the page in the window and SHALL list everything that keeps the guide from being written: each failure of the recipe check, each step and each changed interruption that is not verified, each failing part, each gap, each capture with a privacy finding, and a test token not yet deleted.
 
 #### Scenario: A blank draft
 - **WHEN** a draft without steps opens on a page of the site
@@ -128,11 +128,15 @@ A guide in progress SHALL be a draft in the studio's work area. Each change SHAL
 - **THEN** the change is in the draft, and the file in `guides/` is as it was
 
 ### Requirement: A draft that another program writes is run and reported
-The studio SHALL run a draft whose file another program wrote or changed, without a restart, and each change of the studio's own SHALL apply to the file as it then is. The studio SHALL keep a status file beside the draft with, per step, whether it is verified and each failing part with what was looked for, for that program to read. The status file SHALL hold no personal value.
+The studio SHALL run a draft whose file another program wrote or changed, without a restart, and each change of the studio's own SHALL apply to the file as it is when the studio replaces it, so that a change which another program finished before that moment is kept. The studio SHALL keep a status file beside the draft with, per step, whether it is verified and each failing part with what was looked for, for that program to read. The status file SHALL hold no personal value.
 
 #### Scenario: A draft from an agent
 - **WHEN** another program writes a draft with four steps into the work area while the studio shows that site
 - **THEN** the panel lists four unverified steps, and the author enters none of them again
+
+#### Scenario: Two changes at once
+- **WHEN** another program saves a new step into the draft's file while the studio applies the author's change of another step's label
+- **THEN** the draft holds both the new step and the new label
 
 #### Scenario: A failing part
 - **WHEN** a step of that draft names a field that the page does not show
@@ -197,19 +201,30 @@ A full run SHALL start only when the author asks for it by name, after the panel
 - **THEN** the studio's next start names the token and says to delete it at the provider
 
 ### Requirement: A guide is written once, when every step is verified
-**Write guide** SHALL be available only when the draft passes the recipe check, every step is verified, no gap is open, no capture that it uses has a privacy finding, and no test token of the guide waits to be deleted. One write SHALL then write the recipe, the site's profile when it changed, the fixtures from the captures of the verified steps and their situations, and the manifest, SHALL remove the fixtures of a removed step, and SHALL raise the recipe's version by one when the recipe changed.
+**Write guide** SHALL be available only when the draft passes the recipe check, every step and every new or changed interruption is verified on a live page, no gap is open, no capture that it uses has a privacy finding, and no test token of the guide waits to be deleted. The panel SHALL name each condition that is not met.
 
 #### Scenario: One unverified step
 - **WHEN** one step of a draft is not verified
 - **THEN** **Write guide** is not available, and the panel names the step
 
-#### Scenario: A repaired guide
-- **WHEN** the author repairs and verifies one step of a written guide and presses **Write guide**
-- **THEN** the panel lists the recipe and that step's fixture as replaced, and after the author confirms, the recipe's version is one higher
+#### Scenario: An interruption changed in the profile's file
+- **WHEN** another program changes the marker of the site's sign-in interruption, and every fixture still has its expected outcome with it
+- **THEN** **Write guide** is not available until a live page has shown that interruption, and the panel says so
 
 #### Scenario: A test token that still exists
 - **WHEN** a full run created a token and the author has not said that it is deleted
 - **THEN** **Write guide** is not available, and the panel names the token
+
+### Requirement: One write writes the recipe, the profile, the fixtures, and the manifest
+**Write guide** SHALL write, in one write, the recipe, the site's profile when it changed, the fixtures from the captures of the verified steps, of their situations, and of the verified interruptions, and the manifest. It SHALL remove the fixtures of a removed step, SHALL raise the recipe's version by one when the recipe changed, and SHALL leave the version as it is when only fixtures changed.
+
+#### Scenario: A repaired guide
+- **WHEN** the author repairs and verifies one step of a written guide and presses **Write guide**
+- **THEN** the panel lists the recipe and that step's fixture as replaced, and after the author confirms, the recipe's version is one higher
+
+#### Scenario: A run that changed nothing
+- **WHEN** every step of a written guide passes a full run and the author writes the guide
+- **THEN** the fixtures and the manifest's dates are new, and the recipe and its version are as before
 
 ### Requirement: The write shows what each fixture holds before it writes
 Before **Write guide** writes, the studio SHALL show, for each fixture that the write adds or replaces, each kind of value that the scrub replaced and how often, and SHALL offer the saved page to look at. The manifest SHALL record, for each fixture, its file, the step or interruption, the service, the recipe version, the date of the capture, the page's scrubbed address, and its situation and expected outcome when it has them.
@@ -259,7 +274,7 @@ When the session gains a personal value, the studio SHALL look for it in every c
 - **THEN** the three captures hold a placeholder where they held the login, and the panel says so
 
 ### Requirement: A site's guides share one site profile
-The pages that interrupt on a site and the rules that find personal values on its pages SHALL be one profile of the site, which every guide of that site uses and none copies. A new draft on a site that has a profile SHALL start with it. A changed interruption SHALL be unverified until a live page shows it, and a changed profile SHALL be written only when each fixture of each guide of the site still has its expected outcome with it.
+The pages that interrupt on a site and the rules that find personal values on its pages SHALL be one profile of the site, which every guide of that site uses and none copies. A new draft on a site that has a profile SHALL start with it. A new or changed interruption SHALL be unverified until the studio finds it on a live page, and a changed profile SHALL be written only when each fixture of each guide of the site still has its expected outcome with it.
 
 #### Scenario: A second guide of a site
 - **WHEN** the author starts a second guide on a site whose profile has a sign-in interruption and a rule for the login
@@ -270,11 +285,11 @@ The pages that interrupt on a site and the rules that find personal values on it
 - **THEN** **Write guide** is not available, and the panel names that guide's fixture whose outcome changed
 
 ### Requirement: A capture records its situation and what the guide should do there
-A capture MAY name its situation, such as a form opened without presets or an account under an organization's policy, and what the guide should do on it: handle it, wait, or leave it to the user by hand. The situation and the expected outcome SHALL be written with the capture's fixture.
+A capture MAY name its situation, such as a form opened without presets or an account under an organization's policy, and what the guide should do on it: show a named step and be able to finish it, show a named step's by-hand sentence, wait in a named interruption, or show no step. The situation and the expected outcome SHALL be written with the capture's fixture.
 
 #### Scenario: An account under a policy
-- **WHEN** the author captures a form that an organization's policy changed and marks it as by hand
-- **THEN** the written manifest lists that fixture with its situation and by hand as its expected outcome
+- **WHEN** the author captures a form that an organization's policy changed and marks it as by hand in its name step
+- **THEN** the written manifest lists that fixture with its situation, and the name step's by-hand sentence as its expected outcome
 
 ### Requirement: A guide is checked against saved pages without a sign-in
 The studio SHALL check a guide against a capture or a fixture, shown as the page at its recorded address with every network request blocked, and SHALL report per step what the guide finds and reads there. It SHALL compare the outcome with the expected outcome of the capture's situation. It SHALL report a fill whose effect the saved page cannot show as inconclusive. A check against a saved page SHALL NOT make a step verified.
@@ -284,7 +299,7 @@ The studio SHALL check a guide against a capture or a fixture, shown as the page
 - **THEN** the panel gives a verdict per fixture, marked as from a saved page, and no step changes its verified state
 
 #### Scenario: A situation that changed
-- **WHEN** a step's marker changes so that the guide no longer shows its by-hand sentence on a fixture marked as by hand
+- **WHEN** a step's marker changes so that the guide shows no step on a fixture whose expected outcome is that step's by-hand sentence
 - **THEN** the check reports that fixture's outcome as other than expected
 
 ### Requirement: A missing app value is recorded as a gap
@@ -380,7 +395,7 @@ After a pick, the studio SHALL ask what the guide does with the element, offerin
 - **THEN** the panel offers to press it to move on and does not offer to type a value
 
 ### Requirement: The studio builds the opening address
-The studio SHALL offer a prefilled opening address only for a guide whose steps pass without one. The author SHALL give one example address with the provider's parameters. The studio SHALL load the page with each parameter alone and map a parameter to the field whose reading it changes, SHALL propose what each parameter carries, an app value or the example's fixed text, for the author to confirm, and SHALL build the opening address from those. It SHALL show the opening address with the current test values.
+The studio SHALL offer a prefilled opening address only for a guide whose steps pass without one. The author SHALL give one example address with the provider's parameters. The studio SHALL load the page with each parameter alone and map a parameter to the field of the guide whose shown value it changes, without a field's text leaving the page, SHALL propose what each parameter carries, an app value or the example's fixed text, for the author to confirm, and SHALL build the opening address from those. It SHALL show the opening address with the current test values.
 
 #### Scenario: An example from the provider's documentation
 - **WHEN** the author gives `https://example.com/tokens/new?name=demo&expires_in=30` for a guide that fills a name and an expiry, and confirms the token name and the expiry in days as what the parameters carry
@@ -388,14 +403,18 @@ The studio SHALL offer a prefilled opening address only for a guide whose steps 
 
 #### Scenario: A parameter whose value the page shows in another form
 - **WHEN** the page shows a date for `expires_in=30`
-- **THEN** the studio maps the parameter to the expiry field, because the field's reading changed, and asks what the parameter carries
+- **THEN** the studio maps the parameter to the expiry field, because what the field shows changed, and asks what the parameter carries
+
+#### Scenario: An example value that is not the test value
+- **WHEN** the example has `name=demo` and the token name's test value is another name
+- **THEN** the studio maps `name` to the token name field, and no message from the page holds `demo` or any field's text
 
 #### Scenario: Two parameters with the same value
 - **WHEN** the example has `contents=write` and `issues=write`
 - **THEN** each is mapped to its own field, because each was loaded alone
 
 #### Scenario: A parameter that sets nothing
-- **WHEN** a parameter of the example changes no field that the guide reads
+- **WHEN** a parameter of the example changes what no field of the guide shows
 - **THEN** the opening address leaves it out, and the panel says so
 
 ### Requirement: The developer marks personal values on the page
