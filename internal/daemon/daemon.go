@@ -24,6 +24,8 @@ import (
 	"syscall"
 	"time"
 	"unicode/utf8"
+
+	"github.com/deinspanjer/agent-credentials-broker/internal/devbuild"
 )
 
 // CommandTimeout bounds one daemon command, such as an unlock that waits for
@@ -39,8 +41,12 @@ var (
 	ErrResponse = errors.New("invalid broker response")
 )
 
-// StateDir is the broker's state directory under the account's home.
+// StateDir is the broker's state directory under the account's home, or the
+// isolated directory of a development build (internal/devbuild).
 func StateDir(home string) string {
+	if devbuild.Enabled {
+		return devbuild.State()
+	}
 	return filepath.Join(home, ".local", "state", "agent-credentials-broker")
 }
 

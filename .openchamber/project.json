@@ -9,6 +9,22 @@
       "platforms": [
         "macos"
       ]
+    },
+    {
+      "id": "guide-studio",
+      "name": "Guide studio",
+      "command": "go run ./cmd/guide-studio",
+      "platforms": [
+        "macos"
+      ]
+    },
+    {
+      "id": "config-app-isolated",
+      "name": "Configuration app (isolated)",
+      "command": "node tools/dev-config-app.mjs",
+      "platforms": [
+        "macos"
+      ]
     }
   ]
 }

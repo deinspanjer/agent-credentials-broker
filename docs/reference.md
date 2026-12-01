@@ -612,6 +612,27 @@ Give the studio your personal values once per session: your login, your name, an
 
 A recipe or fixture reaches users only through a new signed build of the configuration app.
 
+The project action **Guide studio** runs this command in the worktree that starts it.
+
+### tools/dev-config-app.mjs
+
+```text
+node tools/dev-config-app.mjs
+```
+
+Runs the configuration app and a daemon from the clone, isolated from the installed broker, so you can try setup end to end. The project action **Configuration app (isolated)** runs it in the worktree that starts it. It builds both programs with the Go build tag `brokerdev`, and the Keeper recipient, into the clone's `.dev-config-app/bin/`, starts the daemon against the clone's isolated state directory, waits until the daemon answers on its socket, and opens the app. It prints the daemon's process ID and socket path.
+
+| Path | Content |
+| --- | --- |
+| `.dev-config-app/bin/` | The development builds, `agent-credentials-broker` and `agent-credentials-broker-config-dev`, and `keeper-recipient`, which the daemon starts for a Keeper unlock. Git ignores the directory. |
+| `TMPDIR/acb-dev-ID/` | The isolated state directory, laid out as `STATE/`. `ID` is the first 12 hex digits of the SHA-256 of the clone's real path, so each clone has its own and finds it again on the next run. Delete it to start over. |
+
+A development build takes its state directory only from `AGENT_CREDENTIALS_BROKER_DEV_STATE` and exits 78 when that is not an absolute path. It never calls the Keychain, so the Keychain store shows as unavailable. It reads no `PREFIX`, so **Start** refuses, and it writes no launch agent. Keeper and 1Password are your real stores: setup lists and saves with your own access, as the installed app does. The programs get only `HOME`, `USER`, `LOGNAME`, `PATH`, `TMPDIR`, and `LANG` from your environment.
+
+Closing the app stops the daemon, which locks every isle. Stopping the runner with `SIGINT`, `SIGTERM`, or `SIGHUP` stops both. A development build also stops when its standard input closes, so neither outlives a runner that is killed; run one only through the runner. Two runs in the same clone share one state directory, and the second fails because the daemon lock is taken.
+
+A shipped build, from `bun run build` or `bun run install-extension`, contains none of this and ignores the variable.
+
 ### tools/build-status.mjs
 
 `bun run build` runs it. It bundles `status/ui.js` into `controls-<hash>.js`, writes `index.html` from `status/frame.template.html`, and deletes older bundles in the output directory.
