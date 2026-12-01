@@ -611,6 +611,9 @@ const (
 	textRelayed      = "Waiting for the page…"
 	textNoRelay      = "The studio relays no click."
 	textNoToken      = "The studio reads no token. Delete the token at the provider when the recipe is saved."
+	textNoStepYet    = "The recipe has no step yet. In the Guide studio window, press Add the first step, then Pick on the step to mark this page's heading as its Recognize marker."
+	textStudioNoStep = "No step of the recipe matches this page. In the Guide studio window, add a step or press Pick on a step to mark this page's heading as its Recognize marker."
+	textStudioDone   = "The page shows this step, and its Done condition holds. In the Guide studio window, pick what the step fills, reads, or presses on this page."
 )
 
 // Strip returns what the strip shows now.
@@ -629,6 +632,19 @@ const (
 
 func (h *Host) strip() Strip {
 	s, offer := h.guideStrip()
+	if h.noRelay && s.Status == textNoStep {
+		// The studio names its next action, in its own window.
+		s.Status = textStudioNoStep
+		if len(h.recipe.Steps) == 0 {
+			s.Status = textNoStepYet
+		}
+		for i, step := range h.recipe.Steps {
+			if _, recognized := h.snap.steps[step.ID]; recognized {
+				s.Number, s.Title, s.Status = i+1, step.Label, textStudioDone
+				break
+			}
+		}
+	}
 	if h.noRelay && offer != offerNone {
 		// The studio leaves the click, or the copy, to the developer.
 		if offer == offerNext {
@@ -797,7 +813,7 @@ func (h *Host) buildTables() json.RawMessage {
 		Routes []string     `json:"routes"`
 		States []tableState `json:"states"`
 		Steps  []tableStep  `json:"steps"`
-	}{Origin: h.recipe.Origin, Routes: h.recipe.Routes, States: []tableState{}}
+	}{Origin: h.recipe.Origin, Routes: append([]string{}, h.recipe.Routes...), States: []tableState{}, Steps: []tableStep{}}
 	for _, state := range h.recipe.States {
 		t.States = append(t.States, tableState{state.ID, state.Recognize})
 	}

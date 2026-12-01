@@ -12,20 +12,51 @@ export async function call(action, body) {
 // names: no field capitalizes, corrects, or checks its spelling.
 const plainText = { autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false' };
 
-// h builds an element: attributes, event handlers (on*), and children.
+// drafts holds what the developer typed into a field and has not yet
+// applied, by the field's key, so that a redraw of the screen, after any
+// action or a refusal, shows it again. It lives in this page's memory only:
+// nothing stores it, and the studio's Go side sees none of it until an
+// action sends it.
+const drafts = new Map();
+
+const fieldValue = el => (el.type === 'checkbox' ? el.checked : el.value);
+
+// keep gives a field its draft under key, if any, and records each change.
+function keep(el, key) {
+  el.dataset.keep = key;
+  if (drafts.has(key)) {
+    if (el.type === 'checkbox') el.checked = drafts.get(key);
+    else el.value = drafts.get(key);
+  }
+  const record = () => drafts.set(key, fieldValue(el));
+  el.addEventListener('input', record);
+  el.addEventListener('change', record);
+}
+
+// settle forgets the drafts under each key or key prefix, once the action
+// that applies them has succeeded.
+function settle(...prefixes) {
+  for (const prefix of prefixes.flat()) {
+    for (const key of [...drafts.keys()]) if (key === prefix || key.startsWith(`${prefix}:`)) drafts.delete(key);
+  }
+}
+
+// h builds an element: attributes, event handlers (on*), and children. A
+// field with keep takes and records its draft under that key.
 function h(tag, attributes = {}, ...children) {
   const el = document.createElement(tag);
   if (tag === 'input' || tag === 'textarea') {
     for (const [key, value] of Object.entries(plainText)) el.setAttribute(key, value);
   }
   for (const [key, value] of Object.entries(attributes)) {
-    if (value === undefined || value === null || value === false) continue;
+    if (value === undefined || value === null || value === false || key === 'keep') continue;
     if (key.startsWith('on')) el.addEventListener(key.slice(2), value);
     else if (key === 'value') el.value = value;
     else if (key === 'checked') el.checked = true;
     else el.setAttribute(key, value === true ? '' : value);
   }
   el.append(...children.flat().filter(child => child !== null && child !== undefined && child !== false));
+  if (attributes.keep) keep(el, attributes.keep);
   return el;
 }
 
@@ -40,10 +71,12 @@ let draft = null;
 let scope = null;
 let routeAsked = '';
 
-// act runs an action, shows its error, and refreshes the screen.
-async function act(action, body, where) {
+// act runs an action, shows its error, and refreshes the screen. On
+// success it settles the drafts under done; a refusal keeps every draft.
+async function act(action, body, where, done = []) {
   try {
     const result = await call(action, body);
+    settle(done);
     await refresh(true);
     return result;
   } catch (error) {
@@ -126,14 +159,16 @@ function suggestName(address) {
 }
 
 function newRecipe() {
-  const address = h('input', { id: 'new-address', 'aria-label': 'Starting address', placeholder: 'https://github.com/settings/tokens', size: 50 });
-  const name = h('input', { id: 'new-name', 'aria-label': 'Name', placeholder: 'github-new-token', size: 24 });
+  const address = h('input', { id: 'new-address', 'aria-label': 'Starting address', placeholder: 'https://github.com/settings/tokens', size: 50, keep: 'new:address' });
+  const name = h('input', { id: 'new-name', 'aria-label': 'Name', placeholder: 'github-new-token', size: 24, keep: 'new:name' });
   // The name follows the address until the developer changes it.
-  let suggested = '';
   address.addEventListener('input', () => {
     const next = suggestName(address.value);
-    if (name.value === suggested) name.value = next;
-    suggested = next;
+    if (name.value === (drafts.get('new:suggested') ?? '')) {
+      name.value = next;
+      drafts.set('new:name', next);
+    }
+    drafts.set('new:suggested', next);
   });
   // Focus leaves the caret after the suggestion, so typing finishes it.
   name.addEventListener('focus', () => setTimeout(() => name.setSelectionRange(name.value.length, name.value.length)));
@@ -142,9 +177,9 @@ function newRecipe() {
     h('div', { class: 'row' }, h('label', {}, 'Starting address', address)),
     h('p', { class: 'mu' }, 'Any page of the provider\'s site to start on, such as its settings page; its origin becomes the recipe\'s. The studio builds the opening address later, from the fields you mark as preset.'),
     h('div', { class: 'row' }, h('label', {}, 'Name', name),
-      h('button', { class: 'primary', onclick: () => act('studio.new', { name: name.value.trim(), address: address.value.trim() }, 'new-error') }, 'New recipe')),
+      h('button', { class: 'primary', onclick: () => act('studio.new', { name: name.value.trim(), address: address.value.trim() }, 'new-error', 'new') }, 'New recipe')),
     h('p', { class: 'mu', id: 'name-help' }, 'The name is the recipe\'s file, guides/NAME.json, and the name by which the configuration app finds the guide, such as github-new-token.'),
-    h('p', { class: 'mu' }, 'The page opens in a window of its own. Sign in there.'),
+    h('p', { class: 'mu' }, 'The provider\'s page opens in a window of its own. Sign in there; you author the recipe in this window.'),
     h('p', { id: 'new-error', class: 'error', role: 'alert' }));
 }
 
@@ -157,38 +192,57 @@ function kindSelect(kind, attributes = {}) {
   return h('select', { 'aria-label': 'Kind', ...attributes }, ...kinds.map(([value, text]) => h('option', { value, selected: value === kind }, text)));
 }
 
+// listDraft returns the rows of a list that the developer edits as a
+// whole: the draft's rows when there is one, followed by each row that the
+// studio added since the draft began; otherwise the studio's rows.
+function listDraft(key, current, same) {
+  const d = drafts.get(key);
+  if (!d) return current;
+  return [...d.rows, ...current.filter(c => !d.base.some(b => same(b, c)) && !d.rows.some(r => same(r, c)))];
+}
+
+// recordList records a list's rows as its draft, with the studio's rows
+// that the draft began from.
+function recordList(key, base, rows) {
+  drafts.set(key, { base: drafts.get(key)?.base ?? base, rows });
+}
+
 function personalValues() {
+  const all = view.personal ?? [];
+  const typed = all.filter(p => !p.collected).map(p => ({ kind: p.kind, value: p.value }));
+  const same = (a, b) => a.value.trim().toLowerCase() === b.value.trim().toLowerCase();
   const rows = h('div', {});
+  const read = () => [...rows.querySelectorAll('.personal')].map(row => ({ kind: row.querySelector('.kind').value, value: row.querySelector('.value').value }));
+  const record = () => recordList('personal', typed, read());
+  rows.addEventListener('input', record);
+  rows.addEventListener('change', record);
   const addRow = (kind = 'login', value = '') => rows.append(h('div', { class: 'row personal' },
     kindSelect(kind, { class: 'kind' }),
     h('input', { class: 'value', 'aria-label': 'Value', value, size: 30 }),
-    h('button', { onclick: event => event.target.parentElement.remove() }, 'Remove')));
-  const all = view.personal ?? [];
-  all.filter(p => !p.collected).forEach(p => addRow(p.kind, p.value));
+    h('button', { onclick: event => { event.target.parentElement.remove(); record(); } }, 'Remove')));
+  listDraft('personal', typed, same).forEach(p => addRow(p.kind, p.value));
   const collected = all.filter(p => p.collected);
-  const save = () => act('studio.personal', {
-    values: [...rows.querySelectorAll('.personal')].map(row => ({ kind: row.querySelector('.kind').value, value: row.querySelector('.value').value }))
-      .filter(p => p.value.trim() !== ''),
-  }, 'personal-error');
+  const save = () => act('studio.personal', { values: read().filter(p => p.value.trim() !== '') }, 'personal-error', 'personal');
   return h('section', { id: 'personal' },
     h('h2', {}, 'Your personal values'),
     h('p', { class: 'mu' }, 'Your login, name, and other values that identify you on the provider: type them here, or pick one on the page and answer that it is a personal value. Fixtures show a placeholder in their place, and the studio refuses to write a fixture or recipe that still holds one. They stay in memory until the studio quits and are never written.'),
     rows,
     collected.length ? h('ul', { id: 'collected' }, ...collected.map(p => h('li', { class: 'collected' },
       `${p.kind} “${p.value}”`, ' ', h('span', { class: 'mu' }, 'collected by the recipe\'s scrub rule')))) : null,
-    h('div', { class: 'row' }, h('button', { onclick: () => addRow() }, 'Add value'), h('button', { class: 'primary', onclick: save }, 'Use these values')),
+    h('div', { class: 'row' }, h('button', { onclick: () => { addRow(); record(); } }, 'Add value'), h('button', { class: 'primary', onclick: save }, 'Use these values')),
     h('p', { id: 'personal-error', class: 'error', role: 'alert' }));
 }
 
 function appValues() {
   const v = view.values;
-  const name = h('input', { 'aria-label': 'Token name', value: v.tokenName, size: 40 });
-  const expiry = h('input', { 'aria-label': 'Expiry in days', type: 'number', value: String(v.expiryDays), min: 1, max: 366 });
-  const level = (label, value) => h('select', { 'aria-label': label }, ...['none', 'read', 'write'].map(l => h('option', { value: l, selected: l === value }, l)));
-  const contents = level('Contents', v.contents);
-  const issues = level('Issues', v.issues);
-  const pulls = level('Pull requests', v.pullRequests);
-  const all = h('input', { type: 'checkbox', 'aria-label': 'All repositories', checked: v.allRepositories });
+  const name = h('input', { 'aria-label': 'Token name', value: v.tokenName, size: 40, keep: 'values:tokenName' });
+  const expiry = h('input', { 'aria-label': 'Expiry in days', type: 'number', value: String(v.expiryDays), min: 1, max: 366, keep: 'values:expiryDays' });
+  const level = (label, value, key) => h('select', { 'aria-label': label, keep: `values:${key}` },
+    ...['none', 'read', 'write'].map(l => h('option', { value: l, selected: l === value }, l)));
+  const contents = level('Contents', v.contents, 'contents');
+  const issues = level('Issues', v.issues, 'issues');
+  const pulls = level('Pull requests', v.pullRequests, 'pullRequests');
+  const all = h('input', { type: 'checkbox', 'aria-label': 'All repositories', checked: v.allRepositories, keep: 'values:allRepositories' });
   return h('section', { id: 'values' },
     h('h2', {}, 'Values the app fills in'),
     h('p', { class: 'mu' }, 'These are the values that the configuration app types into the form when the guide fills a step. The studio uses them to test Fill this step, from the next page you open, and to build the opening address.'),
@@ -197,14 +251,14 @@ function appValues() {
         onclick: () => act('studio.values', {
           tokenName: name.value, expiryDays: Number(expiry.value), contents: contents.value, issues: issues.value,
           pullRequests: pulls.value, allRepositories: all.checked, repositories: v.repositories ?? [],
-        }, 'values-error'),
+        }, 'values-error', 'values'),
       }, 'Use these values')),
     h('p', { id: 'values-error', class: 'error', role: 'alert' }));
 }
 
 // ---- A recipe ----
 
-const edit = (body, where = 'error') => act('studio.edit', body, where);
+const edit = (body, where = 'error', done = []) => act('studio.edit', body, where, done);
 const json = value => JSON.stringify(value);
 
 function countBadge(key) {
@@ -255,7 +309,11 @@ function recipeScreen() {
     personalValues(),
     recipeFields(r),
     h('h2', {}, 'Steps'),
-    h('button', { onclick: () => edit({ op: 'addStep', step: -1 }) }, 'Add a step at the start'),
+    r.steps.length === 0 ? h('section', { id: 'start-here', role: 'status' },
+      h('h3', {}, 'Start here'),
+      h('p', {}, 'The recipe has no step yet. Sign in in the provider\'s window, then press Add the first step. On the step, press Pick, click the page\'s heading in the provider\'s window, answer The step\'s Recognize marker, and press Apply.')) : null,
+    h('button', { class: r.steps.length === 0 ? 'primary' : undefined, onclick: () => edit({ op: 'addStep', step: -1 }) },
+      r.steps.length === 0 ? 'Add the first step' : 'Add a step at the start'),
     ...r.steps.map((step, i) => stepCard(r, step, i, false)),
     h('h2', {}, 'Page states'),
     ...(r.states ?? []).map((state, i) => stepCard(r, state, i, true)),
@@ -288,7 +346,7 @@ function pendingPanel() {
 
 function routePanel() {
   if (!routeAsked) return null;
-  const route = h('input', { id: 'route', 'aria-label': 'Route', value: routeAsked, size: 40 });
+  const route = h('input', { id: 'route', 'aria-label': 'Route', value: routeAsked, size: 40, keep: 'route' });
   return h('section', { id: 'route-panel' },
     h('p', {}, 'No route of the recipe covers this page. Add this route, with * for one segment:'),
     h('div', { class: 'row' }, route,
@@ -297,9 +355,12 @@ function routePanel() {
 }
 
 async function saveStep(extra = {}) {
-  const as = document.getElementById(`as-${target.state ? 's' : ''}${target.step}`)?.value.trim() ?? '';
+  const field = document.getElementById(`as-${target.state ? 's' : ''}${target.step}`);
+  const as = field?.value.trim() ?? '';
   try {
     const result = await call('studio.save', { fixture: true, step: target.step, state: target.state, as, ...extra });
+    if (!result?.needRoute) settle('route');
+    if (result?.pending) settle(field?.dataset.keep ?? []);
     routeAsked = result?.needRoute ?? '';
     await refresh(true);
   } catch (error) {
@@ -310,18 +371,18 @@ async function saveStep(extra = {}) {
 }
 
 function recipeFields(r) {
-  const field = (label, value, size = 30) => h('input', { 'aria-label': label, value: value ?? '', size });
-  const title = field('Title', r.title);
-  const service = field('Service', r.service, 14);
-  const credential = field('Credential', r.credential, 14);
-  const tokenForm = field('Token form', r.tokenForm, 14);
-  const open = field('Opening address', r.open, 70);
-  const routes = field('Routes', (r.routes ?? []).join(' '), 70);
-  const languages = field('Languages', (r.languages ?? []).join(' '), 10);
+  const field = (label, value, key, size = 30) => h('input', { 'aria-label': label, value: value ?? '', size, keep: `recipe:${key}` });
+  const title = field('Title', r.title, 'title');
+  const service = field('Service', r.service, 'service', 14);
+  const credential = field('Credential', r.credential, 'credential', 14);
+  const tokenForm = field('Token form', r.tokenForm, 'tokenForm', 14);
+  const open = field('Opening address', r.open, 'open', 70);
+  const routes = field('Routes', (r.routes ?? []).join(' '), 'routes', 70);
+  const languages = field('Languages', (r.languages ?? []).join(' '), 'languages', 10);
   const apply = () => edit({ op: 'setRecipe', recipe: {
     title: title.value, service: service.value, credential: credential.value, tokenForm: tokenForm.value, open: open.value,
     routes: routes.value.split(/\s+/).filter(Boolean), languages: languages.value.split(/\s+/).filter(Boolean),
-  } });
+  } }, 'error', 'recipe');
   return h('details', { class: 'card' },
     h('summary', {}, 'The recipe: title, service, address, routes'),
     h('div', { class: 'row' }, 'Title', title, 'Service', service, 'Credential', credential, 'Token form', tokenForm),
@@ -350,10 +411,13 @@ function controlsOf(step, i) {
 
 function stepCard(r, step, i, state) {
   const where = state ? `states.${i}` : `steps.${i}`;
-  const id = h('input', { 'aria-label': 'Id', value: step.id, size: 16 });
-  const label = h('input', { 'aria-label': 'Label', value: step.label, size: 24 });
-  const byHand = h('textarea', { 'aria-label': 'By hand', rows: 2 }, step.byHand ?? '');
-  const setStep = () => edit({ op: 'setStep', step: i, state, id: id.value.trim(), label: label.value, byHand: byHand.value });
+  // Drafts follow the step by its id, which a reorder keeps.
+  const sk = `${state ? 'state' : 'step'}:${step.id}`;
+  const id = h('input', { 'aria-label': 'Id', value: step.id, size: 16, keep: `${sk}:id` });
+  const label = h('input', { 'aria-label': 'Label', value: step.label, size: 24, keep: `${sk}:label` });
+  const byHand = h('textarea', { 'aria-label': 'By hand', rows: 2, keep: `${sk}:byHand` }, step.byHand ?? '');
+  const setStep = () => edit({ op: 'setStep', step: i, state, id: id.value.trim(), label: label.value, byHand: byHand.value }, 'error',
+    [`${sk}:id`, `${sk}:label`, `${sk}:byHand`]);
   for (const input of [id, label, byHand]) input.addEventListener('change', setStep);
   const controls = state ? (step.recognize ? [{ name: 'Recognize', path: 'recognize', key: `${where}.recognize`, matcher: step.recognize }] : []) : controlsOf(step, i);
   const selected = target.step === i && target.state === state;
@@ -364,10 +428,10 @@ function stepCard(r, step, i, state) {
     h('div', { class: 'row' }, 'By hand'), byHand,
     h('table', {}, ...controls.map(c => h('tr', {},
       h('td', {}, c.name), h('td', {}, countBadge(c.key)),
-      h('td', {}, matcherInput(c.matcher, value => edit({ op: 'setMatcher', step: i, state, path: c.path, matcher: value }))),
+      h('td', {}, matcherInput(c.matcher, `${sk}:matcher:${c.path}`, (value, key) => edit({ op: 'setMatcher', step: i, state, path: c.path, matcher: value }, 'error', key))),
       h('td', {}, h('button', { onclick: () => edit({ op: 'removeControl', step: i, state, path: c.path }) }, 'Remove'))))),
-    state ? null : doneEditor(step, i),
-    state ? null : presetEditor(step, i),
+    state ? null : doneEditor(step, i, sk),
+    state ? null : presetEditor(step, i, sk),
     h('div', { class: 'row' },
       h('button', { onclick: () => { target = { step: i, state }; pick(false); } }, 'Pick'),
       state ? null : h('button', { onclick: () => { target = { step: i, state }; pick(true); } }, 'Pick a container'),
@@ -376,17 +440,17 @@ function stepCard(r, step, i, state) {
       state ? null : h('button', { onclick: () => edit({ op: 'addStep', step: i }) }, 'Add a step after'),
       h('button', { onclick: () => edit({ op: 'removeStep', step: i, state }) }, state ? 'Remove the state' : 'Remove the step')),
     h('div', { class: 'row' },
-      h('input', { id: `as-${state ? 's' : ''}${i}`, 'aria-label': 'Fixture state', placeholder: 'state, such as unprefilled', size: 22 }),
+      h('input', { id: `as-${state ? 's' : ''}${i}`, 'aria-label': 'Fixture state', placeholder: 'state, such as unprefilled', size: 22, keep: `${sk}:as` }),
       h('button', { class: 'primary save-step', disabled: true, onclick: () => { target = { step: i, state }; saveStep(); } }, state ? 'Save the state' : 'Save step')),
     !state && step.token ? h('p', { class: 'mu' }, 'This step shows a new token. The studio reads none; delete the token at the provider when the recipe is saved.') : null);
 }
 
 // matcherInput edits a matcher as JSON; change applies it.
-function matcherInput(matcher, apply) {
-  const input = h('input', { class: 'matcher', value: json(matcher), 'aria-label': 'Matcher' });
+function matcherInput(matcher, key, apply) {
+  const input = h('input', { class: 'matcher', value: json(matcher), 'aria-label': 'Matcher', keep: key });
   input.addEventListener('change', () => {
     try {
-      apply(JSON.parse(input.value));
+      apply(JSON.parse(input.value), key);
     } catch {
       showError('error', 'A matcher is JSON, such as {"label": "Token name"}.');
     }
@@ -396,8 +460,25 @@ function matcherInput(matcher, apply) {
 
 const ops = ['set', 'equals', 'includesAll', 'atLeast', 'before'];
 
-function doneEditor(step, i) {
+// conditionOf reads one row of the Done editor.
+function conditionOf(row) {
+  const c = { reading: row.querySelector('.reading').value, op: row.querySelector('.op').value };
+  const app = row.querySelector('.app').value;
+  const value = row.querySelector('.value').value.trim();
+  const days = row.querySelector('.days').value.trim();
+  if (app) c.app = app;
+  if (value) c.value = /^\d+$/.test(value) ? Number(value) : value;
+  if (days) c.days = Number(days);
+  if (row.querySelector('.not').checked) c.not = true;
+  return c;
+}
+
+function doneEditor(step, i, sk) {
   const rows = h('div', {});
+  const key = `${sk}:done`;
+  const record = () => recordList(key, step.done ?? [], [...rows.querySelectorAll('.condition')].map(conditionOf));
+  rows.addEventListener('input', record);
+  rows.addEventListener('change', record);
   const readings = Object.keys(step.read ?? {});
   const addRow = (c = { reading: readings[0] ?? '', op: 'set' }) => {
     const reading = h('select', { class: 'reading', 'aria-label': 'Reading' }, ...readings.map(name => h('option', { value: name, selected: name === c.reading }, name)));
@@ -408,24 +489,15 @@ function doneEditor(step, i) {
     const days = h('input', { class: 'days', 'aria-label': 'Days', type: 'number', value: c.days === undefined ? '' : String(c.days), size: 4 });
     const not = h('input', { class: 'not', type: 'checkbox', 'aria-label': 'Not', checked: c.not });
     rows.append(h('div', { class: 'row condition' }, reading, op, app, value, days, h('label', {}, not, 'not'),
-      h('button', { onclick: event => event.target.parentElement.remove() }, 'Remove')));
+      h('button', { onclick: event => { event.target.parentElement.remove(); record(); } }, 'Remove')));
   };
-  (step.done ?? []).forEach(c => addRow(c));
-  const apply = () => edit({ op: 'setDone', step: i, done: [...rows.querySelectorAll('.condition')].map(row => {
-    const c = { reading: row.querySelector('.reading').value, op: row.querySelector('.op').value };
-    const app = row.querySelector('.app').value;
-    const value = row.querySelector('.value').value.trim();
-    const days = row.querySelector('.days').value.trim();
-    if (app) c.app = app;
-    if (value) c.value = /^\d+$/.test(value) ? Number(value) : value;
-    if (days) c.days = Number(days);
-    if (row.querySelector('.not').checked) c.not = true;
-    return c;
-  }) });
-  return h('details', { class: 'done', open: (step.done ?? []).length === 0 && readings.length > 0 },
+  // A draft keeps its own rows; Done has no stable row identity to merge.
+  (drafts.get(key)?.rows ?? step.done ?? []).forEach(c => addRow(c));
+  const apply = () => edit({ op: 'setDone', step: i, done: [...rows.querySelectorAll('.condition')].map(conditionOf) }, 'error', key);
+  return h('details', { class: 'done', open: drafts.has(key) || ((step.done ?? []).length === 0 && readings.length > 0) },
     h('summary', {}, `Done when (${(step.done ?? []).length})`),
     rows,
-    h('div', { class: 'row' }, h('button', { onclick: () => addRow(), disabled: readings.length === 0 }, 'Add a condition'),
+    h('div', { class: 'row' }, h('button', { onclick: () => { addRow(); record(); }, disabled: readings.length === 0 }, 'Add a condition'),
       h('button', { onclick: apply }, 'Apply Done')));
 }
 
@@ -447,31 +519,33 @@ function openValue(open, parameter) {
   return null;
 }
 
-function presetEditor(step, i) {
+function presetEditor(step, i, sk) {
   if (!(step.fill ?? []).length) return null;
   const apps = view.appValues.filter(v => v.kind !== 'list');
-  return h('details', { class: 'preset' },
+  const editing = [...drafts.keys()].some(key => key.startsWith(`${sk}:preset:`));
+  return h('details', { class: 'preset', open: editing },
     h('summary', {}, `Fields that the opening address presets (${(step.preset ?? []).length})`),
     h('p', { class: 'mu' }, 'Mark a field as preset on the page that shows it: name the query parameter that sets it and the value it carries. The studio adds the parameter to the opening address, on this page.'),
     ...step.fill.map(fill => {
       const current = (step.preset ?? []).find(p => p.fill === fill.field)?.parameter ?? '';
       const carries = (current && openValue(view.recipe.open, current)) || (fill.app ? { app: fill.app } : { fixed: '' });
-      const parameter = h('input', { 'aria-label': `Parameter of ${fill.field}`, value: current, size: 16, placeholder: 'query parameter' });
-      const source = h('select', { 'aria-label': `Value of ${fill.field}` },
+      const pk = `${sk}:preset:${fill.field}`;
+      const parameter = h('input', { 'aria-label': `Parameter of ${fill.field}`, value: current, size: 16, placeholder: 'query parameter', keep: `${pk}:parameter` });
+      const source = h('select', { 'aria-label': `Value of ${fill.field}`, keep: `${pk}:source` },
         ...apps.map(v => h('option', { value: v.name, selected: carries.app === v.name }, `app value ${v.name}`)),
         h('option', { value: '', selected: carries.app === undefined }, 'fixed text'));
-      const fixed = h('input', { 'aria-label': `Fixed text of ${fill.field}`, value: carries.fixed ?? '', size: 12, placeholder: 'such as write' });
+      const fixed = h('input', { 'aria-label': `Fixed text of ${fill.field}`, value: carries.fixed ?? '', size: 12, placeholder: 'such as write', keep: `${pk}:fixed` });
       const set = () => {
         const body = { op: 'setPreset', step: i, fill: fill.field, parameter: parameter.value.trim() };
         if (body.parameter) {
           if (source.value) body.app = source.value;
           else body.value = fixed.value.trim();
         }
-        edit(body);
+        edit(body, 'error', pk);
       };
       return h('div', { class: 'row' }, fill.field, parameter, source, fixed,
         h('button', { onclick: set }, current ? 'Change the preset' : 'Mark as preset'),
-        current ? h('button', { onclick: () => edit({ op: 'setPreset', step: i, fill: fill.field, parameter: '' }) }, 'Not preset') : null);
+        current ? h('button', { onclick: () => edit({ op: 'setPreset', step: i, fill: fill.field, parameter: '' }, 'error', pk) }, 'Not preset') : null);
     }));
 }
 
@@ -479,6 +553,7 @@ function presetEditor(step, i) {
 
 async function pick(container) {
   draft = null;
+  settle('picked');
   // A scope serves the next pick only.
   const within = scope;
   scope = null;
@@ -500,7 +575,7 @@ function pickPanel() {
   if (!picked) return null;
   const proposals = picked.proposals ?? [];
   const best = proposals.find(p => p.one) ?? proposals[0];
-  const matcher = h('input', { class: 'matcher', id: 'picked-matcher', 'aria-label': 'Matcher', value: best ? json(best.matcher) : '' });
+  const matcher = h('input', { class: 'matcher', id: 'picked-matcher', 'aria-label': 'Matcher', value: best ? json(best.matcher) : '', keep: 'picked:matcher' });
   const sendCount = () => {
     try {
       call('studio.count', { matcher: JSON.parse(matcher.value) });

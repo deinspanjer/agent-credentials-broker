@@ -411,3 +411,87 @@ test('no text field of the studio capitalizes, corrects, or checks spelling', as
   assert.ok(await recipePage.locator('textarea').count() >= 3);
   assert.deepEqual(await plain(recipePage), []);
 });
+
+// ---- Drafts survive redraws ----
+
+test('New recipe refused for its name keeps the starting address and the name as typed', async t => {
+  const error = 'A name has lowercase letters, digits, and hyphens.';
+  const page = await openStudio(t, home(), { 'studio.new': [{ error }] });
+  await page.fill('#new-address', 'https://example.test/settings/tokens');
+  assert.equal(await page.inputValue('#new-name'), 'example-');
+  await page.getByRole('button', { name: 'New recipe' }).click();
+  await page.locator('#new-error', { hasText: error }).waitFor();
+  assert.equal(await page.inputValue('#new-address'), 'https://example.test/settings/tokens');
+  assert.equal(await page.inputValue('#new-name'), 'example-');
+  // The name still follows the address, and finishing it sends both.
+  await page.fill('#new-address', 'https://github.com/settings/tokens');
+  assert.equal(await page.inputValue('#new-name'), 'github-');
+});
+
+test('Use these values keeps the unsaved edits of the other sections', async t => {
+  const page = await openStudio(t, home(), { 'studio.personal': [{ state: { ...home(), personal: [{ kind: 'login', value: 'synthetic-login' }] } }] });
+  await page.fill('#new-address', 'https://example.test/settings/tokens');
+  await page.locator('#personal').getByRole('button', { name: 'Add value' }).click();
+  await page.locator('#personal .value').fill('synthetic-login');
+  await page.getByLabel('Token name').fill('synthetic token');
+  await page.locator('#values').getByRole('button', { name: 'Use these values' }).click();
+  await page.waitForFunction(() => window.bodies.some(([a]) => a === 'studio.values'));
+  await page.locator('#personal .value').waitFor();
+  assert.equal(await page.inputValue('#new-address'), 'https://example.test/settings/tokens');
+  assert.deepEqual(await page.locator('#personal .value').evaluateAll(inputs => inputs.map(input => input.value)), ['synthetic-login']);
+  // The values that were sent show as the studio has them; the other drafts stay.
+  await page.getByLabel('Token name').fill('second draft');
+  await page.locator('#personal').getByRole('button', { name: 'Use these values' }).click();
+  await page.waitForFunction(() => window.bodies.some(([a]) => a === 'studio.personal'));
+  assert.deepEqual(await bodies(page, 'studio.personal'), [{ values: [{ kind: 'login', value: 'synthetic-login' }] }]);
+  assert.equal(await page.inputValue('#new-address'), 'https://example.test/settings/tokens');
+  assert.equal(await page.getByLabel('Token name').inputValue(), 'second draft');
+  // Drafts live in the page's memory only.
+  assert.deepEqual(await page.evaluate(() => [localStorage.length, sessionStorage.length, document.cookie]), [0, 0, '']);
+});
+
+test('a value marked on the page joins the personal values beside an unsaved draft', async t => {
+  const page = await openStudio(t, opened({ personal: [] }));
+  await page.locator('#personal').getByRole('button', { name: 'Add value' }).click();
+  await page.locator('#personal .value').fill('Ada Lovelace');
+  await page.locator('#personal .kind').selectOption('name');
+  await page.locator('#personal .value').blur();
+  await page.evaluate(() => { window.state = { ...window.state, personal: [{ kind: 'login', value: 'synthetic-login' }] }; });
+  await page.locator('#personal .value >> nth=1').waitFor();
+  assert.deepEqual(await page.locator('#personal .value').evaluateAll(inputs => inputs.map(input => input.value)), ['Ada Lovelace', 'synthetic-login']);
+});
+
+test('a refused edit and a redraw of the recipe keep what the developer typed', async t => {
+  const page = await openStudio(t, opened({
+    recipe: { ...opened().recipe, steps: [step('one', {
+      read: { name: { kind: 'match', control: { label: 'Token name' }, app: 'tokenName' } },
+      fill: [{ field: 'name', label: 'Name', control: { label: 'Token name' }, set: 'text', app: 'tokenName', reading: 'name' }],
+    }), step('two')] },
+  }), { 'studio.edit': [{ error: 'The studio does not have this change.' }] });
+  const card = page.locator('[data-step="0"][data-state="false"]');
+  await card.getByLabel('By hand').fill('Type the token name.');
+  await card.getByLabel('By hand').blur();
+  await page.locator('#error', { hasText: 'does not have' }).waitFor();
+  assert.equal(await card.getByLabel('By hand').inputValue(), 'Type the token name.');
+  await card.locator('summary', { hasText: 'presets' }).click();
+  await card.getByLabel('Parameter of name').fill('name');
+  await card.getByRole('button', { name: 'Add a condition' }).click();
+  await card.getByLabel('Operator').selectOption('equals');
+  await card.getByLabel('Fixture state').fill('unprefilled');
+  await card.getByLabel('Fixture state').blur();
+  // The studio's state changes, and the poll redraws the screen.
+  await page.evaluate(() => { window.state = { ...window.state, notice: 'The recipe file changed on disk.' }; });
+  await page.locator('#notice').waitFor();
+  assert.equal(await card.getByLabel('By hand').inputValue(), 'Type the token name.');
+  assert.equal(await card.getByLabel('Parameter of name').inputValue(), 'name');
+  assert.equal(await card.getByLabel('Parameter of name').isVisible(), true);
+  assert.deepEqual(await card.getByLabel('Operator').evaluateAll(selects => selects.map(select => select.value)), ['equals']);
+  assert.equal(await card.getByLabel('Fixture state').inputValue(), 'unprefilled');
+});
+
+test('a recipe without steps says where to start', async t => {
+  const page = await openStudio(t, opened({ new: true, recipe: { ...opened().recipe, steps: [] }, exact: [] }));
+  assert.match(await page.locator('#start-here').textContent(), /press Add the first step\. On the step, press Pick/);
+  await page.getByRole('button', { name: 'Add the first step' }).click();
+  assert.deepEqual(await bodies(page, 'studio.edit'), [{ op: 'addStep', step: -1 }]);
+});

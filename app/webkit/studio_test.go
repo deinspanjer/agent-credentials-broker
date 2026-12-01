@@ -633,3 +633,25 @@ func TestAPickReachesNoListenerOfThePageNotEvenOneOnTheWindow(t *testing.T) {
 		t.Fatalf("after the pick, the page received %q", got)
 	}
 }
+
+func TestABlankRecipeReadsThePageAndTheStripNamesTheStudiosNextAction(t *testing.T) {
+	s := openStudio(t)
+	s.must("studio.new", map[string]string{"name": "example-token", "address": "https://guide.test/settings"})
+	s.loaded("https://guide.test/settings")
+	waitFor(t, "the strip's next action", func() bool {
+		return strings.HasPrefix(s.stripOf().Status, "The recipe has no step yet. In the Guide studio window, press Add the first step, then Pick")
+	})
+	if results := s.rec.all("result"); len(results) == 0 || !strings.Contains(results[len(results)-1], `"page":"ok"`) {
+		t.Fatalf("the read failed: %v", results)
+	}
+	// The next action, as the strip names it, reaches a recognized step.
+	s.must("studio.edit", map[string]any{"op": "addStep", "step": -1})
+	waitFor(t, "a strip for a step", func() bool { return strings.HasPrefix(s.stripOf().Status, "No step of the recipe matches this page.") })
+	p := s.pick(map[string]any{"step": 0}, "h1")
+	s.must("studio.edit", map[string]any{"op": "answer", "step": 0, "matcher": p.Proposals[0].Matcher, "answer": map[string]string{"as": "recognize"}})
+	s.waitState("the recognized step", func(st studioState) bool { return st.Counts["steps.0.recognize"].One })
+	waitFor(t, "the strip's step", func() bool {
+		strip := s.stripOf()
+		return strip.Number == 1 && strings.HasPrefix(strip.Status, "The page shows this step, and its Done condition holds. In the Guide studio window, pick")
+	})
+}

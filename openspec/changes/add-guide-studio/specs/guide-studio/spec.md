@@ -127,6 +127,29 @@ A pick SHALL be able to mark the element's text as a personal value of the devel
 - **WHEN** a page that the recipe's scrub rule names the login on loads in the studio
 - **THEN** the personal values list the login as collected
 
+### Requirement: The studio keeps what the developer typed
+The studio SHALL keep the text, choices, and rows that the developer entered but has not applied, across every redraw of its screen: after another action, after a refused action, and after a change of the studio's state. It SHALL forget a draft once the action that applies it succeeds, and SHALL NOT store a draft outside the page's memory.
+
+#### Scenario: A name that fails the rule
+- **WHEN** the developer enters a starting address, leaves the name as prefilled, and presses **New recipe**
+- **THEN** the studio says that the name breaks the rule
+- **AND** the starting address and the name still hold what the developer entered
+
+#### Scenario: Another section's action
+- **WHEN** the developer types a starting address and a personal value, and presses **Use these values** for the values the app fills in
+- **THEN** the starting address and the personal value are still there, unsaved
+
+### Requirement: The strip names the studio's next action
+In the studio, on a page of the recipe where no open step shows, the strip SHALL name what to do next in the studio's window. The configuration app's strip SHALL NOT change.
+
+#### Scenario: A recipe without steps
+- **WHEN** a new recipe without steps opens on a page of its route
+- **THEN** the strip says to add the first step in the studio's window and pick the page's heading as its Recognize marker
+
+#### Scenario: A recognized step
+- **WHEN** the developer adds a step and picks the page's heading as its Recognize marker
+- **THEN** the strip shows that step and says what to pick next
+
 ### Requirement: The studio's text fields take text as typed
 No text field of the studio's interface SHALL capitalize, correct, or check the spelling of what the developer types.
 

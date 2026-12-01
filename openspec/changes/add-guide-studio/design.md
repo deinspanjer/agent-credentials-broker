@@ -63,6 +63,10 @@ Beside the strip, the studio shows the recipe's steps and states in order. For t
 
 Every save writes the recipe through `internal/guide`, which formats it and runs the same check as the build. A recipe that fails the check is not written, and the studio shows each failure at its path. Each save that changes the recipe raises its `version` by one.
 
+The interface redraws its screen from the Go side's state after each action and when that state changes, and the Go side holds nothing that the developer has typed but not yet sent. So the interface keeps each field's draft, by a key that names the field (a step's fields by the step's id, which a reorder keeps), in the page's memory only, and shows it again after every redraw: after an action elsewhere on the screen, after a refusal such as a name that fails the rule, and after a change that the poll picks up. An action that succeeds forgets the drafts that it sent. A list that the developer edits whole, such as the typed personal values, keeps its draft rows and adds each value that the studio added since, such as a value marked on the page. Nothing writes a draft to storage, a cookie, or a file.
+
+The studio's controls are in its own window, beside the provider's window. On a page where no step of the recipe shows, the guide's strip, in the studio's mode only, names the studio's next action there: on a recipe without steps, to add the first step and pick the page's heading as its Recognize marker; otherwise, to add a step or pick one's marker. A step that the page shows and whose Done condition holds, such as a new step with only its Recognize marker, is named with what to pick next. A recipe without steps reads the page as any other: the host gives the page script empty lists, not null ones. The configuration app's strip and its checks of origin and routes do not change.
+
 What the developer types into the studio is matchers, labels, names, and addresses, so no text field of its interface capitalizes, corrects, or checks spelling: each has `autocapitalize="off"`, `autocorrect="off"`, and `spellcheck="false"`. The interface has no native text field.
 
 ### Pick mode
