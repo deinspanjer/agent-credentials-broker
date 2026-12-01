@@ -128,3 +128,81 @@ main { flex: 1; min-width: 0; overflow-y: auto; }
 }
 .btn.pri { background: var(--pri); border-color: var(--pri); color: var(--pritx); }
 .btn:disabled { opacity: 0.6; cursor: default; }
+
+/* Screens: the mock's cards, chips, options, and fields. */
+a { color: var(--tx); }
+a:hover { color: var(--ok); }
+code, pre, .code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; }
+pre, .code {
+  margin: 6px 0 0;
+  background: var(--code);
+  border: 1px solid var(--ln);
+  border-radius: 6px;
+  padding: 8px 10px;
+  overflow-x: auto;
+  white-space: pre;
+}
+.list, .levels, .level, .options, .additions, .unlock, .saved { display: flex; flex-direction: column; gap: 8px; }
+.card { background: var(--sf); border: 1px solid var(--ln); border-radius: 10px; padding: 12px; display: flex; flex-direction: column; gap: 12px; }
+.head { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.grow { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
+.title { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.name { font-weight: 600; }
+.acts { display: flex; gap: 8px; margin-left: auto; flex-wrap: wrap; }
+.chip { font-size: 11.5px; font-weight: 600; line-height: 1.4; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--ln); color: var(--mu); white-space: nowrap; }
+.chip.ok { color: var(--ok); }
+.chip.warn { color: var(--warn); border-color: var(--warn); }
+.panel { display: flex; flex-direction: column; gap: 10px; border-top: 1px solid var(--ln); padding-top: 12px; }
+.md { display: flex; flex-direction: column; gap: 10px; align-items: flex-start; }
+.md h2, .md h3, .md h4 { color: var(--tx); margin: 0; }
+.md ol, .md ul, ol.card { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 8px; }
+ol.card { padding: 12px 12px 12px 32px; }
+.md li > * + * { margin-top: 6px; }
+.md p { margin: 0; }
+details summary { cursor: pointer; min-height: 32px; display: flex; align-items: center; text-decoration: underline; text-underline-offset: 3px; }
+.checked { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 12px; row-gap: 6px; overflow-wrap: anywhere; }
+.fld { display: flex; flex-direction: column; gap: 6px; font-weight: 500; }
+.fld .mu { font-weight: 400; }
+.inp {
+  font: inherit;
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: 8px;
+  border: 1px solid var(--ln);
+  background: var(--code);
+  color: var(--tx);
+}
+.inp::placeholder { color: var(--mu); }
+.opt {
+  font: inherit;
+  display: flex;
+  width: 100%;
+  box-sizing: border-box;
+  text-align: left;
+  gap: 10px;
+  align-items: center;
+  min-height: 40px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--ln);
+  background: var(--sf);
+  color: var(--tx);
+  cursor: pointer;
+}
+.opt:hover { border-color: var(--mu); }
+.opt[aria-pressed="true"] { border-color: var(--tx); background: var(--sf2); box-shadow: inset 0 0 0 1px var(--tx); }
+.opt.bare { border: 0; background: none; box-shadow: none; }
+.opt .box { width: 16px; height: 16px; border-radius: 4px; border: 1.5px solid var(--mu); flex: none; }
+.opt.on .box { background: var(--pri); border-color: var(--pri); }
+.addition { padding: 0; gap: 0; }
+.addition .body { display: flex; flex-direction: column; gap: 10px; align-items: flex-start; padding: 0 12px 12px; }
+.addition [aria-expanded="true"] .chev { transform: rotate(90deg); }
+.nav, .links { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.links { justify-content: flex-start; }
+.lnk { font: inherit; min-height: 36px; padding: 0 4px; border: 0; background: none; color: var(--tx); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.inline { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+.inline .fld { align-self: stretch; }
+.checks { gap: 10px; }
+.failures { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; overflow-wrap: anywhere; }

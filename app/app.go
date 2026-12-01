@@ -5,17 +5,27 @@ package app
 import (
 	"embed"
 	"io/fs"
+	"strings"
 )
 
-//go:embed ui
-var ui embed.FS
+// The interface, and the stores' setup steps as Markdown.
+//
+//go:embed ui setup
+var files embed.FS
 
-// Interface returns the files that the web view loads, rooted at the ui
-// directory, so that ui/index.html is index.html.
-func Interface() fs.FS {
-	files, err := fs.Sub(ui, "ui")
-	if err != nil {
-		panic(err) // The embedded directory always exists.
+// interfaceFS serves ui/NAME as NAME and setup/NAME as setup/NAME.
+type interfaceFS struct{}
+
+func (interfaceFS) Open(name string) (fs.File, error) {
+	if strings.HasPrefix(name, "setup/") {
+		return files.Open(name)
 	}
-	return files
+	if name == "." {
+		return files.Open("ui")
+	}
+	return files.Open("ui/" + name)
 }
+
+// Interface returns the files that the web view loads: ui/index.html is
+// index.html, and the setup steps are under setup/.
+func Interface() fs.FS { return interfaceFS{} }
