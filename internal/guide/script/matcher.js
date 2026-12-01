@@ -1,0 +1,129 @@
+// The page script's matchers. The guide studio's pick script carries this
+// file too, so that both count matches the same way.
+//
+// A matcher has exactly one of label, role (with text), named, or css, and
+// may be scoped with within. Only rendered elements match.
+const guideMatcher = (() => {
+  const norm = text => String(text ?? '').replace(/\s+/g, ' ').trim();
+  const controls = 'input:not([type=hidden]), select, textarea, [role=checkbox], [role=radio], [role=switch], [role=textbox], [role=combobox]';
+
+  function rendered(el) {
+    if (el instanceof HTMLOptionElement) {
+      const list = el.closest('select, datalist');
+      return !!list && rendered(list);
+    }
+    if (el.getClientRects().length === 0) return false;
+    const visibility = getComputedStyle(el).visibility;
+    return visibility !== 'hidden' && visibility !== 'collapse';
+  }
+
+  function textOf(el) {
+    return norm(typeof el.innerText === 'string' ? el.innerText : el.textContent);
+  }
+
+  function labelledBy(el) {
+    const ids = norm(el.getAttribute('aria-labelledby'));
+    if (!ids) return '';
+    return norm(ids.split(' ').map(id => document.getElementById(id)).filter(Boolean).map(textOf).join(' '));
+  }
+
+  // labelTexts returns each text that labels a form control.
+  function labelTexts(el) {
+    const out = [];
+    const aria = norm(el.getAttribute('aria-label'));
+    if (aria) out.push(aria);
+    const by = labelledBy(el);
+    if (by) out.push(by);
+    for (const label of el.labels ?? []) out.push(textOf(label));
+    return out;
+  }
+
+  const nameFromContent = ['button', 'link', 'heading', 'option', 'tab', 'menuitem', 'cell', 'listitem', 'checkbox', 'radio', 'row'];
+
+  function role(el) {
+    const explicit = norm(el.getAttribute('role')).split(' ')[0];
+    if (explicit) return explicit;
+    switch (el.localName) {
+      case 'button': return 'button';
+      case 'a': case 'area': return el.hasAttribute('href') ? 'link' : '';
+      case 'h1': case 'h2': case 'h3': case 'h4': case 'h5': case 'h6': return 'heading';
+      case 'select': return el.multiple || el.size > 1 ? 'listbox' : 'combobox';
+      case 'textarea': return 'textbox';
+      case 'option': return 'option';
+      case 'fieldset': return 'group';
+      case 'section': return el.hasAttribute('aria-label') || el.hasAttribute('aria-labelledby') ? 'region' : '';
+      case 'form': return 'form';
+      case 'tr': return 'row';
+      case 'td': case 'th': return 'cell';
+      case 'ul': case 'ol': return 'list';
+      case 'li': return 'listitem';
+      case 'dialog': return 'dialog';
+      case 'input': {
+        const type = (el.getAttribute('type') || 'text').toLowerCase();
+        if (['button', 'submit', 'reset', 'image'].includes(type)) return 'button';
+        if (type === 'checkbox') return 'checkbox';
+        if (type === 'radio') return 'radio';
+        if (['text', 'search', 'email', 'url', 'tel', 'password'].includes(type)) return 'textbox';
+        return '';
+      }
+    }
+    return '';
+  }
+
+  function accessibleName(el) {
+    const aria = norm(el.getAttribute('aria-label'));
+    if (aria) return aria;
+    const by = labelledBy(el);
+    if (by) return by;
+    if (el.labels && el.labels.length > 0) return norm([...el.labels].map(textOf).join(' '));
+    if (el.localName === 'fieldset') {
+      const legend = el.querySelector(':scope > legend');
+      if (legend) return textOf(legend);
+    }
+    if (el.localName === 'input' && ['button', 'submit', 'reset'].includes(el.type)) return norm(el.value);
+    if (el.localName === 'img') return norm(el.getAttribute('alt'));
+    if (nameFromContent.includes(role(el))) return textOf(el);
+    return norm(el.getAttribute('title'));
+  }
+
+  function candidates(root, m) {
+    let list = [];
+    if (m.css) {
+      try {
+        list = [...root.querySelectorAll(m.css)];
+      } catch {
+        return [];
+      }
+    } else if (m.named) {
+      list = [...root.querySelectorAll('[name]')].filter(el => el.getAttribute('name') === m.named);
+    } else if (m.label) {
+      const want = norm(m.label);
+      list = [...root.querySelectorAll(controls)].filter(el => labelTexts(el).includes(want));
+    } else if (m.role) {
+      const want = norm(m.text);
+      list = [...root.querySelectorAll('*')].filter(el => role(el) === m.role && accessibleName(el) === want);
+    }
+    return list.filter(rendered);
+  }
+
+  // find returns every rendered element that the matcher finds. A scoped
+  // matcher looks only inside the one element that its scope finds; when
+  // the scope finds several, the result is marked ambiguous, so that no
+  // action and no reading trusts it.
+  function find(m, root = document) {
+    if (!m) return [];
+    if (m.within) {
+      const scopes = find(m.within, root);
+      const inner = { ...m, within: undefined };
+      const found = [...new Set(scopes.flatMap(scope => candidates(scope, inner)))];
+      if (scopes.length !== 1 || scopes.ambiguous) found.ambiguous = scopes.length > 0;
+      return found;
+    }
+    return candidates(root, m);
+  }
+
+  // exactlyOne reports whether found is one element and not ambiguous.
+  const exactlyOne = found => found.length === 1 && !found.ambiguous;
+
+  return { find, exactlyOne, norm, role, accessibleName, labelTexts, textOf, rendered };
+})();

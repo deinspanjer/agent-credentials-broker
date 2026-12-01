@@ -1,0 +1,109 @@
+{
+  "name": "test-form",
+  "title": "Test token guide",
+  "version": 1,
+  "service": "guide-test",
+  "credential": "fine-grained-token",
+  "origin": "https://guide.test",
+  "routes": ["/tokens/new", "/tokens/created", "/login", "/cases/*"],
+  "languages": ["en"],
+  "open": "https://guide.test/tokens/new?name={tokenName}&expires_in={expiryDays}&contents=write&issues=write&pull_requests=write",
+  "tokenForm": "github_pat_",
+  "states": [
+    {
+      "id": "sign-in",
+      "label": "Sign in",
+      "recognize": {"role": "heading", "text": "Sign in to Guide test"},
+      "byHand": "Sign in on the page. The guide continues on the token page."
+    }
+  ],
+  "steps": [
+    {
+      "id": "name-expiry",
+      "label": "Name and expiry",
+      "recognize": {"role": "heading", "text": "Name and expiry"},
+      "read": {
+        "named": {"kind": "set", "control": {"label": "Token name"}},
+        "name": {"kind": "match", "control": {"label": "Token name"}, "app": "tokenName"},
+        "expiry": {"kind": "selection", "control": {"label": "Expiration"}, "options": {"7": "7 days", "30": "30 days", "90": "90 days", "366": "366 days"}},
+        "expires": {"kind": "date", "control": {"css": "#expires-on"}}
+      },
+      "fill": [
+        {"field": "name", "label": "Name", "control": {"label": "Token name"}, "set": "text", "app": "tokenName", "reading": "name"},
+        {"field": "expiry", "label": "Expiry", "control": {"label": "Expiration"}, "set": "option", "app": "expiryDays",
+          "options": {"7": "7 days", "30": "30 days", "90": "90 days", "366": "366 days"}, "reading": "expiry"}
+      ],
+      "preset": [
+        {"fill": "name", "parameter": "name"},
+        {"fill": "expiry", "parameter": "expires_in"}
+      ],
+      "done": [
+        {"reading": "name", "op": "equals"},
+        {"reading": "expiry", "op": "equals", "app": "expiryDays"}
+      ],
+      "byHand": "Type the token name and choose the expiry on the page."
+    },
+    {
+      "id": "repository-access",
+      "label": "Repository access",
+      "recognize": {"role": "heading", "text": "Repository access"},
+      "read": {
+        "access": {"kind": "selection", "control": {"role": "group", "text": "Repository access"},
+          "options": {"all": "All repositories", "selected": "Only select repositories"}}
+      },
+      "fill": [
+        {"field": "access", "label": "Repository access", "control": {"role": "group", "text": "Repository access"},
+          "set": "option", "option": "All repositories", "reading": "access"}
+      ],
+      "done": [{"reading": "access", "op": "set"}],
+      "byHand": "Choose All repositories under Repository access on the page."
+    },
+    {
+      "id": "permissions",
+      "label": "Permissions",
+      "recognize": {"role": "heading", "text": "Permissions"},
+      "read": {
+        "contents": {"kind": "selection", "control": {"label": "Contents"}, "options": {"none": "No access", "read": "Read-only", "write": "Read and write"}},
+        "issues": {"kind": "selection", "control": {"label": "Issues"}, "options": {"none": "No access", "read": "Read-only", "write": "Read and write"}},
+        "pull-requests": {"kind": "selection", "control": {"label": "Pull requests"}, "options": {"none": "No access", "read": "Read-only", "write": "Read and write"}}
+      },
+      "fill": [
+        {"field": "contents", "label": "Contents", "control": {"label": "Contents"}, "set": "option", "app": "contentsAccess",
+          "options": {"none": "No access", "read": "Read-only", "write": "Read and write"}, "reading": "contents"},
+        {"field": "issues", "label": "Issues", "control": {"label": "Issues"}, "set": "option", "app": "issuesAccess",
+          "options": {"none": "No access", "read": "Read-only", "write": "Read and write"}, "reading": "issues"},
+        {"field": "pull-requests", "label": "Pull requests", "control": {"label": "Pull requests"}, "set": "option", "app": "pullRequestsAccess",
+          "options": {"none": "No access", "read": "Read-only", "write": "Read and write"}, "reading": "pull-requests"}
+      ],
+      "preset": [
+        {"fill": "contents", "parameter": "contents"},
+        {"fill": "issues", "parameter": "issues"},
+        {"fill": "pull-requests", "parameter": "pull_requests"}
+      ],
+      "done": [
+        {"reading": "contents", "op": "equals", "app": "contentsAccess"},
+        {"reading": "issues", "op": "equals", "app": "issuesAccess"},
+        {"reading": "pull-requests", "op": "equals", "app": "pullRequestsAccess"}
+      ],
+      "byHand": "Set the open permissions to Read and write on the page."
+    },
+    {
+      "id": "generate",
+      "label": "Generate token",
+      "recognize": {"role": "heading", "text": "Generate"},
+      "read": {"button": {"kind": "count", "control": {"role": "button", "text": "Generate token"}}},
+      "done": [{"reading": "button", "op": "equals", "value": 0}],
+      "next": {"label": "Generate token", "control": {"role": "button", "text": "Generate token"}, "submits": true},
+      "byHand": "Press Generate token on the page."
+    },
+    {
+      "id": "use-token",
+      "label": "Use the token",
+      "recognize": {"role": "heading", "text": "Token created"},
+      "read": {"shown": {"kind": "count", "control": {"role": "heading", "text": "Token created"}}},
+      "done": [{"reading": "shown", "op": "equals", "value": 0}],
+      "token": {"label": "New token"},
+      "byHand": "Press Copy on the page, then I copied it myself."
+    }
+  ]
+}

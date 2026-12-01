@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Token review · Guide test</title>
+<script>
+  // The address sets the listed repositories (?repositories=a,b) and the
+  // expiry date (?expires=YYYY-MM-DD).
+  const params = new URLSearchParams(location.search);
+  document.addEventListener('DOMContentLoaded', () => {
+    const list = document.getElementById('repositories');
+    for (const name of (params.get('repositories') ?? 'octo/one,octo/two').split(',').filter(Boolean)) {
+      const item = document.createElement('li');
+      item.textContent = name;
+      list.append(item);
+    }
+    document.getElementById('expires').setAttribute('datetime', params.get('expires') ?? '2030-01-01');
+    document.getElementById('expires').textContent = params.get('expires') ?? '2030-01-01';
+  });
+</script>
+</head>
+<body>
+<h1>Token review</h1>
+<h2>Selected repositories</h2>
+<ul id="repositories" aria-label="Selected repositories"></ul>
+<h2>Expiry</h2>
+<p>Expires on <time id="expires"></time>.</p>
+<button type="button" onclick="window.regenerated = true">Regenerate</button>
+</body>
+</html>

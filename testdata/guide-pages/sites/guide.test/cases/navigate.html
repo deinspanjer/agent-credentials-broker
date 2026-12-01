@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>A page that navigates · Guide test</title>
+</head>
+<body>
+<h1>New fine-grained token</h1>
+<section aria-labelledby="name-heading">
+  <h2 id="name-heading">Name and expiry</h2>
+  <!-- Setting the name leaves the page, as a page might mid-fill. -->
+  <p><label for="name">Token name</label> <input id="name" name="token_name" type="text" oninput="location.assign('/settings')"></p>
+  <p><label for="expiry">Expiration</label>
+    <select id="expiry" name="expires_in">
+      <option value="7">7 days</option>
+      <option value="30" selected>30 days</option>
+      <option value="90">90 days</option>
+      <option value="366">366 days</option>
+    </select></p>
+</section>
+</body>
+</html>

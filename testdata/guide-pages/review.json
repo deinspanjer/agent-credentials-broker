@@ -1,0 +1,33 @@
+{
+  "name": "test-review",
+  "title": "Test review guide",
+  "version": 1,
+  "service": "guide-test",
+  "credential": "fine-grained-token",
+  "origin": "https://guide.test",
+  "routes": ["/review/*"],
+  "languages": ["en"],
+  "open": "https://guide.test/review/1",
+  "steps": [
+    {
+      "id": "repositories",
+      "label": "Repository access",
+      "recognize": {"role": "heading", "text": "Selected repositories"},
+      "read": {
+        "listed": {"kind": "match", "control": {"css": "li", "within": {"role": "list", "text": "Selected repositories"}}, "app": "repositories"}
+      },
+      "done": [{"reading": "listed", "op": "includesAll"}],
+      "byHand": "Add the missing repositories on the page."
+    },
+    {
+      "id": "expiry",
+      "label": "Expiry",
+      "recognize": {"role": "heading", "text": "Expiry"},
+      "read": {"expires": {"kind": "date", "control": {"css": "#expires"}}},
+      "done": [{"reading": "expires", "op": "before", "days": 7, "not": true}],
+      "next": {"label": "Regenerate", "control": {"role": "button", "text": "Regenerate"},
+        "when": [{"reading": "expires", "op": "before", "days": 7}]},
+      "byHand": "Press Regenerate on the page."
+    }
+  ]
+}
