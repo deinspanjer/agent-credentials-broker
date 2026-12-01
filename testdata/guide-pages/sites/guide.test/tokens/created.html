@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Token created · Guide test</title>
+<script>
+  // The token is built here so that no file holds a token form. The address
+  // can ask for a value that is not a token (?value=bad), for two token
+  // fields (?fields=2), or for none (?fields=0).
+  const params = new URLSearchParams(location.search);
+  const token = params.get('value') === 'bad' ? 'not a token' : 'github' + '_pat_' + '11TESTPAGE0000000000AB_' + 'Z'.repeat(59);
+  document.addEventListener('DOMContentLoaded', () => {
+    for (const input of document.querySelectorAll('input[name=token]')) input.value = token;
+    if (params.get('fields') !== '2') document.getElementById('second').remove();
+    if (params.get('fields') === '0') document.getElementById('first').remove();
+  });
+</script>
+</head>
+<body>
+<h1>Token created</h1>
+<p>Copy it now. The page does not show it again.</p>
+<p id="first"><label for="token">New token</label> <input id="token" name="token" readonly size="100"></p>
+<p id="second"><label for="token-again">New token</label> <input id="token-again" name="token" readonly size="100"></p>
+<button type="button" onclick="window.copied = true">Copy</button>
+</body>
+</html>

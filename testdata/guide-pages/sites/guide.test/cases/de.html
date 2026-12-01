@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Neues Token · Guide test</title>
+<script src="/assets/form.js"></script>
+</head>
+<body>
+<h1>Neues fein abgestuftes Token</h1>
+<form onsubmit="return false">
+  <section aria-labelledby="name-heading">
+    <h2 id="name-heading">Name und Ablauf</h2>
+    <p><label for="name">Tokenname</label> <input id="name" name="token_name" type="text"></p>
+    <p><label for="expiry">Ablauf</label>
+      <select id="expiry" name="expires_in">
+        <option value="7">7 Tage</option>
+        <option value="30" selected>30 Tage</option>
+        <option value="90">90 Tage</option>
+        <option value="366">366 Tage</option>
+      </select></p>
+    <p>Das Token läuft ab am <time id="expires-on"></time>.</p>
+  </section>
+
+  <section aria-labelledby="repositories-heading">
+    <h2 id="repositories-heading">Repository-Zugriff</h2>
+    <fieldset>
+      <legend>Repository-Zugriff</legend>
+      <label><input type="radio" name="repositories" value="public" checked> Öffentliche Repositorys</label>
+      <label><input type="radio" name="repositories" value="all"> Alle Repositorys</label>
+      <label><input type="radio" name="repositories" value="selected"> Nur ausgewählte Repositorys</label>
+    </fieldset>
+  </section>
+
+  <section aria-labelledby="permissions-heading">
+    <h2 id="permissions-heading">Berechtigungen</h2>
+    <p><label for="contents">Inhalte</label>
+      <select id="contents" name="contents" data-permission>
+        <option value="none">Kein Zugriff</option><option value="read">Nur lesen</option><option value="write">Lesen und schreiben</option>
+      </select></p>
+    <p><label for="issues">Issues</label>
+      <select id="issues" name="issues" data-permission>
+        <option value="none">Kein Zugriff</option><option value="read">Nur lesen</option><option value="write">Lesen und schreiben</option>
+      </select></p>
+    <p><label for="pull-requests">Pull Requests</label>
+      <select id="pull-requests" name="pull_requests" data-permission>
+        <option value="none">Kein Zugriff</option><option value="read">Nur lesen</option><option value="write">Lesen und schreiben</option>
+      </select></p>
+    <p><label for="metadata">Metadaten</label>
+      <select id="metadata" name="metadata">
+        <option value="none">Kein Zugriff</option><option value="read">Nur lesen</option>
+      </select></p>
+  </section>
+
+  <section aria-labelledby="generate-heading">
+    <h2 id="generate-heading">Erstellen</h2>
+    <button type="button" id="generate">Token erstellen</button>
+    <button type="button">Kopieren</button>
+    <button type="button">Löschen</button>
+    <button type="button">Neu erstellen</button>
+    <button type="button">Aktualisieren</button>
+  </section>
+</form>
+<p><a href="/settings">Einstellungen</a></p>
+</body>
+</html>

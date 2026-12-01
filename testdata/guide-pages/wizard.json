@@ -1,0 +1,50 @@
+{
+  "name": "test-wizard",
+  "title": "Test wizard guide",
+  "version": 1,
+  "service": "guide-test",
+  "credential": "api-token",
+  "origin": "https://guide.test",
+  "routes": ["/wizard/*"],
+  "languages": ["en"],
+  "open": "https://guide.test/wizard/1",
+  "steps": [
+    {
+      "id": "name",
+      "label": "Choose a name",
+      "recognize": {"role": "heading", "text": "Choose a name"},
+      "read": {
+        "name": {"kind": "match", "control": {"label": "Token name"}, "app": "tokenName"},
+        "next": {"kind": "count", "control": {"role": "link", "text": "Next"}}
+      },
+      "fill": [
+        {"field": "name", "label": "Name", "control": {"label": "Token name"}, "set": "text", "app": "tokenName", "reading": "name"}
+      ],
+      "done": [
+        {"reading": "name", "op": "equals"},
+        {"reading": "next", "op": "equals", "value": 0}
+      ],
+      "next": {"label": "Next", "control": {"role": "link", "text": "Next"}},
+      "byHand": "Type the token name on the page and press Next."
+    },
+    {
+      "id": "access",
+      "label": "Choose access",
+      "recognize": {"role": "heading", "text": "Choose access"},
+      "read": {
+        "access": {"kind": "selection", "control": {"role": "group", "text": "Access"}, "options": {"read": "Read", "write": "Write"}},
+        "create": {"kind": "count", "control": {"role": "button", "text": "Create"}}
+      },
+      "fill": [
+        {"field": "access", "label": "Access", "control": {"role": "group", "text": "Access"}, "set": "option", "app": "contentsAccess",
+          "options": {"read": "Read", "write": "Write"}, "reading": "access"}
+      ],
+      "done": [
+        {"reading": "access", "op": "equals", "app": "contentsAccess"},
+        {"reading": "create", "op": "equals", "value": 0}
+      ],
+      "next": {"label": "Create", "control": {"role": "button", "text": "Create"}, "submits": true},
+      "byHand": "Choose the access on the page and press Create."
+    }
+  ]
+}
