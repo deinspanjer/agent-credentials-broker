@@ -26,7 +26,7 @@ A Go daemon that leases credentials from supported secret stores, packaged as an
 - **Fixed error text.** Errors are constant strings. A diagnostic's text is constant; its location may hold config keys and never a value. Never forward an SDK or provider payload, and never print a process environment. Give each child process a constructed, minimal environment.
 - **Configuration owns identity.** Accounts, repositories, and Keeper labels come from `config.json`. Every provider is optional.
 - **A write happens once.** One request, no redirect, no retry. Confirm the result, or say to check the target before another attempt.
-- **No secret at rest.** Credentials stay in daemon memory. Nothing writes one to a file, a log, a reply to the panel, or a command argument.
+- **No secret at rest.** Credentials stay in daemon memory. Nothing writes one to a file, a log, a reply to the panel, or a command argument. The one exception is the configuration app, which may hold a secret in its own memory while setup needs it: the token and isle password until the save ends, and a 1Password service account token until the first unlock that reuses it ends. It clears them then and writes none to a file, a log, or a reply.
 
 ## Planning a change
 

@@ -9,6 +9,9 @@ Find the message that you see, then follow its row. Many messages from Git and f
 | **Broker unavailable** and **Check the extension’s service permission and that the broker is running on the Mac.** | Work Status cannot read the broker's state. | Reload the extension in **Settings → Extensions** and approve its permissions. Check that an `agent-credentials-broker serve` process runs. |
 | **The broker socket directory must be owned by this user with mode 0700 and must not be a symbolic link.** | Work Status refused to connect. | Check the [state directory](reference.md#files) on the Mac. Use a real directory owned by your macOS user. If only its permissions are wrong, run `chmod 700 ~/.local/state/agent-credentials-broker`. |
 | **No store in config.json.** | The file is valid but `stores` is empty. | To unlock, [configure an isle](setup.md#write-configjson). |
+| **The broker is not set up.** | No `config.json` exists. | Select **Open configuration** and [run the first run](setup.md#set-up-in-the-configuration-app), or [write the file by hand](setup.md#write-configjson). |
+| **This installation has no configuration app. Install a signed build to get it.** | The install is unsigned, so it has no app to open. | Install a signed build as [Keychain](setup.md#keychain) describes, or set up [by hand](setup.md#set-up-by-hand). |
+| **The configuration app did not open.** | `open` could not find or start the app. | Check that `Agent Credentials Broker.app` is installed, such as in `~/Applications`, and open it from the Finder once. |
 | **Restart the broker with the new build.** | An older daemon is running. | A restart ends every lease. When ready, stop the old `agent-credentials-broker serve` process, then reopen Work Status. |
 | **Private input needs a secure OpenChamber connection.** | The page cannot encrypt the input. | Open OpenChamber over HTTPS. |
 | **This input is too long.** | The input is over 4,096 UTF-8 bytes. Nothing was sent. | Check what you pasted. |
@@ -17,7 +20,7 @@ Find the message that you see, then follow its row. Many messages from Git and f
 
 ### Configuration
 
-[`config-check`](reference.md#config-check) prints every failure as `RULE-ID PATH TEXT`, and Work Status shows the text of the first. Find the rule below and fix the setting at the path. You do not need to restart the daemon. An invalid edit does not end an existing lease.
+[`config-check`](reference.md#config-check) and Work Status show every failure as `RULE-ID PATH TEXT`, and the configuration app's home screen shows each path and text. Find the rule below and fix the setting at the path. You do not need to restart the daemon. An invalid edit does not end an existing lease.
 
 | Rule | Text | What to do |
 | --- | --- | --- |
@@ -110,13 +113,27 @@ An unlock can also refuse a valid file:
 | --- | --- | --- |
 | `GitHub App key must be one unencrypted RSA private key of at least 2048 bits in PKCS#1 or PKCS#8 PEM.` | The mapped field does not hold an accepted private key. | Check the label and the PEM, including its line breaks. |
 
+## Messages in the configuration app
+
+| Message | Cause | What to do |
+| --- | --- | --- |
+| **This token belongs to a different GitHub account than the one you entered.** | GitHub confirmed the token for another login. The isle stays locked. | Select **Back**. Enter the username of the token's account, or a token of the account that you entered. |
+| **GitHub rejected the token.** | GitHub did not accept the token: it is expired, revoked, or copied incompletely. The isle stays locked. | Select **Back** and enter a new token. |
+| **GitHub did not confirm the token. Try again.** | The identity check did not complete. The isle stays locked. | Check the network, then unlock again. |
+| **This build is not signed for the broker's Keychain access group. Install a signed build to use the Keychain.** | The running app does not hold the broker's access group. | Install a signed build as [Keychain](setup.md#keychain) describes, or choose another store. |
+| **Enter the 1Password account name that the app's sidebar shows.** | The account field is empty. | Enter the account name from the top of the 1Password sidebar. An account UUID also works. |
+| **config.json changed while setup ran. Run setup again.** | Another program or an edit changed `config.json` after the first run started. Nothing was saved. | Select **Run setup again**, or check the file first. |
+| **Could not save config.json. Check the broker's state directory.** | The app could not write the file. | Check the [state directory](reference.md#files): a real directory owned by you, with mode `0700`. |
+
+Store messages, such as **1Password declined. Check its prompt and that Integrate with 1Password SDKs is on.**, name the store's own setting. The app tries no other method after one.
+
 ## Messages from Git and commands
 
 ### Locks and the daemon
 
 | Message | Cause | What to do |
 | --- | --- | --- |
-| `TYPE/NAME is locked. Unlock it in Work Status, then run the command again.` | The isle that holds the credential is locked or expired. The command exits 75. | Follow [Continue after the lease ends](usage.md#continue-after-the-lease-ends). |
+| `TYPE/NAME is locked. Unlock it in Work Status or the configuration app, then run the command again.` | The isle that holds the credential is locked or expired. The command exits 75. | Follow [Continue after the lease ends](usage.md#continue-after-the-lease-ends). |
 | A message that ends with `check GitHub before retrying the write.` | The lease ended while a write was in progress. The write may have succeeded. | Check the issue or pull request before you run the command again. |
 | `the broker is not running.` | The command could not reach the daemon. It exits 69. | Open Work Status to start the daemon, or check that it runs. |
 | `unknown isle` from `lock` | No configured, active, or pending isle matches the name. The command exits 77. | Use `TYPE/NAME` from [`stores`](reference.md#stores). |

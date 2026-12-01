@@ -1,6 +1,6 @@
 # Set up the broker
 
-This guide takes you from a fresh clone to an unlocked lease and a routed checkout. Every store and every provider is optional. Configure only the ones that you use.
+This guide takes you from a fresh clone to an unlocked lease and a routed checkout. The configuration app does most of it in three steps: [Set up in the configuration app](#set-up-in-the-configuration-app). [Set up by hand](#set-up-by-hand) covers the same work without the app, and the settings that the app does not make yet. Every store and every provider is optional. Configure only the ones that you use.
 
 ## Check the prerequisites
 
@@ -25,7 +25,7 @@ Some features need more:
 ## Install the extension
 
 1. Clone `agent-credentials-broker` and open the clone in a terminal.
-2. If you use the Keychain store, follow the signing steps in [Keychain](#keychain) instead. Otherwise, build and install the extension:
+2. The configuration app and the Keychain store need a signed build. To get them, follow steps 1 to 4 of [Keychain](#keychain) instead. Otherwise, build and install the extension:
 
 	```sh
 	bun run install-extension
@@ -45,7 +45,35 @@ Some features need more:
 
 If the daemon is not running, Work Status starts it. The daemon always starts locked.
 
+On a Mac without a harness such as OpenChamber, install a signed build with `-- --standalone` added to the install command. The configuration app then starts the daemon with a launch agent, and you skip steps 4 to 6.
+
 Use a folder install. OpenChamber runs it in place. A Git install does not build the repository, and this repository does not contain the built files. A ZIP install cannot carry this package: OpenChamber caps it at 20 MB compressed and 40 MB unpacked, and the extractor writes neither executable bits nor symbolic links.
+
+## Set up in the configuration app
+
+The configuration app comes with a signed install, at `~/Applications/Agent Credentials Broker.app`. It sets up one GitHub account for agents: one store item, one isle, and one route.
+
+1. Open **Agent Credentials Broker** from `~/Applications`, or select **Open configuration** in Work Status. Without a `config.json`, the app opens on the **Store** step.
+2. **Store.** Every store has a row that says how it unlocks on this Mac. Select **Use** on one:
+	- **Keeper** unlocks in one step when Keeper Commander is installed, and with a One-Time Share link each time otherwise. **Set up** shows how to install Commander. **Check again** looks for it again.
+	- **1Password** unlocks in one step through the desktop app, and with a service account token each time otherwise. For the app, enter the account name from the top of its sidebar, and approve its prompt.
+	- **macOS Keychain** is built in. It shows **Unavailable** and the reason when the app is not signed for the broker's Keychain access group.
+
+	**Use** on a one-step store checks that the app can reach it. If the check fails, the row names the cause, shows the store's setup steps, and offers the each-time method. The app tries no other method by itself.
+3. **Token.** Enter the GitHub username of the account that agents work as. To create the token, open **Create it by hand**: the list links to GitHub's token page and names the settings, **All repositories** and **Contents**, **Issues**, and **Pull requests**, each read and write. Then, by store:
+	- **Keychain.** Paste the token, and set a new isle password twice. Leave **Unlock with Touch ID on this Mac** on to unlock with Touch ID, or with the Mac login password or Apple Watch while Touch ID is unavailable.
+	- **Keeper with Commander, or 1Password.** Paste the token to save it as a new record or item, or into a field that you pick. Or leave the token empty and pick the field that already holds it. Without the 1Password app, first enter a service account token and select **List vaults**.
+	- **Keeper without Commander.** Save the token in a Keeper record yourself, then type the field's kind and exact label.
+
+	**Continue** saves the item, then `config.json`: the isle `agents`, the credential `github-LOGIN`, and the route `githubIdentities.LOGIN`, which grants `LOGIN/*`. If a `config.json` exists, the app replaces it, and says so on the Store step.
+4. **Unlock.** Unlock the isle with the store's method. If the broker is not running, the step says how this installation starts it; a standalone install offers **Start**. The app then asks GitHub whose token it is, and shows the store, **GitHub account: LOGIN**, the token's expiry, and the time at which the isle locks. A token for another account leaves the isle locked: select **Back** and enter the right token.
+5. Select **Finish**. The done screen shows the command to run in a new agent shell, `git fetch`, and what you can add later.
+
+With a 1Password service account, the app keeps the token from the Token step in memory for the first unlock and then clears it. Each later unlock asks for the token.
+
+## Set up by hand
+
+The rest of this guide sets up the broker without the app. It also covers what the app does not set up yet: several isles, other owners' public repositories, signing keys, Bitbucket, and GitHub Apps.
 
 ## Create the credentials for agents
 

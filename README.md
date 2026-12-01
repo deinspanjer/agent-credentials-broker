@@ -1,8 +1,8 @@
 # Agent Credentials Broker
 
-Agent Credentials Broker lets coding agents use Git, GitHub, and Bitbucket with credentials that you chose for them, not with your own. It is a macOS daemon packaged as an [OpenChamber](https://github.com/openchamber/openchamber) extension.
+Agent Credentials Broker lets coding agents use Git, GitHub, and Bitbucket with credentials that you chose for them, not with your own. It is a macOS daemon with a configuration app, packaged as an [OpenChamber](https://github.com/openchamber/openchamber) extension or installed on its own.
 
-You unlock the broker once from the **Work Status** panel in OpenChamber, on the Mac or from a phone. The daemon reads the configured credentials from Keeper, 1Password, or the macOS Keychain into memory and holds them until a fixed deadline, eight hours by default. Until then, agents in OpenCode shells push, sign commits, and open pull requests without a password prompt for each operation. A lock, a restart, or the deadline clears the daemon's copy.
+You set it up in the configuration app: pick a store, give it a GitHub token for agents, and unlock. After that, you unlock the broker once from the app's home screen or from the **Work Status** panel in OpenChamber, on the Mac or from a phone. The daemon reads the configured credentials from Keeper, 1Password, or the macOS Keychain into memory and holds them until a fixed deadline, eight hours by default. Until then, agents in OpenCode shells push, sign commits, and open pull requests without a password prompt for each operation. A lock, a restart, or the deadline clears the daemon's copy.
 
 ## What it protects
 
@@ -33,7 +33,7 @@ The broker steers agents. It is not a sandbox against hostile code that runs as 
 ## Requirements
 
 - macOS.
-- OpenChamber 2.7.2 or later, serving OpenCode sessions.
+- OpenChamber 2.7.2 or later, serving OpenCode sessions, for agent shell routing and Work Status.
 - Go 1.24 or later with cgo, Bun, and Node.js to build.
 - At least one supported secret store.
 
@@ -47,8 +47,8 @@ Version 0.0.1, the first release. The broker was built for one person's Mac and 
 
 | Document | Open it to |
 | --- | --- |
-| [Set up the broker](docs/setup.md) | Build and install the extension, connect a secret store, write `config.json`, and route a checkout. |
-| [Use the broker](docs/usage.md) | Unlock and lock, work in a routed checkout, post to other owners' repositories, and work as a GitHub App bot. |
+| [Set up the broker](docs/setup.md) | Install the broker, run the configuration app's first run, or set it up by hand, and route a checkout. |
+| [Use the broker](docs/usage.md) | Unlock and lock in the app or Work Status, work in a routed checkout, post to other owners' repositories, and work as a GitHub App bot. |
 | [Troubleshooting](docs/troubleshooting.md) | Find what a message or exit code means and what to do about it. |
 | [Reference](docs/reference.md) | Look up `config.json` keys, commands, exit codes, files, and Work Status labels. |
 | [About the design](docs/design.md) | Understand the trust model, the decisions behind it, and its limits. |
