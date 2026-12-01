@@ -142,12 +142,12 @@ func TestSealedKeeperLease(t *testing.T) {
 		values["personal.daily"] = "fixture-secret"
 		return values, nil
 	})
-	b.check = func(_ context.Context, token, login string) error {
+	b.check = func(_ context.Context, token, login string) (string, error) {
 		checks++
 		if token != "fixture-secret" || login != "fixture-user" {
-			return errors.New("wrong credential after sealed unlock")
+			return "", errors.New("wrong credential after sealed unlock")
 		}
-		return nil
+		return "", nil
 	}
 	run := func(r request) reply { return b.handle(t.Context(), r) }
 	key := run(request{Action: "input-key"}).PublicKey

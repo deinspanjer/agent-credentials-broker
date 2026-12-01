@@ -39,7 +39,7 @@
               "darwin": ["~/.local/state/agent-credentials-broker/broker.sock"]
             }
           }],
-          "exec": ["agent-credentials-broker"]
+          "exec": ["agent-credentials-broker", "open"]
         }
       }
     }

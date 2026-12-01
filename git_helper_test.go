@@ -88,7 +88,7 @@ func TestGitHelperStopsWithoutFallbackAndExplainsWhy(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct{ dir, repo, message string }{
-		{stub, "ws/allowed", "agent-credentials-broker: keeper/work is locked. Unlock it in Work Status, then run the command again."},
+		{stub, "ws/allowed", "agent-credentials-broker: keeper/work is locked. Unlock it in Work Status or the configuration app, then run the command again."},
 		{stub, "ws/not-granted", "agent-credentials-broker: config.json grants no credential for this repository."},
 		{filepath.Join(t.TempDir(), "absent"), "ws/allowed", "agent-credentials-broker: the broker is not running."},
 	} {

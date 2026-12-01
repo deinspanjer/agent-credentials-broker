@@ -24,12 +24,28 @@ test('an oversized UTF-8 input is cleared and reported without a bridge request'
   assert.equal(output, 'null');
 });
 
-test('an invalid configuration shows its rule instead of reporting no stores', () => {
-  const configError = 'leaseHours must be a whole number from 1 to 2562047';
-  assert.equal(execFileSync(process.execPath, ['testdata/submit-work-status.mjs'], {
-    input: JSON.stringify({ state: { state: 'locked', methods: [], configError }, input: '', expectError: configError }),
-    encoding: 'utf8',
-  }), 'null');
+const view = state => JSON.parse(execFileSync(process.execPath, ['testdata/submit-work-status.mjs'], {
+  input: JSON.stringify({ state, expectView: true }), encoding: 'utf8',
+}));
+
+test('Work Status shows each configuration failure as a line and opens the app', () => {
+  const configErrors = [
+    { rule: 'unknown-setting', path: 'stores.keeper.isles.work.extra', text: 'config.json has an unknown setting' },
+    { rule: 'lease-hours', path: 'leaseHours', text: 'leaseHours must be a whole number from 1 to 2562047' },
+  ];
+  assert.deepEqual(view({ state: 'locked', methods: [], configErrors }), {
+    detail: 'Locked',
+    failures: 'unknown-setting stores.keeper.isles.work.extra config.json has an unknown setting\n' +
+      'lease-hours leaseHours leaseHours must be a whole number from 1 to 2562047',
+    message: '', combo: false, openConfig: 'Open configuration', paths: ['/state', '/open-configuration'],
+  });
+});
+
+test('without config.json Work Status says the broker is not set up and offers only Open configuration', () => {
+  assert.deepEqual(view({ state: 'locked', methods: [], configMissing: true }), {
+    detail: 'The broker is not set up.', failures: null, message: '', combo: false,
+    openConfig: 'Open configuration', paths: ['/state', '/open-configuration'],
+  });
 });
 
 test('Work Status shows the socket directory refusal', () => {

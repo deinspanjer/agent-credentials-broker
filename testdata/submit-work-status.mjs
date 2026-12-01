@@ -5,15 +5,18 @@ import { setImmediate } from 'node:timers/promises';
 
 // Replace just the iframe bridge and SDK widgets. Drive the real panel entry
 // point through a form submit and return the body it sends over the bridge.
-const { state, stateError, publicKey, input, expectError } = JSON.parse(readFileSync(0, 'utf8'));
+const { state, stateError, publicKey, input, expectError, expectView } = JSON.parse(readFileSync(0, 'utf8'));
 const { promise: submitted, resolve } = Promise.withResolvers();
 let keyRequests = 0;
 let requests = 0;
+const paths = [];
 const response = body => ({ status: 200, body: JSON.stringify(body) });
 globalThis.fixtureHost = {
   onReady: callback => callback({}),
   async serviceRequest({ path, body }) {
     requests++;
+    paths.push(path);
+    if (path === '/open-configuration') return response({ ok: true });
     if (path === '/state') return stateError ? { ...response({ error: stateError }), status: 503 } : response(state);
     if (path === '/input-key') { keyRequests++; return response({ publicKey }); }
     assert.equal(path, '/unlock');
@@ -58,7 +61,19 @@ globalThis.setTimeout = (...args) => schedule(...args).unref(); // Panel refresh
 
 await import('../status/ui.js');
 await setImmediate(); // Wait for the ready handler to load the stub status.
-if (stateError) {
+if (expectView) {
+  // Report what Work Status shows, then press Open configuration.
+  elements.get('open-config').onClick();
+  await setImmediate();
+  process.stdout.write(JSON.stringify({
+    detail: elements.get('detail').textContent,
+    failures: elements.get('failures').hidden ? null : elements.get('failures').textContent,
+    message: elements.get('message').textContent,
+    combo: !elements.get('combo').hidden,
+    openConfig: elements.get('open-config').label,
+    paths,
+  }));
+} else if (stateError) {
   assert.equal(elements.get('message').textContent, expectError);
   assert.equal(elements.get('combo').hidden, true, 'broker actions stayed available');
   assert.equal(requests, 1);

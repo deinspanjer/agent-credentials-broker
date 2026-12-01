@@ -7,8 +7,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	brokerconfig "github.com/deinspanjer/agent-credentials-broker/internal/config"
 )
 
 func TestSetupExampleWithConfiguredLogin(t *testing.T) {
@@ -168,8 +166,8 @@ func TestConfigRejectsIncompatibleCredentialRoles(t *testing.T) {
 				b.activate(isle, map[string]string{"fixture": "retained"}, time.Hour, toolPaths{}, nil)
 				t.Cleanup(func() { b.handle(t.Context(), request{Action: "lock"}) })
 				state := b.handle(t.Context(), request{Action: "status"})
-				if state.ConfigError != first || state.Methods == nil || len(*state.Methods) != 0 {
-					t.Errorf("Work Status got diagnostic %q or did not offer zero methods", state.ConfigError)
+				if firstConfigError(state) != first || state.Methods == nil || len(*state.Methods) != 0 {
+					t.Errorf("Work Status got diagnostic %q or did not offer zero methods", firstConfigError(state))
 				}
 				if state.State != "unlocked" || state.Expires != now.Add(time.Hour).UTC().Format(time.RFC3339) ||
 					b.active[isle].values["fixture"] != "retained" {
@@ -188,8 +186,8 @@ func TestConfigRejectsIncompatibleCredentialRoles(t *testing.T) {
 					}
 					b := broker{now: time.Now, loadStores: func() (storeConfig, error) { return loadConfig(path, storeTypes) }}
 					state := b.handle(t.Context(), request{Action: "status"})
-					if state.ConfigError != first || state.Methods == nil || len(*state.Methods) != 0 {
-						t.Errorf("Work Status got diagnostic %q or did not offer zero methods", state.ConfigError)
+					if firstConfigError(state) != first || state.Methods == nil || len(*state.Methods) != 0 {
+						t.Errorf("Work Status got diagnostic %q or did not offer zero methods", firstConfigError(state))
 					}
 				})
 			}
@@ -235,7 +233,7 @@ func TestCredentialLocatorScopes(t *testing.T) {
 					"login": "fixture-login", "credential": "daily", "upstreamCredential": "upstream"}}
 			})
 			_, err := loadConfig(path, storeTypes)
-			if tc.conflict && (err == nil || err.(brokerconfig.Failure).Rule != "locator-role-conflict") || !tc.conflict && err != nil {
+			if failures, _ := configFailures(err); tc.conflict && (err == nil || failures[0].Rule != "locator-role-conflict") || !tc.conflict && err != nil {
 				t.Fatalf("unexpected config validation: %v", err)
 			}
 		})

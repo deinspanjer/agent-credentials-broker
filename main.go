@@ -142,7 +142,7 @@ func validIsleID(id string) bool {
 
 func operationError(result reply) string {
 	if result.Code == 75 && validIsleID(result.Isle) {
-		prefix := "agent-credentials-broker: " + result.Isle + " is locked. Unlock it in Work Status, then "
+		prefix := "agent-credentials-broker: " + result.Isle + " is locked. Unlock it in Work Status or the configuration app, then "
 		if result.Error == writeUncertainMessage {
 			return prefix + "check GitHub before retrying the write."
 		}

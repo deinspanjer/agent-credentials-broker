@@ -35,23 +35,26 @@ type isleStatus struct {
 }
 
 type reply struct {
-	State         string          `json:"state,omitempty"`
-	Expires       string          `json:"expires,omitempty"`
-	Login         string          `json:"login,omitempty"`
-	Error         string          `json:"error,omitempty"`
-	Code          int             `json:"code,omitempty"`
-	Isle          string          `json:"isle,omitempty"`
-	Operation     string          `json:"operation,omitempty"`
-	PublicKey     string          `json:"publicKey,omitempty"`
-	Isles         []isleStatus    `json:"isles,omitempty"`
-	Methods       *[]isleMethod   `json:"methods,omitempty"`
-	ConfigError   string          `json:"configError,omitempty"`
-	UnlockFailure bool            `json:"unlockFailure,omitempty"` // Error is fixed store text
-	Head          string          `json:"head,omitempty"`
-	Repository    string          `json:"repository,omitempty"`
-	SigningSocket string          `json:"signingSocket,omitempty"`
-	Signers       *[]signerStatus `json:"signers,omitempty"`
-	Output        string          `json:"output,omitempty"`
+	State         string                  `json:"state,omitempty"`
+	Expires       string                  `json:"expires,omitempty"`
+	Login         string                  `json:"login,omitempty"`
+	Error         string                  `json:"error,omitempty"`
+	Code          int                     `json:"code,omitempty"`
+	Isle          string                  `json:"isle,omitempty"`
+	Operation     string                  `json:"operation,omitempty"`
+	PublicKey     string                  `json:"publicKey,omitempty"`
+	Isles         []isleStatus            `json:"isles,omitempty"`
+	Methods       *[]isleMethod           `json:"methods,omitempty"`
+	ConfigError   string                  `json:"configError,omitempty"`   // a refused unlock or lock
+	ConfigErrors  *[]brokerconfig.Failure `json:"configErrors,omitempty"`  // status: every failure
+	ConfigMissing bool                    `json:"configMissing,omitempty"` // status: no config.json
+	TokenExpires  string                  `json:"tokenExpires,omitempty"`
+	UnlockFailure bool                    `json:"unlockFailure,omitempty"` // Error is fixed store text
+	Head          string                  `json:"head,omitempty"`
+	Repository    string                  `json:"repository,omitempty"`
+	SigningSocket string                  `json:"signingSocket,omitempty"`
+	Signers       *[]signerStatus         `json:"signers,omitempty"`
+	Output        string                  `json:"output,omitempty"`
 }
 
 func failure(code int, msg string) reply { return reply{Code: code, Error: msg} }
@@ -65,7 +68,7 @@ type broker struct {
 	mu            sync.Mutex
 	home          string
 	now           func() time.Time
-	check         func(context.Context, string, string) error
+	check         func(context.Context, string, string) (string, error) // identity: the token's expiry
 	remoteHead    func(context.Context, string, string) (string, error)
 	bitbucketRead func(context.Context, brokerconfig.BitbucketRead, string) error
 	upstream      upstreamRequest
@@ -382,14 +385,17 @@ func (b *broker) handle(ctx context.Context, r request) reply {
 	case "status":
 		s := b.status()
 		methods := []isleMethod{}
+		lines := []brokerconfig.Failure{}
 		if b.loadStores != nil {
 			if cfg, err := b.loadStores(); err == nil {
 				methods = cfg.methods()
+			} else if failures, missing := configFailures(err); missing {
+				s.ConfigMissing = true
 			} else {
-				s.ConfigError = configMessage(err)
+				lines = failures
 			}
 		}
-		s.Methods = &methods
+		s.Methods, s.ConfigErrors = &methods, &lines
 		return s
 	case "signing-status":
 		cfg := b.operationRoutes()
@@ -544,7 +550,7 @@ func (b *broker) handle(ctx context.Context, r request) reply {
 		} else if r.Action == "remote-head" {
 			result.Head, err = b.remoteHead(callCtx, token, r.Repository)
 		} else {
-			err = b.check(callCtx, token, login)
+			result.TokenExpires, err = b.check(callCtx, token, login)
 			result.Login = login
 		}
 		stop()

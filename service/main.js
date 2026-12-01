@@ -1,11 +1,11 @@
 import http from 'node:http';
 import { spawn } from 'node:child_process';
-import { lstat } from 'node:fs/promises';
+import { lstat, readFile } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { daemon, isEntry, state } from '../plugin/paths.js';
-import { unsafeSocketDirectory } from './diagnostics.js';
+import { bin, daemon, isEntry, state } from '../plugin/paths.js';
+import { noConfigurationApp, unsafeSocketDirectory } from './diagnostics.js';
 
 // Only the public key, the sealed input and allowlisted state cross this bridge.
 const sealedInput = value => typeof value === 'string' && value.length >= 380 && value.length <= 5840 &&
@@ -31,6 +31,15 @@ function unlockMethods(methods) {
     const { isle, id, label, input, prompt } = m;
     return [{ isle, id, label, input, prompt }];
   });
+}
+
+// Every configuration failure, as the daemon's check reports it. An entry
+// that does not have the failure shape stands for the whole file.
+const invalidConfig = { rule: 'invalid-config', path: '', text: 'invalid broker config.json' };
+function configFailures(failures) {
+  if (!Array.isArray(failures)) return undefined;
+  return failures.map(f => f && /^[a-z][a-z0-9-]{0,63}$/.test(f.rule) && shortText(f.path, 2048) && shortText(f.text, 256) && f.text
+    ? { rule: f.rule, path: f.path, text: f.text } : invalidConfig);
 }
 
 function unlockedIsles(isles) {
@@ -67,8 +76,9 @@ export async function brokerCommand(socketPath, action, args) {
               return resolve({ publicKey: r.publicKey });
             }
             const methods = action === 'status' ? unlockMethods(r.methods) : undefined;
+            const configErrors = configFailures(r.configErrors);
             const flags = methods === undefined ? {} : { methods,
-              ...(r.configError && shortText(r.configError, 256) ? { configError: r.configError } : {}) };
+              ...(configErrors?.length ? { configErrors } : {}), ...(r.configMissing === true ? { configMissing: true } : {}) };
             if (r.state === 'locked') return resolve({ state: 'locked', ...flags });
             const expires = expiry(r.expires);
             const isles = unlockedIsles(r.isles);
@@ -90,7 +100,39 @@ export async function brokerCommand(socketPath, action, args) {
   });
 }
 
-export function service(token, command) {
+const notSetUp = 'The broker is not set up.';
+
+// The broker's bundle ID, read from its signed bundle beside the daemon, or
+// null for an unsigned build, which has no configuration app.
+export async function brokerBundleID(binDir) {
+  const plist = await readFile(join(binDir, 'AgentCredentialsBroker.app/Contents/Info.plist'), 'utf8').catch(() => '');
+  return /<key>CFBundleIdentifier<\/key>\s*<string>([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+)<\/string>/.exec(plist)?.[1] ?? null;
+}
+
+// The command that opens the configuration app by its bundle ID, wherever
+// the user moved it.
+export const openConfigurationCommand = bundleID => ['/usr/bin/open', ['-b', `${bundleID}.config`]];
+
+export class NoConfigurationApp extends Error {
+  constructor() { super(noConfigurationApp); }
+}
+
+// Opens the configuration app. It takes no argument from the page.
+export async function openConfiguration(binDir = bin, run = runOnce) {
+  const id = await brokerBundleID(binDir);
+  if (!id) throw new NoConfigurationApp();
+  await run(...openConfigurationCommand(id));
+}
+
+function runOnce(file, args) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(file, args, { stdio: 'ignore', env: { HOME: homedir(), PATH: '/usr/bin:/bin' } });
+    child.once('error', reject);
+    child.once('exit', code => code === 0 ? resolve() : reject(Error('open failed')));
+  });
+}
+
+export function service(token, command, open = openConfiguration) {
   const unlocks = new Map();
   async function readArgs(req) {
     let body = '';
@@ -127,8 +169,8 @@ export function service(token, command) {
           return send(400, { error: 'Expected an isle, a method, and sealed input where required.' });
         }
         if (unlocks.get(args.isle)?.pending) return send(409, { error: 'Another unlock is in progress.' });
-        const { methods = [], configError } = await command('status');
-        if (configError) return send(409, { configError });
+        const { methods = [], configErrors = [], configMissing } = await command('status');
+        if (configMissing || configErrors.length) return send(409, { configError: configErrors[0]?.text ?? notSetUp });
         if (!methods.some(m => m.isle === args.isle && m.id === args.method && m.input === !!args.sealed)) {
           return send(400, { error: 'Select a method for the configured isle.' });
         }
@@ -153,6 +195,13 @@ export function service(token, command) {
         if (args.isle) unlocks.delete(args.isle);
         else unlocks.clear();
         return send(200, current);
+      }
+      if (req.method === 'POST' && req.url === '/open-configuration') {
+        const args = await readArgs(req);
+        if (!args || Object.keys(args).length) return send(400, { error: 'Open configuration takes no argument.' });
+        try { await open(); }
+        catch (e) { return send(409, { error: e instanceof NoConfigurationApp ? e.message : 'The configuration app did not open.' }); }
+        return send(200, { ok: true });
       }
       return send(404, { error: 'Unknown request' });
     } catch (e) {

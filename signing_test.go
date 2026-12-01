@@ -177,7 +177,7 @@ func TestSigningClientReportsLockedAndUnreachableAndRefusesBeforeSocket(t *testi
 		requests         int32
 	}{
 		{dir, filepath.Join(dir, "routes/default/refused.pub"), "checkout refused; granted remotes need different signers: \"origin\" (\"githubIdentities.owner\"), \"work\" (\"bitbucketGit\").", 77, 0},
-		{dir, "/fixture/work.pub", "agent-credentials-broker: keeper/work is locked. Unlock it in Work Status, then run the command again.", 75, 1},
+		{dir, "/fixture/work.pub", "agent-credentials-broker: keeper/work is locked. Unlock it in Work Status or the configuration app, then run the command again.", 75, 1},
 		{filepath.Join(t.TempDir(), "absent"), "/fixture/work.pub", "agent-credentials-broker: the broker is not running.", 69, 1},
 	} {
 		var stderr bytes.Buffer

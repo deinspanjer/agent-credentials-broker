@@ -27,6 +27,8 @@
     #private-input { flex: 1 1 12em; min-width: 0; background: var(--oc-bg); color: var(--oc-fg);
       padding: .4em .5em; font: inherit; border: 1px solid var(--oc-border); border-radius: var(--oc-radius); }
     #message[data-error] { color: var(--oc-error-text) }
+    #failures { color: var(--oc-error-text); white-space: pre-line; overflow-wrap: anywhere; margin-top: .25em }
+    #config-actions { margin-top: .35em }
     button:active { transform: translateY(1px) }
     [hidden] { display: none !important }
   </style>
@@ -45,6 +47,8 @@
       <span id="submit"></span>
     </form>
     <div id="message" role="status"></div>
+    <div id="failures" hidden></div>
+    <div class="actions" id="config-actions"><span id="open-config"></span></div>
   </main>
   <script src="__STATUS_BUNDLE__"></script>
 </body>

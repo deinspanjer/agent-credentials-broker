@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	brokerconfig "github.com/deinspanjer/agent-credentials-broker/internal/config"
 )
@@ -52,25 +53,47 @@ func (c config) credentialPurposes(home string) map[string]string {
 }
 
 // loadConfig reads config.json under the broker's rules and constructs its
-// isles. A file that fails returns its first failure.
+// isles. A file that fails returns a configInvalid with every failure.
 func loadConfig(path string, constructors map[string]storeConstructor) (storeConfig, error) {
 	read := brokerconfig.Read(path)
 	switch {
 	case !read.Exists:
-		return storeConfig{}, brokerconfig.OpenFailure()
+		return storeConfig{}, configInvalid{missing: true}
 	case len(read.Failures) > 0:
-		return storeConfig{}, read.Failures[0]
+		return storeConfig{}, configInvalid{failures: read.Failures}
 	}
 	return configureIsles(read.Config, constructors)
 }
 
-// configMessage is the fixed text of a configuration failure.
-func configMessage(err error) string {
+// configInvalid is a config.json that the daemon cannot use: every failure
+// of the check, or none when no file exists.
+type configInvalid struct {
+	failures []brokerconfig.Failure
+	missing  bool
+}
+
+func (e configInvalid) Error() string { return configMessage(e) }
+
+// configFailures returns every failure of a configuration error, the open
+// failure for a missing file, and whether the file is missing.
+func configFailures(err error) ([]brokerconfig.Failure, bool) {
+	var invalid configInvalid
 	var f brokerconfig.Failure
-	if !errors.As(err, &f) {
-		f = brokerconfig.InvalidFailure()
+	switch {
+	case errors.As(err, &invalid) && invalid.missing:
+		return []brokerconfig.Failure{brokerconfig.OpenFailure()}, true
+	case errors.As(err, &invalid) && len(invalid.failures) > 0:
+		return invalid.failures, false
+	case errors.As(err, &f):
+		return []brokerconfig.Failure{f}, false
 	}
-	return f.Text
+	return []brokerconfig.Failure{brokerconfig.InvalidFailure()}, false
+}
+
+// configMessage is the fixed text of a configuration failure: the first one.
+func configMessage(err error) string {
+	failures, _ := configFailures(err)
+	return failures[0].Text
 }
 
 func (c config) signingKeys(home string) map[string]string {
@@ -78,24 +101,54 @@ func (c config) signingKeys(home string) map[string]string {
 }
 
 // Identity is the first consumer. Its URL, method, and output are fixed.
-func identity(ctx context.Context, token, expectedLogin string) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://api.github.com/user", nil)
-	if err != nil {
-		return errors.New("cannot construct GitHub identity request")
+var identity = githubIdentity(&http.Client{}, "https://api.github.com")
+
+// The identity check's fixed failures. The configuration app tells them apart.
+const (
+	identityRejected   = "GitHub rejected the identity check: "
+	identityMismatch   = "GitHub did not confirm the expected account"
+	identityUnreadable = "GitHub sent an identity reply that the broker cannot read"
+)
+
+// githubIdentity checks that token belongs to expectedLogin with GET
+// BASE/user. It returns the token's expiry in UTC from GitHub's
+// github-authentication-token-expiration header, or "" when the reply has
+// none or one that it cannot read.
+func githubIdentity(client *http.Client, base string) func(context.Context, string, string) (string, error) {
+	return func(ctx context.Context, token, expectedLogin string) (string, error) {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/user", nil)
+		if err != nil {
+			return "", errors.New("cannot construct GitHub identity request")
+		}
+		req.Header.Set("Authorization", "Bearer "+token)
+		c := *client
+		c.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+		resp, err := c.Do(req)
+		if err != nil {
+			return "", errors.New("GitHub identity request did not complete")
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			return "", errors.New(identityRejected + http.StatusText(resp.StatusCode))
+		}
+		var result struct{ Login string }
+		if json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&result) != nil {
+			return "", errors.New(identityUnreadable)
+		}
+		if !strings.EqualFold(result.Login, expectedLogin) {
+			return "", errors.New(identityMismatch)
+		}
+		return tokenExpiry(resp.Header.Get("github-authentication-token-expiration")), nil
 	}
-	req.Header.Set("Authorization", "Bearer "+token)
-	client := http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	resp, err := client.Do(req)
-	if err != nil {
-		return errors.New("GitHub identity request did not complete")
+}
+
+// tokenExpiry reads GitHub's expiry header, such as
+// "2026-12-31 00:00:00 UTC" or "2026-12-31 00:00:00 -0800", as RFC 3339 UTC.
+func tokenExpiry(header string) string {
+	for _, layout := range []string{"2006-01-02 15:04:05 MST", "2006-01-02 15:04:05 -0700"} {
+		if t, err := time.Parse(layout, header); err == nil && (layout != "2006-01-02 15:04:05 MST" || t.Location() == time.UTC) {
+			return t.UTC().Format(time.RFC3339)
+		}
 	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return errors.New("GitHub rejected the identity check: " + http.StatusText(resp.StatusCode))
-	}
-	var result struct{ Login string }
-	if json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&result) != nil || !strings.EqualFold(result.Login, expectedLogin) {
-		return errors.New("GitHub did not confirm the expected account")
-	}
-	return nil
+	return ""
 }

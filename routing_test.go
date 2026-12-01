@@ -331,15 +331,15 @@ func TestIdentityRoutesOneCredential(t *testing.T) {
 					fields := maps.Clone(fixtures)
 					maps.DeleteFunc(fields, func(name, _ string) bool { _, ok := in.Fields[name]; return !ok })
 					return fields, nil
-				}), check: func(_ context.Context, token, login string) error {
+				}), check: func(_ context.Context, token, login string) (string, error) {
 				calls = append(calls, token)
 				if login != "fixture-user" {
 					t.Fatal("wrong account bound to operation")
 				}
 				if tc.denyDaily && token == "fixture-personal-fine" {
-					return errors.New("fixture forbidden")
+					return "", errors.New("fixture forbidden")
 				}
-				return nil
+				return "", nil
 			}}
 			unlock := b.handle(t.Context(), commanderUnlock)
 			if unlock.State != "unlocked" {
@@ -386,9 +386,9 @@ func TestIslesUnlockRenewAndLockIndependently(t *testing.T) {
 	var received []string
 	b := broker{now: func() time.Time { return now },
 		loadStores: func() (storeConfig, error) { return loadConfig(path, constructors) },
-		check: func(_ context.Context, token, _ string) error {
+		check: func(_ context.Context, token, _ string) (string, error) {
 			received = append(received, token)
-			return nil
+			return "", nil
 		},
 		bitbucketRead: func(_ context.Context, _ brokerconfig.BitbucketRead, token string) error {
 			received = append(received, token)
@@ -669,12 +669,12 @@ func TestNamedGitHubIdentityCheck(t *testing.T) {
 	})
 	logins := map[string]string{"work-token": "work-user", "personal-token": "owner"}
 	var calls []string
-	b.check = func(_ context.Context, token, expected string) error {
+	b.check = func(_ context.Context, token, expected string) (string, error) {
 		calls = append(calls, token)
 		if logins[token] != expected {
-			return errors.New("fixture account mismatch")
+			return "", errors.New("fixture account mismatch")
 		}
-		return nil
+		return "", nil
 	}
 	identity := func(name string) reply {
 		return b.handle(t.Context(), request{Action: "identity", Identity: name})
