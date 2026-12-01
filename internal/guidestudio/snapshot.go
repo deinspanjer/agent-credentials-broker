@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -24,8 +25,10 @@ const SnapshotDir = ".studio-snapshots"
 
 // The fixed texts of a refused snapshot.
 const (
-	errSnapshotName   Error = "A snapshot's name has lowercase letters, digits, and hyphens."
-	errSnapshotFailed Error = "The snapshot was not written."
+	errSnapshotName    Error = "A snapshot's name has lowercase letters, digits, and hyphens."
+	errSnapshotFailed  Error = "The snapshot was not written."
+	errSnapshotExists  Error = "A snapshot of that name exists. Press Replace the snapshot to write over it, or snapshot the page again with another name."
+	errSnapshotChanged Error = "A snapshot of that name appeared since this one was taken. Nothing was written: press Replace the snapshot to write over it, or snapshot the page again with another name."
 )
 
 // SnapshotEntry records one snapshot: its file, the service, the date it
@@ -63,12 +66,14 @@ func CheckSnapshot(html []byte, entry SnapshotEntry, personal []Personal) []Find
 
 // WriteSnapshot writes a snapshot of recipe's pages as NAME.html, where
 // entry.File is NAME.html, and records it in the recipe's snapshot
-// manifest; a snapshot of the same name is replaced. It refuses, before it
-// touches anything, a name that is not one, and a snapshot or address
-// that holds a token form, an email address, or a personal value. The
-// snapshot directory holds a .gitignore that ignores everything in it, so
-// that a clone without the project's own rule commits none either.
-func (s Store) WriteSnapshot(recipe string, html []byte, entry SnapshotEntry, personal []Personal) error {
+// manifest. It replaces a snapshot of the same name only when replace is
+// set, and otherwise refuses with errSnapshotExists, also when one appears
+// while it writes. It refuses, before it touches anything, a name that is
+// not one, and a snapshot or address that holds a token form, an email
+// address, or a personal value. The snapshot directory holds a .gitignore
+// that ignores everything in it, so that a clone without the project's own
+// rule commits none either.
+func (s Store) WriteSnapshot(recipe string, html []byte, entry SnapshotEntry, personal []Personal, replace bool) error {
 	if !namePattern.MatchString(recipe) || !snapshotFile.MatchString(entry.File) {
 		return errSnapshotName
 	}
@@ -99,7 +104,11 @@ func (s Store) WriteSnapshot(recipe string, html []byte, entry SnapshotEntry, pe
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
-	if err := writeReplacing(dir, entry.File, html); err != nil {
+	write := writeNew
+	if replace {
+		write = writeReplacing
+	}
+	if err := write(dir, entry.File, html); err != nil {
 		return err
 	}
 	m.Snapshots = slices.DeleteFunc(m.Snapshots, func(e SnapshotEntry) bool { return e.File == entry.File })
@@ -113,6 +122,48 @@ func (s Store) WriteSnapshot(recipe string, html []byte, entry SnapshotEntry, pe
 }
 
 var snapshotFile = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*\.html$`)
+
+// writeNew writes data beside dir/name and links it in as name, which
+// fails when a file of that name exists, so that nothing is replaced: not
+// even one that appeared after the caller looked.
+func writeNew(dir, name string, data []byte) error {
+	file, err := os.CreateTemp(dir, "."+name+".")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(file.Name())
+	_, err = file.Write(data)
+	if closeErr := file.Close(); err == nil {
+		err = closeErr
+	}
+	if err == nil {
+		err = os.Chmod(file.Name(), 0o644)
+	}
+	if err != nil {
+		return err
+	}
+	if err := os.Link(file.Name(), filepath.Join(dir, name)); err != nil {
+		if errors.Is(err, fs.ErrExist) {
+			return errSnapshotExists
+		}
+		return err
+	}
+	return nil
+}
+
+// freeSnapshotName returns name, or, when a snapshot has it, the first of
+// NAME-2, NAME-3, and so on that none has, so that a proposed name never
+// replaces a snapshot.
+func (s Store) freeSnapshotName(recipe, name string) string {
+	if !s.SnapshotExists(recipe, name) {
+		return name
+	}
+	for n := 2; ; n++ {
+		if candidate := name + "-" + strconv.Itoa(n); !s.SnapshotExists(recipe, candidate) {
+			return candidate
+		}
+	}
+}
 
 // writeReplacing writes data beside dir/name and renames it over the file.
 func writeReplacing(dir, name string, data []byte) error {
@@ -229,7 +280,9 @@ func (st *Studio) takeSnapshot(body json.RawMessage) (any, error) {
 		if err != nil {
 			return nil, errPage
 		}
-		name = SnapshotName(scrubbed.EscapedPath())
+		// A proposed name never replaces a snapshot: another snapshot of
+		// the same page gets the next free name.
+		name = st.store.freeSnapshotName(s.name, SnapshotName(scrubbed.EscapedPath()))
 	}
 	p := &snapshotPending{
 		name: name, html: []byte(page.HTML), address: page.Address, report: page.report(personal),
@@ -249,19 +302,36 @@ func (st *Studio) takeSnapshot(body json.RawMessage) (any, error) {
 }
 
 // writeSnapshot writes the waiting snapshot, checked again with the
-// session's personal values as they are now.
-func (st *Studio) writeSnapshot(json.RawMessage) (any, error) {
+// session's personal values as they are now. It replaces a snapshot of the
+// same name only when the request says Replace, which the interface sends
+// only from Replace the snapshot.
+func (st *Studio) writeSnapshot(body json.RawMessage) (any, error) {
+	var request struct {
+		Replace bool `json:"replace"`
+	}
+	if err := decode(body, &request); err != nil {
+		return nil, err
+	}
 	st.mu.Lock()
 	s := st.s
 	if s == nil || s.snapshot == nil {
 		st.mu.Unlock()
 		return nil, errNothing
 	}
+	if exists := st.store.SnapshotExists(s.name, s.snapshot.name); exists && !request.Replace {
+		changed := !s.snapshot.replaces
+		s.snapshot.replaces = true
+		st.mu.Unlock()
+		if changed {
+			return nil, errSnapshotChanged
+		}
+		return nil, errSnapshotExists
+	}
 	p := *s.snapshot
 	personal := append(slices.Clone(p.personal), st.personal...)
 	entry := SnapshotEntry{File: p.name + ".html", Service: s.recipe.Service, Captured: st.now().Format(time.DateOnly), Address: p.address}
 	st.mu.Unlock()
-	err := st.store.WriteSnapshot(s.name, p.html, entry, personal)
+	err := st.store.WriteSnapshot(s.name, p.html, entry, personal, request.Replace)
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	if st.s != s {
@@ -272,6 +342,11 @@ func (st *Studio) writeSnapshot(json.RawMessage) (any, error) {
 	case errors.As(err, &refusal):
 		s.leaks = refusal.Leaks
 		return saveResult{Leaks: refusal.Leaks}, nil
+	case errors.Is(err, errSnapshotExists):
+		if s.snapshot != nil {
+			s.snapshot.replaces = true
+		}
+		return nil, errSnapshotChanged
 	case err != nil:
 		return nil, errSnapshotFailed
 	}

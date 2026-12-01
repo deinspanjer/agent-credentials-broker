@@ -664,7 +664,7 @@ func TestABlankRecipeReadsThePageAndTheStripNamesTheStudiosNextAction(t *testing
 	s.waitState("the recognized step", func(st studioState) bool { return st.Counts["steps.0.recognize"].One })
 	waitFor(t, "the strip's step", func() bool {
 		strip := s.stripOf()
-		return strip.Number == 1 && strings.HasPrefix(strip.Status, "The page shows this step, and its Done condition holds. In the Guide studio window, pick")
+		return strip.Number == 1 && strings.HasPrefix(strip.Status, "The page shows this step. In the Guide studio window, pick")
 	})
 }
 
@@ -857,4 +857,73 @@ func TestAHandEditDuringUnsavedWorkKeepsTheRunningWorkingCopy(t *testing.T) {
 	}
 	s.must("studio.reloadDisk", nil)
 	waitFor(t, "the file's label", func() bool { return s.stripOf().Title == "Theirs" })
+}
+
+// The studio's own GitHub rules collect the login, the user ID, and each
+// token's ID and name, the IDs out of part of a link, an id, and an
+// avatar's address, with no value typed; a snapshot then holds none.
+func TestTheStudiosGitHubRulesCollectValuesOutOfPartsOfAttributes(t *testing.T) {
+	s := openStudio(t)
+	s.must("studio.new", map[string]string{"name": "example-token", "address": "https://guide.test/settings"})
+	s.loaded("https://guide.test/settings")
+	s.must("studio.edit", map[string]any{"op": "setCollect", "collect": guidestudio.SiteRules("https://github.com")})
+	s.visit("/cases/tokens")
+	want := []guidestudio.Personal{
+		{Kind: "login", Value: "example-user", Collected: true}, {Kind: "other", Value: "1234567", Collected: true},
+		{Kind: "other", Value: "7654321", Collected: true}, {Kind: "other", Value: "7654322", Collected: true},
+		{Kind: "tokenname", Value: "laptop-token-of-ada", Collected: true}, {Kind: "tokenname", Value: "desk-token-of-ada", Collected: true},
+	}
+	st := s.waitState("the collected values", func(st studioState) bool {
+		for _, p := range want {
+			if !slices.Contains(st.Personal, p) {
+				return false
+			}
+		}
+		return true
+	})
+	// The description, edited on the page, is collected as it shows now.
+	s.eval(`document.querySelector('textarea').value = 'edited-description-of-ada'; return 1`)
+	st = s.waitState("the edited description", func(st studioState) bool {
+		return slices.Contains(st.Personal, guidestudio.Personal{Kind: "other", Value: "edited-description-of-ada", Collected: true})
+	})
+	if len(st.Personal) != len(want)+2 {
+		t.Fatalf("collected %+v", st.Personal)
+	}
+	s.must("studio.snapshot", map[string]string{})
+	s.must("studio.writeSnapshot", nil)
+	html := tree(t, s.root)[filepath.Join(s.root, ".studio-snapshots", "example-token", "cases-tokens.html")]
+	for _, value := range []string{"example-user", "1234567", "7654321", "7654322", "laptop-token-of-ada", "desk-token-of-ada", "laptop-of-ada-description", "edited-description-of-ada"} {
+		if strings.Contains(html, value) {
+			t.Errorf("the snapshot holds %s", value)
+		}
+	}
+	if !strings.Contains(html, "/settings/personal-access-tokens/new") || !strings.Contains(html, "New tokens appear") {
+		t.Fatal("the scrub took more than the values")
+	}
+}
+
+// Pick a container on GitHub's custom controls proposes a matcher that
+// holds whatever the control shows: the expiry's own element by its id,
+// past the menu's generated ids, and a permission's row by its name.
+func TestPickAContainerProposesMatchersThatOutliveTheControlsValue(t *testing.T) {
+	s := openStudio(t)
+	s.putRecipe("menus.json", "test-menus", nil)
+	s.must("studio.open", map[string]string{"name": "test-menus"})
+	s.loaded("https://guide.test/cases/menus?expires_in=90&contents=write&issues=write&pull_requests=write")
+	s.eval(`document.getElementById('expiry-button').id = 'action-menu-2e9d0d30-7f41-481a-bc41-e38a81728159-button'; return 1`)
+	p := s.pick(map[string]any{"step": 0, "container": true}, "#token-expiration button")
+	if !slices.ContainsFunc(p.Proposals, func(q struct {
+		Matcher *guide.Matcher `json:"matcher"`
+		Count   int            `json:"count"`
+		One     bool           `json:"one"`
+	}) bool {
+		return q.One && q.Matcher.CSS == "#token-expiration"
+	}) {
+		t.Fatalf("proposals %+v", p.Proposals)
+	}
+	s.must("studio.cancelPick", nil)
+	p = s.pick(map[string]any{"step": 1, "container": true}, "[data-permission=Issues] button")
+	if len(p.Proposals) == 0 || !p.Proposals[0].One || *p.Proposals[0].Matcher != (guide.Matcher{Role: "listitem", Text: "Issues. More information available below."}) {
+		t.Fatalf("proposals %+v", p.Proposals)
+	}
 }

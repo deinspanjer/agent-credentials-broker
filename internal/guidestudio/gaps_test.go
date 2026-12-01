@@ -155,7 +155,7 @@ func TestASnapshotNameIsCheckedAndTheWindowMustShowTheOrigin(t *testing.T) {
 	if _, err := ts.do(t, "studio.snapshot", map[string]string{}); err != errElsewhere {
 		t.Fatalf("another origin: %v", err)
 	}
-	if err := ts.store.WriteSnapshot("example-token", []byte("<p>x</p>"), SnapshotEntry{File: "../x.html"}, nil); err != errSnapshotName {
+	if err := ts.store.WriteSnapshot("example-token", []byte("<p>x</p>"), SnapshotEntry{File: "../x.html"}, nil, false); err != errSnapshotName {
 		t.Fatalf("a bad file: %v", err)
 	}
 }
@@ -173,7 +173,7 @@ func TestASnapshotsNameAndManifestHoldNoPersonalValue(t *testing.T) {
 	if len(result.Leaks) != 1 || result.Leaks[0].Where != "manifest" || result.Snapshot != nil {
 		t.Fatalf("result %+v", result)
 	}
-	if err := ts.store.WriteSnapshot("example-token", []byte("<p>x</p>"), SnapshotEntry{File: "x.html", Service: "octo-dev"}, []Personal{{Kind: "login", Value: "octo-dev"}}); !errors.As(err, new(*Refusal)) {
+	if err := ts.store.WriteSnapshot("example-token", []byte("<p>x</p>"), SnapshotEntry{File: "x.html", Service: "octo-dev"}, []Personal{{Kind: "login", Value: "octo-dev"}}, false); !errors.As(err, new(*Refusal)) {
 		t.Fatalf("a service with the login: %v", err)
 	}
 	if files := tree(t, ts.root); len(files) != 1 {
@@ -371,10 +371,11 @@ func TestAHandEditDuringUnsavedWorkKeepsTheWorkingCopyUntilTheDeveloperChooses(t
 	if view.Recipe.Steps[1].Label != "Mine" || view.Recipe.Steps[0].Label == "Theirs" || len(ts.window(t).reloads) != before+1 {
 		t.Fatalf("the working copy changed: %+v", view.Recipe.Steps[:2])
 	}
-	for _, action := range []string{"studio.save", "studio.write"} {
-		if _, err := ts.do(t, action, map[string]any{"fixture": true, "step": 1}); err != errDiskChanged && !(action == "studio.write" && err == errNothing) {
-			t.Fatalf("%s: %v", action, err)
-		}
+	if _, err := ts.do(t, "studio.save", map[string]any{"fixture": true, "step": 1}); err != errDiskChanged {
+		t.Fatalf("save: %v", err)
+	}
+	if _, err := ts.do(t, "studio.write", nil); err != errDiskChanged && err != errNothing {
+		t.Fatalf("write: %v", err)
 	}
 	ts.must(t, "studio.reloadDisk", nil)
 	view = ts.view(t)
@@ -403,7 +404,7 @@ func TestKeepMineWritesTheWorkingCopyOverTheFileWithAHigherVersion(t *testing.T)
 	if view := ts.view(t); view.Disk || view.Pending == nil || !strings.Contains(view.Notice, "writes over") {
 		t.Fatalf("view %+v", view)
 	}
-	ts.must(t, "studio.write", nil)
+	ts.must(t, "studio.write", map[string]bool{"replace": true})
 	recipe, _, _ := ts.store.Load("test-form")
 	if recipe.Version != 8 || recipe.Steps[1].Label != "Mine" || recipe.Steps[0].Label == "Theirs" {
 		t.Fatalf("written version %d, labels %q %q", recipe.Version, recipe.Steps[0].Label, recipe.Steps[1].Label)
@@ -436,7 +437,7 @@ func TestAWriteLooksAtTheFileBeforeTheWatcherDoes(t *testing.T) {
 	ts.must(t, "studio.save", map[string]any{"fixture": true, "step": 1})
 	diskEdit(t, ts, func(r *guide.Recipe) { r.Steps[0].Label = "Theirs" })
 	edited, _ := os.ReadFile(ts.store.recipePath("test-form"))
-	if _, err := ts.do(t, "studio.write", nil); err != errDiskChanged {
+	if _, err := ts.do(t, "studio.write", map[string]bool{"replace": true}); err != errDiskChanged {
 		t.Fatalf("write: %v", err)
 	}
 	if after, _ := os.ReadFile(ts.store.recipePath("test-form")); string(after) != string(edited) {
@@ -459,7 +460,7 @@ func TestAFileThatFailsTheCheckWaitsForKeepMine(t *testing.T) {
 		t.Fatalf("reload: %v", err)
 	}
 	ts.must(t, "studio.keepMine", nil)
-	ts.must(t, "studio.write", nil)
+	ts.must(t, "studio.write", map[string]bool{"replace": true})
 	if recipe, _, failures := ts.store.Load("test-form"); failures != nil || recipe.Version != 1 {
 		t.Fatalf("recipe %+v, failures %v", recipe, failures)
 	}

@@ -20,7 +20,8 @@ var (
 // roles are the accessible roles that the page script computes.
 var roles = []string{
 	"button", "link", "heading", "checkbox", "radio", "textbox", "combobox", "listbox", "option",
-	"radiogroup", "group", "region", "row", "cell", "list", "listitem", "dialog", "tab", "menuitem", "form",
+	"radiogroup", "group", "region", "row", "cell", "list", "listitem", "dialog", "alertdialog", "tab", "menu",
+	"menuitem", "menuitemradio", "menuitemcheckbox", "form",
 }
 
 // Roles returns the accessible roles that a role matcher can name.
@@ -97,9 +98,49 @@ func check(r *Recipe) []Failure {
 				f.add(at.key("kind"), textScrubKind)
 			}
 			checkMatcher(c.Control, at.key("control"), &f)
+			if c.Pattern != "" && !ValidPattern(c.Pattern) {
+				f.add(at.key("pattern"), textScrubPattern)
+			}
 		}
 	}
 	return f
+}
+
+// ValidPattern reports whether a scrub rule's pattern is a regular
+// expression with exactly one group that reads the same in Go, which
+// checks it, and in the page's JavaScript, which runs it: no flags or named
+// groups, and after a backslash only an escape that both read alike, such
+// as \d, \., \/, or \x41. \x{41} and \1 lost: Go reads a character, and
+// JavaScript an x repeated 41 times and a back-reference.
+func ValidPattern(pattern string) bool {
+	re, err := regexp.Compile(pattern)
+	if err != nil || re.NumSubexp() != 1 {
+		return false
+	}
+	if strings.Contains(strings.ReplaceAll(pattern, "(?:", ""), "(?") || strings.Contains(pattern, "[[:") {
+		return false
+	}
+	for i := 0; i < len(pattern); i++ {
+		if pattern[i] != '\\' {
+			continue
+		}
+		if i+1 == len(pattern) {
+			return false
+		}
+		next := pattern[i+1]
+		switch {
+		case strings.IndexByte(`dDwWsSbBtnrfv.^$|?*+()[]{}/\-`, next) >= 0:
+		case next == 'x' && i+3 < len(pattern) && isHex(pattern[i+2]) && isHex(pattern[i+3]):
+		default:
+			return false
+		}
+		i++
+	}
+	return true
+}
+
+func isHex(b byte) bool {
+	return b >= '0' && b <= '9' || b >= 'a' && b <= 'f' || b >= 'A' && b <= 'F'
 }
 
 func checkOrigin(origin string) (*url.URL, bool) {
@@ -203,6 +244,17 @@ func checkMatcher(m *Matcher, at path, f *failures) {
 
 func checkStep(step *Step, at path, open *url.URL, openOK bool, f *failures) {
 	checkMatcher(step.Recognize, at.key("recognize"), f)
+	// A step without a Done condition stays open while the page shows it,
+	// which a step with a fill must not: its fills would never be done.
+	if len(step.Fill) > 0 && len(step.Done) == 0 {
+		f.add(at.key("done"), textRequired)
+	}
+	for i, added := range step.Added {
+		reading := step.Read[added.Reading]
+		if reading == nil || reading.Kind == ReadMatch {
+			f.add(at.key("added").index(i).key("reading"), textAddedReading)
+		}
+	}
 	for name, reading := range step.Read {
 		checkReading(name, reading, at.key("read", name), f)
 	}
@@ -314,6 +366,15 @@ func checkFill(fill *Fill, at path, f *failures) {
 	case SetCheck:
 		if fill.App != "" || fill.Option != "" || fill.Options != nil {
 			f.add(at, textFillShape)
+		}
+	case SetDate:
+		if fill.Options != nil {
+			f.add(at.key("options"), textFillShape)
+		}
+		if fill.App == "" {
+			f.add(at.key("app"), textFillValue)
+		} else if known && value.kind != kindDate {
+			f.add(at.key("app"), textAppKind)
 		}
 	default:
 		f.add(at.key("set"), textFillKind)

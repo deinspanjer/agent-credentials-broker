@@ -110,8 +110,12 @@ In pick mode, a click on the page SHALL select an element for the studio and SHA
 - **WHEN** the developer presses **Esc** in pick mode
 - **THEN** pick mode ends with nothing selected and the next click reaches the page
 
+#### Scenario: A container around a menu
+- **WHEN** the developer picks a container on GitHub's expiry menu button, whose id the page generates on each load
+- **THEN** the studio proposes the element around the menu and its date field by its own id, `#token-expiration`, with a count of one
+
 ### Requirement: Pick mode asks what the element is
-After a pick, the studio SHALL ask whether the element is the step's Recognize marker, a field to fill with the app value that fills it, a state to read with its kind, the step's next action, the token field, or a personal value of the developer with its kind. For the step, it SHALL ask for the By hand sentence, the Done condition, and which fields the opening address presets. A fill SHALL take its value only from the app's fixed list of values or a fixed option label.
+After a pick, the studio SHALL ask whether the element is the step's Recognize marker, a field to fill with its app value, a state to read with its kind, the step's next action, the token field, something that the page adds by itself, or a personal value with its kind. For the step, it SHALL ask for the By hand sentence, the Done condition, and the fields that the opening address presets. A fill SHALL take its value only from the app's fixed list of values or a fixed option label.
 
 #### Scenario: A field to fill
 - **WHEN** the developer picks the token name field and answers that it is filled with the token name
@@ -122,6 +126,17 @@ After a pick, the studio SHALL ask whether the element is the step's Recognize m
 - **THEN** the step becomes a verify step for that field
 - **AND** the opening address carries `expires_in={expiryDays}`
 
+### Requirement: Pick mode answers for a provider's own controls
+A fill answer SHALL be able to type a date, choosing first the option that shows the date field, and to follow another fill's reading, so that it runs before that fill. A next action SHALL be able to be offered only after a fill on the page. Something that the page adds by itself SHALL take the line that the strip shows for it.
+
+#### Scenario: A date behind a menu choice
+- **WHEN** the developer picks the container of GitHub's expiry and answers a field to fill by typing a date from `expiryDate`, shown by the option **Custom**
+- **THEN** the step's fill types that date, after choosing **Custom** when the page shows no date field, and its reading is the date that the container shows
+
+#### Scenario: Something that the page adds
+- **WHEN** the developer picks GitHub's Metadata row and answers that the page adds it, with the line `Metadata: Read-only, added by GitHub`
+- **THEN** the strip lists that line as added while the page shows the row
+
 ### Requirement: The studio builds the opening address
 The studio SHALL build the recipe's opening address from its preset fields: the page on which the developer marked a preset, with one query parameter per preset, which carries an app value or fixed text that the developer chose. It SHALL show the opening address with the current values the app fills in, and **Open with presets** SHALL load it in the guide window without closing the window.
 
@@ -131,7 +146,7 @@ The studio SHALL build the recipe's opening address from its preset fields: the 
 - **AND** the form shows that name
 
 ### Requirement: The developer marks personal values on the page
-A pick SHALL be able to mark the element's text as a personal value of the developer, with its kind, which then serves the session as a typed value does. The values that the recipe's scrub rules find on a page SHALL join the session's personal values when the page loads in the studio, shown as collected. No personal value SHALL be written to a file.
+A pick SHALL be able to mark the element's text as a personal value of the developer, with its kind, which then serves the session as a typed value does, also with no step or page state to pick for. The values that the recipe's scrub rules find on a page SHALL join the session's personal values when the page loads in the studio, shown as collected. No personal value SHALL be written to a file, and none SHALL need to be typed before the developer starts.
 
 #### Scenario: Marking the login
 - **WHEN** the developer picks their login on the page, answers that it is a personal value of kind login, and saves a step
@@ -141,6 +156,17 @@ A pick SHALL be able to mark the element's text as a personal value of the devel
 #### Scenario: A collected login
 - **WHEN** a page that the recipe's scrub rule names the login on loads in the studio
 - **THEN** the personal values list the login as collected
+
+#### Scenario: A pick for the recipe
+- **WHEN** the developer, on a recipe without steps, presses **Pick on the page** and picks their name
+- **THEN** the studio offers only a personal value and a scrub rule, and the name joins the personal values
+
+### Requirement: A recipe on a site that the studio knows starts with its scrub rules
+The studio SHALL keep its own scrub rules for the sites whose pages it knows, GitHub first, which name the signed-in login, name, and user ID, organizations, and the IDs, names, and descriptions of tokens and repositories, by elements and patterns and never by value. A new recipe on such a site SHALL start with them, and the studio SHALL offer to add those that a recipe lacks.
+
+#### Scenario: A new GitHub recipe
+- **WHEN** the developer creates a recipe that starts at `https://github.com/settings/credentials`, signs in, and opens the list of fine-grained tokens, having typed no personal value
+- **THEN** the personal values list the login, the user ID, and each token's ID and name as collected
 
 ### Requirement: The studio keeps what the developer typed
 The studio SHALL keep the text, choices, and rows that the developer entered but has not applied, across every redraw of its screen: after another action, after a refused action, and after a change of the studio's state. It SHALL forget a draft once the action that applies it succeeds, and SHALL NOT store a draft outside the page's memory.
@@ -218,6 +244,21 @@ The studio SHALL save the page that its window shows, on any path of the recipe'
 - **WHEN** a snapshot's page still holds a token form after the scrub
 - **THEN** the studio names a token value at its line and writes nothing
 
+### Requirement: No write replaces a file unseen
+The studio SHALL NOT replace or remove a fixture or a snapshot that the developer was not shown. A proposed snapshot name SHALL never replace a snapshot; a typed one SHALL replace one only on **Replace the snapshot**. Before a save writes, the studio SHALL list each fixture that the write replaces or removes and write only on the developer's confirmation of that list as it still stands on disk.
+
+#### Scenario: Two snapshots of one page
+- **WHEN** the developer snapshots the new-token form without presets and then with its expiry menu open, leaving the name empty both times
+- **THEN** both snapshots are written, the second with the next free name
+
+#### Scenario: A step saved again
+- **WHEN** the developer saves a step whose fixture is written
+- **THEN** the panel names the fixture that **Write and replace** replaces, and **Write** alone writes nothing
+
+#### Scenario: A file that appears before the write
+- **WHEN** a fixture or snapshot of the same name appears on disk after the save and before the write
+- **THEN** the studio writes nothing and names it
+
 ### Requirement: Snapshots stay out of the repository
 The studio SHALL write a snapshot only under `.studio-snapshots/RECIPE/`, which Git ignores by the project's rule and by the directory's own, never under `guides/` or `testdata/`, and SHALL run no Git command.
 
@@ -234,11 +275,15 @@ On a recipe that has no written step, saving a page state on its page SHALL hold
 - **AND** that write writes the recipe with the page state and both fixtures
 
 ### Requirement: The studio edits scrub rules and a next action's condition
-The studio SHALL add a recipe's `scrub.collect` rule from a pick, with its kind and an attribute or the element's text, and SHALL let the developer add, change, and remove rules with a matcher. It SHALL let the developer set and remove the conditions under which a step's next action is offered.
+The studio SHALL add a recipe's `scrub.collect` rule from a pick, with its kind, an attribute or the element's text, and a pattern whose one group takes the value out of part of it, and SHALL let the developer add, change, and remove rules with a matcher. It SHALL let the developer set and remove the conditions under which a step's next action is offered.
 
 #### Scenario: A rule from a pick
 - **WHEN** the developer picks the signed-in login on the page and answers that it is a scrub rule of kind login
 - **THEN** the recipe gains the rule, and the personal values list the login as collected
+
+#### Scenario: Part of an attribute
+- **WHEN** a rule names each link to a token with its `href` and the pattern `/settings/personal-access-tokens/(\d+)`
+- **THEN** the personal values list each token's ID, and no fixture or snapshot holds one
 
 #### Scenario: A next action's condition
 - **WHEN** the developer sets the Regenerate action to be offered when the expiry is before 7 days

@@ -73,7 +73,7 @@ func TestASaveRefusesToWriteAnotherStepsUnsavedChange(t *testing.T) {
 	}
 	// The step's own Save step writes it.
 	ts.must(t, "studio.save", map[string]any{"fixture": true, "step": 0})
-	ts.must(t, "studio.write", nil)
+	ts.must(t, "studio.write", map[string]bool{"replace": true})
 	if recipe, _, _ := ts.store.Load("test-form"); recipe.Version != 2 || recipe.Steps[0].Recognize.Text != "Name" {
 		t.Fatalf("version %d, recognize %+v", recipe.Version, recipe.Steps[0].Recognize)
 	}
@@ -87,7 +87,7 @@ func TestARouteAddedByASaveRaisesTheVersion(t *testing.T) {
 		t.Fatalf("proposed route %q", asked.NeedRoute)
 	}
 	ts.must(t, "studio.save", map[string]any{"fixture": true, "step": 0, "route": asked.NeedRoute})
-	ts.must(t, "studio.write", nil)
+	ts.must(t, "studio.write", map[string]bool{"replace": true})
 	recipe, _, _ := ts.store.Load("test-form")
 	if recipe.Version != 2 || !slices.Contains(recipe.Routes, "/tokens/*/edit") {
 		t.Fatalf("version %d, routes %v", recipe.Version, recipe.Routes)

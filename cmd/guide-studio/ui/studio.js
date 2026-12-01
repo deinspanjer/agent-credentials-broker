@@ -64,8 +64,10 @@ const screen = () => document.getElementById('screen');
 let view = null;
 let shown = '';
 let timer = null;
-// The step or page state that picks and fixtures are for.
+// The step or page state that picks and fixtures are for; a pick for the
+// recipe itself, a personal value or a scrub rule, has page set.
 let target = { step: 0, state: false };
+const pickForRecipe = () => { target = { step: -1, state: false, page: true }; pick(false); };
 // What the developer is entering after a pick.
 let draft = null;
 let scope = null;
@@ -243,7 +245,8 @@ function personalValues() {
     rows,
     collected.length ? h('ul', { id: 'collected' }, ...collected.map(p => h('li', { class: 'collected' },
       `${p.kind} “${p.value}”`, ' ', h('span', { class: 'mu' }, 'collected by the recipe\'s scrub rule')))) : null,
-    h('div', { class: 'row' }, h('button', { onclick: () => { addRow(); record(); } }, 'Add value'), h('button', { class: 'primary', onclick: save }, 'Use these values')),
+    h('div', { class: 'row' }, h('button', { onclick: () => { addRow(); record(); } }, 'Add value'), h('button', { class: 'primary', onclick: save }, 'Use these values'),
+      view.open ? h('button', { onclick: pickForRecipe, disabled: !view.window, title: 'Pick a value on the page; it needs no step.' }, 'Pick on the page') : null),
     h('p', { id: 'personal-error', class: 'error', role: 'alert' }));
 }
 
@@ -368,13 +371,19 @@ function reportList(report, id) {
 function pendingPanel() {
   const p = view.pending;
   if (!p) return null;
+  // A write that replaces or removes a file says so, and its button says so.
+  const replacing = (p.replaces?.length ?? 0) + (p.removes?.length ?? 0) > 0;
   return h('section', { id: 'pending' },
-    h('h3', {}, `Fixture ${p.file}, ${Math.ceil(p.size / 1024)} KB`),
-    ...reportList(p.report, 'report'),
+    h('h3', {}, p.file ? `Fixture ${p.file}, ${Math.ceil(p.size / 1024)} KB` : 'The recipe'),
+    ...(p.file ? reportList(p.report, 'report') : []),
     p.hold ? h('p', { class: 'mu' }, 'The recipe has no written step yet, so Write holds this page state in the studio\'s memory and writes it with the first step. Closing the recipe drops it.') : null,
     p.held?.length ? h('p', { class: 'mu', id: 'held-with' }, `Write also writes the held page states: ${p.held.join(', ')}.`) : null,
+    p.replaces?.length ? h('p', { class: 'alert', id: 'replaces' }, `Write replaces ${p.replaces.join(', ')}.`) : null,
+    p.removes?.length ? h('p', { class: 'alert', id: 'removes' }, `Write removes ${p.removes.join(', ')}, whose step the recipe no longer has.`) : null,
     h('div', { class: 'row' },
-      h('button', { class: 'primary', onclick: () => act('studio.write', null, 'error') }, 'Write'),
+      replacing
+        ? h('button', { class: 'primary', onclick: () => act('studio.write', { replace: true }, 'error') }, 'Write and replace')
+        : h('button', { class: 'primary', onclick: () => act('studio.write', null, 'error') }, 'Write'),
       h('button', { onclick: () => act('studio.discard') }, 'Discard')));
 }
 
@@ -383,10 +392,13 @@ function snapshotPanel() {
   if (!p) return null;
   return h('section', { id: 'snapshot-pending' },
     h('h3', {}, `Snapshot ${p.file}, ${Math.ceil(p.size / 1024)} KB`),
-    h('p', { class: 'mu' }, `Of ${p.address}. A snapshot is for designing a recipe against the provider's page; Git ignores it, and no test reads it.${p.replaces ? ' Write replaces the snapshot of the same name.' : ''}`),
+    h('p', { class: 'mu' }, `Of ${p.address}. A snapshot is for designing a recipe against the provider's page; Git ignores it, and no test reads it.`),
+    p.replaces ? h('p', { class: 'alert', id: 'snapshot-replaces' }, 'A snapshot of this name exists. Replace the snapshot writes over it; to keep both, discard this one and snapshot the page again with another name.') : null,
     ...reportList(p.report, 'snapshot-report'),
     h('div', { class: 'row' },
-      h('button', { class: 'primary', onclick: () => act('studio.writeSnapshot', null, 'error') }, 'Write the snapshot'),
+      p.replaces
+        ? h('button', { class: 'primary', onclick: () => act('studio.writeSnapshot', { replace: true }, 'error') }, 'Replace the snapshot')
+        : h('button', { class: 'primary', onclick: () => act('studio.writeSnapshot', null, 'error') }, 'Write the snapshot'),
       h('button', { onclick: () => act('studio.discardSnapshot') }, 'Discard the snapshot')));
 }
 
@@ -472,31 +484,40 @@ function scrubRules(r) {
   const rows = h('div', {});
   const read = () => [...rows.querySelectorAll('.collect')].map(row => ({
     kind: row.querySelector('.kind').value.trim(), matcher: row.querySelector('.matcher').value, attribute: row.querySelector('.attribute').value.trim(),
+    pattern: row.querySelector('.pattern').value.trim(),
   }));
   const record = () => drafts.set(key, { rows: read() });
   rows.addEventListener('input', record);
   rows.addEventListener('change', record);
-  const addRow = (rule = { kind: 'login', matcher: '', attribute: '' }) => rows.append(h('div', { class: 'row collect' },
+  const addRow = (rule = { kind: 'login', matcher: '', attribute: '', pattern: '' }) => rows.append(h('div', { class: 'row collect' },
     h('input', { class: 'kind', 'aria-label': 'Kind', value: rule.kind, size: 10 }),
     h('input', { class: 'matcher', 'aria-label': 'Matcher', value: rule.matcher, placeholder: '{"css": "meta[name=user-login]"}' }),
     h('input', { class: 'attribute', 'aria-label': 'Attribute', value: rule.attribute, size: 12, placeholder: 'attribute, or text' }),
+    h('input', { class: 'pattern', 'aria-label': 'Pattern', value: rule.pattern ?? '', size: 24, placeholder: 'part, such as /u/(\\d+)' }),
     h('button', { onclick: event => { event.target.parentElement.remove(); record(); } }, 'Remove')));
-  (drafts.get(key)?.rows ?? current.map(c => ({ kind: c.kind, matcher: json(c.control), attribute: c.attribute ?? '' }))).forEach(addRow);
+  (drafts.get(key)?.rows ?? current.map(c => ({ kind: c.kind, matcher: json(c.control), attribute: c.attribute ?? '', pattern: c.pattern ?? '' }))).forEach(addRow);
   const apply = () => {
     let collect;
     try {
-      collect = read().map(rule => ({ kind: rule.kind, control: JSON.parse(rule.matcher), ...(rule.attribute ? { attribute: rule.attribute } : {}) }));
+      collect = read().map(rule => ({ kind: rule.kind, control: JSON.parse(rule.matcher), ...(rule.attribute ? { attribute: rule.attribute } : {}),
+        ...(rule.pattern ? { pattern: rule.pattern } : {}) }));
     } catch {
       showError('error', 'A matcher is JSON, such as {"css": "meta[name=user-login]"}.');
       return;
     }
     edit({ op: 'setCollect', collect }, 'error', key);
   };
-  return h('details', { class: 'card', id: 'scrub-rules', open: drafts.has(key) },
+  // The studio's own rules for the site show outside the card, which is
+  // often closed.
+  const site = view.siteRules > 0 ? h('p', { id: 'site-rules', role: 'status' },
+    `The studio has ${view.siteRules} scrub rules of its own for this site that the recipe lacks: the signed-in login, user ID, and token IDs and names.`,
+    ' ', h('button', { onclick: () => edit({ op: 'addSiteRules' }, 'error', key) }, 'Add the studio\'s rules')) : null;
+  return h('div', {}, site, h('details', { class: 'card', id: 'scrub-rules', open: drafts.has(key) },
     h('summary', {}, `Scrub rules (${current.length})`),
-    h('p', { class: 'mu' }, 'Each rule names elements whose text, or one attribute, is a personal value on every page of the service, such as the signed-in login in a meta tag or the names of other tokens in a list. The studio collects what they find on each page and scrubs it from every fixture and snapshot. A CSS matcher also finds elements that are not shown. Pick an element and answer A scrub rule to add one from the page.'),
+    h('p', { class: 'mu' }, 'Each rule names elements whose text, or one attribute, is a personal value on every page of the service, such as the signed-in login in a meta tag or the names of other tokens in a list. A pattern takes the value out of part of it: its one group in brackets, such as the token ID in /settings/personal-access-tokens/(\\d+). The studio collects what they find on each page and scrubs it from every fixture and snapshot. A CSS matcher also finds elements that are not shown. Pick on the page and answer A scrub rule to add one from the page.'),
     rows,
-    h('div', { class: 'row' }, h('button', { onclick: () => { addRow(); record(); } }, 'Add a rule'), h('button', { onclick: apply }, 'Apply the rules')));
+    h('div', { class: 'row' }, h('button', { onclick: () => { addRow(); record(); } }, 'Add a rule'), h('button', { onclick: apply }, 'Apply the rules'),
+      h('button', { onclick: pickForRecipe, disabled: !view.window }, 'Pick on the page'))));
 }
 
 // The controls of a step, each with its path for counts and edits.
@@ -511,7 +532,9 @@ function controlsOf(step, i) {
     name: `Fill ${fill.field}: ${fill.set}${fill.app ? ` from ${fill.app}` : ''}${fill.option ? ` “${fill.option}”` : ''}`,
     path: `fill.${fill.field}`, key: at(`fill.${j}.control`), matcher: fill.control,
   }));
-  if (step.next) out.push({ name: `Next action “${step.next.label}”${step.next.submits ? ', submits' : ''}`, path: 'next', key: at('next.control'), matcher: step.next.control });
+  if (step.next) {
+    out.push({ name: `Next action “${step.next.label}”${step.next.submits ? ', submits' : ''}${step.next.afterFill ? ', after a fill' : ''}`, path: 'next', key: at('next.control'), matcher: step.next.control });
+  }
   if (step.token) out.push({ name: 'Token field', path: 'token', key: at('token'), matcher: step.token });
   return out;
 }
@@ -712,16 +735,17 @@ function pickPanel() {
   sendCount();
   const last = !target.state && target.step === view.recipe.steps.length - 1;
   const personal = ['personal', 'A personal value of yours, such as your login'];
-  const collect = ['collect', 'A scrub rule: its text or an attribute is personal on every page'];
-  const kinds = target.state ? [['recognize', 'The Recognize marker'], personal, collect] : [
+  const collect = ['collect', 'A scrub rule: its text, an attribute, or part of one is personal on every page'];
+  const kinds = target.page ? [personal, collect] : target.state ? [['recognize', 'The Recognize marker'], personal, collect] : [
     ['recognize', 'The step\'s Recognize marker'], ['fill', 'A field to fill'], ['read', 'A state to read'],
-    ['next', 'The step\'s next action'], ...(last ? [['token', 'The token field']] : []), personal, collect];
+    ['next', 'The step\'s next action'], ...(last ? [['token', 'The token field']] : []),
+    ['added', 'Something the page adds by itself, such as GitHub\'s Metadata'], personal, collect];
   draft ??= { as: kinds[0][0] };
   const details = h('div', { id: 'answer-details' });
   const showDetails = () => details.replaceChildren(...answerFields(draft, picked));
   showDetails();
   return h('section', { id: 'pick' },
-    h('h3', {}, `Picked ${picked.tag}${picked.role ? ` (${picked.role})` : ''} for ${target.state ? 'page state' : 'step'} ${target.step + 1}`),
+    h('h3', {}, `Picked ${picked.tag}${picked.role ? ` (${picked.role})` : ''} for ${target.page ? 'the recipe' : `${target.state ? 'page state' : 'step'} ${target.step + 1}`}`),
     h('ul', { id: 'proposals' }, ...proposals.map(p => h('li', {},
       // The input event records the draft and sends the count.
       h('button', { onclick: () => { matcher.value = json(p.matcher); matcher.dispatchEvent(new Event('input')); } }, 'Use'), ' ',
@@ -749,8 +773,10 @@ function answerFields(d, picked) {
     return h('label', {}, label, el);
   };
   const select = (key, label, options, onchange) => {
+    // A value that these options lack, kept from another kind of answer,
+    // gives way to the first option.
+    if (!options.some(([value]) => value === d[key])) d[key] = options[0]?.[0] ?? '';
     const el = h('select', { 'aria-label': label }, ...options.map(([value, text]) => h('option', { value, selected: d[key] === value }, text)));
-    d[key] ??= options[0]?.[0] ?? '';
     el.addEventListener('change', () => { d[key] = el.value; onchange?.(); });
     return h('label', {}, label, el);
   };
@@ -765,13 +791,23 @@ function answerFields(d, picked) {
   const redraw = () => document.getElementById('answer-details')?.replaceChildren(...answerFields(d, picked));
   switch (d.as) {
     case 'fill': {
+      const readings = Object.keys(view.recipe.steps[target.step]?.read ?? {});
       const out = [input('field', 'Field'), input('label', 'Label'),
-        select('set', 'Set by', [['text', 'typing text'], ['option', 'choosing an option'], ['check', 'checking a box']], redraw)];
+        select('set', 'Set by', [['text', 'typing text'], ['option', 'choosing an option'], ['check', 'checking a box'], ['date', 'typing a date']], redraw)];
       if (d.set === 'text') out.push(select('app', 'App value', apps));
+      if (d.set === 'date') {
+        out.push(select('app', 'App value', view.appValues.filter(v => v.kind === 'date').map(v => [v.name, `${v.name} (${v.kind})`])),
+          input('option', 'Option that shows the date field', 20),
+          h('p', { class: 'mu' }, 'Pick the element around the menu and the date field, such as GitHub\'s expiry. When it shows no date field, the fill first chooses this option, such as Custom. Leave it empty for a date field alone.'));
+      }
       if (d.set === 'option') {
         out.push(select('source', 'Value', [['app', 'an app value'], ['fixed', 'a fixed option label']], redraw));
         if (d.source === 'fixed') out.push(input('option', 'Option label', 30));
         else out.push(select('app', 'App value', apps), options('Options'));
+      }
+      if (readings.length) {
+        out.push(select('reading', 'Needed while', [['', 'its own reading is not as the app wants'], ...readings.map(name => [name, `the reading ${name} is not as the app wants`])]),
+          h('p', { class: 'mu' }, 'Choose an existing reading for a fill that prepares another, such as choosing Issues under Add permissions before Issues\' level is set: the guide runs it while that reading\'s Done condition fails, before the fills listed after it.'));
       }
       return out;
     }
@@ -783,7 +819,13 @@ function answerFields(d, picked) {
     }
     case 'next':
       return [input('label', 'Label as the strip shows it', 24), h('label', {},
-        h('input', { type: 'checkbox', 'aria-label': 'Submits', checked: d.submits, onchange: event => { d.submits = event.target.checked; } }), 'It submits the form')];
+        h('input', { type: 'checkbox', 'aria-label': 'Submits', checked: d.submits, onchange: event => { d.submits = event.target.checked; } }), 'It submits the form'),
+      h('label', {},
+        h('input', { type: 'checkbox', 'aria-label': 'After a fill', checked: d.afterFill, onchange: event => { d.afterFill = event.target.checked; } }),
+        'Offer it only after a fill on the page, such as Update on a page that edits in place')];
+    case 'added':
+      return [input('name', 'Name'), input('label', 'Line in the strip', 36),
+        h('p', { class: 'mu' }, 'The step counts the element, and while the page shows it, the strip lists this line as added by the page, never as a difference, such as Metadata: Read-only, added by GitHub.')];
     case 'personal': {
       d.kind ??= 'login';
       const kind = kindSelect(d.kind);
@@ -795,8 +837,8 @@ function answerFields(d, picked) {
       d.kind ??= 'login';
       const kind = kindSelect(d.kind);
       kind.addEventListener('change', () => { d.kind = kind.value; });
-      return [h('label', {}, 'Kind', kind), input('attribute', 'Attribute', 14),
-        h('p', { class: 'mu' }, 'The recipe gains a rule: on every page, what the matcher finds, its text or the attribute you name, is scrubbed as a personal value of this kind. Edit the matcher to name more elements, such as each token in a list.')];
+      return [h('label', {}, 'Kind', kind), input('attribute', 'Attribute', 14), input('pattern', 'Pattern', 24),
+        h('p', { class: 'mu' }, 'The recipe gains a rule: on every page, what the matcher finds, its text or the attribute you name, is scrubbed as a personal value of this kind. A pattern takes part of it, its one group in brackets, such as /u/(\\d+) for the user ID in an avatar\'s address. Edit the matcher to name more elements, such as each token in a list.')];
     }
     default:
       return [];
@@ -822,14 +864,18 @@ function applyAnswer(matcherInputEl) {
     if (d.set === 'text') answer.app = d.app;
     if (d.set === 'option' && d.source === 'fixed') answer.option = d.option ?? '';
     if (d.set === 'option' && d.source !== 'fixed') Object.assign(answer, { app: d.app, options: optionLines(d.optionsText ?? '') });
+    if (d.set === 'date') Object.assign(answer, { app: d.app, ...(d.option?.trim() ? { option: d.option.trim() } : {}) });
+    if (d.reading) answer.reading = d.reading;
   } else if (d.as === 'read') {
     Object.assign(answer, { name: d.name ?? '', kind: d.kind });
     if (d.kind === 'selection') answer.options = optionLines(d.optionsText ?? '');
     if (d.kind === 'match') answer.app = d.app;
   } else if (d.as === 'next') {
-    Object.assign(answer, { label: d.label ?? '', submits: !!d.submits });
+    Object.assign(answer, { label: d.label ?? '', submits: !!d.submits, ...(d.afterFill ? { afterFill: true } : {}) });
+  } else if (d.as === 'added') {
+    Object.assign(answer, { name: d.name ?? '', label: d.label ?? '' });
   } else if (d.as === 'collect') {
-    Object.assign(answer, { kind: d.kind ?? 'login', attribute: (d.attribute ?? '').trim() });
+    Object.assign(answer, { kind: d.kind ?? 'login', attribute: (d.attribute ?? '').trim(), ...((d.pattern ?? '').trim() ? { pattern: d.pattern.trim() } : {}) });
   }
   draft = null;
   edit({ op: 'answer', step: target.step, state: target.state, matcher, answer }, 'answer-error');

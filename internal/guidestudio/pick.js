@@ -51,12 +51,15 @@ async function guideStudio(input) {
 
   // subject is the element a click picks: a label's control, the button
   // or link around the clicked text, or, for a container, the nearest
-  // ancestor that groups controls.
+  // ancestor that groups controls: one with a container's role or tag, or
+  // an id of its own that the page did not generate, such as GitHub's
+  // token-expiration around its expiry menu and date field.
   function subject(el, container) {
     if (!(el instanceof Element)) return null;
     if (container) {
       for (let node = el; node && node !== document.documentElement; node = node.parentElement) {
         if (containerRoles.includes(role(node)) || ['section', 'fieldset', 'tr', 'li', 'form', 'table', 'ul', 'ol', 'dialog'].includes(node.localName)) return node;
+        if (node.id && !generatedId(node.id) && node.querySelector(interactive + ', input, textarea')) return node;
       }
       return el;
     }
@@ -65,12 +68,17 @@ async function guideStudio(input) {
     return el.closest(interactive) ?? el;
   }
 
-  // cssPath is a selector from the nearest ancestor with a unique id, or
-  // from the document's root.
+  // A generated id changes from one load of the page to the next, or holds
+  // a number such as a token's ID: a UUID, a framework's id such as _r_6_,
+  // or a run of four digits.
+  const generatedId = id => /[0-9a-f]{8}-[0-9a-f]{4}|^_?r_|^:r|\d{4,}/i.test(id);
+
+  // cssPath is a selector from the nearest ancestor with a unique id that
+  // the page did not generate, or from the document's root.
   function cssPath(el) {
     const parts = [];
     for (let node = el; node && node.nodeType === 1; node = node.parentElement) {
-      if (node.id && document.querySelectorAll('#' + CSS.escape(node.id)).length === 1) {
+      if (node.id && !generatedId(node.id) && document.querySelectorAll('#' + CSS.escape(node.id)).length === 1) {
         parts.unshift('#' + CSS.escape(node.id));
         return parts.join(' > ');
       }
@@ -292,19 +300,30 @@ async function guideStudio(input) {
 
   // collectRules returns the values that the recipe's scrub rules name on
   // this page, each with its rule's kind, except a token form. A rule's CSS
-  // matcher also finds elements that are not rendered, such as a meta tag.
+  // matcher also finds elements that are not rendered, such as a meta tag,
+  // and every rule looks behind an open dialog too. A rule's pattern takes
+  // the value out of part of the text or attribute: its group's text.
   function collectRules(rules) {
     const out = [];
     for (const rule of rules ?? []) {
       let found;
+      let pattern = null;
       try {
-        found = rule.control.css && !rule.control.within ? [...document.querySelectorAll(rule.control.css)] : find(rule.control);
+        found = rule.control.css && !rule.control.within ? [...document.querySelectorAll(rule.control.css)] : find(rule.control, document, { all: true });
+        if (rule.pattern) pattern = new RegExp(rule.pattern);
       } catch {
         found = [];
       }
       for (const el of found) {
-        const value = norm(rule.attribute ? el.getAttribute(rule.attribute) : textOf(el));
-        if (value.length >= 2 && !holdsToken(value)) out.push({ kind: rule.kind, value });
+        // A control's live value too, which the fixture's serializer writes:
+        // a description edited on the page is no longer its text.
+        const raw = rule.attribute ? [el.getAttribute(rule.attribute)] : [textOf(el)];
+        if ((!rule.attribute || rule.attribute === 'value') && (el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement)) raw.push(shownValue(el));
+        for (const text of new Set(raw)) {
+          let value = norm(text);
+          if (pattern) value = norm(pattern.exec(value)?.[1]);
+          if (value.length >= 2 && !holdsToken(value)) out.push({ kind: rule.kind, value });
+        }
       }
     }
     return out;

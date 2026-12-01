@@ -38,7 +38,7 @@ func step(doc map[string]any, i int) map[string]any {
 }
 
 func TestTestRecipesPass(t *testing.T) {
-	for _, name := range []string{"form.json", "wizard.json", "review.json"} {
+	for _, name := range []string{"form.json", "wizard.json", "review.json", "menus.json"} {
 		if failures := Check(readRecipe(t, name)); len(failures) > 0 {
 			t.Errorf("%s: %v", name, failures)
 		}
@@ -58,12 +58,29 @@ func TestCheckNamesThePath(t *testing.T) {
 		}, Failure{"steps.0.recognize.xpath", textUnknown}},
 		{"no Recognize", func(doc map[string]any) { delete(step(doc, 2), "recognize") },
 			Failure{"steps.2.recognize", textRequired}},
-		{"no Read", func(doc map[string]any) { delete(step(doc, 3), "read") },
-			Failure{"steps.3.read", textRequired}},
-		{"empty Read", func(doc map[string]any) { step(doc, 3)["read"] = map[string]any{} },
-			Failure{"steps.3.read", textRequired}},
-		{"no Done", func(doc map[string]any) { delete(step(doc, 1), "done") },
+		{"no Read", func(doc map[string]any) { delete(step(doc, 1), "read") },
+			Failure{"steps.1.done.0.reading", textCondReading}},
+		{"empty Read", func(doc map[string]any) { step(doc, 1)["read"] = map[string]any{} },
+			Failure{"steps.1.fill.0.reading", textFillReading}},
+		{"no Done on a step with a fill", func(doc map[string]any) { delete(step(doc, 1), "done") },
 			Failure{"steps.1.done", textRequired}},
+		{"a date fill of a value that is not a date", func(doc map[string]any) {
+			step(doc, 0)["fill"].([]any)[1] = map[string]any{"field": "expiry", "label": "Expiry", "control": map[string]any{"label": "Expiration"},
+				"set": "date", "app": "expiryDays", "reading": "expiry"}
+		}, Failure{"steps.0.fill.1.app", textAppKind}},
+		{"a date fill with options", func(doc map[string]any) {
+			step(doc, 0)["fill"].([]any)[1] = map[string]any{"field": "expiry", "label": "Expiry", "control": map[string]any{"label": "Expiration"},
+				"set": "date", "app": "expiryDate", "options": map[string]any{"7": "7 days"}, "reading": "expiry"}
+		}, Failure{"steps.0.fill.1.options", textFillShape}},
+		{"an added item without its reading", func(doc map[string]any) {
+			step(doc, 2)["added"] = []any{map[string]any{"label": "Metadata, added by the page", "reading": "metadata"}}
+		}, Failure{"steps.2.added.0.reading", textAddedReading}},
+		{"a scrub pattern with two groups", func(doc map[string]any) {
+			doc["scrub"] = map[string]any{"collect": []any{map[string]any{"kind": "other", "control": map[string]any{"css": "a"}, "attribute": "href", "pattern": `/(\d+)/(\d+)`}}}
+		}, Failure{"scrub.collect.0.pattern", textScrubPattern}},
+		{"a scrub pattern with a flag", func(doc map[string]any) {
+			doc["scrub"] = map[string]any{"collect": []any{map[string]any{"kind": "other", "control": map[string]any{"css": "a"}, "attribute": "href", "pattern": `(?i)/u/(\d+)`}}}
+		}, Failure{"scrub.collect.0.pattern", textScrubPattern}},
 		{"no By hand", func(doc map[string]any) { delete(step(doc, 4), "byHand") },
 			Failure{"steps.4.byHand", textRequired}},
 		{"empty By hand", func(doc map[string]any) { step(doc, 4)["byHand"] = "" },
@@ -119,6 +136,66 @@ func TestCheckNamesThePath(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestCheckTakesTheNewShapes(t *testing.T) {
+	for name, change := range map[string]func(doc map[string]any){
+		"an action step without Read or Done": func(doc map[string]any) {
+			delete(step(doc, 3), "read")
+			delete(step(doc, 3), "done")
+		},
+		"a step that only says what to do by hand": func(doc map[string]any) {
+			delete(step(doc, 3), "read")
+			delete(step(doc, 3), "done")
+			delete(step(doc, 3), "next")
+		},
+		"a date fill behind an option": func(doc map[string]any) {
+			step(doc, 0)["fill"].([]any)[1] = map[string]any{"field": "expiry", "label": "Expiry", "control": map[string]any{"css": "#expiry"},
+				"set": "date", "app": "expiryDate", "option": "Custom", "reading": "expiry"}
+		},
+		"an added item and a next action after a fill": func(doc map[string]any) {
+			step(doc, 2)["read"].(map[string]any)["metadata"] = map[string]any{"kind": "count", "control": map[string]any{"label": "Metadata"}}
+			step(doc, 2)["added"] = []any{map[string]any{"label": "Metadata, added by the page", "reading": "metadata"}}
+			step(doc, 3)["next"].(map[string]any)["afterFill"] = true
+		},
+		"a scrub pattern with one group": func(doc map[string]any) {
+			doc["scrub"] = map[string]any{"collect": []any{map[string]any{"kind": "other", "control": map[string]any{"css": "a"}, "attribute": "href",
+				"pattern": `^/settings/tokens/(\d+)(?:/|$)`}}}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			data := edit(t, "form.json", change)
+			if failures := Check(data); len(failures) > 0 {
+				t.Fatal(failures)
+			}
+			recipe, _ := Parse(data)
+			out, err := Format(recipe)
+			if err != nil {
+				t.Fatal(err)
+			}
+			again, failures := Parse(out)
+			if failures != nil {
+				t.Fatal(failures)
+			}
+			if second, _ := Format(again); string(second) != string(out) {
+				t.Fatal("the recipe does not round-trip")
+			}
+		})
+	}
+}
+
+// A pattern is accepted only where Go and the page's JavaScript read it
+// alike.
+func TestAScrubPatternMustReadAlikeInGoAndJavaScript(t *testing.T) {
+	for pattern, want := range map[string]bool{
+		`/u/(\d+)`: true, `^@([A-Za-z0-9-]+)$`: true, `(\x41+)`: true, `/tokens/(\d+)(?:[/?#]|$)`: true, `^(.+?) \(([A-Za-z0-9-]+)\)$`: false,
+		`(\x{41})`: false, `(a)\1`: false, `(\101)`: false, `(\cA)`: false, `(\pL+)`: false, `(?i)(a)`: false, `(?P<x>a)`: false, `([[:alpha:]])`: false,
+		`(a`: false, `a`: false,
+	} {
+		if got := ValidPattern(pattern); got != want {
+			t.Errorf("%s: %v", pattern, got)
+		}
 	}
 }
 

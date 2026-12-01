@@ -1,0 +1,23 @@
+{
+  "https://github.com": [
+    {"kind": "login", "control": {"css": "meta[name=user-login]"}, "attribute": "content"},
+    {"kind": "login", "control": {"css": "meta[name=octolytics-actor-login]"}, "attribute": "content"},
+    {"kind": "other", "control": {"css": "meta[name=octolytics-actor-id]"}, "attribute": "content"},
+    {"kind": "login", "control": {"css": "img[alt^='@']"}, "attribute": "alt", "pattern": "^@([A-Za-z0-9-]+)$"},
+    {"kind": "other", "control": {"css": "[src*='avatars.githubusercontent.com/u/']"}, "attribute": "src", "pattern": "/u/(\\d+)"},
+    {"kind": "other", "control": {"css": "[href*='avatars.githubusercontent.com/u/']"}, "attribute": "href", "pattern": "/u/(\\d+)"},
+    {"kind": "name", "control": {"css": "#settings-header > a"}, "pattern": "^(.+?) \\([A-Za-z0-9-]+\\)$"},
+    {"kind": "org", "control": {"css": "a[href^='/organizations/']"}, "attribute": "href", "pattern": "^/organizations/([A-Za-z0-9-]+)/"},
+    {"kind": "other", "control": {"css": "a[href*='/settings/personal-access-tokens/']"}, "attribute": "href", "pattern": "/settings/personal-access-tokens/(\\d+)(?:[/?#]|$)"},
+    {"kind": "other", "control": {"css": "form[action*='/settings/personal-access-tokens/']"}, "attribute": "action", "pattern": "/settings/personal-access-tokens/(\\d+)(?:[/?#]|$)"},
+    {"kind": "other", "control": {"css": "[id^='access-token-']"}, "attribute": "id", "pattern": "^access-token-(\\d+)$"},
+    {"kind": "other", "control": {"css": "form[id^='edit_user_programmatic_access_']"}, "attribute": "id", "pattern": "^edit_user_programmatic_access_(\\d+)$"},
+    {"kind": "tokenname", "control": {"css": "[id^='access-token-'] h3 a"}},
+    {"kind": "tokenname", "control": {"css": "form[id^='edit_user_programmatic_access_'] input[name='user_programmatic_access[name]']"}, "attribute": "value"},
+    {"kind": "other", "control": {"css": "form[id^='edit_user_programmatic_access_'] textarea[name='user_programmatic_access[description]']"}},
+    {"kind": "other", "control": {"css": "#repository-menu-list [role=option][data-value]"}, "attribute": "data-value", "pattern": "^(\\d+)$"},
+    {"kind": "other", "control": {"css": "#repository-menu-list [role=option] .ActionListItem-label"}, "pattern": "/([A-Za-z0-9._-]+)$"},
+    {"kind": "other", "control": {"css": "#repository-menu-list [role=option] .ActionListItem-description"}},
+    {"kind": "other", "control": {"css": ".js-integrations-install-repo-selection .repo"}}
+  ]
+}

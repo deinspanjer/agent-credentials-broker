@@ -55,13 +55,20 @@ type Step struct {
 	ID        string              `json:"id"`
 	Label     string              `json:"label"`
 	Recognize *Matcher            `json:"recognize"`
-	Read      map[string]*Reading `json:"read"`
+	Read      map[string]*Reading `json:"read,omitempty"`
 	Fill      []*Fill             `json:"fill,omitempty"`
 	// Preset names the fills that the opening address already sets, which
 	// make the step a verify step.
-	Preset []*Preset    `json:"preset,omitempty"`
-	Done   []*Condition `json:"done"`
-	Next   *Next        `json:"next,omitempty"`
+	Preset []*Preset `json:"preset,omitempty"`
+	// Done may be empty only on a step without a fill, such as one whose
+	// next action or by-hand sentence moves the page on: such a step stays
+	// open while the page shows it.
+	Done []*Condition `json:"done,omitempty"`
+	Next *Next        `json:"next,omitempty"`
+	// Added lists what the page sets by itself, such as the Metadata
+	// permission that GitHub adds; the strip lists each as added, never as
+	// a difference.
+	Added []*Added `json:"added,omitempty"`
 	// Token is the field that shows the new token. Only the last step has one.
 	Token  *Matcher `json:"token,omitempty"`
 	ByHand string   `json:"byHand"`
@@ -105,6 +112,10 @@ const (
 	SetText   = "text"
 	SetOption = "option"
 	SetCheck  = "check"
+	// SetDate types a date, YYYY-MM-DD, into a date field. When the field
+	// shows only after an option is chosen, such as GitHub's Custom
+	// expiry, Option names that option.
+	SetDate = "date"
 )
 
 // Fill is one field that Fill this step sets.
@@ -114,7 +125,8 @@ type Fill struct {
 	Control *Matcher `json:"control"`
 	Set     string   `json:"set"`
 	// App is the app value to set. Option, a fixed option label, is the
-	// alternative for an option.
+	// alternative for an option; for a date, it is the option that shows
+	// the date field.
 	App    string `json:"app,omitempty"`
 	Option string `json:"option,omitempty"`
 	// Options maps each app value to its option label on the page.
@@ -158,6 +170,17 @@ type Next struct {
 	Control *Matcher     `json:"control"`
 	Submits bool         `json:"submits,omitempty"`
 	When    []*Condition `json:"when,omitempty"`
+	// AfterFill offers the action only after the guide filled a field on
+	// the page since it last loaded, such as Update on a page that edits in
+	// place, which looks the same before and after its save.
+	AfterFill bool `json:"afterFill,omitempty"`
+}
+
+// Added is one thing that the page sets by itself: the strip lists Label,
+// as added, while the step's Reading shows it.
+type Added struct {
+	Label   string `json:"label"`
+	Reading string `json:"reading"`
 }
 
 // Scrub names the personal values on the service's pages that the guide
@@ -171,6 +194,9 @@ type Collect struct {
 	Kind      string   `json:"kind"`
 	Control   *Matcher `json:"control"`
 	Attribute string   `json:"attribute,omitempty"`
+	// Pattern, a regular expression with one group, takes the value out of
+	// part of the text or the attribute, such as a token's ID in a link.
+	Pattern string `json:"pattern,omitempty"`
 }
 
 // Parse decodes and checks a recipe. It returns the recipe only when the

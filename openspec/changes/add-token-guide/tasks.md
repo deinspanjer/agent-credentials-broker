@@ -19,6 +19,12 @@ Groups 1 to 3 come first, because `add-guide-studio` links their recipe package,
 - [x] 3.1 Add the guide window to `app/webkit`: a strip view and a page view with `WKWebsiteDataStore.nonPersistentDataStore`, the page host in the window title, and the one strip button with the labels of design.md. It takes the parsed recipe and the scripts to inject from its caller. Verify with a test that two guide windows share no cookie, that closing a window leaves no website data on disk, and that a window opened by the configuration app injects only the page script.
 - [x] 3.2 Hold a read token in a non-printable, non-serializable type, accept only values of the recipe's token form, and clear it on save or discard. Verify with tests that the interface receives only a held flag, that formatting the type prints no value, and that the clipboard is untouched.
 
+## 3a. GitHub's own controls
+
+The owner's snapshots of GitHub's pages on 2026-12-01 showed custom menus, a date field behind a menu choice, a confirmation dialog that repeats **Generate token**, and a token page that edits in place.
+
+- [x] 3a.1 Scope every matcher to an open modal dialog; choose in a menu or list that a popup button opens, never unchoosing a chosen item and closing a list that stays open; read a popup button's choice; fill a date behind the option that shows its field and read the date that an element shows; let a fill follow another fill's reading; list what the page adds as added; keep a step without a fill and without Done open while the page shows it; offer a next action only after a fill when the recipe says so. Verify with Go tests of the check and the host, and with page tests on the hand-made pages `cases/menus` and `cases/token` built like GitHub's: the prefilled form needs no fill and lists Metadata as added; the form that lost its presets gets Custom and the date, Issues' level, and missing permissions through Add permissions, clicking only the menus' buttons and items; a missing menu choice stops; the dialog's button is the one relayed; Update is offered after a fill and not after the page loads again.
+
 ## 4. The GitHub recipes
 
 - [ ] 4.1 Complete `add-guide-studio`, whose group 6 authors `guides/github-new-token.json` and `guides/github-review-token.json` with the guide studio and saves their fixtures in `testdata/guides/`. Verify with that change's fixture test, which runs the recipe check on each file in `guides/`.

@@ -63,14 +63,23 @@ type Answer struct {
 	App     string            `json:"app"`
 	Option  string            `json:"option"`
 	Options map[string]string `json:"options"`
+	// Reading, when set, names a reading of the step whose Done condition
+	// says whether the fill is needed, in place of a reading of its own:
+	// such as Add permissions, which the guide needs only while the
+	// permission's own level is not as the app wants.
+	Reading string `json:"reading"`
 	// A reading: its name and kind; Options and App as the kind needs.
 	Name string `json:"name"`
 	Kind string `json:"kind"`
 	// A next action: Label, and whether it submits.
 	Submits bool `json:"submits"`
 	// A scrub rule: the attribute that holds the value, or none for the
-	// element's text.
+	// element's text, and the pattern whose group takes the value out of
+	// part of it, or none for all of it.
 	Attribute string `json:"attribute"`
+	Pattern   string `json:"pattern"`
+	// A next action offered only after a fill on the page.
+	AfterFill bool `json:"afterFill"`
 }
 
 // RecipeFields are the recipe's own fields that the studio edits.
@@ -99,7 +108,9 @@ const (
 	errNoFill      Error = "The step has no such field."
 	errUnknownEdit Error = "The studio does not have this change."
 	errAnswer      Error = "The studio does not know this answer."
-	errCollect     Error = "A scrub rule has a kind of lowercase letters, a matcher, and an attribute name or none for the element's text."
+	errFillReading Error = "The step has no such reading."
+	errAddedLabel  Error = "Say what the page adds, as the strip shows it, such as Metadata: Read-only, added by GitHub."
+	errCollect     Error = "A scrub rule has a kind of lowercase letters, a matcher, an attribute name or none for the element's text, and a pattern with one group or none."
 )
 
 var fieldPattern = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
@@ -128,6 +139,8 @@ func Apply(r *guide.Recipe, e Edit) error {
 		return nil
 	case "setCollect":
 		return setCollect(r, e.Collect)
+	case "addSiteRules":
+		return addSiteRules(r)
 	}
 	// A scrub rule belongs to the recipe, whichever step or page state the
 	// pick was for.
@@ -139,7 +152,7 @@ func Apply(r *guide.Recipe, e Edit) error {
 		if r.Scrub != nil {
 			rules = slices.Clone(r.Scrub.Collect)
 		}
-		return setCollect(r, append(rules, &guide.Collect{Kind: e.Answer.Kind, Control: e.Matcher, Attribute: e.Answer.Attribute}))
+		return setCollect(r, append(rules, &guide.Collect{Kind: e.Answer.Kind, Control: e.Matcher, Attribute: e.Answer.Attribute, Pattern: e.Answer.Pattern}))
 	}
 	if e.State {
 		return applyState(r, e)
@@ -232,7 +245,7 @@ func setCollect(r *guide.Recipe, rules []*guide.Collect) error {
 	out := []*guide.Collect{}
 	for _, rule := range rules {
 		if rule == nil || !kindPattern.MatchString(rule.Kind) || rule.Control == nil ||
-			rule.Attribute != "" && !attributePattern.MatchString(rule.Attribute) {
+			rule.Attribute != "" && !attributePattern.MatchString(rule.Attribute) || rule.Pattern != "" && !guide.ValidPattern(rule.Pattern) {
 			return errCollect
 		}
 		copied := *rule
@@ -554,7 +567,7 @@ func answer(r *guide.Recipe, i int, a Answer, m *guide.Matcher) error {
 		step.Recognize = m
 	case "next":
 		label := a.Label
-		next := &guide.Next{Label: label, Control: m, Submits: a.Submits}
+		next := &guide.Next{Label: label, Control: m, Submits: a.Submits, AfterFill: a.AfterFill}
 		if step.Next != nil {
 			next.When = step.Next.When
 		}
@@ -584,6 +597,21 @@ func answer(r *guide.Recipe, i int, a Answer, m *guide.Matcher) error {
 		step.Read[a.Name] = reading
 	case "fill":
 		return answerFill(step, a, m)
+	case "added":
+		// Something that the page adds by itself: a count of it, and the
+		// line the strip shows while the page shows it.
+		if !fieldPattern.MatchString(a.Name) {
+			return errFieldName
+		}
+		if strings.TrimSpace(a.Label) == "" {
+			return errAddedLabel
+		}
+		if step.Read == nil {
+			step.Read = map[string]*guide.Reading{}
+		}
+		step.Read[a.Name] = &guide.Reading{Kind: guide.ReadCount, Control: m}
+		step.Added = slices.DeleteFunc(step.Added, func(added *guide.Added) bool { return added.Reading == a.Name })
+		step.Added = append(step.Added, &guide.Added{Label: strings.TrimSpace(a.Label), Reading: a.Name})
 	default:
 		return errAnswer
 	}
@@ -603,6 +631,15 @@ func cloneOptions(in map[string]string) map[string]string {
 
 // The option key of a reading for a fill with a fixed option label.
 const chosen = "chosen"
+
+// putFill puts fill in the step in place of the fill of its field, or last.
+func putFill(step *guide.Step, fill *guide.Fill) {
+	if i := slices.IndexFunc(step.Fill, func(f *guide.Fill) bool { return f.Field == fill.Field }); i >= 0 {
+		step.Fill[i] = fill
+	} else {
+		step.Fill = append(step.Fill, fill)
+	}
+}
 
 func answerFill(step *guide.Step, a Answer, m *guide.Matcher) error {
 	if !fieldPattern.MatchString(a.Field) {
@@ -636,14 +673,35 @@ func answerFill(step *guide.Step, a Answer, m *guide.Matcher) error {
 	case a.Set == guide.SetCheck && a.App == "" && a.Option == "":
 		reading.Kind = guide.ReadSet
 		done.Op = guide.OpSet
+	case a.Set == guide.SetDate && a.App != "":
+		// A date, typed into the date field that the control shows, after
+		// choosing Option when it shows none yet.
+		if v, _ := appValue(a.App); v.Kind != "date" {
+			return errFillValue
+		}
+		fill.App, fill.Option = a.App, a.Option
+		reading.Kind = guide.ReadDate
+		done.Op, done.App = guide.OpEquals, a.App
 	default:
 		return errFillValue
 	}
-	if i := slices.IndexFunc(step.Fill, func(f *guide.Fill) bool { return f.Field == a.Field }); i >= 0 {
-		step.Fill[i] = fill
-	} else {
-		step.Fill = append(step.Fill, fill)
+	if a.Reading != "" && a.Reading != a.Field {
+		// The fill follows a reading that the step has, and its Done
+		// condition, which the step keeps as it is.
+		if step.Read[a.Reading] == nil {
+			return errFillReading
+		}
+		fill.Reading = a.Reading
+		// It prepares the fill whose reading it shares, so it comes first.
+		step.Fill = slices.DeleteFunc(step.Fill, func(f *guide.Fill) bool { return f.Field == fill.Field })
+		at := slices.IndexFunc(step.Fill, func(f *guide.Fill) bool { return f.Reading == a.Reading })
+		if at < 0 {
+			at = len(step.Fill)
+		}
+		step.Fill = slices.Insert(step.Fill, at, fill)
+		return nil
 	}
+	putFill(step, fill)
 	if step.Read == nil {
 		step.Read = map[string]*guide.Reading{}
 	}

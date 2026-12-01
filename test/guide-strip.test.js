@@ -80,3 +80,11 @@ test('a stopped step shows its by-hand sentence and Retry; a state shows no butt
   assert.equal(await page.isHidden('#button'), true);
   assert.equal(await page.isHidden('#by-hand'), true);
 });
+
+test('what the page adds by itself is listed as added, not as a difference', async t => {
+  const page = await openStrip(t);
+  await show(page, { number: 4, title: 'Generate token', status: 'Check the values before you press the button.', button: 'Generate token',
+    items: [{ label: 'Issues', value: 'Read and write', same: true }, { label: 'Metadata: Read-only, added by GitHub', same: true, added: true }] });
+  assert.deepEqual(await page.$$eval('#items li', items => items.map(item => [item.className, item.textContent])),
+    [['same', 'Issues · Read and write'], ['same added', 'Metadata: Read-only, added by GitHub']]);
+});

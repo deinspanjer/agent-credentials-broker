@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>New fine-grained token, custom controls · Guide test</title>
+<script src="/assets/menus.js"></script>
+<style>[role=menu] { list-style: none; } .muted { color: gray; }</style>
+</head>
+<body>
+<h1>New fine-grained personal access token</h1>
+<form onsubmit="return false">
+  <div id="token-expiration">
+    <label id="expiration-label">Expiration</label>
+    <button type="button" id="expiry-button" aria-haspopup="true" aria-expanded="false" aria-controls="expiry-list"><span class="label">Expiration</span></button>
+    <ul id="expiry-list" role="menu" aria-labelledby="expiry-button" hidden>
+      <li role="none"><button type="button" role="menuitemradio" aria-checked="false" data-value="7"><span class="label"></span></button></li>
+      <li role="none"><button type="button" role="menuitemradio" aria-checked="false" data-value="30"><span class="label"></span></button></li>
+      <li role="none"><button type="button" role="menuitemradio" aria-checked="false" data-value="60"><span class="label"></span></button></li>
+      <li role="none"><button type="button" role="menuitemradio" aria-checked="false" data-value="90"><span class="label"></span></button></li>
+      <li role="none"><button type="button" role="menuitemradio" aria-checked="false" data-value="custom"><span class="label">Custom</span></button></li>
+      <li role="none"><button type="button" role="menuitemradio" aria-checked="false" data-value="none"><span class="label">No expiration</span></button></li>
+    </ul>
+    <div id="custom-wrapper" hidden>
+      <label for="custom-date">Select date</label>
+      <input type="date" id="custom-date" aria-labelledby="expiration-label">
+    </div>
+  </div>
+
+  <h3>Permissions</h3>
+  <button type="button" id="add-permissions" aria-haspopup="dialog" aria-expanded="false" aria-label="Add permissions">Add permissions</button>
+  <div id="permission-panel" role="dialog" aria-labelledby="permission-panel-title" hidden>
+    <h1 id="permission-panel-title">Select repository permissions</h1>
+    <ul role="listbox" aria-multiselectable="true" aria-labelledby="permission-panel-title">
+      <li role="option" aria-selected="false">Actions</li>
+      <li role="option" aria-selected="false">Contents</li>
+      <li role="option" aria-selected="false">Issues</li>
+      <li role="option" aria-selected="false">Pull requests</li>
+    </ul>
+  </div>
+  <ul id="permission-list" role="list" aria-label="Permissions"></ul>
+
+  <div>
+    <button type="button" id="generate">Generate token</button>
+    <dialog id="confirm" aria-modal="true" aria-labelledby="confirm-title">
+      <h1 id="confirm-title">New personal access token</h1>
+      <p>The token gets the permissions above.</p>
+      <button type="button" class="cancel">Cancel</button>
+      <button type="submit">Generate token</button>
+    </dialog>
+  </div>
+</form>
+</body>
+</html>

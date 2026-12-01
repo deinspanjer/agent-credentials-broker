@@ -78,7 +78,7 @@ func TestAMarkedPersonalValueIsScrubbedFromTheNextFixtureAndNeverWritten(t *test
 	if view.Pending == nil || !strings.Contains(string(view.Pending.Report), `"value":"octo-dev"`) {
 		t.Fatalf("pending %+v", view.Pending)
 	}
-	ts.must(t, "studio.write", nil)
+	ts.must(t, "studio.write", map[string]bool{"replace": true})
 	files := tree(t, ts.root)
 	if !strings.Contains(files["testdata/guides/test-form/name-expiry.html"], "login-placeholder") {
 		t.Fatalf("fixture %q", files["testdata/guides/test-form/name-expiry.html"])
@@ -165,7 +165,7 @@ func TestAValueMarkedAfterTheSaveStillStopsTheWrite(t *testing.T) {
 	}
 	before := tree(t, ts.root)
 	ts.must(t, "studio.markPersonal", map[string]any{"kind": "login", "matcher": guide.Matcher{CSS: "#user"}})
-	result := ts.must(t, "studio.write", nil).(saveResult)
+	result := ts.must(t, "studio.write", map[string]bool{"replace": true}).(saveResult)
 	if len(result.Leaks) != 1 || result.Leaks[0].Kind != "personal value (login)" {
 		t.Fatalf("result %+v", result)
 	}

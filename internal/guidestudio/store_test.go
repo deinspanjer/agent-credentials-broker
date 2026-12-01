@@ -200,8 +200,19 @@ func TestAReorderedRecipeIsWrittenInItsNewOrderWithTheNextVersion(t *testing.T) 
 func TestARemovedStepLeavesNoFixtureBehind(t *testing.T) {
 	ts := saveStudio(t)
 	ts.must(t, "studio.edit", Edit{Op: "removeStep", Step: 1})
-	ts.must(t, "studio.save", map[string]bool{"fixture": false})
 	dir := filepath.Join(ts.root, "testdata", "guides", "test-form")
+	// The save names the fixture that it removes and waits for Write.
+	result := ts.must(t, "studio.save", map[string]bool{"fixture": false}).(saveResult)
+	if result.Pending == nil || !slices.Equal(result.Pending.Removes, []string{"repository-access.html"}) {
+		t.Fatalf("result %+v", result.Pending)
+	}
+	if _, err := ts.do(t, "studio.write", nil); err != errReplace {
+		t.Fatalf("Write without Replace: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "repository-access.html")); err != nil {
+		t.Fatalf("the fixture went before Write: %v", err)
+	}
+	ts.must(t, "studio.write", map[string]bool{"replace": true})
 	if _, err := os.Stat(filepath.Join(dir, "repository-access.html")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("the fixture is left: %v", err)
 	}
