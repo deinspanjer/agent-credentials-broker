@@ -119,12 +119,14 @@ func (h *Host) NoRelay() {
 	h.noRelay = true
 }
 
-// Reload runs another version of the recipe on the page that is loaded,
-// for the guide studio's live reload. The host forgets what it read and
-// what was in flight, and reads the page again; the page does not navigate.
-func (h *Host) Reload(recipe *Recipe) Effect {
+// Reload runs another version of the recipe, with the app's values, on the
+// page that is loaded, for the guide studio's live reload. The host
+// forgets what it read and what was in flight, and reads the page again;
+// the page does not navigate.
+func (h *Host) Reload(recipe *Recipe, values Values) Effect {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	h.values = values
 	h.setRecipe(recipe)
 	h.pending, h.run, h.snap = nil, nil, nil
 	h.stopped, h.relayed, h.mismatch, h.tokenFailed = "", "", false, false

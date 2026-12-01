@@ -3,12 +3,15 @@ package webkit
 import (
 	"encoding/json"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/deinspanjer/agent-credentials-broker/internal/guide"
 	"github.com/deinspanjer/agent-credentials-broker/internal/guidestudio"
@@ -53,7 +56,7 @@ func openStudio(t *testing.T) *studioSession {
 	s := &studioSession{t: t, root: root, net: newTestNetwork(t), rec: &recorder{}}
 	s.studio = guidestudio.New(root, func(recipe *guide.Recipe, values guide.Values, closed func()) guidestudio.Window {
 		w := OpenGuide(Guide{
-			Recipe: recipe, Values: testValues(), Scripts: []string{guide.PageScript()}, NoRelay: true, StartScripts: []string{guidestudio.StartScript()},
+			Recipe: recipe, Values: values, Scripts: []string{guide.PageScript()}, NoRelay: true, StartScripts: []string{guidestudio.StartScript()},
 			OnClose: func(guide.Outcome) { closed() },
 			hidden:  true, anchor: s.net.certificate, proxy: s.net.proxyPort, observe: s.rec.observe,
 		})
@@ -108,6 +111,15 @@ type studioState struct {
 	Leaks    []guidestudio.Finding          `json:"leaks"`
 	Notice   string                         `json:"notice"`
 	Personal []guidestudio.Personal         `json:"personal"`
+	Disk     bool                           `json:"disk"`
+	Snapshot *struct {
+		File   string       `json:"file"`
+		Report []reportItem `json:"report"`
+	} `json:"snapshot"`
+	Held []struct {
+		ID   string `json:"id"`
+		File string `json:"file"`
+	} `json:"held"`
 	// OpenAddress is the opening address with the studio's app values.
 	OpenAddress string `json:"openAddress"`
 }
@@ -654,4 +666,195 @@ func TestABlankRecipeReadsThePageAndTheStripNamesTheStudiosNextAction(t *testing
 		strip := s.stripOf()
 		return strip.Number == 1 && strings.HasPrefix(strip.Status, "The page shows this step, and its Done condition holds. In the Guide studio window, pick")
 	})
+}
+
+// ---- 8: before the GitHub recipes ----
+
+func TestASnapshotOfAPageOutsideTheRoutesFromARecipeWithoutSteps(t *testing.T) {
+	s := openStudio(t)
+	s.must("studio.personal", map[string]any{"values": []guidestudio.Personal{{Kind: "login", Value: "example-user"}, {Kind: "name", Value: "Ada Lovelace"}}})
+	s.must("studio.new", map[string]string{"name": "example-token", "address": "https://guide.test/settings"})
+	s.loaded("https://guide.test/settings")
+	s.visit("/cases/scrub?user=example-user&mail=someone%40example.org&from=203.0.113.77&session=planted-session-address-0123")
+	fine := s.eval(`return document.getElementById('new-token').value`)
+	classic := s.eval(`return document.getElementById('classic').dataset.token`)
+	if !strings.HasPrefix(fine, "github_pat_") || !strings.HasPrefix(classic, "ghp_") {
+		t.Fatalf("the page shows %q and %q", fine, classic)
+	}
+	s.must("studio.snapshot", map[string]string{})
+	st := s.state()
+	if st.Snapshot == nil || st.Snapshot.File != ".studio-snapshots/example-token/cases-scrub.html" {
+		t.Fatalf("snapshot %+v, leaks %+v", st.Snapshot, st.Leaks)
+	}
+	counts := map[string]int{}
+	for _, item := range st.Snapshot.Report {
+		counts[item.Kind+":"+item.Value] = item.Count
+	}
+	for key, n := range map[string]int{"token:": 2, "email:": 7, "session:": 7, "ip:": 2, "login:example-user": 7, "name:Ada Lovelace": 4} {
+		if counts[key] != n {
+			t.Errorf("%s replaced %d times, want %d (report %+v)", key, counts[key], n, st.Snapshot.Report)
+		}
+	}
+	s.must("studio.writeSnapshot", nil)
+	files := tree(t, s.root)
+	html := files[filepath.Join(s.root, ".studio-snapshots", "example-token", "cases-scrub.html")]
+	if !strings.Contains(html, "login-placeholder") || !strings.Contains(html, "TOKEN_PLACEHOLDER") {
+		t.Fatalf("the snapshot: %q", html)
+	}
+	planted := []string{fine, classic, "someone", "other%40", "json\\u0040", "planted-csrf", "planted-session", "planted-password", "203.0.113.77",
+		"example-user", "Example-User", "Ada Lovelace", "Ada%20Lovelace", "Ada+Lovelace"}
+	for file, content := range files {
+		rel, _ := filepath.Rel(s.root, file)
+		if rel != "go.mod" && !strings.HasPrefix(rel, ".studio-snapshots"+string(filepath.Separator)) {
+			t.Errorf("the snapshot wrote %s", rel)
+		}
+		for _, value := range planted {
+			if strings.Contains(content, value) {
+				t.Errorf("%s holds %q", rel, value)
+			}
+		}
+	}
+	for _, data := range s.rec.all("run-result") {
+		for _, value := range planted {
+			if strings.Contains(data, value) {
+				t.Errorf("a message to Go holds %q", value)
+			}
+		}
+	}
+}
+
+func TestASignInStateIsHeldUntilTheFirstStepIsWritten(t *testing.T) {
+	s := openStudio(t)
+	s.must("studio.new", map[string]string{"name": "example-wizard", "address": "https://guide.test/login"})
+	s.loaded("https://guide.test/login")
+	s.eval(`document.getElementById('login').value = 'example-user'; document.getElementById('password').value = 'planted-password'; return 1`)
+	s.must("studio.personal", map[string]any{"values": []guidestudio.Personal{{Kind: "login", Value: "example-user"}}})
+	s.must("studio.edit", map[string]any{"op": "addState"})
+	heading := s.pick(map[string]any{"step": 0, "state": true}, "h1").Proposals[0].Matcher
+	s.must("studio.edit", map[string]any{"op": "answer", "state": true, "step": 0, "matcher": heading, "answer": map[string]string{"as": "recognize"}})
+	s.must("studio.edit", map[string]any{"op": "setStep", "state": true, "step": 0, "id": "sign-in", "label": "Sign in", "byHand": "Sign in on the page."})
+	s.waitState("the state's count", func(st studioState) bool { return st.Counts["states.0.recognize"].One })
+	s.must("studio.save", map[string]any{"fixture": true, "step": 0, "state": true})
+	s.must("studio.write", nil)
+	if st := s.state(); len(st.Held) != 1 || st.Held[0].File != "sign-in.html" {
+		t.Fatalf("held %+v, failures %+v, leaks %+v", st.Held, st.Failures, st.Leaks)
+	}
+	if files := tree(t, s.root); len(files) != 1 {
+		t.Fatalf("a held state wrote %v", files)
+	}
+
+	// The first step, on the wizard's second page, writes the state with it.
+	s.visit("/wizard/2")
+	s.must("studio.edit", map[string]any{"op": "addStep", "step": -1})
+	recognize := s.pick(map[string]any{"step": 0}, "h1").Proposals[0].Matcher
+	s.must("studio.edit", map[string]any{"op": "answer", "step": 0, "matcher": recognize, "answer": map[string]string{"as": "recognize"}})
+	create := s.pick(map[string]any{"step": 0}, "button").Proposals[0].Matcher
+	s.must("studio.edit", map[string]any{"op": "answer", "step": 0, "matcher": create, "answer": map[string]any{"as": "read", "name": "create", "kind": "count"}})
+	s.must("studio.edit", map[string]any{"op": "setDone", "step": 0, "done": []map[string]any{{"reading": "create", "op": "equals", "value": 0}}})
+	s.must("studio.edit", map[string]any{"op": "setStep", "step": 0, "id": "access", "label": "Choose access", "byHand": "Choose the access and press Create."})
+	s.waitState("the step's counts", func(st studioState) bool { return len(st.Exact) == 1 && st.Exact[0] })
+	s.must("studio.save", map[string]any{"fixture": true, "step": 0, "route": "/wizard/*"})
+	s.must("studio.write", nil)
+	recipe, failures := guide.Parse([]byte(tree(t, s.root)[filepath.Join(s.root, "guides", "example-wizard.json")]))
+	if failures != nil || len(recipe.States) != 1 || recipe.States[0].ID != "sign-in" {
+		t.Fatalf("recipe %+v, failures %v", recipe, failures)
+	}
+	files := tree(t, s.root)
+	signIn := files[filepath.Join(s.root, "testdata", "guides", "example-wizard", "sign-in.html")]
+	if !strings.Contains(signIn, "Sign in to Guide test") || !strings.Contains(signIn, "login-placeholder") || files[filepath.Join(s.root, "testdata", "guides", "example-wizard", "access.html")] == "" {
+		t.Fatalf("fixtures %v", slices.Collect(maps.Keys(files)))
+	}
+	for file, content := range files {
+		if strings.Contains(content, "planted-password") || strings.Contains(content, "example-user") {
+			t.Errorf("%s holds the password or the login", file)
+		}
+	}
+	if problems := (guidestudio.Store{Root: s.root}).CheckRepository(); len(problems) != 0 {
+		t.Fatalf("problems %v", problems)
+	}
+}
+
+func TestAScrubRuleAnsweredOnThePageCollectsItsValue(t *testing.T) {
+	s := openStudio(t)
+	s.putRecipe("form.json", "test-form", func(r *guide.Recipe) { r.Routes = append(r.Routes, "/cases/scrub") })
+	s.must("studio.open", map[string]string{"name": "test-form"})
+	s.visit("/cases/scrub")
+	p := s.pick(map[string]any{"step": 0}, "#classic a")
+	i := slices.IndexFunc(p.Proposals, func(q struct {
+		Matcher *guide.Matcher `json:"matcher"`
+		Count   int            `json:"count"`
+		One     bool           `json:"one"`
+	}) bool {
+		return q.One
+	})
+	if i < 0 {
+		t.Fatalf("proposals %+v", p.Proposals)
+	}
+	s.must("studio.edit", map[string]any{"op": "answer", "step": 0, "matcher": p.Proposals[i].Matcher, "answer": map[string]string{"as": "collect", "kind": "login"}})
+	s.must("studio.edit", map[string]any{"op": "setCollect", "collect": []map[string]any{
+		{"kind": "login", "control": p.Proposals[i].Matcher},
+		{"kind": "org", "control": map[string]string{"css": "meta[name=csrf-token]"}, "attribute": "content"},
+	}})
+	st := s.waitState("the collected values", func(st studioState) bool {
+		return slices.Contains(st.Personal, guidestudio.Personal{Kind: "login", Value: "example-user", Collected: true}) &&
+			slices.Contains(st.Personal, guidestudio.Personal{Kind: "org", Value: "planted-csrf-meta-0123456789", Collected: true})
+	})
+	if len(st.Recipe.Scrub.Collect) != 2 {
+		t.Fatalf("scrub %+v", st.Recipe.Scrub)
+	}
+}
+
+func TestTheRepositoriesValueDecidesAReviewStepOnTheOpenPage(t *testing.T) {
+	s := openStudio(t)
+	s.putRecipe("review.json", "test-review", nil)
+	s.must("studio.open", map[string]string{"name": "test-review"})
+	s.loaded("https://guide.test/review/1")
+	// An expiry that is soon keeps the second step open.
+	s.visit("/review/1?expires=" + time.Now().AddDate(0, 0, 3).Format(time.DateOnly))
+	navigations := len(s.rec.all("navigated"))
+	values := map[string]any{"tokenName": "studio name", "expiryDays": 30, "contents": "write", "issues": "write", "pullRequests": "write", "allRepositories": false}
+	for _, c := range []struct {
+		repositories []string
+		number       int
+	}{
+		{[]string{"octo/one", "octo/three"}, 1},
+		{[]string{"octo/two"}, 2},
+	} {
+		values["repositories"] = c.repositories
+		s.must("studio.values", values)
+		waitFor(t, "step "+strconv.Itoa(c.number), func() bool { return s.stripOf().Number == c.number })
+	}
+	if len(s.rec.all("navigated")) != navigations {
+		t.Fatal("new values navigated the page")
+	}
+}
+
+func TestANextActionsConditionSetInTheStudioDecidesItsOutline(t *testing.T) {
+	s := openStudio(t)
+	s.putRecipe("review.json", "test-review", func(r *guide.Recipe) { r.Steps[1].Next.When = nil })
+	soon := time.Now().AddDate(0, 0, 3).Format(time.DateOnly)
+	s.must("studio.open", map[string]string{"name": "test-review"})
+	s.visit("/review/1?expires=" + soon)
+	s.waitState("the next action without a condition", func(st studioState) bool { return st.Next == 1 })
+	s.must("studio.edit", map[string]any{"op": "setWhen", "step": 1, "when": []map[string]any{{"reading": "expires", "op": "before", "days": 1}}})
+	s.waitState("no next action", func(st studioState) bool { return st.Next == -1 })
+	s.must("studio.edit", map[string]any{"op": "setWhen", "step": 1, "when": []map[string]any{{"reading": "expires", "op": "before", "days": 7}}})
+	s.waitState("the next action", func(st studioState) bool { return st.Next == 1 && st.Counts["steps.1.next.control"].One })
+}
+
+func TestAHandEditDuringUnsavedWorkKeepsTheRunningWorkingCopy(t *testing.T) {
+	s := openStudio(t)
+	s.putRecipe("form.json", "test-form", nil)
+	s.must("studio.open", map[string]string{"name": "test-form"})
+	waitFor(t, "the repository step", func() bool { return s.stripOf().Number == 2 })
+	st := s.state()
+	s.must("studio.edit", map[string]any{"op": "setStep", "step": 1, "id": st.Recipe.Steps[1].ID, "label": "Mine", "byHand": st.Recipe.Steps[1].ByHand})
+	waitFor(t, "the working copy's label", func() bool { return s.stripOf().Title == "Mine" })
+	s.putRecipe("form.json", "test-form", func(r *guide.Recipe) { r.Steps[1].Label = "Theirs" })
+	s.waitState("the choice", func(st studioState) bool { return st.Disk })
+	if title := s.stripOf().Title; title != "Mine" {
+		t.Fatalf("the strip shows %q", title)
+	}
+	s.must("studio.reloadDisk", nil)
+	waitFor(t, "the file's label", func() bool { return s.stripOf().Title == "Theirs" })
 }

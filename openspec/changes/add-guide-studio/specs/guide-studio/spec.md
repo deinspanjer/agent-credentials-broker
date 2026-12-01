@@ -38,6 +38,21 @@ The studio SHALL read and run recipes from the recipe files of the clone it runs
 - **WHEN** the developer creates a new recipe and adds a Recognize marker to its first step before saving
 - **THEN** the studio shows the step as recognized on the page
 
+### Requirement: A hand edit never drops unsaved work
+A valid change of the recipe's file on disk SHALL NOT replace a working copy that holds work the file does not, and no save SHALL write over a change on disk, or a file that fails the check, until the developer chooses **Reload from disk**, which runs the valid file and drops that work, or **Keep mine**, after which the next write replaces the file with a higher version.
+
+#### Scenario: A hand edit during unsaved work
+- **WHEN** the developer has changed a step in the studio without saving it and edits the recipe's file in an editor
+- **THEN** the studio keeps running the changed step, writes nothing, and asks whether to reload from disk or keep the working copy
+
+#### Scenario: A save before the watcher looks
+- **WHEN** the developer edits the recipe's file and presses **Write** before the studio has read the change
+- **THEN** the studio writes nothing and asks whether to reload from disk or keep the working copy
+
+#### Scenario: Keeping the working copy
+- **WHEN** the developer presses **Keep mine** and then writes a step
+- **THEN** the recipe file holds the working copy with a version above the edited file's
+
 ### Requirement: The studio submits nothing on the provider
 The studio SHALL NOT press any page button, submit a form, or relay a next action. Only a click that the developer makes on the page outside pick mode SHALL move the page on. Where the guide would relay a next action, the studio SHALL show the one element that the relay would click and how many elements match it.
 
@@ -190,3 +205,52 @@ After the scrub, the studio SHALL check the fixture for every token form, every 
 #### Scenario: A personal value in a sentence
 - **WHEN** the developer types their login into a step's By hand sentence and saves
 - **THEN** the studio names a personal value in the recipe and writes nothing
+
+### Requirement: The studio saves scrubbed snapshots of any page
+The studio SHALL save the page that its window shows, on any path of the recipe's origin and with or without a step, as a snapshot, scrubbed in the page as a fixture is and checked again in Go. It SHALL show what the scrub replaced, write the snapshot only on **Write the snapshot**, and refuse one that still holds a token form, an email address, or a personal value of the session.
+
+#### Scenario: A snapshot of a page outside the routes
+- **WHEN** the developer, on a recipe without steps, opens a page that no route covers and presses **Snapshot this page** and **Write the snapshot**
+- **THEN** `.studio-snapshots/RECIPE/` holds the scrubbed page and its scrubbed address
+- **AND** no file under `guides/` or `testdata/` is written
+
+#### Scenario: A snapshot that still holds a token
+- **WHEN** a snapshot's page still holds a token form after the scrub
+- **THEN** the studio names a token value at its line and writes nothing
+
+### Requirement: Snapshots stay out of the repository
+The studio SHALL write a snapshot only under `.studio-snapshots/RECIPE/`, which Git ignores by the project's rule and by the directory's own, never under `guides/` or `testdata/`, and SHALL run no Git command.
+
+#### Scenario: A clone without the project's rule
+- **WHEN** the studio writes a snapshot in a clone whose `.gitignore` lacks the rule
+- **THEN** `git status` shows no file of `.studio-snapshots/`
+
+### Requirement: A page state can be saved before the first step
+On a recipe that has no written step, saving a page state on its page SHALL hold the state's checked, scrubbed fixture in the studio's memory, and the first saved step SHALL write it with the recipe. A held state that changed since its save SHALL wait for its own save; closing the recipe SHALL drop what is held.
+
+#### Scenario: A sign-in page before the first step
+- **WHEN** the provider shows its sign-in page on a new recipe, and the developer adds a page state there, saves it, and later saves the first step
+- **THEN** nothing is written until the first step's **Write**
+- **AND** that write writes the recipe with the page state and both fixtures
+
+### Requirement: The studio edits scrub rules and a next action's condition
+The studio SHALL add a recipe's `scrub.collect` rule from a pick, with its kind and an attribute or the element's text, and SHALL let the developer add, change, and remove rules with a matcher. It SHALL let the developer set and remove the conditions under which a step's next action is offered.
+
+#### Scenario: A rule from a pick
+- **WHEN** the developer picks the signed-in login on the page and answers that it is a scrub rule of kind login
+- **THEN** the recipe gains the rule, and the personal values list the login as collected
+
+#### Scenario: A next action's condition
+- **WHEN** the developer sets the Regenerate action to be offered when the expiry is before 7 days
+- **THEN** the studio outlines Regenerate on a page whose token expires in 3 days, and not after the condition becomes 1 day
+
+### Requirement: The values the app fills in apply to the open page
+The values that the app fills in SHALL include the repositories, as `OWNER/REPO`, and a change of the values SHALL apply to the page that the window shows without a navigation. The studio SHALL name each preset whose value, with the current values, none of its field's options has.
+
+#### Scenario: A Done condition on repositories
+- **WHEN** the review recipe shows its repository step and the developer sets the repositories to ones that the page lists
+- **THEN** the step's Done condition holds and the strip moves to the next step without reloading the page
+
+#### Scenario: An expiry that no option has
+- **WHEN** the expiry field's options are 7, 30, 90, and 366 days and the developer sets the expiry to 1 day
+- **THEN** the studio says that `expires_in=1` is none of the field's options and that the guide cannot choose or confirm it

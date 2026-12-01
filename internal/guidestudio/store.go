@@ -181,26 +181,39 @@ func (r *Refusal) Error() string { return "the save was refused" }
 // file was not.
 var ErrRecipeNotWritten = errors.New("the fixtures were written; the recipe file was not")
 
-// Check refuses a save of data, the formatted recipe, and add, a new
-// fixture or nil, when the recipe fails the check or a text holds a token
-// form, an email address, or one of the personal values.
-func Check(name string, data []byte, add *Fixture, personal []Personal) error {
+// Check refuses a save of data, the formatted recipe, and adds, the new
+// fixtures, when the recipe fails the check or a text holds a token form,
+// an email address, or one of the personal values.
+func Check(name string, data []byte, adds []*Fixture, personal []Personal) error {
 	refusal := &Refusal{}
 	if _, failures := parseNamed(name, data); failures != nil {
 		refusal.Failures = failures
 	}
 	refusal.Leaks = Leaks("recipe", string(data), personal)
-	if add != nil {
-		refusal.Leaks = append(refusal.Leaks, Leaks("fixture", string(add.HTML), personal)...)
-		refusal.Leaks = append(refusal.Leaks, Leaks("address", add.Entry.Address, personal)...)
-		if !validFixtureName(add.Entry.File) {
-			refusal.Failures = append(refusal.Failures, guide.Failure{Path: ".", Text: textFixtureName})
-		}
+	if failures, leaks := checkFixtures(adds, personal); failures != nil || leaks != nil {
+		refusal.Failures = append(refusal.Failures, failures...)
+		refusal.Leaks = append(refusal.Leaks, leaks...)
 	}
 	if refusal.Failures != nil || refusal.Leaks != nil {
 		return refusal
 	}
 	return nil
+}
+
+// checkFixtures returns what refuses fixtures: a bad file name, and each
+// token form, email address, and personal value in a fixture or its
+// address.
+func checkFixtures(adds []*Fixture, personal []Personal) ([]guide.Failure, []Finding) {
+	var failures []guide.Failure
+	var leaks []Finding
+	for _, add := range adds {
+		leaks = append(leaks, Leaks("fixture", string(add.HTML), personal)...)
+		leaks = append(leaks, Leaks("address", add.Entry.Address, personal)...)
+		if !validFixtureName(add.Entry.File) {
+			failures = append(failures, guide.Failure{Path: ".", Text: textFixtureName})
+		}
+	}
+	return failures, leaks
 }
 
 var fixturePattern = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*(--[a-z0-9]+(-[a-z0-9]+)*)?\.html$`)
@@ -216,23 +229,23 @@ func FixtureFile(step, state string) string {
 	return step + "--" + state + ".html"
 }
 
-// Write saves a recipe and its fixtures. It refuses, before it touches
+// Write saves a recipe and its new fixtures. It refuses, before it touches
 // anything, as Check does. Then it replaces two things, each whole: first
 // testdata/guides/NAME/, staged beside it and swapped in by renames that
 // restore the previous directory if the swap fails; then guides/NAME.json,
-// written beside it and renamed over it. The new directory holds add and
+// written beside it and renamed over it. The new directory holds adds and
 // the fixtures of the manifest whose step or page state the recipe still
 // has. It returns ErrRecipeNotWritten when only the fixtures were replaced.
-func (s Store) Write(name string, data []byte, add *Fixture, personal []Personal) error {
-	if err := Check(name, data, add, personal); err != nil {
+func (s Store) Write(name string, data []byte, adds []*Fixture, personal []Personal) error {
+	if err := Check(name, data, adds, personal); err != nil {
 		return err
 	}
 	recipe, _ := guide.Parse(data)
-	if err := s.writeFixtures(name, recipe, add); err != nil {
+	if err := s.writeFixtures(name, recipe, adds); err != nil {
 		return err
 	}
 	if err := s.writeRecipe(name, data); err != nil {
-		if add != nil {
+		if len(adds) > 0 {
 			return ErrRecipeNotWritten
 		}
 		return err
@@ -251,15 +264,15 @@ func ids(recipe *guide.Recipe) []string {
 	return out
 }
 
-func (s Store) writeFixtures(name string, recipe *guide.Recipe, add *Fixture) error {
+func (s Store) writeFixtures(name string, recipe *guide.Recipe, adds []*Fixture) error {
 	old, err := s.manifest(name)
 	if err != nil {
 		return err
 	}
 	keep := slices.DeleteFunc(slices.Clone(old.Fixtures), func(e Entry) bool {
-		return !slices.Contains(ids(recipe), e.Step) || add != nil && e.File == add.Entry.File
+		return !slices.Contains(ids(recipe), e.Step) || slices.ContainsFunc(adds, func(add *Fixture) bool { return e.File == add.Entry.File })
 	})
-	if add == nil && len(keep) == len(old.Fixtures) {
+	if len(adds) == 0 && len(keep) == len(old.Fixtures) {
 		return nil // No fixture changes.
 	}
 	dir := s.fixtureDir(name)
@@ -282,7 +295,7 @@ func (s Store) writeFixtures(name string, recipe *guide.Recipe, add *Fixture) er
 			return err
 		}
 	}
-	if add != nil {
+	for _, add := range adds {
 		if err := os.WriteFile(filepath.Join(stage, add.Entry.File), add.HTML, 0o644); err != nil {
 			return err
 		}

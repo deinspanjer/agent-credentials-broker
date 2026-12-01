@@ -304,7 +304,7 @@ func TestReloadReadsTheSamePageWithTheNewRecipe(t *testing.T) {
 	if failures != nil {
 		t.Fatal(failures)
 	}
-	read := h.Reload(recipe).Call
+	read := h.Reload(recipe, h.values).Call
 	if read == nil || !strings.Contains(string(read.Input), `"call":"read"`) {
 		t.Fatal("a reload did not read the page")
 	}

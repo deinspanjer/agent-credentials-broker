@@ -67,7 +67,7 @@ func TestAFixtureOrRecipeThatHoldsASecretOrPersonalValueWritesNothing(t *testing
 				r.Steps[0].ByHand = c.byHand
 			}
 			data, _ := guide.Format(r)
-			err := ts.store.Write("test-form", data, fixture("name-expiry", c.html, 1), personal)
+			err := ts.store.Write("test-form", data, []*Fixture{fixture("name-expiry", c.html, 1)}, personal)
 			var refusal *Refusal
 			if !errors.As(err, &refusal) || len(refusal.Leaks) == 0 {
 				t.Fatalf("not refused: %v", err)
@@ -86,7 +86,7 @@ func TestAFixtureOrRecipeThatHoldsASecretOrPersonalValueWritesNothing(t *testing
 func TestAFailedSwapLeavesThePreviousFixturesAndRecipe(t *testing.T) {
 	ts := newTestStudio(t)
 	store := ts.store
-	if err := store.Write("test-form", formRecipe(t, "test-form", 1), fixture("name-expiry", "<p>first</p>", 1), nil); err != nil {
+	if err := store.Write("test-form", formRecipe(t, "test-form", 1), []*Fixture{fixture("name-expiry", "<p>first</p>", 1)}, nil); err != nil {
 		t.Fatal(err)
 	}
 	before := tree(t, ts.root)
@@ -96,7 +96,7 @@ func TestAFailedSwapLeavesThePreviousFixturesAndRecipe(t *testing.T) {
 		}
 		return os.Rename(from, to)
 	}
-	err := store.Write("test-form", formRecipe(t, "test-form", 2), fixture("permissions", "<p>second</p>", 2), nil)
+	err := store.Write("test-form", formRecipe(t, "test-form", 2), []*Fixture{fixture("permissions", "<p>second</p>", 2)}, nil)
 	if err == nil || errors.Is(err, ErrRecipeNotWritten) {
 		t.Fatalf("the save reported %v", err)
 	}
@@ -114,7 +114,7 @@ func TestAFailedSwapLeavesThePreviousFixturesAndRecipe(t *testing.T) {
 func TestARecipeThatFailsToRenameAfterTheFixturesIsReportedAndFailsTheRepositoryCheck(t *testing.T) {
 	ts := newTestStudio(t)
 	store := ts.store
-	if err := store.Write("test-form", formRecipe(t, "test-form", 1), fixture("name-expiry", "<p>x</p>", 1), nil); err != nil {
+	if err := store.Write("test-form", formRecipe(t, "test-form", 1), []*Fixture{fixture("name-expiry", "<p>x</p>", 1)}, nil); err != nil {
 		t.Fatal(err)
 	}
 	store.rename = func(from, to string) error {
@@ -123,7 +123,7 @@ func TestARecipeThatFailsToRenameAfterTheFixturesIsReportedAndFailsTheRepository
 		}
 		return os.Rename(from, to)
 	}
-	if err := store.Write("test-form", formRecipe(t, "test-form", 2), fixture("permissions", "<p>y</p>", 2), nil); !errors.Is(err, ErrRecipeNotWritten) {
+	if err := store.Write("test-form", formRecipe(t, "test-form", 2), []*Fixture{fixture("permissions", "<p>y</p>", 2)}, nil); !errors.Is(err, ErrRecipeNotWritten) {
 		t.Fatalf("the save reported %v", err)
 	}
 	found := false
@@ -139,7 +139,7 @@ func TestAWrittenManifestHasEachField(t *testing.T) {
 	ts := newTestStudio(t)
 	add := fixture("name-expiry", "<p>x</p>", 1)
 	add.Entry.File = FixtureFile("name-expiry", "unprefilled")
-	if err := ts.store.Write("test-form", formRecipe(t, "test-form", 1), add, nil); err != nil {
+	if err := ts.store.Write("test-form", formRecipe(t, "test-form", 1), []*Fixture{add}, nil); err != nil {
 		t.Fatal(err)
 	}
 	data, err := os.ReadFile(filepath.Join(ts.root, "testdata", "guides", "test-form", "manifest.json"))
@@ -168,7 +168,7 @@ func saveStudio(t *testing.T) *testStudio {
 	t.Helper()
 	ts := newTestStudio(t)
 	for i, step := range []string{"name-expiry", "repository-access", "permissions", "generate", "use-token"} {
-		if err := ts.store.Write("test-form", formRecipe(t, "test-form", 1), fixture(step, "<p>"+step+"</p>", 1), nil); err != nil {
+		if err := ts.store.Write("test-form", formRecipe(t, "test-form", 1), []*Fixture{fixture(step, "<p>"+step+"</p>", 1)}, nil); err != nil {
 			t.Fatal(i, err)
 		}
 	}

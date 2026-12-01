@@ -15,3 +15,6 @@
 
 # Keeper Commander versions for test/keeper-items.test.js (tools/keeper-test-env.mjs).
 /.keeper-test-env/
+
+# Scrubbed page snapshots of the guide studio (cmd/guide-studio). Never committed.
+/.studio-snapshots/
