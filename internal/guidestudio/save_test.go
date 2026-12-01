@@ -30,8 +30,14 @@ func pageAnswers(input map[string]any) (string, bool) {
 // address where every matcher finds one element.
 func countedStudio(t *testing.T, address string) *testStudio {
 	t.Helper()
+	return countedStudioWith(t, address, pageAnswers)
+}
+
+// countedStudioWith is countedStudio on a page that answers with answer.
+func countedStudioWith(t *testing.T, address string, answer func(map[string]any) (string, bool)) *testStudio {
+	t.Helper()
 	ts := newTestStudio(t)
-	ts.address, ts.answer = address, pageAnswers
+	ts.address, ts.answer = address, answer
 	for _, step := range []string{"name-expiry", "repository-access", "permissions", "generate", "use-token"} {
 		if err := ts.store.Write("test-form", formRecipe(t, "test-form", 1), fixture(step, "<p>"+step+"</p>", 1), nil); err != nil {
 			t.Fatal(err)

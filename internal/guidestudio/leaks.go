@@ -10,12 +10,14 @@ import (
 )
 
 // Personal is a value that identifies the developer or their account on
-// the provider, such as their login: one that the developer enters for the
-// session, or one that a recipe's scrub rule collected from the page. The
-// studio keeps it in memory and never saves it.
+// the provider, such as their login: one that the developer types or marks
+// on the page for the session, or one that a recipe's scrub rule collected
+// from the page. The studio keeps it in memory and never saves it.
 type Personal struct {
 	Kind  string `json:"kind"`
 	Value string `json:"value"`
+	// Collected is set on a value that a recipe's scrub rule found.
+	Collected bool `json:"collected,omitempty"`
 }
 
 // Finding is a value that must not be written: its kind and the line it is

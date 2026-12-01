@@ -214,12 +214,12 @@ test('the token field is offered only on the last step', async t => {
   assert.deepEqual(edit, { op: 'answer', step: 1, state: false, matcher: { named: 'token_name' }, answer: { as: 'token' } });
 });
 
-test('a page state offers only its Recognize marker', async t => {
+test('a page state offers only its Recognize marker and a personal value', async t => {
   const page = await openStudio(t, opened({ recipe: { ...opened().recipe, states: [{ id: 'sign-in', label: 'Sign in', byHand: 'Sign in.' }] }, stateExact: [false] }));
   await page.locator('[data-state="true"]').getByRole('button', { name: 'Pick', exact: true }).click();
   await page.evaluate(picked => { window.state = { ...window.state, picked }; }, picked);
   await page.locator('#pick h3', { hasText: 'page state 1' }).waitFor();
-  assert.deepEqual(await page.locator('#pick input[type=radio]').evaluateAll(radios => radios.map(radio => radio.value)), ['recognize']);
+  assert.deepEqual(await page.locator('#pick input[type=radio]').evaluateAll(radios => radios.map(radio => radio.value)), ['recognize', 'personal']);
   assert.deepEqual((await bodies(page, 'studio.pick'))[0], { step: 0, state: true, container: false, scope: null });
 });
 
@@ -235,13 +235,14 @@ test('the By hand sentence, a preset field, and a Done condition send their edit
   await card.getByLabel('By hand').blur();
   await card.locator('summary', { hasText: 'presets' }).click();
   await card.getByLabel('Parameter of name').fill('name');
-  await card.getByLabel('Parameter of name').blur();
+  assert.equal(await card.getByLabel('Value of name').inputValue(), 'tokenName');
+  await card.getByRole('button', { name: 'Mark as preset' }).click();
   await card.getByRole('button', { name: 'Add a condition' }).click();
   await card.getByLabel('Operator').selectOption('equals');
   await card.getByRole('button', { name: 'Apply Done' }).click();
   assert.deepEqual(await bodies(page, 'studio.edit'), [
     { op: 'setStep', step: 0, state: false, id: 'one', label: 'Step one', byHand: 'Type the token name.' },
-    { op: 'setPreset', step: 0, fill: 'name', parameter: 'name' },
+    { op: 'setPreset', step: 0, fill: 'name', parameter: 'name', app: 'tokenName' },
     { op: 'setDone', step: 0, done: [{ reading: 'name', op: 'equals' }] },
   ]);
 });
@@ -294,4 +295,245 @@ test('the studio shows each kind of value replaced and how often before Write', 
   assert.deepEqual(await actions(page), ['studio.save']);
   await page.getByRole('button', { name: 'Write' }).click();
   await page.waitForFunction(() => window.bodies.some(([a]) => a === 'studio.write'));
+});
+
+// ---- Usability: personal values, the opening address, names, fields ----
+
+test('a picked element answered as a personal value joins the personal values with its kind', async t => {
+  const { page } = await answer(t, 'A personal value of yours', async pick => {
+    await pick.getByLabel('Kind').selectOption('tokenname');
+  });
+  await page.waitForFunction(() => window.bodies.some(([a]) => a === 'studio.markPersonal'));
+  assert.deepEqual(await bodies(page, 'studio.markPersonal'), [{ kind: 'tokenname', matcher: { named: 'token_name' } }]);
+  assert.deepEqual(await bodies(page, 'studio.edit'), []);
+});
+
+test('collected personal values show as collected and are not sent back as typed', async t => {
+  const page = await openStudio(t, opened({ personal: [
+    { kind: 'name', value: 'Ada Lovelace' }, { kind: 'login', value: 'example-user', collected: true },
+  ] }));
+  assert.deepEqual(await page.locator('#collected li').allTextContents(), ['login “example-user” collected by the recipe\'s scrub rule']);
+  assert.deepEqual(await page.locator('#personal .personal .value').evaluateAll(inputs => inputs.map(input => input.value)), ['Ada Lovelace']);
+  await page.locator('#personal').getByRole('button', { name: 'Use these values' }).click();
+  assert.deepEqual(await bodies(page, 'studio.personal'), [{ values: [{ kind: 'name', value: 'Ada Lovelace' }] }]);
+});
+
+test('the opening address shows with the app values, and Open with presets loads it', async t => {
+  const address = 'https://example.com/settings/tokens/new?name=agent-credentials-broker%202026-12-01';
+  const page = await openStudio(t, opened({ openAddress: address }));
+  assert.equal(await page.locator('#open-address').textContent(), address);
+  await page.getByRole('button', { name: 'Open with presets' }).click();
+  await page.waitForFunction(() => window.bodies.some(([a]) => a === 'studio.openPresets'));
+  const closed = await openStudio(t, opened({ openAddress: address, window: false }));
+  assert.equal(await closed.getByRole('button', { name: 'Open with presets' }).isDisabled(), true);
+});
+
+test('a preset with fixed text sends the text', async t => {
+  const page = await openStudio(t, opened({
+    recipe: { ...opened().recipe, steps: [step('one', {
+      read: { contents: { kind: 'selection', control: { label: 'Contents' }, options: { write: 'Read and write' } } },
+      fill: [{ field: 'contents', label: 'Contents', control: { label: 'Contents' }, set: 'option', app: 'contentsAccess', options: { write: 'Read and write' }, reading: 'contents' }],
+    }), step('two')] },
+  }));
+  const card = page.locator('[data-step="0"][data-state="false"]');
+  await card.locator('summary', { hasText: 'presets' }).click();
+  await card.getByLabel('Parameter of contents').fill('contents');
+  await card.getByLabel('Value of contents').selectOption('');
+  await card.getByLabel('Fixed text of contents').fill('write');
+  await card.getByRole('button', { name: 'Mark as preset' }).click();
+  assert.deepEqual(await bodies(page, 'studio.edit'), [{ op: 'setPreset', step: 0, fill: 'contents', parameter: 'contents', value: 'write' }]);
+});
+
+test('a preset shows what its parameter carries and can be removed', async t => {
+  const page = await openStudio(t, opened({
+    recipe: { ...opened().recipe, open: 'https://example.com/settings/tokens/new?contents=write', steps: [step('one', {
+      fill: [{ field: 'contents', label: 'Contents', control: { label: 'Contents' }, set: 'option', app: 'contentsAccess', options: { write: 'Read and write' }, reading: 'contents' }],
+      preset: [{ fill: 'contents', parameter: 'contents' }],
+    }), step('two')] },
+  }));
+  const card = page.locator('[data-step="0"][data-state="false"]');
+  await card.locator('summary', { hasText: 'presets (1)' }).click();
+  assert.equal(await card.getByLabel('Value of contents').inputValue(), '');
+  assert.equal(await card.getByLabel('Fixed text of contents').inputValue(), 'write');
+  await card.getByRole('button', { name: 'Not preset' }).click();
+  assert.deepEqual(await bodies(page, 'studio.edit'), [{ op: 'setPreset', step: 0, fill: 'contents', parameter: '' }]);
+});
+
+test('New recipe prefills the name from the site of the starting address and says what the name is for', async t => {
+  const page = await openStudio(t, home());
+  assert.match(await page.locator('#name-help').textContent(), /guides\/NAME\.json.*configuration app/);
+  for (const [address, name] of [
+    ['https://github.com/settings/tokens', 'github-'], ['https://api.bitbucket.org/', 'bitbucket-'],
+    ['https://www.example.co.uk/x', 'example-'], ['https://192.0.2.1/', 'recipe-'],
+  ]) {
+    await page.fill('#new-address', address);
+    assert.equal(await page.inputValue('#new-name'), name, address);
+  }
+  // Tab moves on to the name with the caret after the suggestion.
+  await page.fill('#new-address', 'https://github.com/settings/tokens');
+  await page.press('#new-address', 'Tab');
+  await page.keyboard.type('new-token');
+  assert.equal(await page.inputValue('#new-name'), 'github-new-token');
+  // A name that the developer changed stays.
+  await page.fill('#new-address', 'https://bitbucket.org/');
+  assert.equal(await page.inputValue('#new-name'), 'github-new-token');
+  await page.getByRole('button', { name: 'New recipe' }).click();
+  assert.deepEqual(await bodies(page, 'studio.new'), [{ name: 'github-new-token', address: 'https://bitbucket.org/' }]);
+});
+
+test('the values the app fills in say what they are for', async t => {
+  const page = await openStudio(t, home());
+  assert.equal(await page.locator('#values h2').textContent(), 'Values the app fills in');
+  assert.match(await page.locator('#values p.mu').textContent(), /configuration app types into the form when the guide fills a step.*opening address/);
+});
+
+test('no text field of the studio capitalizes, corrects, or checks spelling', async t => {
+  const plain = page => page.locator('input, textarea').evaluateAll(fields => fields
+    .filter(field => field.getAttribute('autocapitalize') !== 'off' || field.getAttribute('autocorrect') !== 'off' || field.getAttribute('spellcheck') !== 'false')
+    .map(field => field.outerHTML));
+  const homePage = await openStudio(t, home([{ name: 'github-new-token', service: 'github', version: 1, steps: 5 }]));
+  await homePage.getByRole('button', { name: 'Add value' }).click();
+  assert.ok(await homePage.locator('input, textarea').count() > 5);
+  assert.deepEqual(await plain(homePage), []);
+  const recipePage = await openStudio(t, opened({
+    picked, personal: [{ kind: 'login', value: 'example-user' }],
+    recipe: { ...opened().recipe, states: [{ id: 'sign-in', label: 'Sign in', byHand: 'Sign in.' }], steps: [step('one', {
+      read: { name: { kind: 'match', control: { label: 'Token name' }, app: 'tokenName' } },
+      fill: [{ field: 'name', label: 'Name', control: { label: 'Token name' }, set: 'text', app: 'tokenName', reading: 'name' }],
+    }), step('two')] },
+  }));
+  for (const choice of ['A field to fill', 'A state to read', "The step's next action", 'A personal value of yours']) {
+    await recipePage.getByRole('radio', { name: choice }).check();
+    if (choice === 'A field to fill') await recipePage.getByLabel('Set by').selectOption('option');
+    assert.deepEqual(await plain(recipePage), [], choice);
+  }
+  await recipePage.locator('[data-step="0"]').getByRole('button', { name: 'Add a condition' }).click();
+  assert.ok(await recipePage.locator('textarea').count() >= 3);
+  assert.deepEqual(await plain(recipePage), []);
+});
+
+// ---- Drafts survive redraws ----
+
+test('New recipe refused for its name keeps the starting address and the name as typed', async t => {
+  const error = 'A name has lowercase letters, digits, and hyphens.';
+  const page = await openStudio(t, home(), { 'studio.new': [{ error }] });
+  await page.fill('#new-address', 'https://example.test/settings/tokens');
+  assert.equal(await page.inputValue('#new-name'), 'example-');
+  await page.getByRole('button', { name: 'New recipe' }).click();
+  await page.locator('#new-error', { hasText: error }).waitFor();
+  assert.equal(await page.inputValue('#new-address'), 'https://example.test/settings/tokens');
+  assert.equal(await page.inputValue('#new-name'), 'example-');
+  // The name still follows the address, and finishing it sends both.
+  await page.fill('#new-address', 'https://github.com/settings/tokens');
+  assert.equal(await page.inputValue('#new-name'), 'github-');
+});
+
+test('Use these values keeps the unsaved edits of the other sections', async t => {
+  const page = await openStudio(t, home(), { 'studio.personal': [{ state: { ...home(), personal: [{ kind: 'login', value: 'synthetic-login' }] } }] });
+  await page.fill('#new-address', 'https://example.test/settings/tokens');
+  await page.locator('#personal').getByRole('button', { name: 'Add value' }).click();
+  await page.locator('#personal .value').fill('synthetic-login');
+  await page.getByLabel('Token name').fill('synthetic token');
+  await page.locator('#values').getByRole('button', { name: 'Use these values' }).click();
+  await page.waitForFunction(() => window.bodies.some(([a]) => a === 'studio.values'));
+  await page.locator('#personal .value').waitFor();
+  assert.equal(await page.inputValue('#new-address'), 'https://example.test/settings/tokens');
+  assert.deepEqual(await page.locator('#personal .value').evaluateAll(inputs => inputs.map(input => input.value)), ['synthetic-login']);
+  // The values that were sent show as the studio has them; the other drafts stay.
+  await page.getByLabel('Token name').fill('second draft');
+  await page.locator('#personal').getByRole('button', { name: 'Use these values' }).click();
+  await page.waitForFunction(() => window.bodies.some(([a]) => a === 'studio.personal'));
+  assert.deepEqual(await bodies(page, 'studio.personal'), [{ values: [{ kind: 'login', value: 'synthetic-login' }] }]);
+  assert.equal(await page.inputValue('#new-address'), 'https://example.test/settings/tokens');
+  assert.equal(await page.getByLabel('Token name').inputValue(), 'second draft');
+  // Drafts live in the page's memory only.
+  assert.deepEqual(await page.evaluate(() => [localStorage.length, sessionStorage.length, document.cookie]), [0, 0, '']);
+});
+
+test('a value marked on the page joins the personal values beside an unsaved draft', async t => {
+  const page = await openStudio(t, opened({ personal: [] }));
+  await page.locator('#personal').getByRole('button', { name: 'Add value' }).click();
+  await page.locator('#personal .value').fill('Ada Lovelace');
+  await page.locator('#personal .kind').selectOption('name');
+  await page.locator('#personal .value').blur();
+  await page.evaluate(() => { window.state = { ...window.state, personal: [{ kind: 'login', value: 'synthetic-login' }] }; });
+  await page.locator('#personal .value >> nth=1').waitFor();
+  assert.deepEqual(await page.locator('#personal .value').evaluateAll(inputs => inputs.map(input => input.value)), ['Ada Lovelace', 'synthetic-login']);
+});
+
+test('a refused edit and a redraw of the recipe keep what the developer typed', async t => {
+  const page = await openStudio(t, opened({
+    recipe: { ...opened().recipe, steps: [step('one', {
+      read: { name: { kind: 'match', control: { label: 'Token name' }, app: 'tokenName' } },
+      fill: [{ field: 'name', label: 'Name', control: { label: 'Token name' }, set: 'text', app: 'tokenName', reading: 'name' }],
+    }), step('two')] },
+  }), { 'studio.edit': [{ error: 'The studio does not have this change.' }] });
+  const card = page.locator('[data-step="0"][data-state="false"]');
+  await card.getByLabel('By hand').fill('Type the token name.');
+  await card.getByLabel('By hand').blur();
+  await page.locator('#error', { hasText: 'does not have' }).waitFor();
+  assert.equal(await card.getByLabel('By hand').inputValue(), 'Type the token name.');
+  await card.locator('summary', { hasText: 'presets' }).click();
+  await card.getByLabel('Parameter of name').fill('name');
+  await card.getByRole('button', { name: 'Add a condition' }).click();
+  await card.getByLabel('Operator').selectOption('equals');
+  await card.getByLabel('Fixture state').fill('unprefilled');
+  await card.getByLabel('Fixture state').blur();
+  // The studio's state changes, and the poll redraws the screen.
+  await page.evaluate(() => { window.state = { ...window.state, notice: 'The recipe file changed on disk.' }; });
+  await page.locator('#notice').waitFor();
+  assert.equal(await card.getByLabel('By hand').inputValue(), 'Type the token name.');
+  assert.equal(await card.getByLabel('Parameter of name').inputValue(), 'name');
+  assert.equal(await card.getByLabel('Parameter of name').isVisible(), true);
+  assert.deepEqual(await card.getByLabel('Operator').evaluateAll(selects => selects.map(select => select.value)), ['equals']);
+  assert.equal(await card.getByLabel('Fixture state').inputValue(), 'unprefilled');
+});
+
+test('a recipe without steps says where to start', async t => {
+  const page = await openStudio(t, opened({ new: true, recipe: { ...opened().recipe, steps: [] }, exact: [] }));
+  assert.match(await page.locator('#start-here').textContent(), /press Add the first step\. On the step, press Pick/);
+  await page.getByRole('button', { name: 'Add the first step' }).click();
+  assert.deepEqual(await bodies(page, 'studio.edit'), [{ op: 'addStep', step: -1 }]);
+});
+
+test('a recipe\'s drafts stay with it: another recipe and a removed step start clean', async t => {
+  const page = await openStudio(t, opened(), { 'studio.edit': [{ state: opened({ recipe: { ...opened().recipe, steps: [step('one'), step('two')] } }) }] });
+  await page.locator('summary', { hasText: 'The recipe:' }).click();
+  await page.getByLabel('Title').fill('draft title');
+  await page.getByLabel('Title').blur();
+  const first = page.locator('[data-step="0"][data-state="false"]');
+  await first.getByLabel('Fixture state').fill('unprefilled');
+  await first.getByLabel('Fixture state').blur();
+  // Removing the step forgets its drafts, though a new step takes its id.
+  await first.getByRole('button', { name: 'Remove the step' }).click();
+  await page.waitForFunction(() => window.bodies.some(([a, b]) => a === 'studio.edit' && b.op === 'removeStep'));
+  assert.equal(await page.locator('[data-step="0"][data-state="false"]').getByLabel('Fixture state').inputValue(), '');
+  // Another recipe does not show this one's drafts.
+  await page.evaluate(() => { window.state = { ...window.state, name: 'other-token', recipe: { ...window.state.recipe, name: 'other-token', title: 'Other' } }; });
+  await page.locator('h1', { hasText: 'other-token' }).waitFor();
+  assert.equal(await page.getByLabel('Title').inputValue(), 'Other');
+});
+
+test('a marked value that the developer removes from the draft stays removed', async t => {
+  const page = await openStudio(t, opened({ personal: [] }));
+  await page.locator('#personal').getByRole('button', { name: 'Add value' }).click();
+  await page.locator('#personal .value').fill('Ada Lovelace');
+  await page.locator('#personal .value').blur();
+  await page.evaluate(() => { window.state = { ...window.state, personal: [{ kind: 'login', value: 'synthetic-login' }] }; });
+  await page.locator('#personal .value >> nth=1').waitFor();
+  await page.locator('#personal .personal').nth(1).getByRole('button', { name: 'Remove' }).click();
+  await page.evaluate(() => { window.state = { ...window.state, notice: 'Redrawn.' }; });
+  await page.locator('#notice').waitFor();
+  assert.deepEqual(await page.locator('#personal .value').evaluateAll(inputs => inputs.map(input => input.value)), ['Ada Lovelace']);
+  await page.locator('#personal').getByRole('button', { name: 'Use these values' }).click();
+  assert.deepEqual(await bodies(page, 'studio.personal'), [{ values: [{ kind: 'login', value: 'Ada Lovelace' }] }]);
+});
+
+test('a proposal chosen with Use stays chosen after a redraw', async t => {
+  const page = await openStudio(t, opened({ picked }));
+  await page.fill('#picked-matcher', '{"css":"#typed"}');
+  await page.locator('#proposals li').first().getByRole('button', { name: 'Use' }).click();
+  await page.evaluate(() => { window.state = { ...window.state, notice: 'Redrawn.' }; });
+  await page.locator('#notice').waitFor();
+  assert.equal(await page.inputValue('#picked-matcher'), '{"label":"Token name"}');
 });

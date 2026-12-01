@@ -30,12 +30,19 @@ type Edit struct {
 	ByHand string `json:"byHand"`
 	// setDone.
 	Done []*guide.Condition `json:"done"`
-	// setPreset: a fill of the step and its query parameter; an empty
-	// parameter removes the preset.
+	// setPreset: a fill of the step, the query parameter that sets it, and
+	// what the parameter carries: the app value App, or the fixed text
+	// Value, or, with neither, the fill's own app value. An empty parameter
+	// removes the preset.
 	Fill      string        `json:"fill"`
 	Parameter string        `json:"parameter"`
+	App       string        `json:"app"`
+	Value     string        `json:"value"`
 	Answer    *Answer       `json:"answer"`
 	Recipe    *RecipeFields `json:"recipe"`
+	// Page is the address of the page that the window shows, which the
+	// studio sets; the opening address moves to that page with a preset.
+	Page string `json:"-"`
 }
 
 // Answer says what a picked element is.
@@ -78,7 +85,8 @@ const (
 	errAppValue    Error = "The app does not provide this value."
 	errFillValue   Error = "A fill sets an app value or a fixed option label."
 	errFieldName   Error = "A field or reading name has lowercase letters, digits, and hyphens."
-	errNoParameter Error = "The opening address has no such parameter."
+	errParameter   Error = "A query parameter has letters, digits, and _ . - [ ]."
+	errPresetValue Error = "A preset sets an app value with text, or fixed text."
 	errNoFill      Error = "The step has no such field."
 	errUnknownEdit Error = "The studio does not have this change."
 	errAnswer      Error = "The studio does not know this answer."
@@ -119,6 +127,9 @@ func Apply(r *guide.Recipe, e Edit) error {
 	switch e.Op {
 	case "removeStep":
 		r.Steps = slices.Delete(r.Steps, e.Step, e.Step+1)
+		for _, preset := range step.Preset {
+			dropParameter(r, preset.Parameter)
+		}
 	case "moveStep":
 		to := e.Step + e.By
 		if e.By != -1 && e.By != 1 || to < 0 || to >= len(r.Steps) {
@@ -133,11 +144,11 @@ func Apply(r *guide.Recipe, e Edit) error {
 		}
 		return setMatcher(step, e.Path, e.Matcher)
 	case "removeControl":
-		return removeControl(step, e.Path)
+		return removeControl(r, step, e.Path)
 	case "setDone":
 		step.Done = conditions(e.Done)
 	case "setPreset":
-		return setPreset(r, step, e.Fill, e.Parameter)
+		return setPreset(r, step, e)
 	case "answer":
 		if e.Answer == nil {
 			return errAnswer
@@ -244,7 +255,7 @@ func fillOf(step *guide.Step, field string) *guide.Fill {
 	return nil
 }
 
-func removeControl(step *guide.Step, path string) error {
+func removeControl(r *guide.Recipe, step *guide.Step, path string) error {
 	kind, name, _ := strings.Cut(path, ".")
 	switch kind {
 	case "recognize":
@@ -263,7 +274,7 @@ func removeControl(step *guide.Step, path string) error {
 			return errNoControl
 		}
 		step.Fill = slices.DeleteFunc(step.Fill, func(f *guide.Fill) bool { return f.Field == name })
-		step.Preset = slices.DeleteFunc(step.Preset, func(p *guide.Preset) bool { return p.Fill == name })
+		removePreset(r, step, name)
 	default:
 		return errNoControl
 	}
@@ -287,28 +298,146 @@ func conditions(in []*guide.Condition) []*guide.Condition {
 	return out
 }
 
-// openQuery returns the opening address's query, with each app value
-// replaced by a stand-in.
-func openQuery(open string) url.Values {
-	u, err := url.Parse(regexp.MustCompile(`\{[^{}]*\}`).ReplaceAllString(open, "x"))
-	if err != nil {
-		return nil
+// The opening address is the studio's to compose: a page of the recipe's
+// origin and, in its query, one parameter per preset, which carries an
+// app value as {NAME} or fixed text. The developer marks a fill as preset
+// on the page that shows it, and the studio sets the parameter.
+
+var parameterPattern = regexp.MustCompile(`^[A-Za-z0-9_.\[\]-]+$`)
+
+type pair struct{ key, value string }
+
+// openParts splits an opening address into its page and its query's
+// parameters, as written.
+func openParts(open string) (string, []pair) {
+	open, _, _ = strings.Cut(open, "#")
+	page, query, _ := strings.Cut(open, "?")
+	var pairs []pair
+	for _, part := range strings.Split(query, "&") {
+		if part != "" {
+			key, value, _ := strings.Cut(part, "=")
+			pairs = append(pairs, pair{key, value})
+		}
 	}
-	return u.Query()
+	return page, pairs
 }
 
-func setPreset(r *guide.Recipe, step *guide.Step, field, parameter string) error {
-	if fillOf(step, field) == nil {
+func joinOpen(page string, pairs []pair) string {
+	if len(pairs) == 0 {
+		return page
+	}
+	parts := make([]string, len(pairs))
+	for i, p := range pairs {
+		parts[i] = p.key + "=" + p.value
+	}
+	return page + "?" + strings.Join(parts, "&")
+}
+
+func presetParameters(r *guide.Recipe) map[string]bool {
+	used := map[string]bool{}
+	for _, step := range r.Steps {
+		for _, preset := range step.Preset {
+			used[preset.Parameter] = true
+		}
+	}
+	return used
+}
+
+// pageOf returns the page of an address, without its query, when it is on
+// the recipe's origin; otherwise "".
+func pageOf(r *guide.Recipe, address string) string {
+	u, err := url.Parse(address)
+	if err != nil || u.User != nil || u.Scheme+"://"+u.Host != r.Origin {
+		return ""
+	}
+	p := u.EscapedPath()
+	if p == "" {
+		p = "/"
+	}
+	return r.Origin + p
+}
+
+// dropParameter removes a parameter from the opening address unless a
+// preset still names it.
+func dropParameter(r *guide.Recipe, parameter string) {
+	if presetParameters(r)[parameter] {
+		return
+	}
+	page, pairs := openParts(r.Open)
+	r.Open = joinOpen(page, slices.DeleteFunc(pairs, func(p pair) bool { return p.key == parameter }))
+}
+
+// removePreset removes a fill's preset and, with it, its parameter.
+func removePreset(r *guide.Recipe, step *guide.Step, field string) {
+	var gone []string
+	step.Preset = slices.DeleteFunc(step.Preset, func(p *guide.Preset) bool {
+		if p.Fill == field {
+			gone = append(gone, p.Parameter)
+		}
+		return p.Fill == field
+	})
+	for _, parameter := range gone {
+		dropParameter(r, parameter)
+	}
+}
+
+// setPreset marks a fill as preset by a query parameter and sets the
+// parameter in the opening address. When the window shows another page of
+// the recipe's origin, the opening address moves to that page, keeping
+// only the presets' parameters.
+func setPreset(r *guide.Recipe, step *guide.Step, e Edit) error {
+	fill := fillOf(step, e.Fill)
+	if fill == nil {
 		return errNoFill
 	}
-	if parameter != "" && !openQuery(r.Open).Has(parameter) {
-		return errNoParameter
-	}
-	step.Preset = slices.DeleteFunc(step.Preset, func(p *guide.Preset) bool { return p.Fill == field })
-	if parameter == "" {
+	if e.Parameter == "" {
+		removePreset(r, step, e.Fill)
 		return nil
 	}
-	step.Preset = append(step.Preset, &guide.Preset{Fill: field, Parameter: parameter})
+	if !parameterPattern.MatchString(e.Parameter) {
+		return errParameter
+	}
+	var value string
+	switch {
+	case e.App != "" && e.Value != "":
+		return errPresetValue
+	case e.Value != "":
+		if strings.ContainsAny(e.Value, "{}") {
+			return errPresetValue
+		}
+		value = strings.ReplaceAll(url.QueryEscape(e.Value), "+", "%20")
+	default:
+		name := e.App
+		if name == "" {
+			name = fill.App
+		}
+		if v, ok := appValue(name); !ok || v.Kind == "list" {
+			return errPresetValue
+		}
+		value = "{" + name + "}"
+	}
+	var old []string
+	step.Preset = slices.DeleteFunc(step.Preset, func(p *guide.Preset) bool {
+		if p.Fill == e.Fill && p.Parameter != e.Parameter {
+			old = append(old, p.Parameter)
+		}
+		return p.Fill == e.Fill
+	})
+	step.Preset = append(step.Preset, &guide.Preset{Fill: e.Fill, Parameter: e.Parameter})
+	page, pairs := openParts(r.Open)
+	if moved := pageOf(r, e.Page); moved != "" && moved != page {
+		used := presetParameters(r)
+		page, pairs = moved, slices.DeleteFunc(pairs, func(p pair) bool { return !used[p.key] })
+	}
+	if i := slices.IndexFunc(pairs, func(p pair) bool { return p.key == e.Parameter }); i >= 0 {
+		pairs[i].value = value
+	} else {
+		pairs = append(pairs, pair{e.Parameter, value})
+	}
+	r.Open = joinOpen(page, pairs)
+	for _, parameter := range old {
+		dropParameter(r, parameter)
+	}
 	return nil
 }
 

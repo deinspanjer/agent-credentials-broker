@@ -2,6 +2,7 @@ package webkit
 
 import (
 	"encoding/json"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -106,6 +107,9 @@ type studioState struct {
 	Failures []guide.Failure                `json:"failures"`
 	Leaks    []guidestudio.Finding          `json:"leaks"`
 	Notice   string                         `json:"notice"`
+	Personal []guidestudio.Personal         `json:"personal"`
+	// OpenAddress is the opening address with the studio's app values.
+	OpenAddress string `json:"openAddress"`
 }
 
 type picked struct {
@@ -505,6 +509,11 @@ func TestARecipesScrubRuleCollectsAPersonalValueFromAnElementThatIsNotRendered(t
 	})
 	s.must("studio.open", map[string]string{"name": "test-form"})
 	s.visit("/cases/scrub")
+	// The rule runs as the page loads: the login joins the personal values,
+	// marked as collected, before any save.
+	s.waitState("the collected login", func(st studioState) bool {
+		return slices.Contains(st.Personal, guidestudio.Personal{Kind: "login", Value: "example-user", Collected: true})
+	})
 	s.waitState("the state's count", func(st studioState) bool { return st.Counts["states.1.recognize"].One })
 	s.must("studio.save", map[string]any{"fixture": true, "step": 1, "state": true})
 	st := s.state()
@@ -521,6 +530,95 @@ func TestARecipesScrubRuleCollectsAPersonalValueFromAnElementThatIsNotRendered(t
 	}
 }
 
+// tree returns every file under root with its content.
+func tree(t *testing.T, root string) map[string]string {
+	t.Helper()
+	out := map[string]string{}
+	filepath.WalkDir(root, func(file string, entry fs.DirEntry, err error) error {
+		if err == nil && !entry.IsDir() {
+			data, _ := os.ReadFile(file)
+			out[file] = string(data)
+		}
+		return nil
+	})
+	return out
+}
+
+func TestAValueMarkedOnThePageIsScrubbedFromTheNextFixtureAndNeverWritten(t *testing.T) {
+	s := openStudio(t)
+	s.putRecipe("form.json", "test-form", func(r *guide.Recipe) {
+		r.Routes = append(r.Routes, "/cases/scrub")
+		r.States = append(r.States, &guide.State{ID: "scrub-page", Label: "Scrub page", ByHand: "Nothing to do.",
+			Recognize: &guide.Matcher{Role: "heading", Text: "Values to scrub"}})
+	})
+	s.must("studio.open", map[string]string{"name": "test-form"})
+	s.visit("/cases/scrub")
+	p := s.pick(map[string]any{"step": 1, "state": true}, "#classic a")
+	i := slices.IndexFunc(p.Proposals, func(q struct {
+		Matcher *guide.Matcher `json:"matcher"`
+		Count   int            `json:"count"`
+		One     bool           `json:"one"`
+	}) bool {
+		return q.One
+	})
+	if i < 0 {
+		t.Fatalf("proposals %+v", p.Proposals)
+	}
+	s.must("studio.markPersonal", map[string]any{"kind": "login", "matcher": p.Proposals[i].Matcher})
+	if st := s.state(); !slices.Equal(st.Personal, []guidestudio.Personal{{Kind: "login", Value: "example-user"}}) || st.Picked != nil {
+		t.Fatalf("personal %+v, picked %+v", st.Personal, st.Picked)
+	}
+	s.waitState("the state's count", func(st studioState) bool { return st.Counts["states.1.recognize"].One })
+	s.must("studio.save", map[string]any{"fixture": true, "step": 1, "state": true})
+	st := s.state()
+	if st.Pending == nil || !slices.Contains(st.Pending.Report, reportItem{Kind: "login", Value: "example-user", Placeholder: "login-placeholder", Count: 6}) {
+		t.Fatalf("pending: %+v, failures %+v, leaks %+v", st.Pending, st.Failures, st.Leaks)
+	}
+	s.must("studio.write", nil)
+	files := tree(t, s.root)
+	if html := files[filepath.Join(s.root, "testdata", "guides", "test-form", "scrub-page.html")]; !strings.Contains(html, "login-placeholder") {
+		t.Fatalf("the fixture: %q", html)
+	}
+	for file, content := range files {
+		if strings.Contains(strings.ToLower(content), "example-user") {
+			t.Errorf("%s holds the marked value", file)
+		}
+	}
+}
+
+func TestOpenWithPresetsLoadsTheOpeningAddressThatTheStudioBuilt(t *testing.T) {
+	s := openStudio(t)
+	s.must("studio.values", map[string]any{"tokenName": "studio name", "expiryDays": 30, "contents": "read", "issues": "write",
+		"pullRequests": "write", "allRepositories": true, "repositories": []string{}})
+	// The starting address is any page of the origin.
+	s.must("studio.new", map[string]string{"name": "example-token", "address": "https://guide.test/settings"})
+	s.loaded("https://guide.test/settings")
+	s.visit("/tokens/new")
+	s.must("studio.edit", map[string]any{"op": "addStep", "step": -1})
+	name := s.pick(map[string]any{"step": 0}, "#name").Proposals[0].Matcher
+	s.must("studio.edit", map[string]any{"op": "answer", "step": 0, "matcher": name,
+		"answer": map[string]string{"as": "fill", "field": "name", "set": "text", "app": "tokenName"}})
+	expiry := s.pick(map[string]any{"step": 0}, "#expiry").Proposals[0].Matcher
+	s.must("studio.edit", map[string]any{"op": "answer", "step": 0, "matcher": expiry,
+		"answer": map[string]any{"as": "fill", "field": "expiry", "set": "option", "app": "expiryDays", "options": map[string]string{"30": "30 days", "90": "90 days"}}})
+	s.must("studio.edit", map[string]any{"op": "setPreset", "step": 0, "fill": "name", "parameter": "name"})
+	s.must("studio.edit", map[string]any{"op": "setPreset", "step": 0, "fill": "expiry", "parameter": "expires_in", "value": "90"})
+	st := s.state()
+	if want := "https://guide.test/tokens/new?name={tokenName}&expires_in=90"; st.Recipe.Open != want {
+		t.Fatalf("open %s, want %s", st.Recipe.Open, want)
+	}
+	want := "https://guide.test/tokens/new?name=studio%20name&expires_in=90"
+	if st.OpenAddress != want {
+		t.Fatalf("shown %s, want %s", st.OpenAddress, want)
+	}
+	s.visit("/settings")
+	s.must("studio.openPresets", nil)
+	s.loaded(want)
+	if got := s.eval(`return document.getElementById('name').value + '|' + document.getElementById('expiry').value`); got != "studio name|90" {
+		t.Fatalf("the form shows %s", got)
+	}
+}
+
 func TestAPickReachesNoListenerOfThePageNotEvenOneOnTheWindow(t *testing.T) {
 	s := openStudio(t)
 	s.putRecipe("form.json", "test-form", nil)
@@ -534,4 +632,26 @@ func TestAPickReachesNoListenerOfThePageNotEvenOneOnTheWindow(t *testing.T) {
 	if got := s.eval(`return window.pageEvents.join(",")`); got != "click" {
 		t.Fatalf("after the pick, the page received %q", got)
 	}
+}
+
+func TestABlankRecipeReadsThePageAndTheStripNamesTheStudiosNextAction(t *testing.T) {
+	s := openStudio(t)
+	s.must("studio.new", map[string]string{"name": "example-token", "address": "https://guide.test/settings"})
+	s.loaded("https://guide.test/settings")
+	waitFor(t, "the strip's next action", func() bool {
+		return strings.HasPrefix(s.stripOf().Status, "The recipe has no step yet. In the Guide studio window, press Add the first step, then Pick")
+	})
+	if results := s.rec.all("result"); len(results) == 0 || !strings.Contains(results[len(results)-1], `"page":"ok"`) {
+		t.Fatalf("the read failed: %v", results)
+	}
+	// The next action, as the strip names it, reaches a recognized step.
+	s.must("studio.edit", map[string]any{"op": "addStep", "step": -1})
+	waitFor(t, "a strip for a step", func() bool { return strings.HasPrefix(s.stripOf().Status, "No step of the recipe matches this page.") })
+	p := s.pick(map[string]any{"step": 0}, "h1")
+	s.must("studio.edit", map[string]any{"op": "answer", "step": 0, "matcher": p.Proposals[0].Matcher, "answer": map[string]string{"as": "recognize"}})
+	s.waitState("the recognized step", func(st studioState) bool { return st.Counts["steps.0.recognize"].One })
+	waitFor(t, "the strip's step", func() bool {
+		strip := s.stripOf()
+		return strip.Number == 1 && strings.HasPrefix(strip.Status, "The page shows this step, and its Done condition holds. In the Guide studio window, pick")
+	})
 }

@@ -290,10 +290,29 @@ async function guideStudio(input) {
     return `<${name}${parsed.map(({ key, raw }) => (raw === undefined ? ` ${key}` : ` ${key}=${raw}`)).join('')}${close ? ' /' : ''}>`;
   }
 
-  // collect returns the personal values that the developer entered and
-  // that the recipe's scrub rules name on this page, each once, with a
-  // placeholder named for its kind. A rule's CSS matcher also finds
-  // elements that are not rendered, such as a meta tag.
+  // collectRules returns the values that the recipe's scrub rules name on
+  // this page, each with its rule's kind, except a token form. A rule's CSS
+  // matcher also finds elements that are not rendered, such as a meta tag.
+  function collectRules(rules) {
+    const out = [];
+    for (const rule of rules ?? []) {
+      let found;
+      try {
+        found = rule.control.css && !rule.control.within ? [...document.querySelectorAll(rule.control.css)] : find(rule.control);
+      } catch {
+        found = [];
+      }
+      for (const el of found) {
+        const value = norm(rule.attribute ? el.getAttribute(rule.attribute) : textOf(el));
+        if (value.length >= 2 && !holdsToken(value)) out.push({ kind: rule.kind, value });
+      }
+    }
+    return out;
+  }
+
+  // collect returns the session's personal values and the values that the
+  // recipe's scrub rules name on this page, each once, with a placeholder
+  // named for its kind.
   function collect(input) {
     const values = [];
     const numbers = {};
@@ -305,16 +324,17 @@ async function guideStudio(input) {
       values.push({ kind, value, session, placeholder: placeholderText, key: `personal-${values.length}` });
     };
     (input.personal ?? []).forEach((p, i) => add(p.kind, p.value, i));
-    for (const rule of input.collect ?? []) {
-      let found;
-      try {
-        found = rule.control.css && !rule.control.within ? [...document.querySelectorAll(rule.control.css)] : find(rule.control);
-      } catch {
-        found = [];
-      }
-      for (const el of found) add(rule.kind, rule.attribute ? el.getAttribute(rule.attribute) : textOf(el));
-    }
+    for (const found of collectRules(input.collect)) add(found.kind, found.value);
     return values.sort((a, b) => b.value.length - a.value.length);
+  }
+
+  // shownValue is the text that an element shows: a control's value, a
+  // select's chosen option, or its text; never a password's value.
+  function shownValue(el) {
+    if (el instanceof HTMLInputElement) return el.type === 'password' ? '' : el.value;
+    if (el instanceof HTMLTextAreaElement) return el.value;
+    if (el instanceof HTMLSelectElement) return el.selectedIndex < 0 ? '' : textOf(el.options[el.selectedIndex]);
+    return textOf(el);
   }
 
   function fixture(input) {
@@ -328,8 +348,8 @@ async function guideStudio(input) {
     }
     for (const p of personal) {
       const count = tally[p.key] ?? 0;
-      // A value that the developer entered goes back by its index; only a
-      // value that a rule collected travels, and never a token form.
+      // A value of the session goes back by its index; only a value that a
+      // rule collected on this page alone travels, and never a token form.
       if (p.session !== undefined) report.push({ kind: p.kind, session: p.session, placeholder: p.placeholder, count });
       else if (!holdsToken(p.value)) report.push({ kind: p.kind, value: p.value, placeholder: p.placeholder, count });
     }
@@ -344,7 +364,20 @@ async function guideStudio(input) {
       for (const [key, m] of Object.entries(input.matchers ?? {})) counts[key] = count(m);
       const target = input.outline ? find(input.outline) : [];
       outline(exactlyOne(target) ? target[0] : null, 'next');
-      return { page: 'ok', counts };
+      return { page: 'ok', counts, collected: collectRules(input.collect) };
+    }
+    case 'personal': {
+      // The text of the one element that the developer marked as a
+      // personal value; it joins the session's values in memory.
+      const found = find(input.matcher);
+      const value = exactlyOne(found) ? norm(shownValue(found[0])) : '';
+      return { page: 'ok', value: holdsToken(value) ? '' : value };
+    }
+    case 'visit': {
+      const address = new URL(input.address);
+      if (address.protocol !== 'https:' || address.origin !== input.origin) return { page: 'outside' };
+      location.assign(address.href);
+      return { page: 'ok' };
     }
     case 'pick':
       return pick(input);

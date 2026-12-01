@@ -250,6 +250,51 @@ func TestANoRelayHostRelaysNoClickAndReadsNoToken(t *testing.T) {
 	}
 }
 
+func TestABlankRecipeReadsThePageAndTheStudioNamesItsNextAction(t *testing.T) {
+	blank := &Recipe{Name: "blank", Title: "Blank", Version: 1, Origin: "https://guide.test", Routes: []string{"/settings"}, Languages: []string{"en"}, Open: "https://guide.test/settings"}
+	for _, studio := range []bool{false, true} {
+		h := NewHost(blank, testValues())
+		if studio {
+			h.NoRelay()
+		}
+		h.Navigated("https://guide.test/settings")
+		call := h.Loaded().Call
+		var input struct {
+			Tables struct {
+				Steps  []any `json:"steps"`
+				States []any `json:"states"`
+			} `json:"tables"`
+		}
+		// The page script iterates both lists; null would throw.
+		if call == nil || !strings.Contains(string(call.Input), `"steps":[]`) || !strings.Contains(string(call.Input), `"states":[]`) || json.Unmarshal(call.Input, &input) != nil {
+			t.Fatalf("read %s", call.Input)
+		}
+		h.Result(call.Seq, []byte(`{"page":"ok","lang":"en","states":[],"steps":{}}`), true)
+		want := textNoStep
+		if studio {
+			want = textNoStepYet
+		}
+		if got := h.Strip().Status; got != want {
+			t.Fatalf("studio %v: %q", studio, got)
+		}
+	}
+	// With steps, none of which the page shows, the studio says to pick one.
+	h := testHost(t, "form.json")
+	h.NoRelay()
+	reply(t, h, "https://guide.test/tokens/new", `{"page":"ok","lang":"en","states":[],"steps":{}}`)
+	if got := h.Strip().Status; got != textStudioNoStep {
+		t.Fatalf("strip %q", got)
+	}
+	// A recognized step whose Done holds is named, with what to add.
+	blank.Steps = []*Step{{ID: "first", Label: "First", Recognize: &Matcher{Role: "heading", Text: "Settings"}}}
+	h = NewHost(blank, testValues())
+	h.NoRelay()
+	reply(t, h, "https://guide.test/settings", `{"page":"ok","lang":"en","states":[],"steps":{"first":{}}}`)
+	if strip := h.Strip(); strip.Number != 1 || strip.Title != "First" || strip.Status != textStudioDone {
+		t.Fatalf("strip %+v", strip)
+	}
+}
+
 func TestReloadReadsTheSamePageWithTheNewRecipe(t *testing.T) {
 	h := testHost(t, "form.json")
 	reply(t, h, "https://guide.test/tokens/new", formRead)
