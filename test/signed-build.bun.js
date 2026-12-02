@@ -97,7 +97,14 @@ const leftovers = () => readdirSync(scratch).filter(name => name.startsWith('.br
 
 test('a configuration app profile that covers the broker group builds and signs both bundles', async () => {
   signingEnv(profiles.config);
-  await build(out, { prefix, tools });
+  const flags = process.env.GOFLAGS;
+  try {
+    process.env.GOFLAGS = '-tags=studio';
+    await build(out, { prefix, tools });
+  } finally {
+    if (flags === undefined) delete process.env.GOFLAGS;
+    else process.env.GOFLAGS = flags;
+  }
   const info = join(out, configApp, 'Contents/Info.plist');
   expect(plist(info, 'CFBundleIdentifier')).toBe(`${brokerID}.config`);
   expect(plist(info, 'CFBundleExecutable')).toBe('agent-credentials-broker-config');
@@ -130,13 +137,24 @@ test('the build output holds no guide studio', () => {
   // The previous test built and signed both bundles into out.
   const files = Object.keys(snapshot(out));
   expect(files.filter(file => /guide-?studio/i.test(file))).toEqual([]);
-  const app = readFileSync(join(out, configApp, 'Contents/MacOS/agent-credentials-broker-config'));
-  for (const marker of ['async function guideStudio', 'internal/guidestudio', 'cmd/guide-studio']) {
+  const configProgram = join(out, configApp, 'Contents/MacOS/agent-credentials-broker-config');
+  const studioProgram = join(scratch, 'guide-studio');
+  execFileSync('go', ['build', '-tags=studio', '-o', studioProgram, './cmd/guide-studio'], { stdio: 'inherit' });
+  const app = readFileSync(configProgram);
+  const studio = readFileSync(studioProgram);
+  for (const marker of ["import { readState } from './state.js';", 'internal/studio', 'cmd/guide-studio']) {
+    expect(studio.includes(marker)).toBe(true);
     expect(app.includes(marker)).toBe(false);
   }
   // A text that the app does carry is found the same way.
   expect(app.includes('Agent Credentials Broker')).toBe(true);
-});
+  // In this stage no shared file uses the tag. Check the executable's Go
+  // build settings too so forgetting -tags= fails even before one does.
+  const tags = program => execFileSync('go', ['version', '-m', program], { encoding: 'utf8' })
+    .match(/^\tbuild\t-tags=(.*)$/m)?.[1] ?? '';
+  expect(tags(studioProgram)).toBe('studio');
+  expect(tags(configProgram)).toBe('');
+}, 300_000);
 
 test('a profile that names the broker group explicitly also builds', async () => {
   signingEnv(profiles.configNamed);

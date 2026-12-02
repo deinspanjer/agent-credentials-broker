@@ -5,7 +5,8 @@ A Go daemon that leases credentials from supported secret stores, packaged as an
 ## Setup and verification
 
 - Use macOS, Go 1.24+ with cgo, Bun, and Node.js. Run `bun install --frozen-lockfile` first: the Go suite runs `service/keeper-recipient.cjs` under Node.
-- Daemon: `go test -race ./...` and `go vet ./...`.
+- Go: `go build ./...`, `go vet ./...`, and `go test -race ./...`. Repeat with `go build -tags studio ./...`, `go vet -tags studio ./...`, and `go test -race -tags studio ./...` to include the studio.
+- Guide studio: `go run -tags studio ./cmd/guide-studio` from the root of the clone.
 - Service, panel bridge, checkout routing, and the Keeper helper: `bun run test`. The helper's test needs `python3` 3.10+ with a C compiler. Its first run installs each Keeper Commander version in the helper's `SUPPORTED_VERSIONS` from PyPI into `.keeper-test-env/`; `node tools/keeper-test-env.mjs` does that ahead of time.
 - Extension package: `bun run build`, then `bun run openchamber-guest-check .`.
 - Configuration app: `go build ./cmd/config-app` builds it unsigned, but that build uses the owner's real state directory and daemon. To run it, use `node tools/dev-config-app.mjs`, which runs development builds against an isolated state directory. The app's interface tests in `bun run test` load `app/ui` in Playwright's WebKit; install that browser once with `bunx playwright-core install webkit`.
