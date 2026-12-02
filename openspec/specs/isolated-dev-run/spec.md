@@ -1,10 +1,9 @@
-# Spec Delta
+# isolated-dev-run Specification
 
 ## Purpose
-
 Lets a developer run the configuration app and a daemon built from a clone, end to end, without reaching the installed broker's state, daemon, launch agent, installation, or Keychain.
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: A development build runs only against an isolated state directory
 A development build of the daemon or the configuration app SHALL take its state directory only from `AGENT_CREDENTIALS_BROKER_DEV_STATE`. Every file that it writes and the socket that it serves or connects to SHALL be in that directory. When the variable is unset or does not name an absolute path, the program SHALL exit with code 78 before it reads or writes any state.
