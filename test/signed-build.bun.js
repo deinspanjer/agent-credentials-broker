@@ -143,14 +143,18 @@ test('the build output holds no guide studio', () => {
   const app = readFileSync(configProgram);
   const studio = readFileSync(studioProgram);
   const studioHTML = readFileSync(new URL('../cmd/guide-studio/ui/index.html', import.meta.url));
-  for (const marker of [studioHTML, 'internal/studio', 'cmd/guide-studio']) {
-    expect(studio.includes(marker)).toBe(true);
-    expect(app.includes(marker)).toBe(false);
+  const markers = [
+    studioHTML, 'internal/studio', 'cmd/guide-studio',
+    'broker-panel', 'GuidePanelWindow', 'OpenGuideWithPanel',
+  ];
+  for (const marker of markers) {
+    const label = typeof marker === 'string' ? marker : 'studio HTML';
+    expect(studio.includes(marker), `studio contains ${label}`).toBe(true);
+    expect(app.includes(marker), `signed app excludes ${label}`).toBe(false);
   }
   // A text that the app does carry is found the same way.
   expect(app.includes('Agent Credentials Broker')).toBe(true);
-  // In this stage no shared file uses the tag. Check the executable's Go
-  // build settings too so forgetting -tags= fails even before one does.
+  // Check the executable's Go build settings as well as its contents.
   const tags = program => execFileSync('go', ['version', '-m', program], { encoding: 'utf8' })
     .match(/^\tbuild\t-tags=(.*)$/m)?.[1] ?? '';
   expect(tags(studioProgram)).toBe('studio');

@@ -25,31 +25,33 @@ type library struct {
 	clone     string
 	store     string
 	selfCheck bool
+	windows   *workWindows
 }
 
-// Handlers serves the directory only when its go.mod names this project.
-func Handlers(dir, store string, selfCheck bool) (map[string]app.Handler, error) {
+// Handlers returns separate sets of actions for the home screen and work
+// panel. It serves the directory only when its go.mod names this project.
+func Handlers(dir, store string, selfCheck bool, open Opener) (home, panel map[string]app.Handler, err error) {
 	data, err := os.ReadFile(filepath.Join(dir, "go.mod"))
 	match := moduleLine.FindSubmatch(data)
 	if err != nil || match == nil || string(match[1]) != module {
-		return nil, app.Error("run the guide studio from a clone of agent-credentials-broker: the working directory's go.mod names another module or is missing")
+		return nil, nil, app.Error("run the guide studio from a clone of agent-credentials-broker: the working directory's go.mod names another module or is missing")
 	}
 	if !filepath.IsAbs(store) {
-		return nil, errStorePath
+		return nil, nil, errStorePath
 	}
 	resolved, err := resolveOutsideClone(store, dir)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if err := checkStore(resolved); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	studio := library{clone: dir, store: store, selfCheck: selfCheck}
+	studio := library{clone: dir, store: store, selfCheck: selfCheck, windows: &workWindows{open: open}}
 	return map[string]app.Handler{
 		"studio.state":       studio.readState,
-		"studio.explore":     explore,
+		"studio.explore":     studio.explore,
 		"studio.draft.start": studio.startDraft,
 		"studio.guide.open":  studio.openGuide,
 		"studio.draft.open":  studio.openDraft,
-	}, nil
+	}, map[string]app.Handler{"studio.work": studio.windows.describe}, nil
 }

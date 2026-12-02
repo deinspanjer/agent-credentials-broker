@@ -154,10 +154,14 @@ func (h *Host) NextAction() int {
 }
 
 // OpenAddress returns the recipe's opening address with each app value
-// in place, query-encoded with %20 for a space.
+// in place, query-encoded with %20 for a space. A route-free studio recipe
+// carries a literal address.
 func (h *Host) OpenAddress() string {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if h.noRelay && len(h.recipe.Routes) == 0 {
+		return h.recipe.Open
+	}
 	return placeholder.ReplaceAllStringFunc(h.recipe.Open, func(match string) string {
 		value, _ := h.values.text(match[1 : len(match)-1])
 		return strings.ReplaceAll(url.QueryEscape(value), "+", "%20")
@@ -628,9 +632,8 @@ const (
 	textRelayed      = "Waiting for the page…"
 	textNoRelay      = "The studio relays no click."
 	textNoToken      = "The studio reads no token. Delete the token at the provider when the recipe is saved."
-	textNoStepYet    = "The recipe has no step yet. In the Guide studio window, press Add the first step, then Pick on the step to mark this page's heading as its Recognize marker."
-	textStudioNoStep = "No step of the recipe matches this page. In the Guide studio window, add a step or press Pick on a step to mark this page's heading as its Recognize marker."
-	textStudioDone   = "The page shows this step. In the Guide studio window, pick what the step fills, reads, or presses on this page."
+	textNoStepYet    = "This guide has no steps yet."
+	textNoGuideYet   = "No guide yet."
 )
 
 // Strip returns what the strip shows now.
@@ -649,24 +652,12 @@ const (
 
 func (h *Host) strip() Strip {
 	s, offer := h.guideStrip()
-	if h.noRelay && s.Status == textNoStep {
-		// The studio names its next action, in its own window.
-		s.Status = textStudioNoStep
-		if len(h.recipe.Steps) == 0 {
-			s.Status = textNoStepYet
+	if h.noRelay && len(h.recipe.Steps) == 0 && (h.place == placeElsewhere || h.place == placePage) {
+		status := textNoStepYet
+		if h.recipe.Name == "" {
+			status = textNoGuideYet
 		}
-		for i, step := range h.recipe.Steps {
-			if _, recognized := h.snap.steps[step.ID]; recognized {
-				s.Number, s.Title, s.Status = i+1, step.Label, textStudioDone
-				break
-			}
-		}
-	}
-	if current := h.current(); h.noRelay && current >= 0 && s.Status == textByHand {
-		// A step that has only its Recognize marker yet says what to add.
-		if step := h.recipe.Steps[current]; len(step.Fill) == 0 && step.Next == nil && step.Token == nil && step.ByHand == "" {
-			s.Status = textStudioDone
-		}
+		return Strip{Title: h.recipe.Title, Status: status}
 	}
 	if h.noRelay && offer != offerNone {
 		// The studio leaves the click, or the copy, to the developer.

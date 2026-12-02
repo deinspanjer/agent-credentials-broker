@@ -56,10 +56,6 @@ section {
   gap: 12px;
 }
 
-#screen > button {
-  justify-self: start;
-}
-
 h2 {
   margin: 0 0 8px;
   color: var(--mu);
@@ -71,9 +67,32 @@ h3 {
   font-size: 14px;
 }
 
-.outline-title {
-  color: var(--tx);
-  font-size: 19px;
+.work-panel {
+  padding: 16px;
+  overflow-wrap: anywhere;
+}
+
+.work-panel h1 {
+  margin-bottom: 4px;
+}
+
+.work-panel header {
+  margin-bottom: 12px;
+}
+
+.work-panel section + section {
+  margin-top: 12px;
+}
+
+#work-message {
+  position: sticky;
+  top: 0;
+  background: var(--bg);
+}
+
+#work-message p {
+  margin: 0;
+  padding: 8px 0;
 }
 
 p, ul, ol {

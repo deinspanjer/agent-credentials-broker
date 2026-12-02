@@ -41,7 +41,6 @@ type entry struct {
 
 type outline struct {
 	Name          string   `json:"name"`
-	Site          string   `json:"site"`
 	Title         string   `json:"title,omitempty"`
 	Service       string   `json:"service,omitempty"`
 	Version       int      `json:"version,omitempty"`
@@ -210,7 +209,7 @@ func (s library) openGuide(body json.RawMessage) (any, error) {
 		return nil, err
 	}
 	result := outline{
-		Name: recipe.Name, Site: strings.TrimPrefix(recipe.Origin, "https://"),
+		Name:  recipe.Name,
 		Title: recipe.Title, Service: recipe.Service, Version: recipe.Version,
 		Steps: make([]string, 0, len(recipe.Steps)),
 	}
@@ -220,7 +219,10 @@ func (s library) openGuide(body json.RawMessage) (any, error) {
 	for _, step := range recipe.Steps {
 		result.Steps = append(result.Steps, step.Label)
 	}
-	return result, nil
+	return nil, s.windows.show(Work{
+		Kind: "guide", Site: strings.TrimPrefix(recipe.Origin, "https://"),
+		Name: recipe.Name, Recipe: recipe, Values: testValues(),
+	}, &result)
 }
 
 func (s library) openDraft(body json.RawMessage) (any, error) {
@@ -259,11 +261,14 @@ func (s library) openDraft(body json.RawMessage) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	result := outline{Name: recipe.Name, Site: request.Site, Steps: make([]string, 0, len(recipe.Steps))}
+	result := outline{Name: recipe.Name, Steps: make([]string, 0, len(recipe.Steps))}
 	for _, step := range recipe.Steps {
 		result.Steps = append(result.Steps, step.Label)
 	}
-	return result, nil
+	return nil, s.windows.show(Work{
+		Kind: "draft", Site: request.Site, Name: recipe.Name,
+		Recipe: &guide.Recipe{Name: recipe.Name, Title: recipe.Name, Origin: recipe.Origin, Open: recipe.Origin + "/"},
+	}, &result)
 }
 
 func openCatalog(parent, name string) (*os.Root, error) {

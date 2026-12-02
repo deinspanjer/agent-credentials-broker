@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width">
+<title>Guide studio work panel</title>
+<link rel="stylesheet" href="studio.css">
+<script type="module" src="panel.js"></script>
+</head>
+<body>
+<main class="work-panel">
+  <header>
+    <h1 id="work-title">Work window</h1>
+    <p id="work-site"></p>
+  </header>
+  <div id="work-message"></div>
+  <section aria-labelledby="page-title">
+    <h2 id="page-title">This page</h2>
+    <code id="page-address">Loading</code>
+  </section>
+  <section id="work-outline" aria-labelledby="outline-title">
+    <h2 id="outline-title">Outline</h2>
+  </section>
+</main>
+</body>
+</html>

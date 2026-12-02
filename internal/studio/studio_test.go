@@ -23,18 +23,18 @@ func TestTheStudioStartsOnlyInAClone(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		if _, err := Handlers(dir, filepath.Join(t.TempDir(), "store"), false); err == nil {
+		if _, _, err := Handlers(dir, filepath.Join(t.TempDir(), "store"), false, new(workRecorder).open); err == nil {
 			t.Errorf("started with go.mod %q", content)
 		}
 	}
-	if _, err := Handlers(filepath.Join("..", ".."), filepath.Join(t.TempDir(), "store"), false); err != nil {
+	if _, _, err := Handlers(filepath.Join("..", ".."), filepath.Join(t.TempDir(), "store"), false, new(workRecorder).open); err != nil {
 		t.Fatalf("the clone itself was refused: %v", err)
 	}
 }
 
 func TestStateNamesTheClone(t *testing.T) {
 	dir := makeClone(t)
-	handlers, err := Handlers(dir, filepath.Join(t.TempDir(), "store"), false)
+	handlers, _, err := Handlers(dir, filepath.Join(t.TempDir(), "store"), false, new(workRecorder).open)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,7 +52,7 @@ func TestStateNamesTheClone(t *testing.T) {
 	}
 }
 
-func TestStartingAndOpeningADraftLeaveTheCloneUnchanged(t *testing.T) {
+func TestWorkWindowsWriteNothing(t *testing.T) {
 	clone := makeClone(t)
 	home := t.TempDir()
 	git := func(args ...string) string {
@@ -70,19 +70,30 @@ func TestStartingAndOpeningADraftLeaveTheCloneUnchanged(t *testing.T) {
 	writeFixture(t, filepath.Join(clone, ".gitignore"), ".ignored/\n")
 	writeFixture(t, filepath.Join(clone, ".ignored", "fixture"), "ignored content\n")
 	writeFixture(t, filepath.Join(clone, "guides", "test-form.json"), guideFixture(t))
+	status := git("--no-optional-locks", "status", "--porcelain", "--ignored")
 	before := cloneContents(t, clone)
-	status := git("status", "--porcelain", "--ignored")
 
-	router := studioRouter(t, clone, filepath.Join(t.TempDir(), "store"))
+	store := filepath.Join(t.TempDir(), "store")
+	rec := new(workRecorder)
+	router, panel := studioRouters(t, clone, store, rec.open)
 	result[state](t, startAt(t, router, "https://example.com", "example-token"))
-	result[outline](t, callStudio(t, router, "studio.draft.open", map[string]string{
-		"site": "example.com", "name": "example-token",
-	}))
+	storeBefore := cloneContents(t, store)
+	openTestDraft(t, router)
+	rec.window.address = "https://example.com/fixture-user?private=draft"
+	result[workReply](t, callStudio(t, panel, "studio.work", nil))
+	rec.closed()
+	exploreTestSite(t, router, "https://example.com/fixture-user?private=explore")
+	rec.window.address = "https://example.com/fixture-user?private=navigated"
+	result[workReply](t, callStudio(t, panel, "studio.work", nil))
+	rec.closed()
 
+	if after := cloneContents(t, store); !reflect.DeepEqual(after, storeBefore) {
+		t.Errorf("store paths, modes or contents changed:\nbefore %+v\nafter  %+v", storeBefore, after)
+	}
 	if after := cloneContents(t, clone); !reflect.DeepEqual(after, before) {
 		t.Errorf("clone paths, modes or contents changed:\nbefore %+v\nafter  %+v", before, after)
 	}
-	if after := git("status", "--porcelain", "--ignored"); after != status {
+	if after := git("--no-optional-locks", "status", "--porcelain", "--ignored"); after != status {
 		t.Errorf("git status changed:\nbefore %q\nafter  %q", status, after)
 	}
 }
@@ -98,9 +109,6 @@ func cloneContents(t *testing.T, clone string) map[string]pathSnapshot {
 	err := fs.WalkDir(os.DirFS(clone), ".", func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return err
-		}
-		if path == ".git" {
-			return fs.SkipDir
 		}
 		info, err := entry.Info()
 		if err != nil {

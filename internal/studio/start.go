@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/deinspanjer/agent-credentials-broker/app"
+	"github.com/deinspanjer/agent-credentials-broker/internal/guide"
 	"golang.org/x/sys/unix"
 )
 
@@ -31,13 +32,19 @@ type proposal struct {
 	Name string `json:"name"`
 }
 
-func explore(body json.RawMessage) (any, error) {
+func (s library) explore(body json.RawMessage) (any, error) {
 	var request struct{ Address string }
 	if json.Unmarshal(body, &request) != nil {
 		return nil, errHTTPS
 	}
 	site, err := addressSite(request.Address)
 	if err != nil {
+		return nil, err
+	}
+	if err := s.windows.show(Work{
+		Kind: "site", Site: site,
+		Recipe: &guide.Recipe{Title: site, Origin: "https://" + site, Open: request.Address},
+	}, nil); err != nil {
 		return nil, err
 	}
 	host, _, _ := strings.Cut(site, ":")
