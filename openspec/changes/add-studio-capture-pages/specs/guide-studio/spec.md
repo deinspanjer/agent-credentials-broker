@@ -49,7 +49,7 @@ Before it writes a capture, its entry in the site's flow, or a draft, the studio
 - **THEN** neither the capture's file name nor its entry in the flow holds the login
 
 ### Requirement: The developer marks personal values on the page
-A pick SHALL mark an element's text, or a part of its text or of an attribute, as a personal value of the session with its kind, with or without a draft. The click that picks SHALL NOT reach the page. Values that the site's scrub rules find on a page SHALL join the session's values when the page loads, shown as collected. The values SHALL stay in memory: none SHALL be written to a file, and none SHALL need to be typed.
+A pick SHALL mark an element's text, or a part of its text or of an attribute, as a personal value of the session with its kind, with or without a draft. The click that picks SHALL NOT reach the page. Values that the site's scrub rules find on a page SHALL join the session's values when the page loads, shown as collected. The values SHALL apply on every site for the whole run and stay in memory: none SHALL be written to a file or need to be typed.
 
 #### Scenario: Marking the login
 - **WHEN** the author picks their login on the page, takes it as a personal value of kind login, and captures the page
@@ -75,6 +75,10 @@ A pick SHALL mark an element's text, or a part of its text or of an attribute, a
 #### Scenario: A click that marks
 - **WHEN** the author picks the text of a link or of a button that submits a form
 - **THEN** the page does not navigate, receives no click, and submits nothing
+
+#### Scenario: A value from another site
+- **WHEN** the author marks their name on `github.com`, then explores `example.org` and captures a page that shows the name
+- **THEN** the capture holds the name's placeholder where the page showed the name
 
 #### Scenario: A value that is part of the site's address
 - **WHEN** the author takes `example` as a personal value on `example.com`

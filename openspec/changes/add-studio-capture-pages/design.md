@@ -80,7 +80,7 @@ Alternatives:
 - **One at a time.** Calls that can add values, a capture, a collect, and taking a mark, are serialized in Go. Go passes the page script the session's values and the next number of each kind, and the page script numbers the values that its rules find from there. Go then adds those values with exactly the placeholders that the capture used.
 - **Values the studio refuses.** A value shorter than two characters, a token form, a value that equals a whole label of the site's host, such as `github` on `github.com`, which would scrub every address of the site, and a value that the session already has, in any case. A marked value that breaks one is refused with fixed text. The page script applies the same rules to the values that its rules find and leaves those values out, so a capture is never scrubbed with a value that Go then refuses.
 - **Collected values.** Rules run on each document as it becomes active. A full navigation changes the address before the new document commits, and `goGuideNavigated` clears the page's revision then, so `Run` cannot read the page at that moment. The guide window gains one untagged extension point, `- (void)pageDocumentDidActivate`, which `activateDocument` calls after `goGuideDocument` has recorded the new revision, and which the base class implements as nothing. `StudioGuideWindow` overrides it to evaluate `window.guidePanel?.navigated()` in the left view, as it does on an address change. The column then calls `studio.page.collect`, which runs a collect call; the call waits for `DOMContentLoaded`. A same-document change bumps the revision and activates the document again, so it collects again. A collect whose page call fails answers the values as they were and shows no refusal. Each capture and each mark collects again, so a capture never misses a rule's value. A page off the site's origin, or no page, collects nothing.
-- **Values on another site.** Values are kept across sites, and the host rule is checked per site: Go passes the page script only the values that are valid on the open site, and the page script applies the same rules again with the open site's host labels. A value accepted on one site that is a label of another site's host is not used there.
+- **Values apply on every site.** The owner decided on 2026-12-02 that every value of the session applies on every site: a name marked on `github.com` scrubs a capture of `bitbucket.org` too, and the Go check looks for it there. The one exception is a value that equals a whole label of the open site's host, such as a login `bitbucket` on `bitbucket.org`: scrubbing it would replace the site's own address, and checking for it would refuse every capture of the site. On that site alone, Go leaves it out of the page call and out of the check, and the page script applies the same rule with the open site's host labels. The column lists every value of the session on every site, and marks such a value "not used on this site".
 - **Placeholders are checked.** Go knows the next number of each kind that it passed. A capture whose reply gives a new value a placeholder other than the one Go would assign is refused with "The page changed. Try again." and nothing is written.
 - **Forget and ignore.** The author can forget a marked value, and ignore a collected value for the rest of the session, so that rules skip it. Captures already written keep its placeholder. A repository named `docs` or `settings` in GitHub's repository list is the case for ignoring: whole-word scrubbing would replace GitHub's own words.
 
@@ -245,7 +245,12 @@ None. The store gains `sites/`. Drafts are as stage 3 left them.
 
 ## Open Questions
 
-None.
+None. The owner decided on 2026-12-02:
+
+- **The GitHub rules apply by site** and are not copied into a draft until stage 13 moves them into the site's profile.
+- **The repository-list rules stay.** The author ignores a collected value that is a false hit.
+- **Personal values last for the whole studio run and apply on every site**, but for a label of the open site's host, as "Values apply on every site" says.
+- **The left column shows the raw values**, unmasked, because they are the author's own values in the studio's own view.
 
 ## Candidate ADRs
 
