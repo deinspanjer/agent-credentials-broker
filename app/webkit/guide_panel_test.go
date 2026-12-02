@@ -65,7 +65,7 @@ func panelResult(t *testing.T, result <-chan string) string {
 	}
 }
 
-func TestThePageFindsNoHandlerOfTheStudio(t *testing.T) {
+func TestTheStageThreePageFindsNoHandlerOfTheStudio(t *testing.T) {
 	s := openPanel(t, nil)
 	if got := s.eval(`return typeof window.webkit`); got != "undefined" {
 		t.Fatalf("the page sees window.webkit: %s", got)

@@ -6,19 +6,19 @@ Names, texts, and sizes are those of design.md. Groups 1 and 2 are the first pul
 
 ## 1. Untagged extension points
 
-- [ ] 1.1 In `app/webkit/guide_darwin.{h,m}`, add `presentContent:visible:` and `dismiss` to `GuideWindow`, move the body of `windowWillClose:` into `finishClosing`, and make `guide_close` call `dismiss`. The base class keeps today's behavior. Add `Closed()` to the Go `GuideWindow`. In `webkit_darwin.{h,m}`, export `mainMenu` as a function with its contents unchanged. Name no studio feature. Verify with the untagged page tests of `app/webkit`, unchanged, including `TestTheConfigurationAppsWindowInjectsOnlyThePageScript` with two views. Verify that stage 3's tagged panel tests still pass on `GuidePanelWindow`. Make `finishClosing` release the views as design.md says. Add untagged tests:
+- [x] 1.1 In `app/webkit/guide_darwin.{h,m}`, add `presentContent:visible:` and `dismiss` to `GuideWindow`, move the body of `windowWillClose:` into `finishClosing`, and make `guide_close` call `dismiss`. The base class keeps today's behavior. Add `Closed()` to the Go `GuideWindow`. In `webkit_darwin.{h,m}`, export `mainMenu` as a function with its contents unchanged. Name no studio feature. Verify with the untagged page tests of `app/webkit`, unchanged, including `TestTheConfigurationAppsWindowInjectsOnlyThePageScript` with two views. Verify that stage 3's tagged panel tests still pass on `GuidePanelWindow`. Make `finishClosing` release the views as design.md says. Add untagged tests:
   - `Closed()` is false while the window is open and true after `OnClose` runs.
   - `TestAClosedGuideReleasesItsPage`: a weak reference to a closed guide window's page view is `nil` after the close and one turn of the run loop. It fails on the baseline.
 
 ## 2. The studio's window
 
-- [ ] 2.1 Add `studio_window_darwin.{go,h,m}` with `//go:build studio`. They hold `StudioWindow`, with the left view moved from `GuidePanelWindow`'s panel configuration, the right side, the note that nothing is open, the sizes, and the separator. They also hold `Studio` and `RunStudio`, and tagged cgo test helpers that open a hidden studio window in the test loop. Verify with tagged page tests on a hidden studio window, a test interface, and a recording handler:
+- [x] 2.1 Add `studio_window_darwin.{go,h,m}` with `//go:build studio`. They hold `StudioWindow`, with the left view moved from `GuidePanelWindow`'s panel configuration, the right side, the note that nothing is open, the sizes, and the separator. They also hold `Studio` and `RunStudio`, and tagged cgo test helpers that open a hidden studio window in the test loop. Verify with tagged page tests on a hidden studio window, a test interface, and a recording handler:
   - `TestTheLeftViewFindsOnlyItsHandler`: with nothing open, the left view sees only `broker`.
   - `TestTheLeftViewsFilesReachOnlyIt`: the left view shows its first file, and cannot navigate to `https://guide.test/`. The `broker-panel` scheme is registered on the left view only.
   - `TestTheLeftViewAnswersOnlyItsMainFrame`: ported from `TestThePanelAnswersOnlyItsMainFrame`.
   - `TestTheEmptyRightSide`: the right side holds no web view and shows the note, and the window's title is the studio's.
   - `TestTheLeftColumnKeepsItsWidth` with nothing open: after the window grows 200 points and shrinks 300, the column is 400 points wide, and the right side changed by the same amounts. The window's sizes are those of design.md, clipped to the screen.
-- [ ] 2.2 Add `StudioGuideWindow` and `OpenGuideInStudio` to the same files. Add a test helper that opens a guide in a given studio window, and helpers that read the right side, the title, and the first responder. Make the ⌘W item **Back to Home** while a guide is open and **Close** otherwise, leave the window's close button closing the window, and make the page view first responder on open and the left view on close. Verify with tagged page tests that open `form.json` in a hidden studio window:
+- [x] 2.2 Add `StudioGuideWindow` and `OpenGuideInStudio` to the same files. Add a test helper that opens a guide in a given studio window, and helpers that read the right side, the title, and the first responder. Make the ⌘W item **Back to Home** while a guide is open and **Close** otherwise, leave the window's close button closing the window, and make the page view first responder on open and the left view on close. Verify with tagged page tests that open `form.json` in a hidden studio window:
   - `TestThePageFindsNoHandlerOfTheStudio`, ported: the page sees no `window.webkit`, the strip sees only `guide`, and the left view sees only `broker`.
   - `TestTheStudiosFilesReachNeitherThePageNorTheStrip`: a fetch of `broker-panel://panel/` in the strip fails, a page navigation to it leaves the page where it was, and neither the page's nor the strip's configuration has a `broker-panel` handler.
   - `TestTheLeftColumnFollowsThePagesAddress`: ported. The studio window's title names the guide and the host.
@@ -30,7 +30,7 @@ Names, texts, and sizes are those of design.md. Groups 1 and 2 are the first pul
   - `TestOpeningFocusesThePage`: after an open, the page view is first responder.
   - `TestEachOpenHasItsOwnSession`: a cookie set on `guide.test` is absent after a close and a second open in the same studio window.
   - Proof: `go test -race -tags studio ./app/webkit`.
-- [ ] 2.3 Extend `TestThePanelIsOnlyInTheStudioBuild`, renamed `TestTheStudioWindowIsOnlyInTheStudioBuild`, with `studio_window_darwin.{go,h,m}` and their cgo test helpers. Add `StudioWindow`, `StudioGuideWindow`, and `OpenGuideInStudio` to the markers of `test/signed-build.bun.js`. Verify that each check fails when one file's build line is removed through a Go overlay, or when one marker is misspelled.
+- [x] 2.3 Extend `TestThePanelIsOnlyInTheStudioBuild`, renamed `TestTheStudioWindowIsOnlyInTheStudioBuild`, with `studio_window_darwin.{go,h,m}` and their cgo test helpers. Add `StudioWindow`, `StudioGuideWindow`, and `OpenGuideInStudio` to the markers of `test/signed-build.bun.js`. Verify that each check fails when one file's build line is removed through a Go overlay, or when one marker is misspelled.
 
 ## 3. One set of actions
 

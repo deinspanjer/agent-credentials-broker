@@ -81,6 +81,12 @@ func pageConfiguration(w *GuideWindow) chan string {
 
 func pasteboardChanges() int { return int(C.guide_test_pasteboard()) }
 
+func closeAndCheckPage(w *GuideWindow) chan string {
+	token, done := evalWait()
+	C.guide_test_close_and_check_page(C.uint64_t(w.id), C.uint64_t(token))
+	return done
+}
+
 func terminateGuidePage(w *GuideWindow) chan string {
 	token, done := evalWait()
 	C.guide_test_terminate_page(C.uint64_t(w.id), C.uint64_t(token))

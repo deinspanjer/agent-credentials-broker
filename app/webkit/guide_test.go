@@ -189,6 +189,30 @@ func TestFormOpensPrefilledWithVerifyStepsDone(t *testing.T) {
 	}
 }
 
+func TestAClosedGuideReleasesItsPage(t *testing.T) {
+	s := open(t, testRecipe(t, "form.json"))
+	s.waitStep(2, guide.ButtonFill)
+	if got := <-closeAndCheckPage(s.win); got != "released" {
+		t.Fatalf("page view: %s", got)
+	}
+}
+
+func TestGuideReportsItsClose(t *testing.T) {
+	s := open(t, testRecipe(t, "form.json"))
+	if s.win.Closed() {
+		t.Fatal("open guide reports closed")
+	}
+	s.win.Close()
+	select {
+	case <-s.outcomes:
+	case <-time.After(10 * time.Second):
+		t.Fatal("no close callback")
+	}
+	if !s.win.Closed() {
+		t.Fatal("guide reports open after its close callback")
+	}
+}
+
 func TestTheStripViewShowsTheHostAndSendsItsButton(t *testing.T) {
 	s := open(t, testRecipe(t, "form.json"))
 	s.waitStep(2, guide.ButtonFill)

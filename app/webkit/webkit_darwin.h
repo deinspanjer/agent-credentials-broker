@@ -8,3 +8,8 @@ void webkit_run(const char *title);
 // Delivers the reply to message id. Safe to call from any thread. The bytes
 // are copied before it returns.
 void webkit_reply(uint64_t id, const void *bytes, size_t length);
+
+#ifdef __OBJC__
+#import <AppKit/AppKit.h>
+NSMenu *mainMenu(NSString *title);
+#endif
