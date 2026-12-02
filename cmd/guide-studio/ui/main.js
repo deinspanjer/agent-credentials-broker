@@ -2,7 +2,6 @@ import { forgetValues, readState } from './state.js';
 import { call } from './bridge.js';
 import { showError } from './elements.js';
 import { showHome } from './screens/home.js';
-import { showOutline } from './screens/outline.js';
 
 const screen = document.querySelector('#screen');
 let state;
@@ -23,18 +22,8 @@ function drawHome() {
       forgetValues('address', 'name');
       drawHome();
     }),
-    openGuide: (row, { name }) => open(row, 'studio.guide.open', { name }),
-    openDraft: (row, { site, name }) => open(row, 'studio.draft.open', { site, name }),
-  });
-}
-
-function open(row, action, body) {
-  return run(row, action, body, outline => {
-    const button = row.querySelector('button');
-    showOutline(screen, outline, () => {
-      drawHome();
-      [...screen.querySelectorAll('button')].find(item => item.ariaLabel === button.ariaLabel)?.focus();
-    });
+    openGuide: (row, { name }) => run(row, 'studio.guide.open', { name }),
+    openDraft: (row, { site, name }) => run(row, 'studio.draft.open', { site, name }),
   });
 }
 
@@ -43,7 +32,9 @@ async function run(target, action, body, apply) {
   const focused = document.activeElement;
   for (const control of controls) control.disabled = true;
   try {
-    apply(await call(action, body));
+    const result = await call(action, body);
+    target.querySelector('[role="alert"]')?.remove();
+    apply?.(result);
   } catch (error) {
     showError(target, error.message);
   } finally {

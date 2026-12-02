@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -50,6 +51,7 @@ func TestAllowedOnlyOnTheRecipesOriginAndRoutes(t *testing.T) {
 	h := testHost(t, "form.json")
 	for address, want := range map[string]bool{
 		"https://guide.test/tokens/new?x=1":       true,
+		"https://GUIDE.TEST:443/tokens/new":       true,
 		"https://guide.test/cases/two":            true,
 		"https://guide.test/cases/two/more":       false,
 		"https://guide.test/settings":             false,
@@ -250,48 +252,35 @@ func TestANoRelayHostRelaysNoClickAndReadsNoToken(t *testing.T) {
 	}
 }
 
-func TestABlankRecipeReadsThePageAndTheStudioNamesItsNextAction(t *testing.T) {
-	blank := &Recipe{Name: "blank", Title: "Blank", Version: 1, Origin: "https://guide.test", Routes: []string{"/settings"}, Languages: []string{"en"}, Open: "https://guide.test/settings"}
-	for _, studio := range []bool{false, true} {
-		h := NewHost(blank, testValues())
-		if studio {
-			h.NoRelay()
-		}
-		h.Navigated("https://guide.test/settings")
-		call := h.Loaded().Call
-		var input struct {
-			Tables struct {
-				Steps  []any `json:"steps"`
-				States []any `json:"states"`
-			} `json:"tables"`
-		}
-		// The page script iterates both lists; null would throw.
-		if call == nil || !strings.Contains(string(call.Input), `"steps":[]`) || !strings.Contains(string(call.Input), `"states":[]`) || json.Unmarshal(call.Input, &input) != nil {
-			t.Fatalf("read %s", call.Input)
-		}
-		h.Result(call.Seq, []byte(`{"page":"ok","lang":"en","states":[],"steps":{}}`), true)
-		want := textNoStep
-		if studio {
-			want = textNoStepYet
-		}
-		if got := h.Strip().Status; got != want {
-			t.Fatalf("studio %v: %q", studio, got)
-		}
-	}
-	// With steps, none of which the page shows, the studio says to pick one.
-	h := testHost(t, "form.json")
-	h.NoRelay()
-	reply(t, h, "https://guide.test/tokens/new", `{"page":"ok","lang":"en","states":[],"steps":{}}`)
-	if got := h.Strip().Status; got != textStudioNoStep {
-		t.Fatalf("strip %q", got)
-	}
-	// A recognized step whose Done holds is named, with what to add.
-	blank.Steps = []*Step{{ID: "first", Label: "First", Recognize: &Matcher{Role: "heading", Text: "Settings"}}}
-	h = NewHost(blank, testValues())
-	h.NoRelay()
-	reply(t, h, "https://guide.test/settings", `{"page":"ok","lang":"en","states":[],"steps":{"first":{}}}`)
-	if strip := h.Strip(); strip.Number != 1 || strip.Title != "First" || strip.Status != textStudioDone {
-		t.Fatalf("strip %+v", strip)
+func TestTheStudiosStripShowsTheGuidesTexts(t *testing.T) {
+	for _, tc := range []struct {
+		name, recipe, path, reading, button, studioStatus string
+	}{
+		{"form fill", "form.json", "/tokens/new", formRead, ButtonFill, ""},
+		{"form submit", "form.json", "/tokens/new", generateRead, "Generate token", "Press Generate token on the page. The studio relays no click."},
+		{"form token", "form.json", "/tokens/created", `{"page":"ok","lang":"en","states":[],"steps":{"use-token":{"shown":1}}}`, ButtonToken, textNoToken},
+		{"form no step", "form.json", "/tokens/new", `{"page":"ok","lang":"en","states":[],"steps":{}}`, "", ""},
+		{"wizard next", "wizard.json", "/wizard/1", `{"page":"ok","lang":"en","states":[],"steps":{"name":{"name":{"equal":true},"next":1}}}`, "Next", "Press Next on the page. The studio relays no click."},
+		{"menus fill", "menus.json", "/cases/menus", `{"page":"ok","lang":"en","states":[],"steps":{"expiry":{"expires":"2026-12-02"}}}`, ButtonFill, ""},
+		{"menus no step", "menus.json", "/cases/menus", `{"page":"ok","lang":"en","states":[],"steps":{}}`, "", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			app, studio := testHost(t, tc.recipe), testHost(t, tc.recipe)
+			studio.NoRelay()
+			for _, h := range []*Host{app, studio} {
+				reply(t, h, "https://guide.test"+tc.path, tc.reading)
+			}
+			want := app.Strip()
+			if want.Button != tc.button || want.Status == textMismatch {
+				t.Fatalf("fixture did not reach the expected app strip: %+v", want)
+			}
+			if tc.studioStatus != "" {
+				want.Status, want.Button, want.Copied = tc.studioStatus, "", false
+			}
+			if got := studio.Strip(); !reflect.DeepEqual(got, want) {
+				t.Fatalf("studio strip %+v, want %+v", got, want)
+			}
+		})
 	}
 }
 

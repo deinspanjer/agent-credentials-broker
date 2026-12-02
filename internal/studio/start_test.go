@@ -14,7 +14,7 @@ import (
 )
 
 func TestExploreProposesFromTheSite(t *testing.T) {
-	router := studioRouter(t, makeClone(t), filepath.Join(t.TempDir(), "store"))
+	clone, store := makeClone(t), filepath.Join(t.TempDir(), "store")
 	for _, tc := range []struct{ address, site, name string }{
 		{"https://example.com/settings", "example.com", "example-"},
 		{"https://api.github.com", "api.github.com", "github-"},
@@ -23,6 +23,7 @@ func TestExploreProposesFromTheSite(t *testing.T) {
 		{"https://API.My-Site.test", "api.my-site.test", "my-site-"},
 	} {
 		t.Run(tc.address, func(t *testing.T) {
+			router := studioRouter(t, clone, store)
 			got := result[proposal](t, callStudio(t, router, "studio.explore", map[string]string{"address": tc.address}))
 			if got != (proposal{Site: tc.site, Name: tc.name}) {
 				t.Errorf("proposal: %+v", got)
@@ -249,12 +250,9 @@ func TestInterruptedDraftIsUnlistedAndCanBeRetried(t *testing.T) {
 		t.Errorf("interrupted start left a listed draft: %+v", got.Drafts)
 	}
 	result[state](t, startAt(t, router, "https://example.com", "interrupted"))
-	opened := result[outline](t, callStudio(t, router, "studio.draft.open", map[string]string{
+	assertOpened(t, callStudio(t, router, "studio.draft.open", map[string]string{
 		"site": "example.com", "name": "interrupted",
 	}))
-	if opened.Name != "interrupted" {
-		t.Errorf("retry opened %+v", opened)
-	}
 }
 
 type exitDuringWrite struct{}

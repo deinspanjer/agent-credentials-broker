@@ -72,6 +72,10 @@ func TestTaggedStudio(t *testing.T) {
 		checkReference(t, "GUIDE_STUDIO_SELF_CHECK=1 "+studioCommand,
 			fmt.Sprintf("| `%d` | The window showed the clone's directory", status))
 	})
+
+	t.Run("documents work windows", func(t *testing.T) {
+		checkReference(t, "A work window is open. Close it before you open another.", "guide-studio test")
+	})
 }
 
 func writeModule(t *testing.T, dir, module string) {
