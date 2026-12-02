@@ -2,6 +2,7 @@
 
 #import <objc/runtime.h>
 #include "guide_panel_darwin.h"
+#include "studio_window_darwin.h"
 #include "_cgo_export.h"
 
 static void report(uint64_t token, NSString *text) {
@@ -56,14 +57,18 @@ void guide_panel_test_navigation(uint64_t ident, uint64_t token, const char *url
     dispatch_async(dispatch_get_main_queue(), ^{
         GuidePanelWindow *guide = (GuidePanelWindow *)guideFor(ident);
         WKWebView *view = panel ? guide.panel : guide.page;
-        GuideNavigationProbe *probe = [GuideNavigationProbe new];
-        probe.delegate = view.navigationDelegate;
-        probe.url = address;
-        probe.token = token;
-        objc_setAssociatedObject(view, &navigationProbeKey, probe, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        view.navigationDelegate = probe;
-        [view loadRequest:[NSURLRequest requestWithURL:address]];
+        test_view_navigation(view, address, token);
     });
+}
+
+void test_view_navigation(WKWebView *view, NSURL *address, uint64_t token) {
+    GuideNavigationProbe *probe = [GuideNavigationProbe new];
+    probe.delegate = view.navigationDelegate;
+    probe.url = address;
+    probe.token = token;
+    objc_setAssociatedObject(view, &navigationProbeKey, probe, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    view.navigationDelegate = probe;
+    [view loadRequest:[NSURLRequest requestWithURL:address]];
 }
 
 void guide_panel_test_schemes(uint64_t ident, uint64_t token) {

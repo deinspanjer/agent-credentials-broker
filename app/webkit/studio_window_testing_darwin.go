@@ -1,0 +1,51 @@
+//go:build studio
+
+package webkit
+
+/*
+#include <stdlib.h>
+#include "studio_window_darwin.h"
+*/
+import "C"
+
+import (
+	"runtime/cgo"
+	"unsafe"
+)
+
+func openTestStudio(s Studio, proxyPort int) uintptr {
+	id := cgo.NewHandle(s)
+	title, page := C.CString(s.Title), C.CString(s.Page)
+	defer C.free(unsafe.Pointer(title))
+	defer C.free(unsafe.Pointer(page))
+	C.studio_test_open(C.uintptr_t(id), title, page, C.int(proxyPort))
+	return uintptr(id)
+}
+
+func openTestStudioGuide(id uintptr, g Guide) *GuideWindow {
+	return openGuide(g, func(options C.guide_open_options) {
+		C.studio_test_guide(C.uintptr_t(id), options)
+	})
+}
+
+func evalStudioLeft(id uintptr, js string) chan string {
+	token, done := evalWait()
+	text := C.CString(js)
+	defer C.free(unsafe.Pointer(text))
+	C.studio_test_eval(C.uintptr_t(id), C.uint64_t(token), text)
+	return done
+}
+
+func testStudioAction(id uintptr, action string) chan string {
+	token, done := evalWait()
+	text := C.CString(action)
+	defer C.free(unsafe.Pointer(text))
+	C.studio_test_action(C.uintptr_t(id), C.uint64_t(token), text)
+	return done
+}
+
+func resizeStudio(id uintptr, width int) chan string {
+	token, done := evalWait()
+	C.studio_test_resize(C.uintptr_t(id), C.uint64_t(token), C.int(width))
+	return done
+}

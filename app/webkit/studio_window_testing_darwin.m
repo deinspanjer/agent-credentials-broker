@@ -1,0 +1,118 @@
+//go:build studio
+
+#include "studio_window_darwin.h"
+#include "_cgo_export.h"
+
+static NSMutableDictionary<NSNumber *, StudioWindow *> *studios;
+
+static void report(uint64_t token, NSString *text) {
+    NSData *data = [text dataUsingEncoding:NSUTF8StringEncoding];
+    goGuideEval(token, (void *)data.bytes, data.length);
+}
+
+void studio_test_open(uintptr_t handle, const char *title, const char *page, int proxyPort) {
+    NSString *name = @(title), *file = @(page);
+    dispatch_sync(dispatch_get_main_queue(), ^{
+        if (!studios) {
+            studios = [NSMutableDictionary new];
+        }
+        StudioWindow *studio = [StudioWindow new];
+        studio.title = name;
+        studio.firstPage = file;
+        studio.handle = handle;
+        studios[@(handle)] = studio;
+        [studio openVisible:NO proxyPort:proxyPort];
+    });
+}
+
+void studio_test_guide(uintptr_t handle, guide_open_options options) {
+    studio_open_guide(options, ^{ return studios[@(handle)]; });
+}
+
+void studio_test_eval(uintptr_t handle, uint64_t token, const char *js) {
+    NSString *script = @(js);
+    dispatch_async(dispatch_get_main_queue(), ^{
+        guide_test_eval_view(studios[@(handle)].column.view, token, script);
+    });
+}
+
+static NSString *registration(WKWebView *view) {
+    return [view.configuration urlSchemeHandlerForURLScheme:@"broker-panel"] ? @"panel" : @"none";
+}
+
+static void inspectRight(NSView *view, NSMutableArray *labels, int *count) {
+    if ([view isKindOfClass:WKWebView.class]) {
+        (*count)++;
+        return;
+    }
+    if ([view isKindOfClass:NSTextField.class] && !view.hiddenOrHasHiddenAncestor) {
+        [labels addObject:((NSTextField *)view).stringValue];
+    }
+    for (NSView *child in view.subviews) {
+        inspectRight(child, labels, count);
+    }
+}
+
+void studio_test_action(uintptr_t handle, uint64_t token, const char *action) {
+    NSString *name = @(action);
+    dispatch_async(dispatch_get_main_queue(), ^{
+        StudioWindow *s = studios[@(handle)];
+        WKWebView *left = s.column.view, *page = s.guide.page;
+        NSString *result = nil;
+        if ([name isEqual:@"dispose"]) {
+            [s.window close];
+            [studios removeObjectForKey:@(handle)];
+            result = @"disposed";
+        } else if (!s.window) {
+            result = @"closed";
+        } else if ([name isEqual:@"title"]) {
+            result = s.window.title;
+        } else if ([name isEqual:@"right"]) {
+            int count = 0;
+            NSMutableArray *labels = [NSMutableArray new];
+            inspectRight(s.right, labels, &count);
+            result = [NSString stringWithFormat:@"%d|%@", count, [labels componentsJoinedByString:@"|"]];
+        } else if ([name isEqual:@"focus"]) {
+            NSResponder *responder = s.window.firstResponder;
+            NSView *view = [responder isKindOfClass:NSView.class] ? (NSView *)responder : nil;
+            result = [view isDescendantOf:left] ? @"left" : page && [view isDescendantOf:page] ? @"page" : @"other";
+        } else if ([name isEqual:@"sizes"]) {
+            NSSize screen = NSScreen.mainScreen.visibleFrame.size, size = s.window.contentView.bounds.size, min = s.window.contentMinSize;
+            result = [NSString stringWithFormat:@"%g %g %g %g %g %g", screen.width, screen.height, size.width, size.height, min.width, min.height];
+        } else if ([name isEqual:@"schemes"]) {
+            result = [NSString stringWithFormat:@"%@|%@|%@", registration(page), registration(s.guide.strip), registration(left)];
+        } else if ([name isEqual:@"navigate-left"]) {
+            test_view_navigation(left, [NSURL URLWithString:@"https://guide.test/"], token);
+            return;
+        } else if ([name isEqual:@"navigate-page"]) {
+            test_view_navigation(page, [NSURL URLWithString:@"broker-panel://panel/home.html"], token);
+            return;
+        } else if ([name isEqual:@"command-w"]) {
+            NSMenu *menu = NSApp.windowsMenu;
+            for (NSMenuItem *item in menu.itemArray) {
+                if ([item.keyEquivalent isEqualToString:@"w"] && item.keyEquivalentModifierMask == NSEventModifierFlagCommand) {
+                    result = item.title;
+                    [menu performActionForItemAtIndex:[menu indexOfItem:item]];
+                    break;
+                }
+            }
+        } else if ([name isEqual:@"close"]) {
+            [s.window performClose:nil];
+            result = @"performed";
+        }
+        report(token, result ?: @"unknown");
+    });
+}
+
+void studio_test_resize(uintptr_t handle, uint64_t token, int width) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        StudioWindow *s = studios[@(handle)];
+        NSSize size = s.window.contentView.bounds.size;
+        size.width = width;
+        [s.window setContentSize:size];
+        NSRect left = s.column.view.frame, right = s.right.frame;
+        report(token, [NSString stringWithFormat:@"%g %g %g %g %g %g",
+                       NSMinX(left), NSWidth(left), NSMinX(right), NSWidth(right),
+                       NSWidth(s.guide.page.frame), NSWidth(s.guide.strip.frame)]);
+    });
+}
