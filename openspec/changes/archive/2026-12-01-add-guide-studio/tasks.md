@@ -33,7 +33,7 @@ The earlier attempt's files on branch `feat/token-guide-capture` (`tools/scrub-p
 
 ## 6. The GitHub recipes
 
-Moved to a later change, the last stage of the studio's roadmap, `design/guide-studio/roadmap.md`: the recipes are authored with the studio as the roadmap's stages rebuild it.
+Tasks 6.1 (`github-new-token`) and 6.2 (`github-review-token`) moved, not completed, to stage 23, **The GitHub guides**, of `design/guide-studio/roadmap.md`. The recipes are authored with the rebuilt studio.
 
 ## 7. Usability after the first authoring
 
@@ -64,4 +64,3 @@ A dry run against the owner's snapshots of GitHub's pages, and the owner's feedb
 - [x] 9.1 Pick a personal value or a scrub rule with no step or page state; give a scrub rule a pattern with one group that takes the value out of part of an attribute or text; start a new recipe on GitHub with the studio's own rules, and add those that a recipe lacks. Verify with Go tests of the rules file against the recipe check, a new GitHub recipe's rules, Add the studio's rules, a pick for the recipe, and a refused pattern; with a page test on a hand-made token list that the rules collect the login, the user ID, and each token's ID and name, and that a snapshot holds none and keeps the page's other text; and with interface tests of Pick on the page, the pattern, and the rules' button.
 - [x] 9.2 Never replace a file unseen: a proposed snapshot name takes the next free one, a typed name in use waits for Replace the snapshot, a snapshot that appears before the write stops it; each save lists the fixtures that its write replaces or removes, a save of the recipe alone that removes fixtures waits for Write, and Write goes ahead only on Replace with the list as it stands. Verify with Go tests of two snapshots of one page, a typed name, a snapshot that appears, a step saved again, a further state's name, a held state saved again, a fixture that appears, and a removed step; and with interface tests of the panels.
 - [x] 9.3 Add the answers for a provider's own controls: a fill that types a date behind an option, a fill that follows another's reading and comes first, something the page adds, and a next action after a fill; make Pick a container stop at an element with its own id and keep generated ids out of CSS paths. Verify with Go tests that the answers build a recipe that passes the check, with a page test of Pick a container on the hand-made menus page, and with interface tests of each answer.
-
