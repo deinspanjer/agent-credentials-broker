@@ -18,9 +18,6 @@ function drawHome(state) {
   const previous = openedFrom || work;
   openedFrom = undefined;
   work = null;
-  heading.textContent = 'Guide studio';
-  heading.parentElement.replaceChildren(heading);
-  screen.parentElement.classList.remove('work-panel');
   screen.replaceChildren();
   const path = showHome(screen, state, proposal, actions);
   if (previous) {
@@ -32,6 +29,30 @@ function drawHome(state) {
   return path;
 }
 
+async function loadHome(request) {
+  // The site is already closed. The catalog can be slow or unavailable.
+  openedFrom ??= work;
+  work = undefined;
+  heading.textContent = 'Guide studio';
+  heading.parentElement.replaceChildren(heading);
+  screen.parentElement.classList.remove('work-panel');
+  screen.replaceChildren();
+  let state;
+  try {
+    state = await readState();
+  } catch (error) {
+    if (request !== revision) return;
+    showError(screen, error.message);
+    const retry = element('button', 'Retry');
+    retry.addEventListener('click', refresh);
+    screen.append(retry);
+    return;
+  }
+  if (request !== revision) return;
+  const path = drawHome(state);
+  if (state.selfCheck) await call('studio.shown', path.textContent);
+}
+
 async function refresh() {
   const request = ++revision;
   reading = true;
@@ -41,10 +62,7 @@ async function refresh() {
     if (!next) {
       // undefined on launch, null once Home has been drawn.
       if (work === null && !openedFrom) return;
-      const state = await readState();
-      if (request !== revision) return;
-      const path = drawHome(state);
-      if (state.selfCheck) await call('studio.shown', path.textContent);
+      await loadHome(request);
       return;
     }
     if (!work || next.kind !== work.kind || next.name !== work.name || next.site !== work.site) {
@@ -107,7 +125,7 @@ function openRow(row, kind, body) {
 
 const actions = {
   explore: (form, address) => run(form, 'studio.explore', { address }, result => {
-    if (proposal?.address !== address) forgetValues('name');
+    if (proposal?.site !== result.site) forgetValues('name');
     proposal = { ...result, address };
     openedFrom = { kind: 'site' };
     return true;

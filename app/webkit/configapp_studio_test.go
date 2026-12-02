@@ -98,7 +98,7 @@ func TestTheStudioOpensAGuideWithAnExplicitDefaultPort(t *testing.T) {
 	}
 
 	var window *webkit.GuideWindow
-	home, err := studio.Handlers(clone, filepath.Join(t.TempDir(), "store"), false, func(work studio.Work, closed func()) studio.Window {
+	controls, err := studio.NewControls(clone, filepath.Join(t.TempDir(), "store"), false, func(work studio.Work, closed func()) studio.Window {
 		g := app.GuideWindow(work.Recipe, work.Values, func(outcome guide.Outcome) {
 			outcome.Token.Clear()
 			closed()
@@ -109,7 +109,7 @@ func TestTheStudioOpensAGuideWithAnExplicitDefaultPort(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	router := app.NewRouter(home)
+	router := app.NewRouter(controls.Actions)
 	var state struct {
 		Result struct {
 			Guides []struct{ Name, Site, Problem string }
@@ -207,7 +207,7 @@ func TestTheStudioWindowLoadsItsInterface(t *testing.T) {
 	clone := studioClone(t)
 	ready := make(chan *webkit.TestStudio, 1)
 	opened := make(chan *webkit.GuideWindow, 1)
-	actions, err := studio.Handlers(clone, filepath.Join(t.TempDir(), "store"), false, func(work studio.Work, closed func()) studio.Window {
+	controls, err := studio.NewControls(clone, filepath.Join(t.TempDir(), "store"), false, func(work studio.Work, closed func()) studio.Window {
 		g := app.GuideWindow(work.Recipe, work.Values, func(outcome guide.Outcome) {
 			outcome.Token.Clear()
 			closed()
@@ -221,7 +221,7 @@ func TestTheStudioWindowLoadsItsInterface(t *testing.T) {
 		t.Fatal(err)
 	}
 	host := webkit.OpenStudioForTest(webkit.Studio{Title: "Guide studio", Page: "index.html",
-		Files: os.DirFS(filepath.Join("..", "..", "cmd", "guide-studio", "ui")), Handle: app.NewRouter(actions).Handle}, t)
+		Files: os.DirFS(filepath.Join("..", "..", "cmd", "guide-studio", "ui")), Handle: app.NewRouter(controls.Actions).Handle, BackToHome: controls.BackToHome}, t)
 	ready <- host
 	webkit.WaitFor(t, "the studio Home screen", func() bool { return host.Left(`return !!document.querySelector('#address')`) == "1" })
 	host.Left(`document.querySelector('#address').value="HTTPS://GUIDE.TEST:443/settings"; document.querySelector('#address').form.requestSubmit(); return 1`)
@@ -251,5 +251,77 @@ func TestTheStudioWindowLoadsItsInterface(t *testing.T) {
 	webkit.WaitFor(t, "Back to Home", func() bool { return host.Left(`return document.activeElement.id`) == "address" && window.Closed() })
 	if got := host.Right(); !strings.HasPrefix(got, "0|Nothing is open|") {
 		t.Fatalf("right side: %s", got)
+	}
+}
+
+func TestCommandWLeavesASiteWhileItsOpenerIsPaused(t *testing.T) {
+	checkCommandW(t, true)
+}
+
+func TestBackToHomeLeavesTheSite(t *testing.T) {
+	checkCommandW(t, false)
+}
+
+func checkCommandW(t *testing.T, pauseOpen bool) {
+	t.Helper()
+	reserved := make(chan struct{})
+	resume := make(chan *webkit.TestStudio)
+	closed := make(chan struct{})
+	controls, err := studio.NewControls(studioClone(t), filepath.Join(t.TempDir(), "store"), false, func(work studio.Work, onClose func()) studio.Window {
+		close(reserved)
+		host := <-resume
+		g := app.GuideWindow(work.Recipe, work.Values, func(outcome guide.Outcome) {
+			outcome.Token.Clear()
+			onClose()
+			close(closed)
+		})
+		g.NoRelay = true
+		return host.Open(g, webkit.NewRecorder())
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	host := webkit.OpenStudioForTest(webkit.Studio{Title: "Guide studio", Page: "index.html",
+		Files: os.DirFS(filepath.Join("..", "..", "cmd", "guide-studio", "ui")), Handle: app.NewRouter(controls.Actions).Handle, BackToHome: controls.BackToHome}, t)
+	webkit.WaitFor(t, "Home", func() bool { return host.Left(`return !!document.querySelector('#address')`) == "1" })
+	host.Left(`const field = document.querySelector('#address'); field.value = "https://guide.test/settings";
+		field.dispatchEvent(new Event("input")); field.form.requestSubmit(); return 1`)
+	select {
+	case <-reserved:
+	case <-time.After(10 * time.Second):
+		t.Fatal("Explore did not reserve the site")
+	}
+	if pauseOpen {
+		title := host.CommandW()
+		right := host.Right()
+		if title != "Back to Home" || !strings.HasPrefix(right, "0|Nothing is open|") {
+			t.Errorf("⌘W during accepted open: %s; studio after press: %s", title, right)
+		}
+	}
+	resume <- host
+	if !pauseOpen {
+		webkit.WaitFor(t, "work screen", func() bool {
+			return host.Left(`return !!document.querySelector('#page-address')`) == "1"
+		})
+		if title := host.CommandW(); title != "Back to Home" {
+			t.Fatalf("⌘W with a site open: %s", title)
+		}
+	}
+	select {
+	case <-closed:
+	case <-time.After(10 * time.Second):
+		t.Fatal("⌘W did not close the accepted guide")
+	}
+	if t.Failed() {
+		return
+	}
+	webkit.WaitFor(t, "Home with the typed address and proposal", func() bool {
+		return host.Left(`return document.querySelector('#name') && document.querySelector('#address').value`) == "https://guide.test/settings"
+	})
+	if got := host.Right(); !strings.HasPrefix(got, "0|Nothing is open|") {
+		t.Fatalf("right side after ⌘W: %s", got)
+	}
+	if title := host.CommandW(); title != "Close" || host.Right() != "closed" {
+		t.Fatalf("⌘W on Home: %s", title)
 	}
 }

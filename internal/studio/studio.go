@@ -29,8 +29,15 @@ type library struct {
 	windows   *workWindows
 }
 
-// Handlers serves the studio's left view only in a checkout of this project.
-func Handlers(dir, store string, selfCheck bool, open Opener) (map[string]app.Handler, error) {
+// Controls serves the left view and the native Window menu from the same session.
+type Controls struct {
+	Actions map[string]app.Handler
+	// BackToHome reports whether the site is open or opening. When pressed
+	// is true it also requests closure of that particular site.
+	BackToHome func(pressed bool) bool
+}
+
+func NewControls(dir, store string, selfCheck bool, open Opener) (*Controls, error) {
 	data, err := os.ReadFile(filepath.Join(dir, "go.mod"))
 	match := moduleLine.FindSubmatch(data)
 	if err != nil || match == nil || string(match[1]) != module {
@@ -47,7 +54,7 @@ func Handlers(dir, store string, selfCheck bool, open Opener) (map[string]app.Ha
 		return nil, err
 	}
 	studio := library{clone: dir, store: store, selfCheck: selfCheck, windows: &workWindows{open: open, after: time.After}}
-	return map[string]app.Handler{
+	actions := map[string]app.Handler{
 		"studio.state":       studio.readState,
 		"studio.explore":     studio.explore,
 		"studio.draft.start": studio.startDraft,
@@ -55,5 +62,6 @@ func Handlers(dir, store string, selfCheck bool, open Opener) (map[string]app.Ha
 		"studio.draft.open":  studio.openDraft,
 		"studio.work":        studio.windows.describe,
 		"studio.work.close":  studio.windows.closeSite,
-	}, nil
+	}
+	return &Controls{Actions: actions, BackToHome: studio.windows.backToHome}, nil
 }

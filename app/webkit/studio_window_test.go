@@ -255,22 +255,6 @@ func TestAGuideThatClosesItselfClearsTheRightSide(t *testing.T) {
 	})
 }
 
-func TestBackToHomeLeavesTheSite(t *testing.T) {
-	f := newStudioFixture(t, nil)
-	s := f.open()
-	if got := f.action("command-w"); got != "Back to Home" {
-		t.Fatalf("⌘W: %s", got)
-	}
-	awaitGuideClose(t, s)
-	checkEmptyRight(t, f)
-	if got := f.action("command-w"); got != "Close" {
-		t.Fatalf("⌘W when empty: %s", got)
-	}
-	if got := f.action("title"); got != "closed" {
-		t.Fatalf("window after ⌘W: %s", got)
-	}
-}
-
 func TestTheCloseButtonQuitsWithASiteOpen(t *testing.T) {
 	f := newStudioFixture(t, nil)
 	s := f.open()

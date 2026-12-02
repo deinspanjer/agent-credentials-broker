@@ -159,11 +159,11 @@ func studioRouter(t *testing.T, clone, store string) *app.Router {
 
 func routerWithOpener(t *testing.T, clone, store string, open Opener) *app.Router {
 	t.Helper()
-	home, err := Handlers(clone, store, false, open)
+	controls, err := NewControls(clone, store, false, open)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return app.NewRouter(home)
+	return app.NewRouter(controls.Actions)
 }
 
 func callStudio(t *testing.T, router *app.Router, action string, body map[string]string) studioReply {

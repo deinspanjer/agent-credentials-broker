@@ -23,22 +23,22 @@ func TestTheStudioStartsOnlyInAClone(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		if _, err := Handlers(dir, filepath.Join(t.TempDir(), "store"), false, new(workRecorder).open); err == nil {
+		if _, err := NewControls(dir, filepath.Join(t.TempDir(), "store"), false, new(workRecorder).open); err == nil {
 			t.Errorf("started with go.mod %q", content)
 		}
 	}
-	if _, err := Handlers(filepath.Join("..", ".."), filepath.Join(t.TempDir(), "store"), false, new(workRecorder).open); err != nil {
+	if _, err := NewControls(filepath.Join("..", ".."), filepath.Join(t.TempDir(), "store"), false, new(workRecorder).open); err != nil {
 		t.Fatalf("the clone itself was refused: %v", err)
 	}
 }
 
 func TestStateNamesTheClone(t *testing.T) {
 	dir := makeClone(t)
-	handlers, err := Handlers(dir, filepath.Join(t.TempDir(), "store"), false, new(workRecorder).open)
+	controls, err := NewControls(dir, filepath.Join(t.TempDir(), "store"), false, new(workRecorder).open)
 	if err != nil {
 		t.Fatal(err)
 	}
-	reply := app.NewRouter(handlers).Handle([]byte(`{"action":"studio.state"}`))
+	reply := app.NewRouter(controls.Actions).Handle([]byte(`{"action":"studio.state"}`))
 	var got struct {
 		Result struct {
 			Clone string `json:"clone"`

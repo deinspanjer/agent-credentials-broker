@@ -27,6 +27,7 @@ func EvalStrip(w *GuideWindow, js string) string { return <-evalStrip(w, js) }
 func (w *TestStudio) Left(js string) string { return <-evalStudioLeft(w.id, js) }
 func (w *TestStudio) Right() string         { return <-testStudioAction(w.id, "right") }
 func (w *TestStudio) Focus() string         { return <-testStudioAction(w.id, "focus") }
+func (w *TestStudio) CommandW() string      { return <-testStudioAction(w.id, "command-w") }
 
 func PressStripForTest(w *GuideWindow) { w.apply(w.host.Press()) }
 

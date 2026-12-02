@@ -294,19 +294,59 @@ test('a native close keeps the proposal, focuses the address and refreshes Home 
   await page.getByRole('button', { name: `Open ${draft.name}` }).waitFor();
 });
 
-test('re-exploring the same address keeps the unfinished guide name', async t => {
+test('re-exploring preserves the unfinished guide name only on the same canonical site', async t => {
   const opened = { result: { kind: 'site', site, address } };
+  const next = { result: { ...opened.result, address: 'HTTPS://EXAMPLE.COM:443/other' } };
+  const other = { result: { ...opened.result, site: 'example.com:8443', address: 'https://example.com:8443/other' } };
+  const proposed = { result: { site, name: 'example-' } };
   const page = await openStudio(t, {
-    'studio.work': [{ result: null }, opened, { result: null }, opened],
-    'studio.explore': { result: { site, name: 'example-' } },
+    'studio.work': [{ result: null }, opened, { result: null }, next, { result: null }, other],
+    'studio.explore': [proposed, proposed, { result: { ...proposed.result, site: other.result.site } }],
   });
   await page.getByLabel('HTTPS address').fill(address);
   await page.getByRole('button', { name: 'Explore' }).click();
   await page.getByLabel('Guide name').fill('example-review');
   await page.evaluate(() => guidePanel.closed());
+  await page.getByLabel('HTTPS address').fill(next.result.address);
   await page.getByRole('button', { name: 'Explore' }).click();
   await page.getByRole('heading', { name: 'Start a guide' }).waitFor();
   assert.equal(await page.getByLabel('Guide name').inputValue(), 'example-review');
+  await page.evaluate(() => guidePanel.closed());
+  await page.getByLabel('HTTPS address').fill(other.result.address);
+  await page.getByRole('button', { name: 'Explore' }).click();
+  await page.getByRole('heading', { name: 'Start a guide' }).waitFor();
+  assert.equal(await page.getByLabel('Guide name').inputValue(), 'example-');
+});
+
+test('a failed catalog read after close shows the error on Home', async t => {
+  const message = 'The studio could not read the checkout.';
+  const page = await openStudio(t, {
+    'studio.work': [{ result: guideWork }, { result: null }, { result: null }],
+  });
+  await page.getByRole('heading', { name: guide.title }).waitFor();
+  await page.evaluate(() => new Promise(readingCatalog => {
+    const broker = window.webkit.messageHandlers.broker;
+    const post = broker.postMessage;
+    broker.postMessage = request => {
+      if (JSON.parse(request).action !== 'studio.state') return post(request);
+      broker.postMessage = post;
+      return new Promise(resolve => {
+        window.refuseCatalog = error => resolve(JSON.stringify({ error }));
+        readingCatalog();
+      });
+    };
+    window.returnHome = guidePanel.closed();
+  }));
+  assert.equal(await page.locator('h1').textContent(), 'Guide studio');
+  assert.equal(await page.getByRole('button', { name: /go back to Home/ }).count(), 0);
+  assert.equal(await page.getByRole('region', { name: 'This page' }).count(), 0);
+  await page.evaluate(async error => { refuseCatalog(error); await returnHome; }, message);
+  assert.equal(await page.getByRole('alert').textContent(), message);
+  await page.getByRole('button', { name: 'Retry' }).click();
+  const row = page.getByRole('button', { name: `Open ${guide.title}` });
+  await row.waitFor();
+  assert.ok(await row.evaluate(button => button === document.activeElement));
+  assert.equal(await page.getByRole('alert').count(), 0);
 });
 
 test('a close read overlapping Start draft returns to Home after the save', async t => {

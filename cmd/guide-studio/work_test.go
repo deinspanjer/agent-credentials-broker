@@ -30,14 +30,14 @@ func TestTheStudioOpensTheConfigurationAppsGuide(t *testing.T) {
 	writeModule(t, dir, "github.com/deinspanjer/agent-credentials-broker")
 	window := &workWindow{}
 	var description webkit.Guide
-	handlers, err := studioHandlers(dir, store, false, func(g webkit.Guide) studio.Window {
+	controls, err := studioControls(dir, store, false, func(g webkit.Guide) studio.Window {
 		description = g
 		return window
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	home := app.NewRouter(handlers)
+	home := app.NewRouter(controls.Actions)
 	started := home.Handle([]byte(`{"action":"studio.draft.start","body":{"address":"https://example.com/settings","name":"example-token"}}`))
 	if !bytes.HasPrefix(started, []byte(`{"result":`)) {
 		t.Fatalf("starting the draft: %s", started)

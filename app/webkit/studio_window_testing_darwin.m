@@ -134,6 +134,7 @@ void studio_test_action(uintptr_t handle, uint64_t token, const char *action) {
             return;
         } else if ([name isEqual:@"command-w"]) {
             NSMenu *menu = NSApp.windowsMenu;
+            [menu update];
             for (NSMenuItem *item in menu.itemArray) {
                 if ([item.keyEquivalent isEqualToString:@"w"] && item.keyEquivalentModifierMask == NSEventModifierFlagCommand) {
                     result = item.title;

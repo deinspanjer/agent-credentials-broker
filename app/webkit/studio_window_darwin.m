@@ -158,10 +158,15 @@ void studio_reply(void *handler, const void *bytes, size_t length) {
     [self layout];
 }
 
+- (BOOL)validateMenuItem:(NSMenuItem *)item {
+    if (item == self.closeItem && self.window) {
+        item.title = goStudioBackToHome(self.handle, 0) ? @"Back to Home" : @"Close";
+    }
+    return YES;
+}
+
 - (void)closeFromMenu:(id)sender {
-    if (self.guide) {
-        [self.guide dismiss];
-    } else {
+    if (self.window && !goStudioBackToHome(self.handle, 1)) {
         [self.window performClose:sender];
     }
 }
@@ -205,7 +210,6 @@ void studio_reply(void *handler, const void *bytes, size_t length) {
     studio.note.hidden = YES;
     [studio.right addSubview:content];
     [studio layout];
-    studio.closeItem.title = @"Back to Home";
     [studio.window makeFirstResponder:self.page];
 }
 
@@ -224,7 +228,6 @@ void studio_reply(void *handler, const void *bytes, size_t length) {
     [self.page.superview removeFromSuperview];
     studio.guide = nil;
     studio.note.hidden = NO;
-    studio.closeItem.title = @"Close";
     studio.window.title = studio.title;
     [studio.window makeFirstResponder:studio.column.view];
     [self finishClosing];

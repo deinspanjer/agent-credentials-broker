@@ -110,21 +110,38 @@ func (w *workWindows) describe(json.RawMessage) (any, error) {
 	}
 }
 
-func (w *workWindows) closeSite(json.RawMessage) (any, error) {
+func (w *workWindows) currentSite() *workWindow {
 	w.mu.Lock()
-	current := w.current()
-	w.mu.Unlock()
+	defer w.mu.Unlock()
+	return w.current()
+}
+
+func (w *workWindows) backToHome(pressed bool) bool {
+	current := w.currentSite()
+	if pressed && current != nil {
+		// AppKit must remain free to present and dismiss the guide.
+		go w.closeWindow(current)
+	}
+	return current != nil
+}
+
+func (w *workWindows) closeSite(json.RawMessage) (any, error) {
+	current := w.currentSite()
 	if current == nil {
 		return nil, nil
 	}
+	return nil, w.closeWindow(current)
+}
+
+func (w *workWindows) closeWindow(current *workWindow) error {
 	deadline := w.after(10 * time.Second)
 	select {
 	case <-current.ready:
 	case <-deadline:
-		return nil, errCloseTimeout
+		return errCloseTimeout
 	}
 	if current.window.Closed() {
-		return nil, nil
+		return nil
 	}
 	current.closeOnce.Do(current.window.Close)
 	// Native teardown sets Closed before it schedules the Go callback.
@@ -136,11 +153,11 @@ func (w *workWindows) closeSite(json.RawMessage) (any, error) {
 		case <-tick.C:
 		case <-deadline:
 			if !current.window.Closed() {
-				return nil, errCloseTimeout
+				return errCloseTimeout
 			}
 		}
 	}
-	return nil, nil
+	return nil
 }
 
 func testValues() guide.Values {

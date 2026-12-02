@@ -38,19 +38,20 @@ func main() {
 	if err != nil {
 		panic(err)
 	}
-	handlers, err := studioHandlers(dir, store, selfCheck, webkit.OpenGuideInStudio)
+	controls, err := studioControls(dir, store, selfCheck, webkit.OpenGuideInStudio)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "guide-studio:", err)
 		os.Exit(1)
 	}
 	if selfCheck {
-		startSelfCheck(handlers, dir)
+		startSelfCheck(controls.Actions, dir)
 	}
-	webkit.RunStudio(webkit.Studio{Title: "Guide studio", Page: "index.html", Files: ui, Handle: app.NewRouter(handlers).Handle})
+	webkit.RunStudio(webkit.Studio{Title: "Guide studio", Page: "index.html", Files: ui,
+		Handle: app.NewRouter(controls.Actions).Handle, BackToHome: controls.BackToHome})
 }
 
-func studioHandlers[W studio.Window](dir, store string, selfCheck bool, open func(webkit.Guide) W) (map[string]app.Handler, error) {
-	return studio.Handlers(dir, store, selfCheck, func(work studio.Work, closed func()) studio.Window {
+func studioControls[W studio.Window](dir, store string, selfCheck bool, open func(webkit.Guide) W) (*studio.Controls, error) {
+	return studio.NewControls(dir, store, selfCheck, func(work studio.Work, closed func()) studio.Window {
 		g := app.GuideWindow(work.Recipe, work.Values, func(outcome guide.Outcome) {
 			outcome.Token.Clear()
 			closed()
