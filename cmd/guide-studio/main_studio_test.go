@@ -15,7 +15,7 @@ import (
 func TestTaggedStudio(t *testing.T) {
 	program := buildStudio(t, t.TempDir(), "studio")
 	t.Run("refuses an option", func(t *testing.T) {
-		stdout, stderr, status := runStudio(t, program, t.TempDir(), "--help")
+		stdout, stderr, status := runStudio(t, program, t.TempDir(), t.TempDir(), false, "--help")
 		if stdout != "" || stderr != "guide-studio: takes no arguments\n" || status != 2 {
 			t.Fatalf("studio with an option: status %d, stdout %q, stderr %q", status, stdout, stderr)
 		}
@@ -25,10 +25,34 @@ func TestTaggedStudio(t *testing.T) {
 	t.Run("refuses a different module", func(t *testing.T) {
 		dir := t.TempDir()
 		writeModule(t, dir, "example.test/other")
-		stdout, stderr, status := runStudio(t, program, dir)
+		stdout, stderr, status := runStudio(t, program, dir, t.TempDir(), false)
 		if stdout != "" || !strings.Contains(stderr, "run the guide studio from a clone of agent-credentials-broker:") || status != 1 {
 			t.Fatalf("studio outside a clone: status %d, stdout %q, stderr %q", status, stdout, stderr)
 		}
+	})
+
+	t.Run("refuses a relative store before opening the window", func(t *testing.T) {
+		dir := t.TempDir()
+		writeModule(t, dir, "github.com/deinspanjer/agent-credentials-broker")
+		stdout, stderr, status := runStudio(t, program, dir, "relative-store", true)
+		if stdout != "" || stderr != "guide-studio: GUIDE_STUDIO_STATE must be an absolute path.\n" || status != 1 {
+			t.Fatalf("studio with a relative store: status %d, stdout %q, stderr %q", status, stdout, stderr)
+		}
+	})
+
+	t.Run("refuses a shared store before opening the window", func(t *testing.T) {
+		dir := t.TempDir()
+		writeModule(t, dir, "github.com/deinspanjer/agent-credentials-broker")
+		store := t.TempDir()
+		if err := os.Chmod(store, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		stdout, stderr, status := runStudio(t, program, dir, store, true)
+		if stdout != "" || stderr != "guide-studio: The studio's store can be read by other users. Make its directory readable by you alone.\n" || status != 1 {
+			t.Fatalf("studio with a shared store: status %d, stdout %q, stderr %q", status, stdout, stderr)
+		}
+		checkReference(t, "`~/.local/state/agent-credentials-broker-studio`", "`GUIDE_STUDIO_STATE`",
+			fmt.Sprintf("| `%d` | The store was refused.", status))
 	})
 
 	t.Run("reports the clone from the native window", func(t *testing.T) {
@@ -41,8 +65,7 @@ func TestTaggedStudio(t *testing.T) {
 			t.Fatal(err)
 		}
 		writeModule(t, dir, "github.com/deinspanjer/agent-credentials-broker")
-		t.Setenv("GUIDE_STUDIO_SELF_CHECK", "1")
-		stdout, stderr, status := runStudio(t, program, dir)
+		stdout, stderr, status := runStudio(t, program, dir, filepath.Join(t.TempDir(), "store"), true)
 		if stdout != dir+"\n" || stderr != "" || status != 0 {
 			t.Fatalf("studio self-check: status %d, stdout %q, stderr %q, want %q", status, stdout, stderr, dir)
 		}

@@ -18,7 +18,7 @@ const studioCommand = "go run -tags studio ./cmd/guide-studio"
 func TestUntaggedStudioPrintsHowToRunIt(t *testing.T) {
 	dir := t.TempDir()
 	program := buildStudio(t, dir, "")
-	stdout, stderr, status := runStudio(t, program, dir)
+	stdout, stderr, status := runStudio(t, program, dir, t.TempDir(), false)
 	if stdout != "" || stderr != "guide-studio: run it with "+studioCommand+"\n" || status != 2 {
 		t.Fatalf("untagged studio: status %d, stdout %q, stderr %q", status, stdout, stderr)
 	}
@@ -34,12 +34,16 @@ func buildStudio(t *testing.T, dir, tags string) string {
 	return program
 }
 
-func runStudio(t *testing.T, program, dir string, args ...string) (string, string, int) {
+func runStudio(t *testing.T, program, dir, store string, selfCheck bool, args ...string) (string, string, int) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 40*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, program, args...)
 	cmd.Dir = dir
+	cmd.Env = []string{"HOME=" + t.TempDir(), "GUIDE_STUDIO_STATE=" + store}
+	if selfCheck {
+		cmd.Env = append(cmd.Env, "GUIDE_STUDIO_SELF_CHECK=1")
+	}
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	var exit *exec.ExitError

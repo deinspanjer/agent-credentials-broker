@@ -47,6 +47,22 @@ The new studio replaces the old one in stage 1 and does almost nothing yet. So s
 
 ## Stage 2: Open or start a guide
 
+Stage 2 is the change `add-studio-open-guide`. It carries the requirements below with the parts that need a later stage moved to that stage, where an entry holds their wording:
+
+| Part | Moves to |
+| --- | --- |
+| **Explore a site** opens the address in the window; the scenario "Exploring a site" | Stage 3. Stage 2 starts a draft from the address and opens no page. |
+| A draft is there after the provider's session ends | Stage 3, the first stage with a provider's page. |
+| A site is listed with its captures; captures are kept only in the store | Stage 4, which makes captures. |
+| The work area that Git ignores; the scenario "A clone without the project's rule" | Stage 7, the first stage that writes a file out. Stage 2 writes no file into the clone. |
+| The scenario "A written guide that is changed" | Stage 9, the first stage that changes a step of a written guide. |
+| How much of a draft is left; the scenario "Quitting in the middle" | Stage 10, which defines what is left and adds markers and interruptions. |
+| The scenario "Another section's action" | Stage 11, which adds by-hand sentences and test values. |
+| What was verified is kept; the scenario "What the clone holds" | Stage 12, which adds verification. |
+| When a guide was last verified; the scenario "A guide with a draft" | Stage 14, which records verification on a written guide. |
+
+Stage 2 also builds the name that **Explore a site** proposes, such as `example-`, and the refusal of a name in use, which stage 4's "The studio captures a site's pages without a recipe" names. Stage 4 keeps both and moves the start of a guide to a later action on the explored site.
+
 ### Returns, with this wording: The home screen lists recipes and starts new ones
 The studio SHALL open on a home screen that lists each guide with its service, version, and step count, whether it has a draft and how much of that is left, and when it was last verified. It SHALL list each site with its captures. **Explore a site** SHALL ask for an HTTPS address and open it in the window for the author to sign in.
 
@@ -128,6 +144,16 @@ The studio SHALL show a recipe in the same guide window as the configuration app
   - **WHEN** the developer closes the studio after signing in and opens it again
   - **THEN** the page asks for a sign-in
 
+### Changes a requirement that exists then: The home screen lists recipes and starts new ones
+**Explore a site** SHALL open the address in the window for the author to sign in. Stage 2 keeps only a draft's origin, not the explored address, so this stage also decides which address a draft opens on.
+
+- Scenario: Exploring a site
+  - **WHEN** the author explores `https://example.com/settings`
+  - **THEN** the window opens that address with the panel beside it
+
+### Changes a requirement that exists then: A draft is kept outside the recipe directory as it is made
+The draft SHALL also be there after the provider's session ends.
+
 
 ## Stage 4: Capture pages
 
@@ -191,6 +217,12 @@ The studio SHALL keep its own scrub rules for the sites whose pages it knows, Gi
 - Scenario: A capture while exploring
   - **WHEN** the author captures that list
   - **THEN** the capture holds a placeholder for the login and for each token's ID and name
+
+### Changes a requirement that exists then: The home screen lists recipes and starts new ones
+The home screen SHALL list each site with its captures.
+
+### Changes a requirement that exists then: The work area stays out of the repository
+The studio SHALL keep captures, too, only in its store for the user, outside the clone.
 
 
 ## Stage 5: Old studio parts leave the app's build
@@ -302,6 +334,13 @@ The studio SHALL read and run, at run time, the guides in the clone's `guides/` 
   - **WHEN** the author starts a guide and answers that the page in the window is one the guide works on
   - **THEN** the studio shows the step as found on the page, before anything is written to `guides/`
 
+### Changes a requirement that exists then: The work area stays out of the repository
+In the clone the studio SHALL keep only the files that the author wrote out, in a work area that Git ignores by the project's rule and by the directory's own.
+
+- Scenario: A clone without the project's rule
+  - **WHEN** the studio saves a draft and a capture in a clone whose `.gitignore` lacks the rule
+  - **THEN** `git status` shows no file of the work area, of the draft, or of the capture
+
 
 ## Stage 8: What the page shows
 
@@ -410,6 +449,11 @@ In pick mode, a click on the page SHALL select an element for the studio and SHA
   - **WHEN** the author picks GitHub's expiry menu button, whose text is the chosen expiry and whose id the page generates on each load
   - **THEN** the studio chooses the element around the menu and its date field by its own id, `#token-expiration`, which finds exactly one element
 
+### Changes a requirement that exists then: A draft is kept outside the recipe directory as it is made
+- Scenario: A written guide that is changed
+  - **WHEN** the author changes a step of a guide that `guides/` holds
+  - **THEN** the change is in the draft, and the file in `guides/` is as it was
+
 
 ## Stage 10: Build: pages
 
@@ -445,6 +489,14 @@ In the panel's flow, the author SHALL be able to move a step before or after ano
 - Scenario: Removing a step
   - **WHEN** the author removes a step of a written guide
   - **THEN** the write's list names that step's fixtures as removed
+
+### Changes a requirement that exists then: The home screen lists recipes and starts new ones
+The home screen SHALL list, for each guide, whether it has a draft and how much of that is left.
+
+### Changes a requirement that exists then: A draft is kept outside the recipe directory as it is made
+- Scenario: Quitting in the middle
+  - **WHEN** the author marks an interruption and one step's marker, quits the studio, and starts it again
+  - **THEN** the draft opens with both, and `guides/` holds no file of it
 
 
 ## Stage 11: Build: parts
@@ -504,6 +556,11 @@ The studio SHALL build the recipe's opening address from its preset fields: the 
   - **WHEN** the developer, who started the recipe on the site's settings page, marks the token name field on the form as preset by `name` and presses **Open with presets**
   - **THEN** the window loads the form's address with `name` set to the token name that the app fills in
   - **AND** the form shows that name
+
+### Changes a requirement that exists then: The studio keeps what the developer typed
+- Scenario: Another section's action
+  - **WHEN** the author types a by-hand sentence without leaving the field, and changes a test value
+  - **THEN** the typed sentence is still in its field, and no file holds it yet
 
 
 ## Stage 12: Verify a step
@@ -588,6 +645,14 @@ A step SHALL be unverified when a later look scrubs the capture that it was veri
 - Scenario: A scrub that takes away a step's marker
   - **WHEN** a later look scrubs a login out of the heading that marks a step on the capture that the step was verified on
   - **THEN** the step is unverified, and the panel gives that reason
+
+### Changes a requirement that exists then: A draft is kept outside the recipe directory as it is made
+What was verified SHALL be there, as the draft is, after the studio quits, the window closes, or the provider's session ends.
+
+### Changes a requirement that exists then: The work area stays out of the repository
+- Scenario: What the clone holds
+  - **WHEN** the author captured pages and verified steps, and has written no guide
+  - **THEN** the clone holds, of the studio's, nothing but what the author wrote out to its work area
 
 
 ## Stage 13: Site profiles
@@ -763,6 +828,13 @@ The studio SHALL NOT replace or remove a file of the repository that the author 
 - Scenario: A fixture with a value learned later
   - **WHEN** a fixture in `testdata/guides/` holds a name that the session learned after it was written
   - **THEN** **Write guide** is not available until that fixture is replaced, and the panel names the file and the line
+
+### Changes a requirement that exists then: The home screen lists recipes and starts new ones
+The home screen SHALL list each guide with when it was last verified.
+
+- Scenario: A guide with a draft
+  - **WHEN** a written guide has a draft with one unverified step
+  - **THEN** the home screen lists the guide with its version, the date it was last verified, and one thing left
 
 
 ## Stage 15: Test runs

@@ -140,6 +140,7 @@ Without Commander, the user types the label. A One-Time Share link opens one rec
 The [Guide studio roadmap](../design/guide-studio/roadmap.md) rebuilds the studio in stages. The owner approved replacing the old studio before the new one can author recipes on 2026-12-01. Each stage records its decisions when it lands. The old studio is available for reference on `archive/guide-studio-classic` until stage 14 restores authoring and deletes the branch.
 
 - **A separate program, never in the signed bundle.** The developer runs [`cmd/guide-studio`](reference.md#cmdguide-studio) from a clone with `-tags studio`. The configuration app's build passes `-tags=` to override any tags in `GOFLAGS`. Tests check that the signed app links no studio packages and includes none of its interface. Putting authoring inside the app would ship authoring tools alongside the code that users run on provider pages.
+- **Drafts live outside the clone.** The studio saves drafts in a per-user store, keyed by site and guide name, so they survive a restart or the removal of a worktree. Only the user can read the store. It is separate from the broker's state. [Stage 2 of the Guide studio roadmap](../design/guide-studio/roadmap.md#stage-2-open-or-start-a-guide) describes what the studio keeps.
 
 ## A development build runs the app in isolation
 
