@@ -17,10 +17,20 @@ import (
 // Studio describes the studio window. Only its left view loads Page from
 // Files or posts messages to Handle.
 type Studio struct {
-	Title  string
-	Files  fs.FS
-	Page   string
-	Handle func(message []byte) []byte
+	Title      string
+	Files      fs.FS
+	Page       string
+	Handle     func(message []byte) []byte
+	BackToHome func(pressed bool) bool
+}
+
+//export goStudioBackToHome
+func goStudioBackToHome(handle C.uintptr_t, pressed C.int) C.int {
+	s := cgo.Handle(handle).Value().(Studio)
+	if s.BackToHome != nil && s.BackToHome(pressed != 0) {
+		return 1
+	}
+	return 0
 }
 
 // RunStudio opens the studio window and runs the application until it quits.

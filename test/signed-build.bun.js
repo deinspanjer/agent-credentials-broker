@@ -145,7 +145,7 @@ test('the build output holds no guide studio', () => {
   const studioHTML = readFileSync(new URL('../cmd/guide-studio/ui/index.html', import.meta.url));
   const markers = [
     studioHTML, 'internal/studio', 'cmd/guide-studio',
-    'broker-panel', 'GuidePanelWindow', 'OpenGuideWithPanel',
+    'broker-panel',
     'StudioWindow', 'StudioGuideWindow', 'OpenGuideInStudio',
     'This guide has no steps yet.', 'No guide yet.',
   ];

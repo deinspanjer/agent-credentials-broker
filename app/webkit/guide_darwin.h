@@ -75,8 +75,6 @@ void guide_test_terminate_page(uint64_t id, uint64_t token);
 - (void)presentContent:(NSView *)content visible:(BOOL)visible;
 - (void)dismiss;
 - (void)finishClosing;
-- (NSSize)initialContentSize;
-- (NSSize)minimumContentSize;
 - (void)layoutViewsInRect:(NSRect)rect;
 - (void)pageAddressDidChange:(NSURL *)url;
 - (void)closeViews;

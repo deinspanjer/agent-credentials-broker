@@ -5,7 +5,6 @@ package main
 import (
 	"bytes"
 	"encoding/json"
-	"io/fs"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -17,28 +16,28 @@ import (
 	"github.com/deinspanjer/agent-credentials-broker/internal/studio"
 )
 
-type workWindow struct{ address string }
+type workWindow struct {
+	address string
+	closed  bool
+}
 
 func (w *workWindow) Address() string { return w.address }
+func (w *workWindow) Close()          { w.closed = true }
+func (w *workWindow) Closed() bool    { return w.closed }
 
-func TestTheWorkWindowIsTheConfigurationAppsGuideWindow(t *testing.T) {
+func TestTheStudioOpensTheConfigurationAppsGuide(t *testing.T) {
 	dir, store := t.TempDir(), filepath.Join(t.TempDir(), "store")
 	writeModule(t, dir, "github.com/deinspanjer/agent-credentials-broker")
-	ui, err := fs.Sub(files, "ui")
-	if err != nil {
-		t.Fatal(err)
-	}
 	window := &workWindow{}
 	var description webkit.Guide
-	var panel webkit.Panel
-	handlers, err := studioHandlers(dir, store, false, ui, func(g webkit.Guide, p webkit.Panel) studio.Window {
-		description, panel = g, p
+	controls, err := studioControls(dir, store, false, func(g webkit.Guide) studio.Window {
+		description = g
 		return window
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	home := app.NewRouter(handlers)
+	home := app.NewRouter(controls.Actions)
 	started := home.Handle([]byte(`{"action":"studio.draft.start","body":{"address":"https://example.com/settings","name":"example-token"}}`))
 	if !bytes.HasPrefix(started, []byte(`{"result":`)) {
 		t.Fatalf("starting the draft: %s", started)
@@ -54,15 +53,8 @@ func TestTheWorkWindowIsTheConfigurationAppsGuideWindow(t *testing.T) {
 	if !description.NoRelay || !slices.Equal(description.Scripts, []string{guide.PageScript()}) || len(description.StartScripts) != 0 {
 		t.Fatal("the work window must run only the configuration app's page script, with NoRelay")
 	}
-	wantHTML, err := files.ReadFile("ui/panel.html")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if panel.Page != "panel.html" {
-		t.Fatalf("the panel opens %q", panel.Page)
-	}
-	if got, err := fs.ReadFile(panel.Files, panel.Page); err != nil || !bytes.Equal(got, wantHTML) {
-		t.Fatalf("the panel does not serve the embedded page: %v", err)
+	if got := home.Handle([]byte(`{"action":"studio.state"}`)); !bytes.Contains(got, []byte(dir)) {
+		t.Fatalf("state: %s", got)
 	}
 	message := []byte(`{"action":"studio.work"}`)
 	for _, address := range []string{"", "https://example.com/", "https://example.com/settings"} {
@@ -74,7 +66,7 @@ func TestTheWorkWindowIsTheConfigurationAppsGuideWindow(t *testing.T) {
 			}
 			Error string
 		}
-		body := panel.Handle(message)
+		body := home.Handle(message)
 		if err := json.Unmarshal(body, &reply); err != nil || reply.Error != "" {
 			t.Fatalf("the panel did not answer: %s (%v)", body, err)
 		}
@@ -84,9 +76,19 @@ func TestTheWorkWindowIsTheConfigurationAppsGuideWindow(t *testing.T) {
 			t.Fatalf("panel answer for address %q: %s", address, body)
 		}
 	}
-	description.OnClose(guide.Outcome{})
-	if got := string(panel.Handle(message)); got != `{"error":"No work window is open."}` {
-		t.Fatalf("the closed panel replied %s", got)
+	if got := string(home.Handle([]byte(`{"action":"studio.work.close"}`))); got != `{"result":null}` || !window.Closed() {
+		t.Fatalf("close: %s", got)
+	}
+	token, ok := guide.Hold("fixture_abcdefghijklmnopqrst", "fixture_")
+	if !ok {
+		t.Fatal("invalid fixture token")
+	}
+	description.OnClose(guide.Outcome{Token: token})
+	if token.Use(func([]byte) error { return nil }) == nil {
+		t.Fatal("the studio kept the outcome's token after close")
+	}
+	if got := string(home.Handle(message)); got != `{"result":null}` {
+		t.Fatalf("after close: %s", got)
 	}
 	if got := string(home.Handle(open)); got != `{"result":null}` {
 		t.Fatalf("reopening the draft: %s", got)

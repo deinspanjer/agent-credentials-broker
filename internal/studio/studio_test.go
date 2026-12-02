@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/deinspanjer/agent-credentials-broker/app"
 )
@@ -23,22 +24,22 @@ func TestTheStudioStartsOnlyInAClone(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		if _, _, err := Handlers(dir, filepath.Join(t.TempDir(), "store"), false, new(workRecorder).open); err == nil {
+		if _, err := NewControls(dir, filepath.Join(t.TempDir(), "store"), false, time.After, new(workRecorder).open); err == nil {
 			t.Errorf("started with go.mod %q", content)
 		}
 	}
-	if _, _, err := Handlers(filepath.Join("..", ".."), filepath.Join(t.TempDir(), "store"), false, new(workRecorder).open); err != nil {
+	if _, err := NewControls(filepath.Join("..", ".."), filepath.Join(t.TempDir(), "store"), false, time.After, new(workRecorder).open); err != nil {
 		t.Fatalf("the clone itself was refused: %v", err)
 	}
 }
 
 func TestStateNamesTheClone(t *testing.T) {
 	dir := makeClone(t)
-	handlers, _, err := Handlers(dir, filepath.Join(t.TempDir(), "store"), false, new(workRecorder).open)
+	controls, err := NewControls(dir, filepath.Join(t.TempDir(), "store"), false, time.After, new(workRecorder).open)
 	if err != nil {
 		t.Fatal(err)
 	}
-	reply := app.NewRouter(handlers).Handle([]byte(`{"action":"studio.state"}`))
+	reply := app.NewRouter(controls.Actions).Handle([]byte(`{"action":"studio.state"}`))
 	var got struct {
 		Result struct {
 			Clone string `json:"clone"`
@@ -52,7 +53,7 @@ func TestStateNamesTheClone(t *testing.T) {
 	}
 }
 
-func TestWorkWindowsWriteNothing(t *testing.T) {
+func TestOpeningAndClosingWriteNothing(t *testing.T) {
 	clone := makeClone(t)
 	home := t.TempDir()
 	git := func(args ...string) string {
@@ -75,17 +76,17 @@ func TestWorkWindowsWriteNothing(t *testing.T) {
 
 	store := filepath.Join(t.TempDir(), "store")
 	rec := new(workRecorder)
-	router, panel := studioRouters(t, clone, store, rec.open)
+	router := routerWithOpener(t, clone, store, rec.open)
 	result[state](t, startAt(t, router, "https://example.com", "example-token"))
 	storeBefore := cloneContents(t, store)
 	openTestDraft(t, router)
 	rec.window.address = "https://example.com/fixture-user?private=draft"
-	result[workReply](t, callStudio(t, panel, "studio.work", nil))
-	rec.closed()
+	result[workReply](t, callStudio(t, router, "studio.work", nil))
+	assertOpened(t, callStudio(t, router, "studio.work.close", nil))
 	exploreTestSite(t, router, "https://example.com/fixture-user?private=explore")
 	rec.window.address = "https://example.com/fixture-user?private=navigated"
-	result[workReply](t, callStudio(t, panel, "studio.work", nil))
-	rec.closed()
+	result[workReply](t, callStudio(t, router, "studio.work", nil))
+	assertOpened(t, callStudio(t, router, "studio.work.close", nil))
 
 	if after := cloneContents(t, store); !reflect.DeepEqual(after, storeBefore) {
 		t.Errorf("store paths, modes or contents changed:\nbefore %+v\nafter  %+v", storeBefore, after)

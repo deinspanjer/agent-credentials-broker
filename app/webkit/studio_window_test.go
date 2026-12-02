@@ -46,12 +46,23 @@ func newStudioFixture(t *testing.T, handle func([]byte) []byte) *studioFixture {
 	return f
 }
 
+func studioResult(t *testing.T, result <-chan string) string {
+	t.Helper()
+	select {
+	case got := <-result:
+		return got
+	case <-time.After(10 * time.Second):
+		t.Fatal("no result from the guide window")
+		return ""
+	}
+}
+
 func (f *studioFixture) left(js string) string {
-	return panelResult(f.t, evalStudioLeft(f.id, js))
+	return studioResult(f.t, evalStudioLeft(f.id, js))
 }
 
 func (f *studioFixture) action(action string) string {
-	return panelResult(f.t, testStudioAction(f.id, action))
+	return studioResult(f.t, testStudioAction(f.id, action))
 }
 
 func (f *studioFixture) start() *session {
@@ -146,7 +157,7 @@ func TestTheLeftColumnKeepsItsWidth(t *testing.T) {
 			}
 			for _, target := range []int{1500, 1700, 1400} {
 				var leftX, left, rightX, right, page, strip int
-				got := panelResult(t, resizeStudio(f.id, target))
+				got := studioResult(t, resizeStudio(f.id, target))
 				if _, err := fmt.Sscan(got, &leftX, &left, &rightX, &right, &page, &strip); err != nil {
 					t.Fatal(err)
 				}
@@ -164,7 +175,7 @@ func TestThePageFindsNoHandlerOfTheStudio(t *testing.T) {
 	if got := s.eval(`return typeof window.webkit`); got != "undefined" {
 		t.Fatalf("page sees window.webkit: %s", got)
 	}
-	if got := panelResult(t, evalStrip(s.win, handlerNames)); got != "guide" {
+	if got := studioResult(t, evalStrip(s.win, handlerNames)); got != "guide" {
 		t.Fatalf("strip handlers: %q", got)
 	}
 	if got := f.left(handlerNames); got != "broker" {
@@ -178,7 +189,7 @@ func TestTheStudiosFilesReachNeitherThePageNorTheStrip(t *testing.T) {
 	if got := f.action("schemes"); got != "none|none|panel" {
 		t.Fatalf("scheme in page, strip, left: %s", got)
 	}
-	if got := panelResult(t, evalStrip(s.win, `try { await fetch("broker-panel://panel/home.html",{mode:"no-cors"}); return "loaded" } catch { return "unavailable" }`)); got != "unavailable" {
+	if got := studioResult(t, evalStrip(s.win, `try { await fetch("broker-panel://panel/home.html",{mode:"no-cors"}); return "loaded" } catch { return "unavailable" }`)); got != "unavailable" {
 		t.Fatalf("strip fetch: %s", got)
 	}
 	if got := f.action("navigate-page"); got != "cancelled|https://guide.test"+prefilled {
@@ -240,24 +251,8 @@ func TestClosingClearsTheRightSide(t *testing.T) {
 
 func TestAGuideThatClosesItselfClearsTheRightSide(t *testing.T) {
 	checkGuideClose(t, func(_ *studioFixture, s *session) {
-		panelResult(t, evalStrip(s.win, `window.webkit.messageHandlers.guide.postMessage('{"command":"copied"}'); return 1`))
+		studioResult(t, evalStrip(s.win, `window.webkit.messageHandlers.guide.postMessage('{"command":"copied"}'); return 1`))
 	})
-}
-
-func TestBackToHomeLeavesTheSite(t *testing.T) {
-	f := newStudioFixture(t, nil)
-	s := f.open()
-	if got := f.action("command-w"); got != "Back to Home" {
-		t.Fatalf("⌘W: %s", got)
-	}
-	awaitGuideClose(t, s)
-	checkEmptyRight(t, f)
-	if got := f.action("command-w"); got != "Close" {
-		t.Fatalf("⌘W when empty: %s", got)
-	}
-	if got := f.action("title"); got != "closed" {
-		t.Fatalf("window after ⌘W: %s", got)
-	}
 }
 
 func TestTheCloseButtonQuitsWithASiteOpen(t *testing.T) {

@@ -89,32 +89,15 @@ The recipe format of `add-token-guide` keeps its steps, page states, readings, f
 
 Alternative: keep steps and page states as what the author adds first. Lost: the author had to choose **Add a step** or **Add a page state** before saying anything about the page, and a sign-in page that came first needed a state held in memory.
 
-### One window: the guide window takes a panel from its caller
+### One window for Home and the open site
 
-The guide window of `app/webkit` has two views, the strip and the page. It gains an optional third, the panel, at a fixed width at the window's right edge, full height; the strip and the page take the rest and follow a resize. The caller passes the panel's files and the handler of its messages, as it passes the page scripts today. The studio passes its interface and its router. The panel exists only in a build with the tag `studio`; see "Studio-only code is compiled out of the app". The configuration app's build has the window it has now.
+The studio keeps a 400-point left column for the author's controls. Home shows the checkout, guides, drafts, and sites. When a site opens, the work panel replaces Home. The guide's strip and the provider's page appear on the right. Resizing gives the extra width to the page.
 
-```
-+------------------------------------------------------------+-----------------------+
-| strip: what the guide's user sees                          |                       |
-+------------------------------------------------------------+        panel          |
-|                                                            |   (the caller's own   |
-|                 the provider's page                        |    files and message  |
-|                                                            |       handler)        |
-+------------------------------------------------------------+-----------------------+
-```
+Each open builds the same guide views as the configuration app, with their existing origin, route, and HTTPS checks and a fresh non-persistent data store. Only the left view loads the studio's files and answers its router. It accepts messages only from its own main frame. The strip has only the `guide` handler. The provider's page has none.
 
-Each view has its own configuration. A message handler belongs to one view's user content controller ([WKUserContentController](https://developer.apple.com/documentation/webkit/wkusercontentcontroller)), so the panel's handler exists in the panel's view only: the provider's page and the strip cannot call it. The window accepts a panel message only from the panel view's main frame on the panel's own origin, serves the panel's files only to the panel's view, and lets the panel navigate nowhere else. The handler's code can run the studio's page calls on the page view of the same window, which is how a click in the panel picks an element on the page.
+**Back to Home** and ⌘W release the page and its session. The right side says **Nothing is open** and Home returns on the left, with unused input intact. The red close button and ⌘Q quit the studio.
 
-The strip stays above the page. It shows what the guide's user will see, which is the result that authoring is for. In the studio's mode it no longer names the studio's next action; the panel does.
-
-The studio's first window remains as the home screen. It needs no attention while a work window is open: it shows only which site or guide is open.
-
-The window opens no wider than the screen, with the panel at 400 points and the page no narrower than 760.
-
-Alternatives:
-
-- **Two windows placed side by side**, with the strip pointing into the studio's window. This is the fallback if the panel does not hold up in a visible window. Lost as the first choice: the author's eyes and pointer cross windows for every pick, and two windows drift apart when one is moved or resized.
-- **The page inside the studio's own window.** Lost: the guide window's checks of origin, routes, and HTTPS, and its data store that ends with the window, would need a second home.
+Stage 3 originally kept a separate home window. The author chose one window so the controls and the site stay together. Hosting the existing guide views avoids duplicating the page's checks in the studio.
 
 ### Studio-only code is compiled out of the app
 
@@ -576,8 +559,7 @@ No guide has been written with the first studio, so no recipe or fixture moves. 
 
 ## Open Questions
 
-- The panel's width and the smallest screen on which the window is usable are settled when the window is first opened visibly.
-- Whether the home window hides while a work window is open, or only stays behind it.
+None for the window: the owner chose one window and a fixed 400-point column.
 
 ## Candidate ADRs
 

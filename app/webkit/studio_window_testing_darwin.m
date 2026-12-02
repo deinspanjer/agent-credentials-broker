@@ -1,5 +1,6 @@
 //go:build studio
 
+#import <objc/runtime.h>
 #include "studio_window_darwin.h"
 #include "_cgo_export.h"
 
@@ -8,6 +9,50 @@ static NSMutableDictionary<NSNumber *, StudioWindow *> *studios;
 static void report(uint64_t token, NSString *text) {
     NSData *data = [text dataUsingEncoding:NSUTF8StringEncoding];
     goGuideEval(token, (void *)data.bytes, data.length);
+}
+
+// Record the real delegate's decision for one request. A navigation that
+// fails to load for some other reason must not look like a policy refusal.
+@interface GuideNavigationProbe : NSObject <WKNavigationDelegate>
+@property(weak) id<WKNavigationDelegate> delegate;
+@property(strong) NSURL *url;
+@property uint64_t token;
+@end
+
+static char navigationProbeKey;
+
+@implementation GuideNavigationProbe
+
+- (BOOL)respondsToSelector:(SEL)selector {
+    return [super respondsToSelector:selector] || [self.delegate respondsToSelector:selector];
+}
+
+- (id)forwardingTargetForSelector:(SEL)selector {
+    return self.delegate;
+}
+
+- (void)webView:(WKWebView *)view decidePolicyForNavigationAction:(WKNavigationAction *)action decisionHandler:(void (^)(WKNavigationActionPolicy))decisionHandler {
+    [self.delegate webView:view decidePolicyForNavigationAction:action decisionHandler:^(WKNavigationActionPolicy policy) {
+        decisionHandler(policy);
+        if (![action.request.URL isEqual:self.url]) {
+            return;
+        }
+        view.navigationDelegate = self.delegate;
+        objc_setAssociatedObject(view, &navigationProbeKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        report(self.token, [NSString stringWithFormat:@"%@|%@", policy == WKNavigationActionPolicyCancel ? @"cancelled" : @"allowed", view.URL.absoluteString]);
+    }];
+}
+
+@end
+
+static void test_view_navigation(WKWebView *view, NSURL *address, uint64_t token) {
+    GuideNavigationProbe *probe = [GuideNavigationProbe new];
+    probe.delegate = view.navigationDelegate;
+    probe.url = address;
+    probe.token = token;
+    objc_setAssociatedObject(view, &navigationProbeKey, probe, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    view.navigationDelegate = probe;
+    [view loadRequest:[NSURLRequest requestWithURL:address]];
 }
 
 void studio_test_open(uintptr_t handle, const char *title, const char *page, int proxyPort) {
@@ -89,6 +134,7 @@ void studio_test_action(uintptr_t handle, uint64_t token, const char *action) {
             return;
         } else if ([name isEqual:@"command-w"]) {
             NSMenu *menu = NSApp.windowsMenu;
+            [menu update];
             for (NSMenuItem *item in menu.itemArray) {
                 if ([item.keyEquivalent isEqualToString:@"w"] && item.keyEquivalentModifierMask == NSEventModifierFlagCommand) {
                     result = item.title;

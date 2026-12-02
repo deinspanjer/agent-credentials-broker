@@ -35,16 +35,12 @@ func fixtureWindow(t *testing.T, name string) webkit.Guide {
 	return app.GuideWindow(recipe, values, nil)
 }
 
-func studioWindow(t *testing.T, g webkit.Guide, panel webkit.Panel, recorder *webkit.Recorder) *webkit.GuideWindow {
+func studioWindow(t *testing.T, g webkit.Guide, recorder *webkit.Recorder) *webkit.GuideWindow {
 	t.Helper()
 	g.NoRelay = true
-	if panel.Files == nil {
-		panel = webkit.Panel{
-			Page:  "panel.html",
-			Files: fstest.MapFS{"panel.html": {Data: []byte("<!doctype html><title>Fixture panel</title>")}},
-		}
-	}
-	window := webkit.OpenPanelForTest(g, panel, t, recorder)
+	host := webkit.OpenStudioForTest(webkit.Studio{Title: "Guide studio", Page: "index.html",
+		Files: fstest.MapFS{"index.html": {Data: []byte("<!doctype html><title>Fixture studio</title>")}}}, t)
+	window := host.Open(g, recorder)
 	t.Cleanup(window.Close)
 	return window
 }
@@ -60,7 +56,7 @@ func TestTheStudioShowsTheSameStepAsTheApp(t *testing.T) {
 	g := fixtureWindow(t, "form.json")
 	a := webkit.OpenForTest(g, webkit.NewTestNetwork(t), webkit.NewRecorder())
 	t.Cleanup(a.Close)
-	s := studioWindow(t, g, webkit.Panel{}, webkit.NewRecorder())
+	s := studioWindow(t, g, webkit.NewRecorder())
 	for _, window := range []*webkit.GuideWindow{a, s} {
 		waitForStrip(t, window, "2. Repository access|Fill this step")
 		if got := window.Address(); got != a.Address() {
@@ -102,18 +98,18 @@ func TestTheStudioOpensAGuideWithAnExplicitDefaultPort(t *testing.T) {
 	}
 
 	var window *webkit.GuideWindow
-	home, _, err := studio.Handlers(clone, filepath.Join(t.TempDir(), "store"), false, func(work studio.Work, closed func()) studio.Window {
+	controls, err := studio.NewControls(clone, filepath.Join(t.TempDir(), "store"), false, time.After, func(work studio.Work, closed func()) studio.Window {
 		g := app.GuideWindow(work.Recipe, work.Values, func(outcome guide.Outcome) {
 			outcome.Token.Clear()
 			closed()
 		})
-		window = studioWindow(t, g, webkit.Panel{}, webkit.NewRecorder())
+		window = studioWindow(t, g, webkit.NewRecorder())
 		return window
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	router := app.NewRouter(home)
+	router := app.NewRouter(controls.Actions)
 	var state struct {
 		Result struct {
 			Guides []struct{ Name, Site, Problem string }
@@ -155,7 +151,7 @@ func TestTheStudioOpensAGuideWithAnExplicitDefaultPort(t *testing.T) {
 
 func TestTheWorkWindowRelaysNoClick(t *testing.T) {
 	recorder := webkit.NewRecorder()
-	window := studioWindow(t, fixtureWindow(t, "form.json"), webkit.Panel{}, recorder)
+	window := studioWindow(t, fixtureWindow(t, "form.json"), recorder)
 	waitForStrip(t, window, "2. Repository access|Fill this step")
 	webkit.EvalStrip(window, `document.getElementById("button").click(); return 1`)
 	waitForStrip(t, window, "4. Generate token|")
@@ -181,7 +177,7 @@ func TestTheStudioFillUsesOnlyNonSubmittingMenus(t *testing.T) {
 		ExpiryDays: 7, Today: now,
 		Contents: guide.AccessRead, Issues: guide.AccessRead, PullRequests: guide.AccessRead,
 	}
-	window := studioWindow(t, g, webkit.Panel{}, webkit.NewRecorder())
+	window := studioWindow(t, g, webkit.NewRecorder())
 	waitForStrip(t, window, "2. Permissions|Fill this step")
 	const levels = `return ["Contents", "Issues"].map(name => document.querySelector('[data-permission="' + name + '"] .level').textContent).join("|")`
 	if got := webkit.EvalPage(window, levels); got != "Read and write|Read and write" {
@@ -207,43 +203,152 @@ func studioClone(t *testing.T) string {
 	return clone
 }
 
-func TestTheWorkPanelLoadsItsInterface(t *testing.T) {
+func TestTheStudioWindowLoadsItsInterface(t *testing.T) {
 	clone := studioClone(t)
-	var panelRouter *app.Router
-	var window *webkit.GuideWindow
-	home, panel, err := studio.Handlers(clone, filepath.Join(t.TempDir(), "store"), false, func(work studio.Work, closed func()) studio.Window {
+	ready := make(chan *webkit.TestStudio, 1)
+	opened := make(chan *webkit.GuideWindow, 1)
+	controls, err := studio.NewControls(clone, filepath.Join(t.TempDir(), "store"), false, time.After, func(work studio.Work, closed func()) studio.Window {
 		g := app.GuideWindow(work.Recipe, work.Values, func(outcome guide.Outcome) {
 			outcome.Token.Clear()
 			closed()
 		})
-		window = studioWindow(t, g, webkit.Panel{
-			Page:  "panel.html",
-			Files: os.DirFS(filepath.Join("..", "..", "cmd", "guide-studio", "ui")),
-			Handle: func(message []byte) []byte {
-				return panelRouter.Handle(message)
-			},
-		}, webkit.NewRecorder())
+		g.NoRelay = true
+		window := (<-ready).Open(g, webkit.NewRecorder())
+		opened <- window
 		return window
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	panelRouter = app.NewRouter(panel)
-	got := string(app.NewRouter(home).Handle([]byte(`{"action":"studio.explore","body":{"address":"HTTPS://GUIDE.TEST:443/settings"}}`)))
-	if window == nil {
-		t.Fatalf("exploring did not open a work window: %s", got)
+	host := webkit.OpenStudioForTest(webkit.Studio{Title: "Guide studio", Page: "index.html",
+		Files: os.DirFS(filepath.Join("..", "..", "cmd", "guide-studio", "ui")), Handle: app.NewRouter(controls.Actions).Handle, BackToHome: controls.BackToHome}, t)
+	ready <- host
+	webkit.WaitFor(t, "the studio Home screen", func() bool { return host.Left(`return !!document.querySelector('#address')`) == "1" })
+	host.Left(`document.querySelector('#address').value="HTTPS://GUIDE.TEST:443/settings"; document.querySelector('#address').form.requestSubmit(); return 1`)
+	var window *webkit.GuideWindow
+	select {
+	case window = <-opened:
+	case <-time.After(10 * time.Second):
+		t.Fatal("exploring did not open a guide")
 	}
 	waitAddress := func(want string) {
 		t.Helper()
 		webkit.WaitFor(t, "the panel interface to show "+want, func() bool {
 			return window.Address() == want &&
-				webkit.EvalPanel(window, `return document.getElementById("page-address")?.textContent`) == want
+				host.Left(`return document.getElementById("page-address")?.textContent`) == want
 		})
 	}
 	waitAddress("https://guide.test/settings")
-	if got := window.Host().Strip(); got.Status != "No guide yet." {
-		t.Fatalf("the strip treated the default port as another site: %+v", got)
-	}
+	webkit.WaitFor(t, "the strip to recognize the explored site", func() bool {
+		return window.Host().Strip().Status == "No guide yet."
+	})
 	webkit.EvalPage(window, `location.assign("https://guide.test/login"); return 1`)
 	waitAddress("https://guide.test/login")
+	if got := host.Focus(); got != "page" {
+		t.Fatalf("first responder with work screen shown: %s", got)
+	}
+	host.Left(`document.querySelector('button[aria-label="Leave guide.test and go back to Home"]').click(); return 1`)
+	webkit.WaitFor(t, "Back to Home", func() bool { return host.Left(`return document.activeElement.id`) == "address" && window.Closed() })
+	if got := host.Right(); !strings.HasPrefix(got, "0|Nothing is open|") {
+		t.Fatalf("right side: %s", got)
+	}
+}
+
+func TestCloseOutlastsTheOpeningDeadline(t *testing.T) {
+	for _, action := range []string{"command-w", "studio.work.close"} {
+		t.Run(action, func(t *testing.T) { checkClose(t, action) })
+	}
+}
+
+func TestBackToHomeLeavesTheSite(t *testing.T) {
+	checkClose(t, "")
+}
+
+func checkClose(t *testing.T, whileOpening string) {
+	t.Helper()
+	reserved := make(chan struct{})
+	resume := make(chan *webkit.TestStudio)
+	closed := make(chan struct{})
+	deadline := make(chan time.Time)
+	after := func(d time.Duration) <-chan time.Time {
+		if d != 10*time.Second {
+			t.Errorf("close deadline: %s", d)
+		}
+		return deadline
+	}
+	controls, err := studio.NewControls(studioClone(t), filepath.Join(t.TempDir(), "store"), false, after, func(work studio.Work, onClose func()) studio.Window {
+		close(reserved)
+		host := <-resume
+		g := app.GuideWindow(work.Recipe, work.Values, func(outcome guide.Outcome) {
+			outcome.Token.Clear()
+			onClose()
+			close(closed)
+		})
+		g.NoRelay = true
+		return host.Open(g, webkit.NewRecorder())
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	host := webkit.OpenStudioForTest(webkit.Studio{Title: "Guide studio", Page: "index.html",
+		Files: os.DirFS(filepath.Join("..", "..", "cmd", "guide-studio", "ui")), Handle: app.NewRouter(controls.Actions).Handle, BackToHome: controls.BackToHome}, t)
+	webkit.WaitFor(t, "Home", func() bool { return host.Left(`return !!document.querySelector('#address')`) == "1" })
+	host.Left(`const field = document.querySelector('#address'); field.value = "https://guide.test/settings";
+		field.dispatchEvent(new Event("input")); field.form.requestSubmit(); return 1`)
+	select {
+	case <-reserved:
+	case <-time.After(10 * time.Second):
+		t.Fatal("Explore did not reserve the site")
+	}
+	switch whileOpening {
+	case "command-w":
+		title := host.CommandW()
+		right := host.Right()
+		if title != "Back to Home" || !strings.HasPrefix(right, "0|Nothing is open|") {
+			t.Errorf("⌘W during accepted open: %s; studio after press: %s", title, right)
+		}
+	case "studio.work.close":
+		host.Left(`window.webkit.messageHandlers.broker.postMessage(JSON.stringify({action:"studio.work.close"}))
+			.then(reply => { window.closeError = JSON.parse(reply).error }); return 1`)
+	}
+	if whileOpening != "" {
+		// An unbuffered tick proves the waiter took the timeout branch while
+		// the opener was still blocked. No wall-clock delay is needed.
+		select {
+		case deadline <- time.Unix(10, 0):
+		case <-time.After(10 * time.Second):
+			t.Fatal("close did not arm the deadline")
+		}
+		if whileOpening == "studio.work.close" {
+			webkit.WaitFor(t, "close timeout reply", func() bool {
+				return host.Left(`return window.closeError`) == "The page did not close."
+			})
+		}
+	}
+	resume <- host
+	if whileOpening == "" {
+		webkit.WaitFor(t, "work screen", func() bool {
+			return host.Left(`return !!document.querySelector('#page-address')`) == "1"
+		})
+		if title := host.CommandW(); title != "Back to Home" {
+			t.Fatalf("⌘W with a site open: %s", title)
+		}
+	}
+	select {
+	case <-closed:
+	case <-time.After(10 * time.Second):
+		t.Fatalf("accepted guide did not close; right side: %s", host.Right())
+	}
+	if t.Failed() {
+		return
+	}
+	webkit.WaitFor(t, "Home with the typed address and proposal", func() bool {
+		return host.Left(`return document.querySelector('#name') && document.querySelector('#address').value`) == "https://guide.test/settings"
+	})
+	if got := host.Right(); !strings.HasPrefix(got, "0|Nothing is open|") {
+		t.Fatalf("right side after ⌘W: %s", got)
+	}
+	if title := host.CommandW(); title != "Close" || host.Right() != "closed" {
+		t.Fatalf("⌘W on Home: %s", title)
+	}
 }

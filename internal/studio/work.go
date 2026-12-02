@@ -10,8 +10,8 @@ import (
 )
 
 const (
-	errWorkOpen = app.Error("A work window is open. Close it before you open another.")
-	errNoWork   = app.Error("No work window is open.")
+	errWorkOpen     = app.Error("A site is open. Go back to Home before you open another.")
+	errCloseTimeout = app.Error("The page did not close.")
 )
 
 // Work describes what the studio opens in its guide window.
@@ -23,8 +23,12 @@ type Work struct {
 	Values guide.Values
 }
 
-// Window reports the address of the page it shows.
-type Window interface{ Address() string }
+// Window represents one site's session in the studio.
+type Window interface {
+	Address() string
+	Closed() bool
+	Close()
+}
 
 // Opener opens a work window. closed runs once, after the window closes.
 type Opener func(work Work, closed func()) Window
@@ -37,15 +41,25 @@ type workView struct {
 }
 
 type workWindow struct {
-	view   workView
-	window Window
-	ready  chan struct{}
+	view           workView
+	window         Window
+	ready          chan struct{}
+	closeRequested bool // protected by workWindows.mu
 }
 
 type workWindows struct {
 	mu     sync.Mutex
 	open   Opener
 	active *workWindow
+	after  func(time.Duration) <-chan time.Time
+}
+
+// Called with mu held. A nil window reserves the site while open is running.
+func (w *workWindows) current() *workWindow {
+	if w.active != nil && w.active.window != nil && w.active.window.Closed() {
+		w.active = nil
+	}
+	return w.active
 }
 
 func (w *workWindows) show(work Work, outline *outline) error {
@@ -54,43 +68,106 @@ func (w *workWindows) show(work Work, outline *outline) error {
 		ready: make(chan struct{}),
 	}
 	w.mu.Lock()
-	if w.active != nil {
+	if w.current() != nil {
 		w.mu.Unlock()
 		return errWorkOpen
 	}
 	w.active = current
 	w.mu.Unlock()
 
-	current.window = w.open(work, func() {
+	window := w.open(work, func() {
 		w.mu.Lock()
 		defer w.mu.Unlock()
-		if w.active == current {
+		// Keep the reservation until the opener returns. If native teardown
+		// ran first, the returned window already reports Closed().
+		if w.active == current && current.window != nil {
 			w.active = nil
 		}
 	})
+	w.mu.Lock()
+	current.window = window
+	closeOnOpen := current.closeRequested
 	close(current.ready)
+	w.mu.Unlock()
+	if closeOnOpen && !window.Closed() {
+		window.Close()
+	}
 	return nil
 }
 
 func (w *workWindows) describe(json.RawMessage) (any, error) {
-	w.mu.Lock()
-	current := w.active
-	w.mu.Unlock()
-	if current == nil {
-		return nil, errNoWork
+	for {
+		w.mu.Lock()
+		current := w.current()
+		if current == nil {
+			w.mu.Unlock()
+			return nil, nil
+		}
+		if current.window != nil {
+			view := current.view
+			view.Address = current.window.Address()
+			w.mu.Unlock()
+			return view, nil
+		}
+		w.mu.Unlock()
+		<-current.ready
 	}
+}
 
-	// The panel may ask before the opener returns the window. Wait for
-	// that window so an early address notification is not lost.
-	<-current.ready
+// The first close request takes the window if published. Otherwise the
+// opener owns the close. Neither depends on how long a caller waits.
+func (w *workWindows) currentSite(requestClose bool) (site *workWindow, toClose Window) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	if w.active != current {
-		return nil, errNoWork
+	current := w.current()
+	if requestClose && current != nil && !current.closeRequested {
+		current.closeRequested = true
+		return current, current.window
 	}
-	view := current.view
-	view.Address = current.window.Address()
-	return view, nil
+	return current, nil
+}
+
+func (w *workWindows) backToHome(pressed bool) bool {
+	current, toClose := w.currentSite(pressed)
+	if pressed && current != nil {
+		// AppKit must remain free to present and dismiss the guide.
+		go w.closeWindow(current, toClose)
+	}
+	return current != nil
+}
+
+func (w *workWindows) closeSite(json.RawMessage) (any, error) {
+	current, toClose := w.currentSite(true)
+	if current == nil {
+		return nil, nil
+	}
+	return nil, w.closeWindow(current, toClose)
+}
+
+func (w *workWindows) closeWindow(current *workWindow, toClose Window) error {
+	deadline := w.after(10 * time.Second)
+	if toClose != nil && !toClose.Closed() {
+		toClose.Close()
+	}
+	select {
+	case <-current.ready:
+	case <-deadline:
+		return errCloseTimeout
+	}
+	// Native teardown sets Closed before it schedules the Go callback.
+	// Observe that flag even when the callback has not yet run.
+	tick := time.NewTicker(10 * time.Millisecond)
+	defer tick.Stop()
+	for !current.window.Closed() {
+		select {
+		case <-tick.C:
+		case <-deadline:
+			if !current.window.Closed() {
+				return errCloseTimeout
+			}
+		}
+	}
+	return nil
 }
 
 func testValues() guide.Values {
