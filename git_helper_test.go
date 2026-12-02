@@ -35,6 +35,96 @@ func fixtureSocket(t *testing.T, handler http.Handler) string {
 	return dir
 }
 
+func TestPublicReadRequiresCurrentForkLease(t *testing.T) {
+	now := time.Now()
+	r := &brokerconfig.GitHubRoute{Login: "owner", Credential: "daily", GitCredentialRepositories: []string{"owner/repo"}}
+	b := broker{now: func() time.Time { return now }, loadStores: fixtureStores(
+		config{GitHubIdentities: map[string]*brokerconfig.GitHubRoute{"owner": r}}, map[string]string{"daily": "fixture-token"})}
+	defer b.handle(t.Context(), request{Action: "lock"})
+	check := func(route, target string, status int) {
+		t.Helper()
+		w := httptest.NewRecorder()
+		b.ServeHTTP(w, httptest.NewRequest("POST", "/git-public-read?fork=owner/repo&target="+target+"&route="+route, nil))
+		if w.Code != status || w.Body.Len() != 0 || status == 423 && w.Header().Get("X-Broker-Isle") != stubUnlock.Isle {
+			t.Fatalf("unexpected public read decision: %d, isle %q, %d body bytes", w.Code, w.Header().Get("X-Broker-Isle"), w.Body.Len())
+		}
+	}
+	const route = "githubIdentities.owner"
+	check(route, "upstream/repo", 423)
+	unlockFixture(t, &b, stubUnlock)
+	check(route, "upstream/repo", 204)
+	check("githubIdentities.other", "upstream/repo", 403)
+	check(route, "owner/repo", 403)
+	r.GitCredentialRepositories = append(r.GitCredentialRepositories, "upstream/repo")
+	check(route, "upstream/repo", 403)
+	r.GitCredentialRepositories = r.GitCredentialRepositories[:1]
+	old := b.bindings["daily"]
+	delete(b.bindings, "daily")
+	check(route, "upstream/repo", 423)
+	b.bindings["daily"] = old
+	now = now.Add(48 * time.Hour)
+	check(route, "upstream/repo", 423)
+}
+
+func TestPublicReadHelperRequiresExplicitAuthorization(t *testing.T) {
+	if dir := os.Getenv("OC_PUBLIC_READ_TEST_DIR"); dir != "" {
+		if len(os.Args) >= 8 && os.Args[len(os.Args)-5] == "--public-read" {
+			args := os.Args[len(os.Args)-4:]
+			os.Exit(runGitPublicRead(dir, args[0], args[1], args[2], args[3]))
+		}
+		os.Exit(runGitPublicRead(dir, "githubIdentities.owner", "owner/repo", "upstream/repo", "get"))
+	}
+	for _, tc := range []struct {
+		name   string
+		status int
+		want   string
+	}{
+		{"missing daemon", 0, "quit=true\n\n"},
+		{"older daemon or unexpected response", 200, "quit=true\n\n"},
+		{"lease authorization", 204, "username=\npassword=\n\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			if tc.status != 0 {
+				dir = fixtureSocket(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					if r.URL.Path != "/git-public-read" || r.URL.Query().Get("target") != "upstream/repo" {
+						t.Error("unexpected authorization request")
+					}
+					w.WriteHeader(tc.status)
+				}))
+			}
+			cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestPublicReadHelperRequiresExplicitAuthorization$")
+			cmd.Env = []string{"OC_PUBLIC_READ_TEST_DIR=" + dir, "GORACE=atexit_sleep_ms=0"}
+			cmd.Stdin = strings.NewReader("protocol=https\nhost=github.com\npath=upstream/repo.git\n\n")
+			out, err := cmd.Output()
+			if err != nil || string(out) != tc.want {
+				t.Fatalf("helper output %q: %v", out, err)
+			}
+		})
+	}
+}
+
+func TestPublicReadUsesTheAppsLeaseWhenItsGrantOverridesAnIdentity(t *testing.T) {
+	c := fixtureAppConfig(t)
+	c.GitHubIdentities = map[string]*brokerconfig.GitHubRoute{"work": {
+		Login: "work", Credential: "daily", GitCredentialRepositories: []string{"EXAMPLE-ORG/*"},
+	}}
+	key := fixturePEM(fixtureRSA(t, 2048))
+	b := appFixtureBroker(t, &c, &key, appNow)
+	check := func(route string, status int) {
+		t.Helper()
+		w := httptest.NewRecorder()
+		b.ServeHTTP(w, httptest.NewRequest("POST", "/git-public-read?fork="+appFixtureRepo+"&target=other/project&route="+route, nil))
+		if w.Code != status || w.Body.Len() != 0 {
+			t.Fatalf("route %s: status %d, %d body bytes", route, w.Code, w.Body.Len())
+		}
+	}
+	check("githubApps.bot", 423)
+	unlockFixture(t, b, appUnlock())
+	check("githubIdentities.work", 403)
+	check("githubApps.bot", 204)
+}
+
 func TestUpstreamGistGrantRequiresRenewingTheUpstreamIsle(t *testing.T) {
 	const personal, upstream = "fixture/personal", "fixture/upstream"
 	enabled := false

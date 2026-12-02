@@ -11,7 +11,7 @@ This document describes the broker's files, configuration, commands, exit codes,
 | `STATE/broker.sock` | The daemon's Unix socket, mode `0600`. |
 | `STATE/daemon.lock` | Lock file. One daemon runs at a time. |
 | `STATE/config.lock` | Lock file. Programs that save `config.json` through the configuration package take turns, and each saves only over the file that it read. |
-| `STATE/routes/default/` | Route results (`.json`), Git includes (`.gitconfig`), and exclusion markers (`.exclude`), named by the SHA-256 of the checkout's real Git common directory. |
+| `STATE/routes/default/` | Route results (`.json`), granted Git settings (`.gitconfig`), agent-shell settings for public upstream reads (`.shell.gitconfig`), and exclusion markers (`.exclude`), named by the SHA-256 of the checkout's real Git common directory. |
 | `STATE/cli/` | Private configuration directories for `gh` and `bkt`. Neither stores a login token. |
 | `STATE/sign-*/` | Socket directory of a private SSH agent. It exists only while that signer runs. |
 | `PREFIX/versions/VERSION-BUILD/` | Immutable package. The manifest ID is `agent-credentials-broker`. |
@@ -548,7 +548,9 @@ At each new agent shell in a checkout, the plugin builds or reuses an include fi
 | `credential.URL.useHttpPath` | `true` for each routed URL. |
 | `commit.gpgSign`, `gpg.format`, `user.signingKey`, `gpg.ssh.program` | SSH signing through `broker-ssh-keygen`, set only when the routes name a signer. |
 
-The plugin adds the include through `GIT_CONFIG_COUNT` for the checkout and its linked worktrees and puts `bin/` first on `PATH`. It leaves the push default, ungranted remotes, and every Git configuration file unchanged.
+The plugin adds the include through `GIT_CONFIG_COUNT` for the checkout and its linked worktrees and puts `bin/` first on `PATH`. It leaves the push default and the owner's Git configuration files unchanged.
+
+An ungranted GitHub fetch in a routed GitHub checkout gets a separate HTTPS URL context. `show CHECKOUT` identifies the public fetch and the GitHub route whose lease authorizes it. The helper checks the fork grant and lease before Git connects. It releases no token; the transport suppresses origin authorization headers and cookies and does not follow redirects. Several remotes on one route count as one; several possible routes refuse the read. Push keeps the original destination, except that Git refuses an implicit upstream push whose URL contains a credential rather than copy it into the broker's include. Push to the granted fork instead. An explicit `pushurl` stays in the checkout's configuration.
 
 A shell routed to the route that sets `gistGitCredential` also sets `http.https://gist.github.com/.proactiveAuth` to `basic` in its environment. Shells routed to any other route do not. The setting does not select a helper for gist requests.
 

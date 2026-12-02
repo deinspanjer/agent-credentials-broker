@@ -173,7 +173,7 @@ func appCommandError(out appCommandReply) (int, string) {
 
 func appCommandGitEnv(exe, name, set string, out appCommandReply) ([]string, bool) {
 	// The bot identity comes from configuration, not from the caller.
-	env := withoutEnv(os.Environ(), "GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL")
+	env := withoutEnv(providerGitEnv(), "GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL")
 	if set != appDefault {
 		repos, _ := json.Marshal(out.Repositories)
 		env = append(withoutEnv(env, appGitTokenEnv, appGitReposEnv), appGitTokenEnv+"="+out.Token, appGitReposEnv+"="+string(repos))

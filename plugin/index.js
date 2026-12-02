@@ -30,7 +30,8 @@ export function commonFromGit(stdout, env) {
 
 export function routePaths(state, common) {
   const root = join(state, 'routes/default'), key = hash(common);
-  return { root, result: join(root, `${key}.json`), exclude: join(root, `${key}.exclude`), route: join(root, `${key}.gitconfig`) };
+  return { root, result: join(root, `${key}.json`), exclude: join(root, `${key}.exclude`),
+    route: join(root, `${key}.gitconfig`), shell: join(root, `${key}.shell.gitconfig`) };
 }
 
 function stamp(file) {
@@ -55,8 +56,18 @@ export function resolveGit(cwd, path = '/usr/bin:/bin') {
   return null;
 }
 
-export function inputs(state, common, build, git) {
-  return [build, stamp(join(state, 'config.json')), stamp(join(common, 'config')), git];
+export function inputs(state, common, build, git, env, sources = []) {
+  // Include standard locations even when they do not exist yet. A new
+  // config can introduce a rewrite where a previous shell saw none.
+  const files = new Set(sources);
+  if (!env.GIT_CONFIG_NOSYSTEM) files.add(env.GIT_CONFIG_SYSTEM ?? '/etc/gitconfig');
+  if (env.GIT_CONFIG_GLOBAL) files.add(env.GIT_CONFIG_GLOBAL);
+  else {
+    files.add(join(env.HOME, '.gitconfig'));
+    files.add(join(env.XDG_CONFIG_HOME ?? join(env.HOME, '.config'), 'git/config'));
+  }
+  return [build, stamp(join(state, 'config.json')), stamp(join(common, 'config')), git,
+    configEnv.map(key => env[key] ?? null), [...files].map(file => [file, stamp(file)])];
 }
 
 export function readResult(file) {
@@ -165,10 +176,10 @@ export async function routeShell(event, { root = state, binaries = routeBin } = 
   // effective PATH anyway so a stale broker Git link cannot pass the check.
   const gitPath = [binaries, env.PATH ?? '/usr/bin:/bin'].join(':');
   const selected = resolveGit(cwd, gitPath);
-  const current = inputs(root, common, build, selected);
   let saved = readResult(paths.result);
+  const current = inputs(root, common, build, selected, gitEnv, saved?.configFiles);
   if (JSON.stringify(saved?.inputs) !== JSON.stringify(current) ||
-      ['routed', 'refused'].includes(saved?.kind) && !existsSync(paths.route)) {
+      ['routed', 'refused'].includes(saved?.kind) && (!existsSync(paths.route) || saved.publicReads?.length && !existsSync(paths.shell))) {
     try {
       // OpenCode embeds Bun, so its process.execPath is not a JS runner.
       const node = process.versions.bun ? 'node' : process.execPath;
@@ -186,7 +197,9 @@ export async function routeShell(event, { root = state, binaries = routeBin } = 
   if (saved?.kind === 'unsupported-git') throw Error(unsupportedGit);
   if (['routed', 'refused'].includes(saved?.kind)) {
     if (!selected || JSON.stringify(saved.inputs[3]) !== JSON.stringify(selected)) throw Error(unsupportedGit);
-    applyRoute(env, common, paths.route, binaries, saved.gistGitCredential);
+    const include = saved.publicReads?.length ? paths.shell : paths.route;
+    if (include === paths.shell) env.AGENT_CREDENTIALS_BROKER_SHELL_INCLUDE = include;
+    applyRoute(env, common, include, binaries, saved.gistGitCredential);
     if (saved.kind === 'refused') env.AGENT_CREDENTIALS_BROKER_REFUSED_REMOTES = JSON.stringify(saved.remotes);
     if (typeof command === 'string' && typeof shell === 'string' && posixShells.has(basename(shell))) {
       event.command = providerPrefix(env, binaries, selected.path) + command;

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"net/url"
+	"os"
 	"os/exec"
 	"slices"
 	"strconv"
@@ -20,6 +21,25 @@ func withoutEnv(env []string, names ...string) []string {
 		key, _, _ := strings.Cut(line, "=")
 		return slices.Contains(names, key)
 	})
+}
+
+// Replace only the broker's shell-specific include. CLI Git children use the
+// same granted remotes, but authenticate as the enclosing provider command.
+func providerGitEnv() []string {
+	env := os.Environ()
+	shell := os.Getenv("AGENT_CREDENTIALS_BROKER_SHELL_INCLUDE")
+	base, ok := strings.CutSuffix(shell, ".shell.gitconfig")
+	if !ok {
+		return env
+	}
+	for i, line := range env {
+		key, value, _ := strings.Cut(line, "=")
+		index, ok := strings.CutPrefix(key, "GIT_CONFIG_VALUE_")
+		if ok && value == shell && strings.HasPrefix(os.Getenv("GIT_CONFIG_KEY_"+index), "includeIf.gitdir:") {
+			env[i] = key + "=" + base + ".gitconfig"
+		}
+	}
+	return withoutEnv(env, "AGENT_CREDENTIALS_BROKER_SHELL_INCLUDE")
 }
 
 func gitSupportsProactiveAuth(ctx context.Context, path string) bool {

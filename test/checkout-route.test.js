@@ -29,6 +29,68 @@ const canonical = 'https://bitbucket.org/WORKSPACE/repo.git';
 const originalGit = '/usr/bin/git';
 const configURL = new URL('../testdata/work/config.json', import.meta.url);
 
+test('a public SSH origin beside a granted fork stops at the broker when locked', async t => {
+  const f = fixture(t);
+  f.git(f.normal, 'remote', 'add', 'fork', personal);
+  f.git(f.normal, 'remote', 'add', 'origin', 'git@github.com:upstream/repo.git');
+  const marker = join(f.temp, 'ssh-called');
+  const binaries = join(f.temp, 'bin');
+  mkdirSync(binaries);
+  symlinkSync(join(scratch, 'checkout-route.mjs'), join(binaries, 'checkout-route.mjs'));
+  writeFileSync(join(binaries, 'agent-credentials-broker'), `#!/bin/sh
+case "$1" in
+  credential) echo "fixture isle locked" >&2; echo quit=true ;;
+  *) exec '${scratch}/agent-credentials-broker' "$@" ;;
+esac
+`, { mode: 0o700 });
+  const env = await f.shell(f.cwd, { ...f.normal, GIT_SSH_COMMAND: `touch '${marker}'; false` }, binaries);
+  f.git(f.normal, 'config', 'http.proxy', 'http://127.0.0.1:1');
+  assert.throws(() => f.git(env, 'fetch', 'origin'), /fixture isle locked/);
+  assert.equal(existsSync(marker), false);
+  // A disappearing executable must not send Git on to the owner prompt.
+  writeFileSync(join(binaries, 'agent-credentials-broker'), '#!/bin/sh\nexit 69\n');
+  const ask = join(f.temp, 'ask');
+  writeFileSync(ask, `#!/bin/sh\ntouch '${marker}'\nexit 1\n`, { mode: 0o700 });
+  assert.throws(() => f.git({ ...env, GIT_ASKPASS: ask }, 'fetch', 'origin'), /told us to quit/);
+  assert.equal(existsSync(marker), false);
+});
+
+test('a public fetch keeps push destinations and the fork identity separate', async t => {
+  const f = fixture(t, cfg => {
+    for (const route of Object.values(cfg.githubIdentities)) {
+      delete route.signingKey;
+      delete route.signingCredential;
+    }
+  });
+  const git = (...args) => f.git(f.normal, ...args);
+  git('remote', 'add', 'fork', personal);
+  git('remote', 'add', 'fork-copy', personal);
+  git('remote', 'add', 'origin', 'fixture:other/repo.git');
+  git('config', 'url.https://github.com/.insteadOf', 'fixture:');
+  git('config', 'url.git@push.example:.pushInsteadOf', 'fixture:');
+  const push = env => f.git(env, 'remote', 'get-url', '--push', 'origin');
+  assert.equal(push(await f.shell()), push(f.normal));
+  assert.match(f.command('show'), /"origin": .*public fetch: githubIdentities.owner/);
+  const save = await f.paths();
+  const { remotes } = JSON.parse(readFileSync(save.result));
+  assert.deepEqual(remotes.map(({ name }) => name).sort(), ['fork', 'fork-copy']);
+  git('config', '--global', 'url.git@second.example:.pushInsteadOf', 'fixture:other/');
+  assert.equal(push(await f.shell()), 'git@second.example:repo.git');
+  git('remote', 'set-url', 'origin', 'https://github.com/other/repo.git');
+  git('config', '--global', 'url.ssh://git@mirror.example/.insteadOf', 'https://github.com/other/');
+  assert.equal(f.git(await f.shell(), 'remote', 'get-url', 'origin'), 'ssh://git@mirror.example/repo.git');
+  git('config', '--global', '--unset', 'url.ssh://git@mirror.example/.insteadOf');
+  git('remote', 'set-url', 'origin', 'https://fixture:fixture-password@github.com/other/repo.git');
+  let env = await f.shell();
+  assert.throws(() => f.git(env, 'push', '--dry-run', 'origin', 'refs/heads/main'), /implicit push URL contains credentials/);
+  for (const file of [save.route, save.shell, save.result]) assert.doesNotMatch(readFileSync(file, 'utf8'), /fixture-password/);
+  git('remote', 'set-url', '--push', 'origin', 'git@owner.example:private/path');
+  assert.equal(push(await f.shell()), push(f.normal));
+  git('remote', 'add', 'work', github);
+  env = await f.shell();
+  assert.throws(() => f.git(env, 'fetch', 'origin'), /no unique GitHub route/);
+});
+
 test('built gh and bkt symlinks give Git the broker credential', async () => {
   await checkProviderGit(scratch);
   await checkProviderGit(scratch, routeShell, { bundle: true });
@@ -178,6 +240,8 @@ test('real Git sends only the broker credential to routed HTTPS URLs', async t =
   const broker = 'Basic ' + Buffer.from('x-access-token:fixture-broker').toString('base64');
   const seen = [], proxyAuth = [];
   let serveObjects = false;
+  let publicAccess = false;
+  const publicHeaders = [];
   const pkt = data => (Buffer.byteLength(data) + 4).toString(16).padStart(4, '0') + data;
   const key = join(f.temp, 'key.pem'), cert = join(f.temp, 'cert.pem');
   const sslConfig = join(f.temp, 'openssl.cnf');
@@ -188,20 +252,22 @@ test('real Git sends only the broker credential to routed HTTPS URLs', async t =
   const endpoint = createHTTPSServer({ key: readFileSync(key), cert: readFileSync(cert) }, (req, res) => {
     const headers = req.headersDistinct.authorization ?? [];
     seen.push(headers);
+    const publicRepo = req.url.startsWith('/upstream/repo.git/');
+    if (publicRepo) publicHeaders.push([headers, req.headers.cookie, req.headers['x-fixture-auth']]);
     // A renamed repository answers at its old path with a redirect.
     if (req.url.startsWith('/EXAMPLE-ORG/old-name.git/')) {
       redirected.push(req.url);
       return res.writeHead(301, { Location: req.url.replace('/old-name.git/', '/new-name.git/') }).end();
     }
-    if (!headers.length) {
+    if (!headers.length && !(publicRepo && publicAccess)) {
       res.writeHead(401, { 'WWW-Authenticate': 'Basic realm="fixture"' }).end();
       return;
     }
-    if (serveObjects) {
+    if (serveObjects || publicRepo) {
       const target = new URL(req.url, 'https://fixture.invalid');
       const backend = childProcess.spawn(originalGit, ['http-backend'], { env: {
         ...f.normal, GIT_PROJECT_ROOT: f.temp, GIT_HTTP_EXPORT_ALL: '1',
-        PATH_INFO: target.pathname.replace(/^\/owner\/repo\.git/, '/partial-source'),
+        PATH_INFO: target.pathname.replace(/^\/owner\/repo\.git/, '/partial-source').replace(/^\/upstream\/repo\.git/, '/public-source'),
         QUERY_STRING: target.search.slice(1), REQUEST_METHOD: req.method,
         CONTENT_TYPE: req.headers['content-type'] ?? '', HTTP_GIT_PROTOCOL: req.headers['git-protocol'] ?? '',
       }, stdio: ['pipe', 'pipe', 'ignore'] });
@@ -273,6 +339,10 @@ test('real Git sends only the broker credential to routed HTTPS URLs', async t =
   symlinkSync(join(scratch, 'checkout-route.mjs'), join(binaries, 'checkout-route.mjs'));
   writeFileSync(join(binaries, 'agent-credentials-broker'), `#!/bin/sh
 case "$1" in shell-grants|normalize-shell-remotes) exec '${scratch}/agent-credentials-broker' "$@" ;; esac
+ if [ "$2" = --public-read ]; then
+   if [ -z "$PUBLIC_READ_TEST_BIN" ]; then echo quit=true; exit; fi
+   exec "$PUBLIC_READ_TEST_BIN" -test.run=^TestPublicReadHelperRequiresExplicitAuthorization$ -- "$@"
+ fi
  if [ "$2" != get ]; then exit 0; fi
  if [ ! -f '${f.temp}/unlocked' ]; then printf 'quit=true\\n\\n'; exit 0; fi
  user=x-access-token
@@ -384,6 +454,11 @@ case "$1" in shell-grants|normalize-shell-remotes) exec '${scratch}/agent-creden
     let raw = '';
     for await (const chunk of req) raw += chunk;
     const requestURL = new URL(req.url, 'http://fixture.invalid');
+    if (requestURL.pathname === '/git-public-read') {
+      const { route, fork, target } = Object.fromEntries(requestURL.searchParams);
+      if (route !== 'githubIdentities.owner' || fork !== 'owner/repo' || target !== 'upstream/repo') return res.writeHead(403).end();
+      return appLocked ? res.writeHead(423, { 'X-Broker-Isle': 'keeper/personal' }).end() : res.writeHead(204).end();
+    }
     if (requestURL.pathname === '/git-credential') {
       if (requestURL.searchParams.has('erase')) return res.writeHead(204).end();
       const fields = Object.fromEntries(raw.trim().split('\n').map(line => line.split('=')));
@@ -410,6 +485,62 @@ case "$1" in shell-grants|normalize-shell-remotes) exec '${scratch}/agent-creden
   }).listen(join(socketDir, 'broker.sock'));
   t.after(() => { socket.close(); rmSync(socketDir, { recursive: true, force: true }); });
   await once(socket, 'listening');
+  await t.test('plain pull of a public origin consults the lease on every read', async () => {
+    const checkout = f.make('public-checkout', 'git@github.com:upstream/repo.git');
+    const source = f.make('public-source');
+    const ownerGit = (...args) => f.gitAt(checkout, f.normal, ...args);
+    const commit = message => f.gitAt(source, f.normal, '-c', 'user.name=Fixture', '-c', 'user.email=f@example.org',
+      'commit', '--allow-empty', '-qm', message);
+    commit('base');
+    ownerGit('fetch', source, 'main');
+    ownerGit('checkout', '-B', 'main', 'FETCH_HEAD');
+    ownerGit('remote', 'add', 'fork', personal);
+    ownerGit('config', 'branch.main.remote', 'origin');
+    ownerGit('config', 'branch.main.merge', 'refs/heads/main');
+    ownerGit('config', 'pull.ff', 'only');
+    ownerGit('config', 'http.extraHeader', 'X-Fixture-Auth: synthetic');
+    ownerGit('config', 'http.cookieFile', join(f.temp, 'public-cookies'));
+    const ambient = join(f.temp, 'public-ambient'), marker = join(f.temp, 'public-ambient-called');
+    writeFileSync(ambient, `#!/bin/sh\ntouch '${marker}'\nexit 1\n`, { mode: 0o700 });
+    ownerGit('config', 'credential.helper', ambient);
+    ownerGit('config', 'core.askPass', ambient);
+    writeFileSync(join(f.temp, 'public-cookies'), 'github.com\tFALSE\t/\tTRUE\t2147483647\tsession\tfixture\n');
+    writeFileSync(join(f.home, '.netrc'), 'default login synthetic password synthetic\n', { mode: 0o600 });
+    const env = await f.shell(checkout, { ...f.normal, OC_PUBLIC_READ_TEST_DIR: socketDir, PUBLIC_READ_TEST_BIN: app }, binaries);
+    const read = (...args) => run(originalGit, env, '-C', checkout, ...args);
+    try {
+      publicAccess = true;
+      let result = await read('fetch', 'origin');
+      assert.equal(result.code, 0, result.stderr);
+      assert.equal(ownerGit('rev-parse', 'origin/main'), ownerGit('rev-parse', 'HEAD'));
+      commit('upstream change');
+      result = await read('pull');
+      assert.equal(result.code, 0, result.stderr);
+      const tip = f.gitAt(source, f.normal, 'rev-parse', 'HEAD');
+      assert.equal(ownerGit('rev-parse', 'HEAD'), tip);
+      assert.ok(publicHeaders.length > 0);
+      for (const entry of publicHeaders) assert.deepEqual(entry, [[], undefined, undefined]);
+      commit('must not arrive');
+      appLocked = true;
+      publicHeaders.length = 0;
+      const connections = proxyAuth.length;
+      result = await read('pull');
+      assert.notEqual(result.code, 0);
+      assert.match(result.stderr, /keeper\/personal is locked/);
+      assert.deepEqual(publicHeaders, []);
+      assert.equal(proxyAuth.length, connections);
+      assert.equal(ownerGit('rev-parse', 'origin/main'), tip);
+      appLocked = false;
+      publicAccess = false;
+      result = await read('fetch', 'origin');
+      assert.notEqual(result.code, 0);
+      assert.deepEqual(publicHeaders, [[[], undefined, undefined]]);
+      assert.equal(existsSync(marker), false);
+    } finally {
+      publicAccess = appLocked = false;
+      rmSync(join(f.home, '.netrc'));
+    }
+  });
   const appGitWithEnv = (env, ...args) => run(app, { ...f.normal, OC_FIXTURE_APP_SOCKET: socketDir, ...env },
     'github-app', 'run', 'bot', 'workflows', '--', 'git', '-c', 'protocol.version=0', ...args);
   const appGit = (...args) => appGitWithEnv({}, ...args);
@@ -927,10 +1058,10 @@ test('all and only fully granted remotes route without changing the chosen push 
   assert.equal(f.git(env, 'remote', 'get-url', 'github'), 'https://github.com/EXAMPLE-ORG/repo.git');
   assert.equal(f.git(env, 'remote', 'get-url', '--push', 'github'), 'https://github.com/EXAMPLE-ORG/push-repo.git');
   assert.equal(f.git(env, 'config', '--get-all', 'remote.pushDefault'), 'github');
-  for (const name of ['upstream', 'split']) {
-    for (const flags of [[], ['--push']]) {
-      assert.equal(f.git(env, 'remote', 'get-url', '--all', ...flags, name), f.git(f.normal, 'remote', 'get-url', '--all', ...flags, name));
-    }
+  assert.equal(f.git(env, 'remote', 'get-url', 'upstream'), 'https://broker-public-read@github.com/elsewhere/repo.git');
+  assert.equal(f.git(env, 'remote', 'get-url', '--push', 'upstream'), f.git(f.normal, 'remote', 'get-url', '--push', 'upstream'));
+  for (const flags of [[], ['--push']]) {
+    assert.equal(f.git(env, 'remote', 'get-url', '--all', ...flags, 'split'), f.git(f.normal, 'remote', 'get-url', '--all', ...flags, 'split'));
   }
   assert.equal(f.git(env, 'config', 'user.signingKey'), join(f.home, '.ssh/fixture-work.pub'));
   assert.match(f.git(env, 'config', '--get-all', 'credential.https://github.com/EXAMPLE-ORG/repo.git.helper'), /agent-credentials-broker' credential$/);
@@ -954,7 +1085,8 @@ test('a signing conflict refuses granted remotes but not the rest', async t => {
       assert.equal(f.git(env, 'remote', 'get-url', name), `agent-credentials-broker-refused::${name}`);
       assert.equal(f.git(env, 'remote', 'get-url', '--push', name), `agent-credentials-broker-refused::${name}`);
     }
-    assert.equal(f.git(env, 'remote', 'get-url', 'upstream'), 'git@github.com:elsewhere/repo.git');
+    assert.equal(f.git(env, 'remote', 'get-url', 'upstream'), 'agent-credentials-broker-refused::public-read/ambiguous');
+    assert.equal(f.git(env, 'remote', 'get-url', '--push', 'upstream'), 'git@github.com:elsewhere/repo.git');
     assert.equal(f.git(env, 'config', 'user.signingKey'), join(f.root, 'routes/default/refused.pub'));
   });
 });
@@ -1149,7 +1281,7 @@ test('refused fetch, push, and signed commit run no owner credential path; an un
   assert.match(helper.stderr, /checkout refused/);
 });
 
-test('concurrent cold shells publish complete routes; show reads an untracked Git include fresh', async t => {
+test('concurrent cold shells publish complete routes and refresh after an included Git config changes', async t => {
   const f = fixture(t);
   const included = join(f.temp, 'included.gitconfig');
   const url = raw => writeFileSync(included, `[remote "origin"]\n  url = ${raw}\n`);
@@ -1160,7 +1292,5 @@ test('concurrent cold shells publish complete routes; show reads an untracked Gi
   assert.equal(readdirSync((await f.paths()).root).length, 2, 'published only the route and its result');
   url('git@github.com:ungranted/repo.git');
   assert.match(f.command('show'), /^not routed: no remote is granted$/);
-  assert.equal(f.git(await f.shell(), 'remote', 'get-url', 'origin'), canonical);
-  f.git(f.normal, 'config', 'user.name', 'changes the tracked common config');
   assert.deepEqual(await f.shell(), f.normal);
 });

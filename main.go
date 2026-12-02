@@ -36,6 +36,10 @@ func (b *broker) ServeHTTP(w http.ResponseWriter, h *http.Request) {
 		b.serveGitCredential(w, h)
 		return
 	}
+	if h.Method == http.MethodPost && h.URL.Path == "/git-public-read" {
+		b.serveGitPublicRead(w, h)
+		return
+	}
 	if h.Method == http.MethodPost && h.URL.Path == "/cli-credential" {
 		b.serveCLICredential(w, h)
 		return
@@ -227,6 +231,16 @@ func run() int {
 		return runProviderCLI(daemon.StateDir(u.HomeDir), tool, os.Args[1:], os.Stderr)
 	}
 	if filepath.Base(os.Args[0]) == "git-remote-agent-credentials-broker-refused" {
+		if len(os.Args) == 3 {
+			switch os.Args[2] {
+			case "public-read/credentialed-push":
+				fmt.Fprintln(os.Stderr, "agent-credentials-broker: the implicit push URL contains credentials. Push to the granted fork instead.")
+				return 77
+			case "public-read/ambiguous":
+				fmt.Fprintln(os.Stderr, "agent-credentials-broker: no unique GitHub route authorizes this public upstream read.")
+				return 77
+			}
+		}
 		return refuseCheckout(os.Stderr)
 	}
 	if filepath.Base(os.Args[0]) == "broker-ssh-keygen" {
@@ -266,6 +280,14 @@ func run() int {
 	}
 	if len(os.Args) == 4 && os.Args[1] == "credential" && os.Args[2] == "--github-app-command" {
 		return runAppGitCommandHelper(os.Args[3])
+	}
+	if len(os.Args) == 7 && os.Args[1] == "credential" && os.Args[2] == "--public-read" {
+		u, err := user.Current()
+		if err != nil {
+			fmt.Print("quit=true\n\n")
+			return 0
+		}
+		return runGitPublicRead(daemon.StateDir(u.HomeDir), os.Args[3], os.Args[4], os.Args[5], os.Args[6])
 	}
 	if len(os.Args) == 6 && os.Args[1] == "credential" && os.Args[2] == "--github-app" {
 		u, err := user.Current()

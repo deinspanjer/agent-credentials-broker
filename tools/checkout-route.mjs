@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { basename, join } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { cleanGitEnv, commonDirArgs, commonFromGit, exec, format, inputs, readResult, resolveGit, routePaths, unsupportedGit } from '../plugin/index.js';
 import { bin, isEntry, state } from '../plugin/paths.js';
 
@@ -67,6 +67,78 @@ const quote = value => `"${value.replace(/[\\\"\n\t\b]/g, ch => ({
 const shellQuote = text => `'${text.replaceAll("'", "'\\''")}'`;
 const none = reason => ({ kind: 'none', reason });
 
+function credentialBearingPush(url) {
+  // A signed URL can carry its credential in the query rather than userinfo.
+  const parts = /^([a-z][\w+.-]*):\/\/([^/]*)(.*)$/i.exec(url);
+  if (!parts) return url.includes('::'); // An external helper's argument is opaque.
+  const [, scheme, authority, path] = parts;
+  return /[?#]/.test(path) || (authority.includes('@') &&
+    (scheme.toLowerCase() !== 'ssh' || authority.slice(0, authority.lastIndexOf('@')).includes(':')));
+}
+
+function gitConfig() {
+  const lines = [];
+  return {
+    lines,
+    section: (name, subsection) => lines.push(subsection === undefined ? `[${name}]` : `[${name} ${quote(subsection)}]`),
+    add: (key, value) => lines.push(`\t${key} = ${quote(value)}`),
+  };
+}
+
+// Fetch uses the first URL. Only shell Git gets this include; provider CLIs
+// keep the granted remotes and their own authorized credential.
+function publicFetchConfig(candidates, githubRoutes, refused, resolveTarget, alias, binaries) {
+  const { lines, section, add } = gitConfig();
+  const publicReads = [];
+  if (!githubRoutes.size) return { lines, publicReads };
+  const [[route, forkURL]] = githubRoutes;
+  const fork = new URL(forkURL).pathname.slice(1, -4);
+  for (const candidate of candidates) {
+    if (candidate.fetch[0]) continue;
+    const target = resolveTarget(candidate.effectiveFetch ?? candidate.url[0]);
+    if (target?.host !== 'github.com') continue;
+    const gated = `https://broker-public-read@github.com/${target.repo}.git`;
+    const read = { name: candidate.name, repo: target.repo, route: githubRoutes.size === 1 && !refused ? route : null };
+    publicReads.push(read);
+    section('remote', candidate.name);
+    add('url', '');
+    add('url', read.route ? alias(gated) : 'agent-credentials-broker-refused::public-read/ambiguous');
+    if (!candidate.pushurl.length) {
+      // An implicit push follows the fetch URL. Preserve all effective push
+      // destinations through aliases, so Git does not rewrite them twice.
+      const pushes = candidate.effectivePush;
+      if (pushes.some(credentialBearingPush)) {
+        add('pushurl', 'agent-credentials-broker-refused::public-read/credentialed-push');
+        read.pushRefused = true;
+      } else {
+        const aliases = pushes.map((_, i) => alias(`push:${publicReads.length}:${i}:`));
+        for (const pushAlias of aliases) add('pushurl', pushAlias);
+        pushes.forEach((push, i) => {
+          section('url', push);
+          add('insteadOf', aliases[i]);
+        });
+      }
+    }
+    if (!read.route) continue;
+    section('url', gated);
+    add('insteadOf', alias(gated));
+    section('http', gated);
+    add('proactiveAuth', 'basic');
+    add('extraHeader', '');
+    add('extraHeader', 'Authorization:');
+    add('extraHeader', 'Cookie:');
+    add('cookieFile', '/dev/null');
+    add('saveCookies', 'false');
+    add('followRedirects', 'false');
+    section('credential', gated);
+    add('useHttpPath', 'true');
+    add('helper', '');
+    const command = `${shellQuote(join(binaries, 'agent-credentials-broker'))} credential --public-read ${[route, fork, target.repo].map(shellQuote).join(' ')}`;
+    add('helper', `!f() { ${command} "$@" || echo quit=true; }; f`);
+  }
+  return { lines, publicReads };
+}
+
 // Generate in scratch and let the real Git reject a bad interpretation before
 // the caller publishes anything. The return value contains no credential.
 async function loadGrants(root, binaries, home) {
@@ -93,17 +165,21 @@ export async function generate(cwd, { root = state, binaries = bin, env = cleanG
     if (!url.length) continue;
     const target = raw => select(grants, normalized.get(raw));
     const fetch = url.map(target), push = pushurl.length ? pushurl.map(target) : [...fetch];
+    const candidate = { name, fetch, push, url, pushurl };
     for (const [list, pushing] of [[fetch, false], [push, true]]) {
       if (!list.includes(undefined)) continue;
       const rewritten = await effectiveURLs(name, pushing);
+      if (pushing) candidate.effectivePush = rewritten;
+      else candidate.effectiveFetch = rewritten[0];
       if (list.length === rewritten.length) fallback.push({ list, rewritten });
     }
-    candidates.push({ name, fetch, push });
+    candidates.push(candidate);
   }
   const effective = await normalizeURLs(binaries, [...new Set(fallback.flatMap(({ rewritten }) => rewritten))]
     .filter(raw => !normalized.has(raw)));
+  const resolveTarget = raw => normalized.get(raw) ?? effective.get(raw);
   for (const { list, rewritten } of fallback)
-    for (let i = 0; i < list.length; i++) list[i] ??= select(grants, normalized.get(rewritten[i]) ?? effective.get(rewritten[i]));
+    for (let i = 0; i < list.length; i++) list[i] ??= select(grants, resolveTarget(rewritten[i]));
   for (const remote of candidates) {
     const { fetch, push } = remote;
     if ([...fetch, ...push].some(target => !target)) continue;
@@ -115,15 +191,15 @@ export async function generate(cwd, { root = state, binaries = bin, env = cleanG
 
   const refused = keys.size > 1, targets = new Set();
   const appByURL = new Map();
-  const lines = [];
-  const section = (name, subsection) => lines.push(subsection === undefined ? `[${name}]` : `[${name} ${quote(subsection)}]`);
-  const add = (key, value) => lines.push(`\t${key} = ${quote(value)}`);
+  const githubRoutes = new Map();
+  const { lines, section, add } = gitConfig();
   const alias = target => `agent-credentials-broker-route:${basename(routePaths(root, common).route)}:${target}`;
   const refusedURL = name => `agent-credentials-broker-refused::${name}`;
   const chosenURLs = (remote, list) => refused ? [refusedURL(remote.name)] : list.map(target => target.url);
   for (const remote of remotes) {
     for (const target of [...remote.fetch, ...remote.push]) {
       if (target.commitIdentity) appByURL.set(target.url, target.route.slice('githubApps.'.length));
+      if (target.url.startsWith('https://github.com/')) githubRoutes.set(target.route, target.url);
     }
     section('remote', remote.name);
     for (const [setting, list] of [['url', remote.fetch], ['pushurl', remote.push]]) {
@@ -160,6 +236,8 @@ export async function generate(cwd, { root = state, binaries = bin, env = cleanG
     section('user'); add('signingKey', key);
   }
   const content = lines.join('\n') + '\n';
+  const { lines: publicLines, publicReads } = publicFetchConfig(candidates, githubRoutes, refused, resolveTarget, alias, binaries);
+  const shellContent = publicLines.length ? `[include]\n\tpath = ${quote(routePaths(root, common).route)}\n${publicLines.join('\n')}\n` : undefined;
   writeFileSync(out, content, { mode: 0o600 });
   // Git 2.46 added both http.proactiveAuth and the empty-value reset of a
   // remote's URL list, so this one key proves both.
@@ -175,11 +253,11 @@ export async function generate(cwd, { root = state, binaries = bin, env = cleanG
   }));
   if (!refused) {
     const gistGitCredential = remotes.some(({ fetch, push }) => [...fetch, ...push].some(target => target.gistGitCredential));
-    return { kind: 'routed', content, remotes: summaries, gistGitCredential };
+    return { kind: 'routed', content, shellContent, remotes: summaries, gistGitCredential, publicReads };
   }
   const details = summaries.map(({ name, targets }) =>
     `${JSON.stringify(name)} (${[...new Set(targets.map(({ route, signing, commitIdentity }) => route + (commitIdentity ? ': unsigned bot' : signing ? '' : ': no signer')))].join(', ')})`);
-  return { kind: 'refused', content, remotes: summaries, reason: `different signers: ${details.join(', ')}` };
+  return { kind: 'refused', content, shellContent, publicReads, remotes: summaries, reason: `different signers: ${details.join(', ')}` };
 }
 
 export async function buildRoute(cwd, root, expected, buildID, binaries, env, path) {
@@ -188,18 +266,31 @@ export async function buildRoute(cwd, root, expected, buildID, binaries, env, pa
   const paths = routePaths(root, common);
   if (existsSync(paths.exclude)) return;
   const selected = resolveGit(cwd, path);
-  const before = inputs(root, common, buildID, selected);
+  // Snapshot the sources before reading the remote URLs. --name-only avoids
+  // reading configuration values; keep only the paths that Git consulted.
+  const entries = (await git(cwd, env, 'config', '--null', '--show-origin', '--name-only', '--list')).split('\0');
+  const files = new Set();
+  for (let i = 0; i + 1 < entries.length; i += 2) {
+    if (entries[i].startsWith('file:')) files.add(resolve(cwd, entries[i].slice(5)));
+  }
+  const configFiles = [...files];
+  const before = inputs(root, common, buildID, selected, env, configFiles);
   mkdirSync(paths.root, { mode: 0o700, recursive: true });
   const temp = mkdtempSync(join(paths.root, '.build-'));
   const out = join(temp, 'route');
   try {
-    const { content, invalid, ...result } = await generate(cwd, { root, binaries, env, common, out, selected });
+    const { content, shellContent, invalid, ...result } = await generate(cwd, { root, binaries, env, common, out, selected });
     // Keep any saved route while config.json is being fixed.
     if (invalid && readResult(paths.result)) return;
     if (existsSync(paths.exclude)) return;
     const staged = join(temp, 'result');
-    writeFileSync(staged, JSON.stringify({ version: format, inputs: before, ...result }), { mode: 0o600 });
+    writeFileSync(staged, JSON.stringify({ version: format, inputs: before, configFiles, ...result }), { mode: 0o600 });
     if (content !== undefined) renameSync(out, paths.route);
+    if (shellContent || existsSync(paths.shell)) {
+      const shell = join(temp, 'shell');
+      writeFileSync(shell, shellContent ?? `[include]\n\tpath = ${quote(paths.route)}\n`, { mode: 0o600 });
+      renameSync(shell, paths.shell);
+    }
     renameSync(staged, paths.result);
   } finally { rmSync(temp, { recursive: true, force: true }); }
 }
@@ -226,7 +317,9 @@ export async function routeCommand(mode, cwd, { root = state, binaries = bin, en
       if (result.kind === 'refused') return `refused: ${result.reason}`;
       return ['routed', ...result.remotes.flatMap(({ name, targets }) => targets.map(({ url, route, signing, commitIdentity, overrides }) =>
         `${JSON.stringify(name)}: ${url} — ${route}${overrides?.length ? ` (overrides ${overrides.join(', ')})` : ''}` +
-        (commitIdentity ? ` (unsigned as ${commitIdentity.name} <${commitIdentity.email}>)` : signing ? '' : ' (no signer)')))].join('\n');
+         (commitIdentity ? ` (unsigned as ${commitIdentity.name} <${commitIdentity.email}>)` : signing ? '' : ' (no signer)'))),
+        ...result.publicReads.map(({ name, repo, route, pushRefused }) =>
+          `${JSON.stringify(name)}: https://github.com/${repo}.git — public fetch: ${route ?? 'refused (ambiguous GitHub route)'}${pushRefused ? '; credential-bearing implicit push refused' : ''}`)].join('\n');
     } finally { rmSync(temp, { recursive: true, force: true }); }
   }
 }

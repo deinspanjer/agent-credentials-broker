@@ -85,7 +85,9 @@ git commit -m 'Message'
 git push
 ```
 
-Git fetches and pushes over HTTPS with the token that grants the repository. If the route names a signer, `git commit` signs with that key. The broker loads the key into a private SSH agent at the first signature after the unlock. A route without a signer leaves the checkout's own signing configuration alone.
+Git fetches and pushes granted repositories over HTTPS with the token that grants the repository. In a checkout with a granted GitHub fork, use ordinary `git fetch origin` or `git pull` to read its public upstream, even if its URL uses SSH. The fork's isle must be unlocked. The upstream receives no token. If it needs authentication, the read stops. Your terminal still uses its configured transport.
+
+If the route names a signer, `git commit` signs with that key. The broker loads the key into a private SSH agent at the first signature after the unlock. A route without a signer leaves the checkout's own signing configuration alone.
 
 For pull requests and issues, use the provider's CLI. The same credential that Git uses grants the target:
 

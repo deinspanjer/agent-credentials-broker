@@ -152,7 +152,7 @@ func cliError(tool string, result cliCredentialReply) (int, string) {
 }
 
 func providerCLIEnv(tool, repo, configDir string, result cliCredentialReply) []string {
-	return providerCLIEnvironment(os.Environ(), tool, repo, configDir, result)
+	return providerCLIEnvironment(providerGitEnv(), tool, repo, configDir, result)
 }
 
 func providerCLIEnvironment(inherited []string, tool, repo, configDir string, result cliCredentialReply) []string {
