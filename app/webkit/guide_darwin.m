@@ -481,12 +481,20 @@ void guide_test_page(uint64_t ident, uint64_t token) {
 
 void guide_test_close_and_check_page(uint64_t ident, uint64_t token) {
     dispatch_async(dispatch_get_main_queue(), ^{
-        __weak WKWebView *page = guideFor(ident).page;
-        if (!page) {
-            sendString(goGuideEval, token, @"missing before close");
-            return;
+        __weak WKWebView *page;
+        @autoreleasepool {
+            GuideWindow *guide = guideFor(ident);
+            page = guide.page;
+            if (!page) {
+                sendString(goGuideEval, token, @"missing before close");
+                return;
+            }
+            [guide dismiss];
+            if (!guide.closed) {
+                sendString(goGuideEval, token, @"did not close");
+                return;
+            }
         }
-        guide_close(ident);
         // The main queue can drain several blocks in the same AppKit
         // autorelease pool. Inspect the weak reference on the next event.
         [NSTimer scheduledTimerWithTimeInterval:0 repeats:NO block:^(NSTimer *timer) {
