@@ -1,5 +1,7 @@
 # Agent Credentials Broker
 
+[Architecture diagrams](https://deinspanjer.github.io/agent-credentials-broker/architecture/) · [Design](docs/design.md) · [Decision records](docs/architecture/)
+
 Agent Credentials Broker lets coding agents use Git, GitHub, and Bitbucket with credentials that you chose for them, not with your own. It is a macOS daemon with a configuration app, packaged as an [OpenChamber](https://github.com/openchamber/openchamber) extension or installed on its own.
 
 You set it up in the configuration app: pick a store, give it a GitHub token for agents, and unlock. After that, you unlock the broker once from the app's home screen or from the **Work Status** panel in OpenChamber, on the Mac or from a phone. The daemon reads the configured credentials from Keeper, 1Password, or the macOS Keychain into memory and holds them until a fixed deadline, eight hours by default. Until then, agents in OpenCode shells push, sign commits, and open pull requests without a password prompt for each operation. A lock, a restart, or the deadline clears the daemon's copy.

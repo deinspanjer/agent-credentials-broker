@@ -26,6 +26,8 @@ jobs:
         uses: actions/configure-pages@v6
       - name: Build architecture diagrams
         run: npx --yes likec4@1.61.1 build docs/architecture -o "$GITHUB_WORKSPACE/dist/architecture" --base "${{ steps.pages.outputs.base_path }}/architecture/" --use-hash-history
+      - name: Add the site index
+        run: cp docs/index.html dist/index.html
       - uses: actions/upload-pages-artifact@v5
         with:
           path: dist
