@@ -10,6 +10,8 @@ Exports of the design mocks for the configuration app, so that an implementation
 
 The claude.ai links are private to the project owner. If a link does not open, use the PNGs and the source here.
 
+[guide-studio/](guide-studio/roadmap.md) is not a mock. It holds the roadmap by which the guide studio is rebuilt in stages, the requirements kept for each stage, and the design notes that the stages draw on.
+
 ## How to use this
 
 - Compare a built screen with the PNG of the same state, then check exact wording against the "Key copy" line and the source file.

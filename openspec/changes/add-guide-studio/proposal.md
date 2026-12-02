@@ -14,7 +14,7 @@ The token guide of `add-token-guide` acts on a provider's real pages, so each of
 - **Pick mode.** The developer clicks an element on the page, and the click does not reach the page. The studio proposes a matcher, preferring a label, an accessible name, or a `name` attribute over a CSS path, shows how many elements on the page match it, and asks what the element is: a step's Recognize marker, a field to fill and the app value that fills it, a state to read, the step's next action, or the token field. It asks for the step's By hand sentence, its Done condition, and which of its fields the opening address presets.
 - **Each saved step saves a scrubbed fixture.** Saving a step also saves the page as rendered, with personal values, tokens, and session values replaced by placeholders, as a fixture for that step. The studio shows what it replaced before it writes. It refuses to write while a token form, an email address, or a known personal value remains. No unscrubbed page is written anywhere. A manifest records, for each fixture, the service, the recipe version, the capture date, and the address.
 - **The studio submits nothing.** Only a click that the developer makes on the page, outside pick mode, moves the page on or submits a form.
-- **The GitHub recipes.** The new-token and review recipes of `add-token-guide` and their fixtures are authored with the studio. This replaces that change's capture task.
+- **The GitHub recipes.** The new-token and review recipes of `add-token-guide` and their fixtures are authored in a later change, the last stage of the studio's roadmap, `design/guide-studio/roadmap.md`, with the studio as the roadmap's stages rebuild it, and not in this change. This replaces `add-token-guide`'s capture task.
 
 Not in this change:
 
@@ -31,7 +31,7 @@ None. The studio reads the page only inside the page's own process to scrub it, 
 - `add-token-guide`, task groups 1 to 3: the recipe format, the step engine, the page script, the host checks, and the guide window. The studio links them.
 - `add-config-app`: the Objective-C WebKit layer in `app/webkit` and the message router in `app`.
 
-`add-token-guide` task groups 5 to 7 depend on this change for the GitHub recipes and fixtures.
+`add-token-guide` task groups 5 to 7 depend on that later change for the GitHub recipes and fixtures.
 
 ## Capabilities
 

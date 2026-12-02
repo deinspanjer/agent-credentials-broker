@@ -1,6 +1,6 @@
 # Tasks
 
-Start after `add-token-guide` task groups 1 to 3: the studio links their recipe package, page script, host checks, and guide window. Run `bun install --frozen-lockfile` once before the first test. Each task ends with `go test -race ./...`, `go vet ./...`, and `bun run test` passing. Page tests load the hand-made pages and test recipes of `add-token-guide` in `testdata/guide-pages/`, at a test HTTPS origin, in a headless WebKit view with every other network request blocked; none loads a live provider page. Group 6 works on the live provider.
+Start after `add-token-guide` task groups 1 to 3: the studio links their recipe package, page script, host checks, and guide window. Run `bun install --frozen-lockfile` once before the first test. Each task ends with `go test -race ./...`, `go vet ./...`, and `bun run test` passing. Page tests load the hand-made pages and test recipes of `add-token-guide` in `testdata/guide-pages/`, at a test HTTPS origin, in a headless WebKit view with every other network request blocked; none loads a live provider page.
 
 The earlier attempt's files on branch `feat/token-guide-capture` (`tools/scrub-pages.mjs`, `tools/capture-pages.mjs`, `tools/capture-recipes/github-token.mjs`) are a source to port, as design.md, "Reuse from the earlier attempt", lists. Do not merge that branch.
 
@@ -33,8 +33,7 @@ The earlier attempt's files on branch `feat/token-guide-capture` (`tools/scrub-p
 
 ## 6. The GitHub recipes
 
-- [ ] 6.1 With the owner's agreement, author `guides/github-new-token.json` in the studio on GitHub's live pages, per `add-token-guide` design.md: the prefill opening address, the steps **Name and expiry** (verify), **Repository access**, **Permissions** (verify), **Generate token**, and **Use the token**, the sign-in and password confirmation states, and `scrub.collect` rules ported from the earlier attempt's GitHub collector. Save a fixture per step, plus `unprefilled` fixtures of the verify steps from the form opened without parameters. Delete the throwaway token at GitHub afterwards. Verify with the test of task 4.3.
-- [ ] 6.2 With the owner's agreement, author `guides/github-review-token.json` the same way: **Pick the token** on the token list, then **Repository access**, **Permissions**, and **Expiry** on a token's page, the regenerate page, and **Use the token** on the page that shows the new value. Delete the throwaway token at GitHub afterwards. Verify with the test of task 4.3.
+Moved to a later change, the last stage of the studio's roadmap, `design/guide-studio/roadmap.md`: the recipes are authored with the studio as the roadmap's stages rebuild it.
 
 ## 7. Usability after the first authoring
 
