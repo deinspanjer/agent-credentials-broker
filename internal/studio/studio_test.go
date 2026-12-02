@@ -1,10 +1,13 @@
 package studio
 
 import (
+	"crypto/sha256"
 	"encoding/json"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -20,21 +23,18 @@ func TestTheStudioStartsOnlyInAClone(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		if _, err := Handlers(dir, false); err == nil {
+		if _, err := Handlers(dir, filepath.Join(t.TempDir(), "store"), false); err == nil {
 			t.Errorf("started with go.mod %q", content)
 		}
 	}
-	if _, err := Handlers(filepath.Join("..", ".."), false); err != nil {
+	if _, err := Handlers(filepath.Join("..", ".."), filepath.Join(t.TempDir(), "store"), false); err != nil {
 		t.Fatalf("the clone itself was refused: %v", err)
 	}
 }
 
 func TestStateNamesTheClone(t *testing.T) {
-	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module "+module+"\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	handlers, err := Handlers(dir, false)
+	dir := makeClone(t)
+	handlers, err := Handlers(dir, filepath.Join(t.TempDir(), "store"), false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -49,6 +49,109 @@ func TestStateNamesTheClone(t *testing.T) {
 	}
 	if got.Result.Clone != dir {
 		t.Fatalf("state: got %s, want clone %q", reply, dir)
+	}
+}
+
+func TestStartingAndOpeningADraftLeaveTheCloneUnchanged(t *testing.T) {
+	clone := makeClone(t)
+	home := t.TempDir()
+	git := func(args ...string) string {
+		t.Helper()
+		command := exec.CommandContext(t.Context(), "/usr/bin/git", args...)
+		command.Dir = clone
+		command.Env = []string{"HOME=" + home, "PATH=/usr/bin:/bin", "GIT_CONFIG_NOSYSTEM=1"}
+		out, err := command.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+		return string(out)
+	}
+	git("init", "--template=")
+	writeFixture(t, filepath.Join(clone, ".gitignore"), ".ignored/\n")
+	writeFixture(t, filepath.Join(clone, ".ignored", "fixture"), "ignored content\n")
+	writeFixture(t, filepath.Join(clone, "guides", "test-form.json"), guideFixture(t))
+	before := cloneContents(t, clone)
+	status := git("status", "--porcelain", "--ignored")
+
+	router := studioRouter(t, clone, filepath.Join(t.TempDir(), "store"))
+	result[state](t, startAt(t, router, "https://example.com", "example-token"))
+	result[outline](t, callStudio(t, router, "studio.draft.open", map[string]string{
+		"site": "example.com", "name": "example-token",
+	}))
+
+	if after := cloneContents(t, clone); !reflect.DeepEqual(after, before) {
+		t.Errorf("clone paths, modes or contents changed:\nbefore %+v\nafter  %+v", before, after)
+	}
+	if after := git("status", "--porcelain", "--ignored"); after != status {
+		t.Errorf("git status changed:\nbefore %q\nafter  %q", status, after)
+	}
+}
+
+type pathSnapshot struct {
+	Mode   fs.FileMode
+	Digest [sha256.Size]byte
+}
+
+func cloneContents(t *testing.T, clone string) map[string]pathSnapshot {
+	t.Helper()
+	contents := map[string]pathSnapshot{}
+	err := fs.WalkDir(os.DirFS(clone), ".", func(path string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if path == ".git" {
+			return fs.SkipDir
+		}
+		info, err := entry.Info()
+		if err != nil {
+			return err
+		}
+		snapshot := pathSnapshot{Mode: info.Mode()}
+		if info.Mode().IsRegular() {
+			content, err := os.ReadFile(filepath.Join(clone, path))
+			if err != nil {
+				return err
+			}
+			snapshot.Digest = sha256.Sum256(content)
+		}
+		contents[path] = snapshot
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return contents
+}
+
+func TestStudioDoesNotRunCommands(t *testing.T) {
+	for _, tags := range []string{"", "studio"} {
+		command := exec.CommandContext(t.Context(), "go", "list", "-tags="+tags, "-f", "{{join .Imports \"\\n\"}}",
+			"./internal/studio", "./cmd/guide-studio")
+		command.Dir = filepath.Join("..", "..")
+		out, err := command.CombinedOutput()
+		if err != nil {
+			t.Fatalf("go list with tags %q: %v\n%s", tags, err, out)
+		}
+		if slices.Contains(strings.Fields(string(out)), "os/exec") {
+			t.Errorf("studio code imports os/exec with tags %q", tags)
+		}
+	}
+}
+
+func makeClone(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	writeFixture(t, filepath.Join(dir, "go.mod"), "module "+module+"\n")
+	return dir
+}
+
+func writeFixture(t *testing.T, path, content string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
 	}
 }
 

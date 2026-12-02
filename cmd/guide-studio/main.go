@@ -28,7 +28,12 @@ func main() {
 		os.Exit(1)
 	}
 	selfCheck := os.Getenv("GUIDE_STUDIO_SELF_CHECK") == "1"
-	handlers, err := studio.Handlers(dir, selfCheck)
+	store, err := studio.ResolveStore()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "guide-studio:", err)
+		os.Exit(1)
+	}
+	handlers, err := studio.Handlers(dir, store, selfCheck)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "guide-studio:", err)
 		os.Exit(1)

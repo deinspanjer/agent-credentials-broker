@@ -608,7 +608,13 @@ Redeems the One-Time Share in the environment variable `KEEPER_LABEL_SHARE` and 
 go run -tags studio ./cmd/guide-studio
 ```
 
-The **Guide studio** window shows the clone's directory. The studio runs from the root of a clone and refuses a missing `go.mod` or one that names another module. It opens no provider page and cannot author a guide yet. See the [Guide studio roadmap](../design/guide-studio/roadmap.md) for the stages of the rebuild.
+The **Guide studio** home screen shows the clone's directory, the written guides in `guides/`, the drafts in the studio's store, and the sites with readable guides or drafts. Written guides show their service, version, and step count. Drafts show their site and step count. The list marks an unreadable draft or a guide that fails the recipe check.
+
+**Explore a site** takes an HTTPS address. **Start a guide** proposes a name based on the site's host. **Start draft** saves the draft after you finish the name. A name uses lowercase letters and digits, in parts joined by single hyphens. It must be unused among the clone's guides and among drafts on all sites. The draft keeps the origin, including an explicit port, and starts with no steps.
+
+**Open** shows a read-only outline for a readable entry. A draft shows its name, site, and any steps. A written guide shows its title, service, version, site, interruptions, and steps in order. **Home** returns to the list. The studio opens no provider page at this stage. See the [Guide studio roadmap](../design/guide-studio/roadmap.md) for the stages of the rebuild.
+
+The store is `~/.local/state/agent-credentials-broker-studio` unless `GUIDE_STUDIO_STATE` specifies another absolute directory outside the clone. The studio creates the store on the first write. New store directories use mode `0700`, missing parents use `0755`, and the studio's files use `0600`. An existing store must belong to the user running the studio and grant no permission to group or others. The studio checks this at startup and before making a draft. It never changes an existing store's permissions.
 
 The project action **Guide studio** runs the command in the worktree that starts it. The extension build and install do not include the studio.
 
@@ -622,6 +628,8 @@ GUIDE_STUDIO_SELF_CHECK=1 go run -tags studio ./cmd/guide-studio
 | --- | --- |
 | `0` | The window showed the clone's directory. The self-check prints the directory to standard output. |
 | `1` | The window did not show the clone's directory within 20 seconds. The self-check prints a diagnostic to standard error. |
+| `1` | The working directory's `go.mod` is missing or names another module. The studio prints a diagnostic and opens no window. |
+| `1` | The store was refused. `GUIDE_STUDIO_STATE` was not absolute, the store was inside the clone, or its directory was inaccessible, owned by another user, or shared. The studio prints a diagnostic and opens no window. |
 | `2` | The executable was built without `studio`. It prints the tagged command to standard error. |
 | `2` | The tagged executable was given an argument. It prints that it takes no arguments to standard error. |
 

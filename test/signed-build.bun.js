@@ -142,7 +142,8 @@ test('the build output holds no guide studio', () => {
   execFileSync('go', ['build', '-tags=studio', '-o', studioProgram, './cmd/guide-studio'], { stdio: 'inherit' });
   const app = readFileSync(configProgram);
   const studio = readFileSync(studioProgram);
-  for (const marker of ["import { readState } from './state.js';", 'internal/studio', 'cmd/guide-studio']) {
+  const studioHTML = readFileSync(new URL('../cmd/guide-studio/ui/index.html', import.meta.url));
+  for (const marker of [studioHTML, 'internal/studio', 'cmd/guide-studio']) {
     expect(studio.includes(marker)).toBe(true);
     expect(app.includes(marker)).toBe(false);
   }
