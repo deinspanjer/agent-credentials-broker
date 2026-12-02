@@ -227,6 +227,8 @@ The studio SHALL keep captures, too, only in its store for the user, outside the
 
 ## Stage 5: Old studio parts leave the app's build
 
+Stage 3, the change `add-studio-open-site`, carries D10 for the panel. It adds the panel to this requirement's text and the scenario "The panel's code". This stage adds the rest.
+
 ### Changes a requirement that exists then: The studio is a developer program outside the signed app
 The project SHALL provide the guide studio as a program that a developer builds and runs from a clone. The build that signs and installs the configuration app SHALL NOT build or install the studio, and the configuration app SHALL NOT contain the studio's code, its pick script, or any part of the guide window or the guide's host that only the studio uses, such as the panel. The tests of the guide that the configuration app runs SHALL run on the build that ships in the app, and the build of the app SHALL choose its own build settings, whatever the environment it runs in sets.
 
