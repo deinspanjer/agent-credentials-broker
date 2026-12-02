@@ -14,7 +14,7 @@ This roadmap names the stages, their order, and what each carries. It is not a s
 2. The stage is built and tested, and ends with its automatic pass or its demo.
 3. Its change is archived, and this roadmap is corrected where building it taught something.
 
-Only stage 1 is a change yet: `add-studio-scaffold`.
+Stage 1 is the change `add-studio-scaffold`, and stage 2 is `add-studio-open-guide`.
 
 **The new studio replaces the old one in stage 1.** There is no time with two studios. From stage 1 until stage 14 the studio cannot author a guide; each stage's entry says what it can do by then. Stage 1 removes each requirement of `add-guide-studio` that the new studio does not meet yet, and requirements.md lists where each returns or what replaces it.
 
