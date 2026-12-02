@@ -70,15 +70,6 @@ WKWebsiteDataStore *guide_data_store(int proxyPort) {
     pageConfiguration.preferences.javaScriptCanOpenWindowsAutomatically = NO;
 
     NSRect frame = (NSRect){NSZeroPoint, self.initialContentSize};
-    self.window = [[NSWindow alloc] initWithContentRect:frame
-                                              styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable
-                                                backing:NSBackingStoreBuffered
-                                                  defer:NO];
-    self.window.releasedWhenClosed = NO;
-    self.window.delegate = self;
-    self.window.contentMinSize = self.minimumContentSize;
-    self.window.title = self.title;
-
     NSView *content = [[NSView alloc] initWithFrame:frame];
     self.strip = [[WKWebView alloc] initWithFrame:NSZeroRect configuration:stripConfiguration];
     self.strip.navigationDelegate = self;
@@ -89,8 +80,7 @@ WKWebsiteDataStore *guide_data_store(int proxyPort) {
     [self.page addObserver:self forKeyPath:@"URL" options:NSKeyValueObservingOptionNew context:NULL];
     [content addSubview:self.page];
     [content addSubview:self.strip];
-    self.window.contentView = content;
-    [self layoutViewsInRect:content.bounds];
+    [self presentContent:content visible:visible];
 
     [self.strip loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:[NSString stringWithFormat:@"%@://%@/index.html", stripScheme, stripHost]]]];
     [self.page loadRequest:[NSURLRequest requestWithURL:url]];
@@ -100,6 +90,19 @@ WKWebsiteDataStore *guide_data_store(int proxyPort) {
     self.timer = [NSTimer scheduledTimerWithTimeInterval:1.0 repeats:YES block:^(NSTimer *timer) {
         goGuideTick(ident);
     }];
+}
+
+- (void)presentContent:(NSView *)content visible:(BOOL)visible {
+    self.window = [[NSWindow alloc] initWithContentRect:content.frame
+                                              styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable
+                                                backing:NSBackingStoreBuffered
+                                                  defer:NO];
+    self.window.releasedWhenClosed = NO;
+    self.window.delegate = self;
+    self.window.contentMinSize = self.minimumContentSize;
+    self.window.title = self.title;
+    self.window.contentView = content;
+    [self layoutViewsInRect:content.bounds];
     if (visible) {
         [self.window center];
         [self.window makeKeyAndOrderFront:nil];
@@ -294,11 +297,26 @@ WKWebsiteDataStore *guide_data_store(int proxyPort) {
 }
 
 - (void)windowWillClose:(NSNotification *)notification {
+    [self finishClosing];
+}
+
+- (void)dismiss {
+    [self.window close];
+}
+
+- (void)finishClosing {
     if (self.closed) {
         return;
     }
     self.closed = YES;
     [self closeViews];
+    [self.page removeFromSuperview];
+    [self.strip removeFromSuperview];
+    self.page.navigationDelegate = nil;
+    self.page.UIDelegate = nil;
+    self.strip.navigationDelegate = nil;
+    self.page = nil;
+    self.strip = nil;
     [guides removeObjectForKey:@(self.ident)];
     goGuideClosed(self.ident);
 }
@@ -414,7 +432,7 @@ void guide_strip(uint64_t ident, const char *json) {
 
 void guide_close(uint64_t ident) {
     dispatch_async(dispatch_get_main_queue(), ^{
-        [guideFor(ident).window close];
+        [guideFor(ident) dismiss];
     });
 }
 
@@ -458,6 +476,22 @@ void guide_test_page(uint64_t ident, uint64_t token) {
                                                                    (unsigned long)configuration.userContentController.userScripts.count,
                                                                    (unsigned long)guide.window.contentView.subviews.count,
                                                                    guide.window.title]);
+    });
+}
+
+void guide_test_close_and_check_page(uint64_t ident, uint64_t token) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        __weak WKWebView *page = guideFor(ident).page;
+        if (!page) {
+            sendString(goGuideEval, token, @"missing before close");
+            return;
+        }
+        guide_close(ident);
+        // The main queue can drain several blocks in the same AppKit
+        // autorelease pool. Inspect the weak reference on the next event.
+        [NSTimer scheduledTimerWithTimeInterval:0 repeats:NO block:^(NSTimer *timer) {
+            sendString(goGuideEval, token, page == nil ? @"released" : @"retained");
+        }];
     });
 }
 

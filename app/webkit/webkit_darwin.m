@@ -25,7 +25,7 @@ static BOOL isAppURL(NSURL *url) {
     return [url.scheme isEqualToString:appScheme] && [url.host isEqualToString:appHost];
 }
 
-static NSMenu *mainMenu(NSString *title) {
+NSMenu *mainMenu(NSString *title) {
     NSMenu *bar = [NSMenu new];
 
     NSMenu *app = [NSMenu new];

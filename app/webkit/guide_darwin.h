@@ -51,6 +51,7 @@ long guide_test_pasteboard(void);
 // For tests: whether the page view's data store is persistent, and how
 // many user scripts the page view has, the view count, and the window title.
 void guide_test_page(uint64_t id, uint64_t token);
+void guide_test_close_and_check_page(uint64_t id, uint64_t token);
 
 // For tests: simulates a content-process termination for the fixture page.
 void guide_test_terminate_page(uint64_t id, uint64_t token);
@@ -71,6 +72,9 @@ void guide_test_terminate_page(uint64_t id, uint64_t token);
 @property BOOL closed;
 
 - (void)openURL:(NSURL *)url start:(NSString *)start visible:(BOOL)visible proxyPort:(int)proxyPort;
+- (void)presentContent:(NSView *)content visible:(BOOL)visible;
+- (void)dismiss;
+- (void)finishClosing;
 - (NSSize)initialContentSize;
 - (NSSize)minimumContentSize;
 - (void)layoutViewsInRect:(NSRect)rect;

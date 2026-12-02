@@ -191,6 +191,13 @@ func (w *GuideWindow) Close() {
 	C.guide_close(C.uint64_t(w.id))
 }
 
+// Closed reports whether the guide's native views have been closed.
+func (w *GuideWindow) Closed() bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.closed
+}
+
 func guideWindow(id C.uint64_t) *GuideWindow {
 	guidesMu.Lock()
 	defer guidesMu.Unlock()
@@ -205,10 +212,7 @@ func (w *GuideWindow) observe(kind string, data []byte) {
 
 // apply runs an effect of the host, then shows the strip.
 func (w *GuideWindow) apply(effect guide.Effect) {
-	w.mu.Lock()
-	closed := w.closed
-	w.mu.Unlock()
-	if closed {
+	if w.Closed() {
 		return
 	}
 	if effect.Close {

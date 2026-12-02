@@ -6,7 +6,7 @@ Names, texts, and sizes are those of design.md. Groups 1 and 2 are the first pul
 
 ## 1. Untagged extension points
 
-- [ ] 1.1 In `app/webkit/guide_darwin.{h,m}`, add `presentContent:visible:` and `dismiss` to `GuideWindow`, move the body of `windowWillClose:` into `finishClosing`, and make `guide_close` call `dismiss`. The base class keeps today's behavior. Add `Closed()` to the Go `GuideWindow`. In `webkit_darwin.{h,m}`, export `mainMenu` as a function with its contents unchanged. Name no studio feature. Verify with the untagged page tests of `app/webkit`, unchanged, including `TestTheConfigurationAppsWindowInjectsOnlyThePageScript` with two views. Verify that stage 3's tagged panel tests still pass on `GuidePanelWindow`. Make `finishClosing` release the views as design.md says. Add untagged tests:
+- [x] 1.1 In `app/webkit/guide_darwin.{h,m}`, add `presentContent:visible:` and `dismiss` to `GuideWindow`, move the body of `windowWillClose:` into `finishClosing`, and make `guide_close` call `dismiss`. The base class keeps today's behavior. Add `Closed()` to the Go `GuideWindow`. In `webkit_darwin.{h,m}`, export `mainMenu` as a function with its contents unchanged. Name no studio feature. Verify with the untagged page tests of `app/webkit`, unchanged, including `TestTheConfigurationAppsWindowInjectsOnlyThePageScript` with two views. Verify that stage 3's tagged panel tests still pass on `GuidePanelWindow`. Make `finishClosing` release the views as design.md says. Add untagged tests:
   - `Closed()` is false while the window is open and true after `OnClose` runs.
   - `TestAClosedGuideReleasesItsPage`: a weak reference to a closed guide window's page view is `nil` after the close and one turn of the run loop. It fails on the baseline.
 
