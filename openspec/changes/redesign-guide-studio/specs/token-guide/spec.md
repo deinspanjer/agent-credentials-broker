@@ -51,3 +51,7 @@ The guide SHALL run its page script only when the page's address has the exact o
 #### Scenario: A step's marker on a profile's route
 - **WHEN** a page on a route that only the site's profile has shows no page state of the profile, and shows an element that a step's marker of the recipe would find
 - **THEN** the strip shows no step, and the guide offers no fill and no next action there
+
+#### Scenario: Another language on a profile's route
+- **WHEN** a page on a route that only the site's profile has is in a language that the recipe does not list
+- **THEN** the strip names no step of the recipe and shows no by-hand sentence of one

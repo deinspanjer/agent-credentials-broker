@@ -25,11 +25,15 @@ For the page in the window, the panel SHALL name the step that the guide sees th
 - **THEN** the panel lists the expiry as found and says that it differs
 
 ### Requirement: A step on another page is told apart from a broken step
-The panel SHALL list a step whose page is not the one in the window as on another page, without a failure. It SHALL report a step as broken only when the page in the window is one that should show the step, by the saved pages of that same page, and the guide does not find it there.
+The panel SHALL list a step whose page is not the one in the window as on another page, without a failure. It SHALL report a step as broken only when the page in the window is one that should show the step, by the saved pages of that same page, whose record names the step's marker as shown, and the guide does not find it there.
 
 #### Scenario: A wizard's second page
 - **WHEN** the window shows a wizard's first page, both pages are saved, and one route of the recipe covers both
 - **THEN** the panel lists the second page's step as on another page and reports no failure for it
+
+#### Scenario: A later step of a form
+- **WHEN** a form shows four steps' markers at once, the guide offers the first, and the provider renames the marker of the third
+- **THEN** the panel reports the third step as broken, because every saved page of the form shows its marker
 
 #### Scenario: A renamed heading
 - **WHEN** the provider renames the heading that marks a step, and the window shows that step's page
@@ -150,7 +154,7 @@ One studio at a time SHALL change the drafts and the profile of a site: a second
 - **THEN** the panel says so, and **Write guide** is not available until the author chooses to write over that checkout's file
 
 ### Requirement: A draft that another program writes is run and reported
-The studio SHALL keep, in the checkout's work area, a copy of the open draft and of the site's profile for another program to read and change, with a status file that says, per step, whether it is verified and each failing part with what was looked for. It SHALL run a change of that copy without a restart.
+The studio SHALL keep, in the checkout's work area, a copy of the open draft and of the site's profile for another program to read and change, with a status file that says, per step, whether it is verified and each failing part with what was looked for. It SHALL run a change of that copy without a restart, except where the copies are for reading only.
 
 #### Scenario: A draft from an agent
 - **WHEN** another program writes a draft with four steps as the copy in the work area while the studio shows that site
@@ -173,7 +177,7 @@ The studio SHALL keep a change of the copy that another program finished, even w
 
 #### Scenario: A file system that cannot exchange two files
 - **WHEN** the checkout is on a file system that cannot exchange two files in one step
-- **THEN** the studio takes no change from the copies, and the panel and the status file say that they are for reading only
+- **THEN** the studio takes no change from the copies of the draft and the profile, runs none, and the panel and the status file say that they are for reading only
 
 ### Requirement: A change from another program is checked before it becomes the draft
 The studio SHALL take a change of the copy into the draft only when it holds no token form, no email address, and no personal value of the session. Otherwise the draft SHALL stay as it was, and the panel SHALL name each kind and line in the copy. The status file SHALL hold no personal value.
@@ -194,22 +198,26 @@ The studio SHALL open a draft, and a guide in `guides/`, that fails the recipe c
 - **THEN** the home screen lists the guide with that failure, and opening it shows the failure in the list of what is left
 
 ### Requirement: A step is verified on its live page
-A step SHALL count as verified only when the studio has seen it pass on a live page of the provider: the guide shows it there, finds its parts, reads its readings, and, where it has fields to set, the studio's own fill brought each of them from differing to as the guide wants. The studio SHALL record the date.
+A step SHALL count as verified only when the studio has seen it pass on a live page of the provider: the guide shows it there, finds its parts, reads its readings, and, where it has fields to set, each of its fills ran because the guide called for it and set its field, and the guide then called for no further fill of the step. The studio SHALL record the date.
 
 #### Scenario: A fill that works
-- **WHEN** the studio's fill sets the step's fields on the live page and each then shows what the guide wants
+- **WHEN** the guide calls for a step's fills on the live page, the studio's fill runs each, each sets its field, and the guide then calls for none
 - **THEN** the step is verified
 
 #### Scenario: A step that is done only when the page moves on
 - **WHEN** a wizard's step fills a name and is done only once its Next link is gone, and the studio's fill set the name while the link still shows
-- **THEN** the step is verified: its field is as wanted, and its next action is found
+- **THEN** the step is verified: its fill ran and set the name, and its next action is found
+
+#### Scenario: A fill that the guide does not call for
+- **WHEN** a step chooses All repositories, the page shows another choice that the step's Done condition also accepts, and the guide therefore calls for no fill
+- **THEN** that fill is not proven, and the panel says to set the field on the page to a state that the guide would change
 
 #### Scenario: A page that already shows what the guide wants
 - **WHEN** a step's field shows the wanted value as the page opens, so that the guide has nothing to fill
 - **THEN** the step is not verified, and the panel says to change the test value, or the field on the page, so that the fill has work to do
 
 ### Requirement: A change unverifies only the steps it touches
-A change of a step, of its place among the steps, of the route of its page, or, for a step with preset fields, of the opening address SHALL make that step unverified, and no other change SHALL.
+A change of a step, of its place among the steps, of the route of its page, or, for a step with preset fields, of the opening address SHALL make that step unverified. So SHALL a later scrub of the capture that the step was verified on, unless a check of the scrubbed capture still shows the step. No other change SHALL make a step unverified.
 
 #### Scenario: A route that is removed
 - **WHEN** another program removes the route of a verified step's page from the draft
@@ -219,8 +227,12 @@ A change of a step, of its place among the steps, of the route of its page, or, 
 - **WHEN** the author changes the by-hand sentence of the third step
 - **THEN** the first two steps stay verified
 
+#### Scenario: A scrub that takes away a step's marker
+- **WHEN** a later look scrubs a login out of the heading that marks a step on the capture that the step was verified on
+- **THEN** the step is unverified, and the panel gives that reason
+
 ### Requirement: A verified step's saved pages show it before and after its fill
-For a step with a fill, the studio SHALL capture the page as the fill finds it, which is the step's fixture and the page on which a test runs the fill, and again when the step is done. For a step with preset fields, the page as the opening address shows it SHALL be the step's fixture, and the page before the fill, opened without the presets, SHALL be its situation `unprefilled`. For a step without a fill, the studio SHALL capture the page that shows it.
+For a step with a fill, the studio SHALL capture the page as the fill finds it, which is the step's fixture and the page on which a test runs the fill, and again when its fills have finished. For a step with preset fields, the page as the opening address shows it SHALL be the step's fixture, and the page before the fill, opened without the presets, SHALL be its situation `unprefilled`. For a step without a fill, the studio SHALL capture the page that shows it.
 
 #### Scenario: A fill step
 - **WHEN** the studio verifies a step that fills a name
@@ -231,7 +243,7 @@ For a step with a fill, the studio SHALL capture the page as the fill finds it, 
 - **THEN** its captures are the prefilled page and, as `unprefilled`, the plain page before the fill
 
 ### Requirement: A step with preset fields is verified both ways
-A step with preset fields SHALL be verified only when the opening address brought its preset fields to what the guide wants without a fill, and the studio's fill did so on the page opened without the presets.
+A step with preset fields SHALL be verified only when the guide called for no fill of them on the page that the opening address opened, and the studio's fill set them on the page opened without the presets.
 
 #### Scenario: Only ever prefilled
 - **WHEN** a step with preset fields showed the wanted values as the page opened, and was never filled from a page opened without presets
@@ -250,7 +262,7 @@ The studio SHALL judge each part as the guide uses it. A marker, a field that th
 
 #### Scenario: A row that a fill adds
 - **WHEN** a step's second fill sets a row that its first fill adds, and the page opens without the row
-- **THEN** the step is not failing before the fill, and it is verified once both fills ran and its Done condition holds
+- **THEN** the step is not failing before the fill; the first fill is proven when the row is there after it, and the step is verified once both fills ran and the guide calls for no further fill
 
 ### Requirement: A test run stops before any click that submits
 A test run SHALL walk the guide on the live site in step order, fill each step with a token name that marks a test, and record a verdict per step. The author SHALL make each click that moves the page on. A test run SHALL stop at the first next action that the recipe marks as submitting and SHALL name the steps that it did not reach. It SHALL stay open there, with submitting guarded, until the author ends it, runs it again, or submits for real.
@@ -260,29 +272,44 @@ A test run SHALL walk the guide on the live site in step order, fill each step w
 - **THEN** the run stops there, and the steps after it are listed as not reached
 
 ### Requirement: A run's verdicts are kept
-The verdicts of a guide's last run, with each failing part and each step that was not reached, SHALL be there after the studio restarts and in another checkout, until the next run of that guide.
+The verdicts of a guide's last run, with each failing part and each step that was not reached, SHALL be there after the studio restarts, in another checkout, and after the guide is written, until the next run of that guide.
 
 #### Scenario: A failed run in a worktree that is gone
 - **WHEN** a test run of a written guide found the second step failing, and the author removes that worktree and starts the studio in another
 - **THEN** the home screen lists the guide with that run's date and one failing step, and opening it names the part
 
+#### Scenario: After the write
+- **WHEN** every step of a draft passed a run, and the author writes the guide and opens it again
+- **THEN** the home screen still lists that run's date and that every step passed
+
 ### Requirement: A held click is explained
-While a test run is open, on a page that shows a step of the guide, the studio SHALL keep from the page every click on a control that submits a form, every submission of a form, and every click on a next action that the recipe marks as submitting. The panel SHALL say at once that the studio held it back, why, and what was held, and SHALL offer **Submit for real** and a way to stay in the test run. On a page that shows an interruption or no step, the studio SHALL hold nothing.
+While a test run is open, on a page that shows a step of the guide and no interruption, the studio SHALL keep from the page every click on a control that submits a form, every submission of a form, and every click on an element that a submitting next action of the recipe names, whichever step the guide offers at that moment. The panel SHALL say at once that the studio held it back, why, and what was held, and SHALL offer **Submit for real** and a way to stay in the test run.
 
 #### Scenario: A click on Generate token in a test run
 - **WHEN** the author clicks the page's Generate token button during a test run
 - **THEN** the page does not submit, and the panel says that the studio held the click back because a test run stops before a click that submits
 
+#### Scenario: A click before the guide reaches that step
+- **WHEN** the guide still offers the first step of a form, and the author clicks Generate token, the submitting next action of a later step
+- **THEN** the click is held and explained
+
 #### Scenario: A submit button that the recipe does not name
 - **WHEN** a page has two Update buttons that submit, the recipe names one, and the author clicks the other during a test run
 - **THEN** the page does not submit, and the panel says that the click on Update was held back
 
+#### Scenario: The Enter key in a field
+- **WHEN** the author presses the Enter key in a field of the guide's form during a test run
+- **THEN** the page receives no submission, and the panel says that a submission of the form was held back
+
+### Requirement: The guard holds only what a guide's page submits
+On a page that shows an interruption or no step, the studio SHALL hold nothing. The panel SHALL say, before a draft's first run, that the guard cannot see a button that submits by script and that the recipe does not name.
+
 #### Scenario: Signing in during a test run
 - **WHEN** the provider shows its sign-in page during a test run and the author submits the sign-in form
-- **THEN** the form is submitted
+- **THEN** the page receives the submission as without a run
 
 ### Requirement: Submit for real sends the held click once
-**Submit for real** SHALL say that it submits to the provider and what may follow, such as a real token. On one click it SHALL give one click to the very element whose click was held, or send the one submission that was held, and the run SHALL go on as a full run. If the page no longer shows that element or form in the same document, it SHALL send nothing and say so. Without something held, the studio SHALL offer no such action.
+**Submit for real** SHALL say that it submits to the provider and what may follow, such as a real token. On one click it SHALL send what was held, once: a click to the very element whose click was held, or the held submission of that form with the control that caused it, and the run SHALL go on as a full run. If the page no longer shows that element or form in the same document, it SHALL send nothing and say so. Without something held, the studio SHALL offer no such action.
 
 #### Scenario: Submit for real
 - **WHEN** the author presses **Submit for real** after a held click on Generate token
@@ -291,6 +318,10 @@ While a test run is open, on a page that shows a step of the guide, the studio S
 #### Scenario: The button that was clicked
 - **WHEN** the author's held click was on the second of two Update buttons, and the author presses **Submit for real**
 - **THEN** that second button receives the click
+
+#### Scenario: A held submission
+- **WHEN** the held thing was a submission by the Enter key, and the author presses **Submit for real**
+- **THEN** the form is submitted once as the Enter key would have, with the page's own checks and handlers
 
 #### Scenario: A page that changed in between
 - **WHEN** the page draws its form again after the held click, and the author then presses **Submit for real**
@@ -312,7 +343,7 @@ A full run SHALL start only when the author asks for it by name or presses **Sub
 - **THEN** the panel says that Update was submitted on the token that the author opened, and names no new token
 
 ### Requirement: The studio reminds of a test token until it is deleted
-From the start of a full run, the studio SHALL keep a reminder of what the run may have made or changed at the provider, with the test token's name where it filled one, on the home screen and in the panel, also after a restart and after the guide is written, until the author says that it is deleted or undone, or that nothing was made. The reminder SHALL NOT keep the guide from being written.
+From the start of a full run, the studio SHALL keep a reminder of what the run may have made or changed at the provider: each submitting action that it was about to send or saw sent, with the test token's name where it filled one, on the home screen and in the panel, also after a restart and after the guide is written, until the author says that it is deleted or undone, or that nothing was made. The reminder SHALL NOT keep the guide from being written.
 
 #### Scenario: A quit right after the click
 - **WHEN** the author presses **Submit for real** and quits the studio before the page answers
@@ -349,7 +380,7 @@ From the start of a full run, the studio SHALL keep a reminder of what the run m
 - **THEN** the fixtures and the manifest's dates are new, and the recipe and its version are as before
 
 ### Requirement: The write shows what each fixture holds before it writes
-Before **Write guide** writes, the studio SHALL show, for each fixture that the write adds or replaces, each kind of value that the scrub replaced and how often, and SHALL offer the saved page to look at. The manifest SHALL record, for each fixture, its file, the step or interruption, the service, the recipe version, the date of the capture, the page's scrubbed address, the steps and interruptions that the guide showed on it, and its situation and expected outcome when it has them.
+Before **Write guide** writes, the studio SHALL show, for each fixture that the write adds or replaces, each kind of value that the scrub replaced and how often, and SHALL offer the saved page to look at. The manifest SHALL record, for each fixture, its file, the step or interruption, the service, the recipe version, the date of the capture, the page's scrubbed address, the steps and interruptions whose markers the page showed, and its situation and expected outcome when it has them.
 
 #### Scenario: What was replaced
 - **WHEN** the scrub replaced the login twice and one session value in a step's capture
@@ -404,15 +435,26 @@ When the session gains a personal value, the studio SHALL look for it in every c
 - **THEN** the panel names the draft and the line as a privacy finding, and **Write guide** is not available
 
 ### Requirement: Another program reads captures only as checked copies
-The studio SHALL put a copy of a capture into the checkout's work area only after the capture passed the check with the personal values of the running session. When it opens a site in a checkout, it SHALL take away the copies of that site's captures there, and SHALL put them back after a page of the site has loaded and its values were looked for. When a later look changes a capture or finds in it what it cannot remove, the studio SHALL replace or remove its copy in every checkout that holds one.
+The studio SHALL put a copy of a capture into the checkout's work area only after the capture passed the check with the personal values of the running session. When it opens a site in a checkout, it SHALL take away the copies of that site's captures there, and SHALL put them back only once the session has its personal values: the site's rules found at least one on a loaded page, or the author said that the site shows none.
 
 #### Scenario: A new session in the same checkout
 - **WHEN** the studio starts again in a checkout whose work area holds ten copies from the last session, and no page of the site has loaded
-- **THEN** the work area holds no copy of them, and the panel says that ten captures wait for a page of the site
+- **THEN** the work area holds no copy of them, and the panel says that ten captures wait until the session has its personal values
 
-#### Scenario: After the first page
-- **WHEN** a page of the site loads, the site's rules collect the login, and none of the ten captures holds it
+#### Scenario: A sign-in page first
+- **WHEN** the first page that loads is the site's sign-in page, on which the rules find no value
+- **THEN** the ten captures still wait
+
+#### Scenario: After the first signed-in page
+- **WHEN** a page loads on which the site's rules collect the login, and none of the ten captures holds it
 - **THEN** the work area holds the ten copies
+
+#### Scenario: A site that shows nothing personal
+- **WHEN** the rules find nothing on any page, and the author says that the site shows no personal value
+- **THEN** the work area holds the copies
+
+### Requirement: A copy follows its capture in every checkout
+When a later look changes a capture or finds in it what it cannot remove, the studio SHALL replace or remove its copy in every checkout that holds one.
 
 #### Scenario: A copy in another checkout
 - **WHEN** a second look scrubs a login out of a capture whose copy a second checkout also holds
@@ -445,11 +487,22 @@ The pages that interrupt on a site, the routes of those pages, and the rules tha
 - **THEN** **Write guide** is not available, and the panel names that guide's fixture whose outcome changed
 
 ### Requirement: A capture records its situation and what the guide should do there
-A capture MAY name its situation, such as a form opened without presets or an account under an organization's policy, and what the guide should show on it: a named step, a named step's by-hand sentence, a named interruption, or no step. Each capture SHALL also record the steps and interruptions that the guide showed when it was taken. The situation, the expected outcome, and that record SHALL be written with the capture's fixture.
+A capture MAY name its situation, such as a form opened without presets or an account under an organization's policy, and what the guide should show on it: a named step, a named step's by-hand sentence, a named interruption, or no step. The situation and the expected outcome SHALL be written with the capture's fixture.
 
 #### Scenario: An account under a policy
 - **WHEN** the author captures a form that an organization's policy changed and marks it as by hand in its name step
 - **THEN** the written manifest lists that fixture with its situation, and the name step's by-hand sentence as its expected outcome
+
+### Requirement: A capture records which steps its page showed
+Each capture taken with a guide open SHALL record that guide and every step and interruption of it whose marker the page showed, whichever step the strip offered. A capture taken without a guide SHALL record that no guide looked at it. The record SHALL be written with the capture's fixture.
+
+#### Scenario: A form with four steps
+- **WHEN** the author captures a form that shows four steps' markers while the guide offers the second
+- **THEN** the capture records all four steps
+
+#### Scenario: A capture while exploring
+- **WHEN** the author captures a page of a site that has no guide yet
+- **THEN** the capture records that no guide looked at it, and no step is judged by it
 
 ### Requirement: A guide is checked against saved pages without a sign-in
 The studio SHALL check a guide against a capture or a fixture, shown as the page at its recorded address with every network request blocked, and SHALL report per step what the guide finds and reads there. It SHALL compare what the guide shows there with the expected outcome of the capture's situation. A check against a saved page SHALL NOT make a step verified.
@@ -463,11 +516,15 @@ The studio SHALL check a guide against a capture or a fixture, shown as the page
 - **THEN** the check reports that fixture's outcome as other than expected
 
 ### Requirement: A fill on a saved page has a verdict of its own
-Whether a fill works on a saved page SHALL be a verdict apart from the page's outcome: set, where the saved page shows the fill's effect, and inconclusive where it cannot, as for a menu that the provider's script draws. An inconclusive fill SHALL NOT change the page's outcome.
+Whether a fill works on a saved page SHALL be a verdict apart from the page's outcome: set, where the saved page shows the fill's effect; failed, where the saved page shows that the fill cannot work, as for a menu without the option that the fill would choose; and inconclusive where the saved page cannot tell, as for a menu that the provider's script draws. An inconclusive fill SHALL NOT change the page's outcome.
 
 #### Scenario: A menu that a script draws
 - **WHEN** the author checks a step that chooses in a menu against a saved page, which has no scripts
 - **THEN** the page's outcome is the step, as expected, and the fill is reported as inconclusive
+
+#### Scenario: A menu without the option
+- **WHEN** a saved page's own menu lacks the option that a step's fill would choose
+- **THEN** the fill is reported as failed
 
 ### Requirement: A missing app value is recorded as a gap
 Where a field needs a value that the app does not provide, the author SHALL be able to name the value and give a stand-in to test with. The draft SHALL record it as a gap, and the guide SHALL fill and verify with the stand-in. The studio SHALL list each gap as a change that the app needs, with the value's name, its kind, and where the guide uses it. A draft with a gap SHALL NOT be written as a guide.
@@ -525,7 +582,7 @@ The studio SHALL NOT press any page button, submit a form, or relay a next actio
 - **AND** the button receives no click until the author clicks it on the page or presses **Submit for real**
 
 ### Requirement: The studio runs recipes from the clone's files and reloads them live
-The studio SHALL read and run, at run time, the guides in the clone's `guides/` directory with their site profiles and the drafts in its store, and SHALL run a draft before the guide is first written. A change that the author makes in the studio SHALL apply to the running guide at once. A change of the open draft's copy in the work area or of the open guide's files on disk SHALL apply without a restart and without reloading the page.
+The studio SHALL read and run, at run time, the guides in the clone's `guides/` directory with their site profiles and the drafts in its store, and SHALL run a draft before the guide is first written. A change that the author makes in the studio SHALL apply to the running guide at once. A change of the open draft's copy in the work area, where the studio takes changes of it, or of the open guide's files on disk SHALL apply without a restart and without reloading the page. A changed file that is not a recipe SHALL leave the guide running as it was, and one that is a recipe with a failing step SHALL run its complete steps.
 
 #### Scenario: A hand edit of the open draft
 - **WHEN** the author changes a step's label in the open draft's copy in the work area with an editor and saves the file
@@ -653,7 +710,7 @@ A pick SHALL be able to mark the element's text, or a part of its text or an att
 - **THEN** the studio proposes a rule that reads the login from the meta tag on every page of the site
 
 ### Requirement: The studio refuses to write a fixture that still holds a secret or a personal value
-Before it writes a capture, a draft, a status file, a site profile, a recipe, or a fixture, the studio SHALL check it for every token form, every email address, and every personal value of the session. If any remains, it SHALL name each kind and line, SHALL write nothing of that file, and SHALL offer no way to write anyway.
+Before it writes a capture, a draft, a status file, a run's verdicts, a reminder, a site profile, a recipe, or a fixture, the studio SHALL check it for every token form, every email address, and every personal value of the session. If any remains, it SHALL name each kind and line, SHALL write nothing of that file, and SHALL offer no way to write anyway.
 
 #### Scenario: A token on the page
 - **WHEN** the page shows a new token and its value survives the scrub in an attribute
@@ -664,7 +721,7 @@ Before it writes a capture, a draft, a status file, a site profile, a recipe, or
 - **THEN** the studio names a personal value in the draft and does not save that sentence
 
 ### Requirement: No write replaces a file unseen
-The studio SHALL NOT replace or remove a file of the repository that the author was not shown. A capture SHALL never replace a capture: a further capture of a page gets the next number. Before **Write guide** writes, the studio SHALL list each file that the write adds, replaces, or removes and SHALL write only on the author's confirmation of that list as it still stands on disk.
+The studio SHALL NOT replace or remove a file of the repository that the author was not shown. A capture SHALL never replace a capture: a further capture of a page gets the next number, and only a later scrub of personal values changes a capture in place. Before **Write guide** writes, the studio SHALL list each file that the write adds, replaces, or removes and SHALL write only on the author's confirmation of that list as it still stands on disk.
 
 #### Scenario: Two captures of one page
 - **WHEN** the author captures the new-token form and then captures it again with its expiry menu open
