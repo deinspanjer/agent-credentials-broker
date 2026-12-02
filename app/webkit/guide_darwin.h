@@ -28,8 +28,8 @@ void guide_call(uint64_t id, uint64_t seq, const char *body, const char *input);
 
 // Runs body as an async function in the page view's guide content world,
 // with the argument named input, for the guide studio. The result reaches
-// goGuideRun with token, or a failure when the window is gone.
-void guide_run(uint64_t id, uint64_t token, const char *body, const char *input);
+// goGuideRun with token, or a failure when the document is no longer active.
+void guide_run(uint64_t id, uint64_t token, uint64_t page, const char *body, const char *input);
 
 // Shows a strip state, as JSON, in the strip view.
 void guide_strip(uint64_t id, const char *json);
@@ -51,6 +51,9 @@ long guide_test_pasteboard(void);
 // For tests: whether the page view's data store is persistent, and how
 // many user scripts the page view has, the view count, and the window title.
 void guide_test_page(uint64_t id, uint64_t token);
+
+// For tests: simulates a content-process termination for the fixture page.
+void guide_test_terminate_page(uint64_t id, uint64_t token);
 
 #ifdef __OBJC__
 #import <AppKit/AppKit.h>

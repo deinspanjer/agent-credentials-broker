@@ -32,7 +32,7 @@ func testHost(t *testing.T, name string) *Host {
 func reply(t *testing.T, h *Host, address, output string) {
 	t.Helper()
 	h.Navigated(address)
-	effect := h.Loaded()
+	effect := h.Tick()
 	if effect.Call == nil {
 		t.Fatal("no read on a guide page")
 	}
@@ -61,7 +61,8 @@ func TestAllowedOnlyOnTheRecipesOriginAndRoutes(t *testing.T) {
 		"https://user@guide.test/tokens/new":      false,
 		"https://guide.test.evil.test/tokens/new": false,
 	} {
-		if got := h.Allowed(address); got != want {
+		h.Navigated(address)
+		if got := h.Tick().Call != nil; got != want {
 			t.Errorf("%s: got %v", address, got)
 		}
 	}
@@ -113,7 +114,7 @@ func TestAReplyOutsideTheRecipeIsDiscarded(t *testing.T) {
 func TestAResultAfterANavigationIsDiscarded(t *testing.T) {
 	h := testHost(t, "form.json")
 	h.Navigated("https://guide.test/tokens/new")
-	read := h.Loaded().Call
+	read := h.Tick().Call
 	h.Navigated("https://guide.test/tokens/new")
 	if effect := h.Result(read.Seq, []byte(formRead), true); effect.Call != nil {
 		t.Fatal("a stale result made a call")

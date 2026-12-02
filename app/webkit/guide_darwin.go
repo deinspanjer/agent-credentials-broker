@@ -62,6 +62,7 @@ type GuideWindow struct {
 	body   string
 	mu     sync.Mutex
 	url    string
+	page   uint64 // the active document's revision; zero when unavailable
 	closed bool
 	// origin is the running recipe's origin, which a reload can change.
 	origin string
@@ -142,15 +143,17 @@ var (
 
 // Run runs body as an async function with the argument input in the
 // guide's content world of the page view, for the guide studio. It runs
-// only while the page's address is HTTPS on the recipe's origin, on any
+// only on a committed page whose address is HTTPS on the recipe's origin, on any
 // path. done receives the function's result, which must be a string, or
 // ok false.
 func (w *GuideWindow) Run(body string, input []byte, done func(output []byte, ok bool)) {
 	w.mu.Lock()
-	closed, address, origin := w.closed, w.url, w.origin
+	closed, address, origin, page := w.closed, w.url, w.origin, w.page
 	w.mu.Unlock()
 	u, err := url.Parse(address)
-	if closed || err != nil || u.Scheme != "https" || u.User != nil || u.Scheme+"://"+u.Host != origin {
+	recipeOrigin, originErr := url.Parse(origin)
+	if pageOrigin := guide.HTTPSOrigin(u); closed || page == 0 || err != nil || originErr != nil ||
+		pageOrigin == "" || pageOrigin != guide.HTTPSOrigin(recipeOrigin) {
 		done(nil, false)
 		return
 	}
@@ -162,7 +165,7 @@ func (w *GuideWindow) Run(body string, input []byte, done func(output []byte, ok
 	w.observe("run", input)
 	cBody := C.CString(body)
 	cInput := C.CString(string(input))
-	C.guide_run(C.uint64_t(w.id), C.uint64_t(token), cBody, cInput)
+	C.guide_run(C.uint64_t(w.id), C.uint64_t(token), C.uint64_t(page), cBody, cInput)
 	C.free(unsafe.Pointer(cBody))
 	C.free(unsafe.Pointer(cInput))
 }
@@ -203,7 +206,7 @@ func (w *GuideWindow) observe(kind string, data []byte) {
 // apply runs an effect of the host, then shows the strip.
 func (w *GuideWindow) apply(effect guide.Effect) {
 	w.mu.Lock()
-	closed, address := w.closed, w.url
+	closed := w.closed
 	w.mu.Unlock()
 	if closed {
 		return
@@ -213,20 +216,27 @@ func (w *GuideWindow) apply(effect guide.Effect) {
 		return
 	}
 	if call := effect.Call; call != nil {
-		// The host decided on its last address; check the window's own.
-		if !w.host.Allowed(address) {
-			w.host.Navigated(address)
-		} else {
-			w.observe("call", append([]byte(w.body+"\n"), call.Input...))
-			w.observe("call-at", []byte(address))
-			body := C.CString(w.body)
-			input := C.CString(string(call.Input))
-			C.guide_call(C.uint64_t(w.id), C.uint64_t(call.Seq), body, input)
-			C.free(unsafe.Pointer(body))
-			C.free(unsafe.Pointer(input))
-		}
+		body := C.CString(w.body)
+		input := C.CString(string(call.Input))
+		C.guide_call(C.uint64_t(w.id), C.uint64_t(call.Seq), body, input)
+		C.free(unsafe.Pointer(body))
+		C.free(unsafe.Pointer(input))
 	}
 	w.showStrip()
+}
+
+//export goGuideCanCall
+func goGuideCanCall(id, seq C.uint64_t, address *C.char, input *C.char) C.int {
+	w := guideWindow(id)
+	url := C.GoString(address)
+	if w == nil || !w.host.CanCall(uint64(seq), url) {
+		return 0
+	}
+	if w.guide.observe != nil {
+		w.observe("call", []byte(w.body+"\n"+C.GoString(input)))
+		w.observe("call-at", []byte(url))
+	}
+	return 1
 }
 
 func (w *GuideWindow) showStrip() {
@@ -246,17 +256,37 @@ func goGuideNavigated(id C.uint64_t, bytes unsafe.Pointer, length C.size_t) {
 		address := C.GoStringN((*C.char)(bytes), C.int(length))
 		w.mu.Lock()
 		w.url = address
+		w.page = 0
 		w.mu.Unlock()
 		w.observe("navigated", []byte(address))
-		w.host.Navigated(address)
+		w.host.Loading()
 		w.showStrip()
 	}
 }
 
-//export goGuideLoaded
-func goGuideLoaded(id C.uint64_t) {
+//export goGuideLoading
+func goGuideLoading(id C.uint64_t) {
 	if w := guideWindow(id); w != nil {
-		w.apply(w.host.Loaded())
+		w.mu.Lock()
+		w.page = 0
+		w.mu.Unlock()
+		w.host.Loading()
+		w.showStrip()
+	}
+}
+
+//export goGuideDocument
+func goGuideDocument(id, page C.uint64_t, address *C.char) {
+	if w := guideWindow(id); w != nil {
+		url := C.GoString(address)
+		w.mu.Lock()
+		changed := w.page != uint64(page) || w.url != url
+		w.url, w.page = url, uint64(page)
+		w.mu.Unlock()
+		if changed || page == 0 {
+			w.host.Navigated(url)
+		}
+		w.apply(w.host.Tick())
 	}
 }
 
@@ -264,6 +294,7 @@ func goGuideLoaded(id C.uint64_t) {
 func goGuideTick(id C.uint64_t) {
 	if w := guideWindow(id); w != nil {
 		w.apply(w.host.Tick())
+		w.observe("tick", nil)
 	}
 }
 

@@ -1,4 +1,5 @@
 #import <Network/Network.h>
+#include <signal.h>
 #include "guide_darwin.h"
 #include "_cgo_export.h"
 
@@ -14,6 +15,15 @@ static const CGFloat stripHeight = 150;
 static BOOL isStripURL(NSURL *url) {
     return [url.scheme isEqualToString:stripScheme] && [url.host isEqualToString:stripHost];
 }
+
+@interface GuideWindow ()
+// WebKit's URL can refer to a provisional load. Keep the committed document
+// separately, including when a navigation away from it fails.
+@property(strong) NSURL *documentURL;
+@property(strong) WKNavigation *pageNavigation;
+@property BOOL provisional;
+@property uint64_t pageRevision;
+@end
 
 static NSMutableDictionary<NSNumber *, GuideWindow *> *guides;
 
@@ -124,10 +134,65 @@ WKWebsiteDataStore *guide_data_store(int proxyPort) {
 
 - (void)pageAddressDidChange:(NSURL *)url {
     self.window.title = url.host.length ? [NSString stringWithFormat:@"%@ · %@", self.title, url.host] : self.title;
-    sendString(goGuideNavigated, self.ident, url.absoluteString ?: @"");
-    if (!self.page.isLoading) {
-        goGuideLoaded(self.ident); // A same-document navigation finishes at once.
+    if (![self.documentURL isEqual:url]) {
+        uint64_t revision = ++self.pageRevision;
+        sendString(goGuideNavigated, self.ident, url.absoluteString ?: @"");
+        // WebKit updates URL before calling didStartProvisionalNavigation.
+        // Let that callback run first. For a same-document change, reconcile
+        // the latest URL even if it has already come back to documentURL.
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (!self.closed && !self.provisional && self.documentURL != nil && self.pageRevision == revision) {
+                [self activateDocument:self.page.URL];
+            }
+        });
     }
+}
+
+- (void)activateDocument:(NSURL *)url {
+    self.documentURL = url;
+    self.pageRevision++;
+    [self readDocument];
+}
+
+- (void)readDocument {
+    NSURL *url = self.documentURL;
+    goGuideDocument(self.ident, url == nil ? 0 : self.pageRevision, (char *)(url.absoluteString ?: @"").UTF8String);
+}
+
+- (BOOL)canEvaluatePage {
+    return !self.closed && !self.provisional &&
+           self.documentURL != nil && [self.documentURL isEqual:self.page.URL];
+}
+
+// All page calls share the same check at dispatch and at completion. WebKit
+// can announce a new URL while still evaluating against the old document.
+- (void)evaluatePage:(NSString *)body input:(NSString *)input completion:(void (^)(NSString *))completion {
+    if (![self canEvaluatePage]) {
+        completion(nil);
+        return;
+    }
+    uint64_t revision = self.pageRevision;
+    // NSURL can percent-encode characters that location.href leaves raw.
+    // Escape both forms without decoding existing escapes into delimiters.
+    NSString *guard = @"{\n"
+                      "  const canonical = url => {\n"
+                      "    const [base, ...fragment] = encodeURI(url).replace(/%25([0-9a-f]{2})/gi, '%$1').split('#');\n"
+                      "    return fragment.length ? base + '#' + fragment.join('%23') : base;\n"
+                      "  };\n"
+                      "  if (canonical(location.href) !== canonical(new URL(documentURL).href)) return null;\n"
+                      "}\n";
+    NSString *function = [guard stringByAppendingString:body];
+    [self.page callAsyncJavaScript:function
+                        arguments:@{@"input": input, @"documentURL": self.documentURL.absoluteString}
+                           inFrame:nil
+                    inContentWorld:self.world
+                  completionHandler:^(id result, NSError *error) {
+        if (error != nil || ![result isKindOfClass:NSString.class] || revision != self.pageRevision || ![self canEvaluatePage]) {
+            completion(nil);
+            return;
+        }
+        completion(result);
+    }];
 }
 
 // The page loads only HTTPS addresses, and about: documents in subframes.
@@ -147,9 +212,42 @@ WKWebsiteDataStore *guide_data_store(int proxyPort) {
     decisionHandler(response.canShowMIMEType ? WKNavigationResponsePolicyAllow : WKNavigationResponsePolicyCancel);
 }
 
-- (void)webView:(WKWebView *)webView didFinishNavigation:(WKNavigation *)navigation {
+- (void)webView:(WKWebView *)webView didStartProvisionalNavigation:(WKNavigation *)navigation {
     if (webView == self.page && !self.closed) {
-        goGuideLoaded(self.ident);
+        self.pageNavigation = navigation;
+        self.provisional = YES;
+        goGuideLoading(self.ident);
+    }
+}
+
+- (void)webView:(WKWebView *)webView didCommitNavigation:(WKNavigation *)navigation {
+    if (webView == self.page && !self.closed && self.pageNavigation == navigation) {
+        self.provisional = NO;
+        [self activateDocument:webView.URL];
+    }
+}
+
+- (void)webView:(WKWebView *)webView didFinishNavigation:(WKNavigation *)navigation {
+    if (webView == self.page && !self.closed && self.pageNavigation == navigation && !self.provisional) {
+        self.pageNavigation = nil;
+        [self readDocument];
+    }
+}
+
+- (void)webView:(WKWebView *)webView didFailProvisionalNavigation:(WKNavigation *)navigation withError:(NSError *)error {
+    if (webView == self.page && !self.closed && self.pageNavigation == navigation && self.provisional) {
+        self.pageNavigation = nil;
+        self.provisional = NO;
+        // WebKit restores the retained document's URL before this callback.
+        // It may include a history change made while the request was pending.
+        [self activateDocument:self.documentURL != nil ? webView.URL : nil];
+    }
+}
+
+- (void)webView:(WKWebView *)webView didFailNavigation:(WKNavigation *)navigation withError:(NSError *)error {
+    if (webView == self.page && !self.closed && self.pageNavigation == navigation && !self.provisional) {
+        self.pageNavigation = nil;
+        [self readDocument];
     }
 }
 
@@ -271,36 +369,30 @@ void guide_call(uint64_t ident, uint64_t seq, const char *body, const char *inpu
         if (guide == nil || guide.closed) {
             return;
         }
-        [guide.page callAsyncJavaScript:function arguments:@{@"input" : argument} inFrame:nil inContentWorld:guide.world completionHandler:^(id result, NSError *error) {
-            if (guide.closed) {
-                return;
-            }
-            if (error != nil || ![result isKindOfClass:NSString.class]) {
-                goGuideResult(ident, seq, NULL, 0, 0);
-                return;
-            }
-            NSData *data = [(NSString *)result dataUsingEncoding:NSUTF8StringEncoding];
-            goGuideResult(ident, seq, (void *)data.bytes, data.length, 1);
+        if (![guide canEvaluatePage] ||
+            !goGuideCanCall(ident, seq, (char *)guide.documentURL.absoluteString.UTF8String, (char *)argument.UTF8String)) {
+            goGuideResult(ident, seq, NULL, 0, 0);
+            return;
+        }
+        [guide evaluatePage:function input:argument completion:^(NSString *result) {
+            NSData *data = [result dataUsingEncoding:NSUTF8StringEncoding];
+            goGuideResult(ident, seq, (void *)data.bytes, data.length, result != nil);
         }];
     });
 }
 
-void guide_run(uint64_t ident, uint64_t token, const char *body, const char *input) {
+void guide_run(uint64_t ident, uint64_t token, uint64_t page, const char *body, const char *input) {
     NSString *function = @(body);
     NSString *argument = @(input);
     dispatch_async(dispatch_get_main_queue(), ^{
         GuideWindow *guide = guideFor(ident);
-        if (guide == nil || guide.closed) {
+        if (guide == nil || guide.pageRevision != page) {
             goGuideRun(token, NULL, 0, 0);
             return;
         }
-        [guide.page callAsyncJavaScript:function arguments:@{@"input" : argument} inFrame:nil inContentWorld:guide.world completionHandler:^(id result, NSError *error) {
-            if (error != nil || ![result isKindOfClass:NSString.class]) {
-                goGuideRun(token, NULL, 0, 0);
-                return;
-            }
-            NSData *data = [(NSString *)result dataUsingEncoding:NSUTF8StringEncoding];
-            goGuideRun(token, (void *)data.bytes, data.length, 1);
+        [guide evaluatePage:function input:argument completion:^(NSString *result) {
+            NSData *data = [result dataUsingEncoding:NSUTF8StringEncoding];
+            goGuideRun(token, (void *)data.bytes, data.length, result != nil);
         }];
     });
 }
@@ -366,5 +458,27 @@ void guide_test_page(uint64_t ident, uint64_t token) {
                                                                    (unsigned long)configuration.userContentController.userScripts.count,
                                                                    (unsigned long)guide.window.contentView.subviews.count,
                                                                    guide.window.title]);
+    });
+}
+
+void guide_test_terminate_page(uint64_t ident, uint64_t token) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        GuideWindow *guide = guideFor(ident);
+        WKWebView *view = guide.page;
+        SEL processIdentifier = NSSelectorFromString(@"_webProcessIdentifier");
+        SEL occlusion = NSSelectorFromString(@"_setWindowOcclusionDetectionEnabled:");
+        if (guide.anchor == nil || ![view respondsToSelector:processIdentifier] || ![view respondsToSelector:occlusion]) {
+            sendString(goGuideEval, token, @"WebKit test selector unavailable");
+            return;
+        }
+        // WebKit reloads a crashed view only when it is visible. In tests
+        // another window may cover it, including on the CI desktop.
+        ((void (*)(id, SEL, BOOL))[view methodForSelector:occlusion])(view, occlusion, NO);
+        [guide.window orderFrontRegardless];
+        pid_t pid = ((pid_t (*)(id, SEL))[view methodForSelector:processIdentifier])(view, processIdentifier);
+        // Signal only the fixture view's WebContent child. An external
+        // termination exercises WebKit's crash policy.
+        BOOL stopped = pid > 0 && kill(pid, SIGKILL) == 0;
+        sendString(goGuideEval, token, stopped ? @"terminated" : @"could not signal fixture content process");
     });
 }

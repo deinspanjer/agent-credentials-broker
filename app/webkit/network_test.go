@@ -8,6 +8,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"fmt"
 	"io"
 	"math/big"
 	"net"
@@ -49,6 +50,12 @@ var servedHosts = []string{"guide.test", "idp.test"}
 
 func newTestNetwork(t testingT) *testNetwork {
 	t.Helper()
+	return newTestNetworkWithResponse(t, nil)
+}
+
+// respond can handle an individual fixture request in place of serving a file.
+func newTestNetworkWithResponse(t testingT, respond func(http.ResponseWriter, *http.Request) bool) *testNetwork {
+	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		t.Fatal(err)
@@ -67,7 +74,11 @@ func newTestNetwork(t testingT) *testNetwork {
 		t.Fatal(err)
 	}
 	n := &testNetwork{certificate: der}
-	server := httptest.NewUnstartedServer(http.HandlerFunc(n.serve))
+	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if respond == nil || !respond(w, r) {
+			n.serve(w, r)
+		}
+	}))
 	server.TLS = &tls.Config{Certificates: []tls.Certificate{{Certificate: [][]byte{der}, PrivateKey: key}}}
 	server.StartTLS()
 	t.Cleanup(server.Close)
@@ -108,8 +119,29 @@ func (n *testNetwork) tunnel(conn net.Conn, targets map[string]string) {
 	target := targets[port]
 	served := port == "443" && contains(servedHosts, host) || port == "80" && host == "plain.test"
 	if request.Method != http.MethodConnect || !served {
+		targetForm := "authority"
+		switch {
+		case request.RequestURI == "*":
+			targetForm = "asterisk"
+		case strings.HasPrefix(request.RequestURI, "/"):
+			targetForm = "origin"
+		case request.URL.IsAbs():
+			targetForm = "absolute"
+		}
+		// Identify common senders without recording request contents or headers.
+		agent := "other"
+		switch ua := request.UserAgent(); {
+		case ua == "":
+			agent = "none"
+		case strings.Contains(ua, "AppleWebKit"):
+			agent = "WebKit"
+		case strings.HasPrefix(ua, "Go-http-client/"):
+			agent = "Go"
+		}
+		detail := fmt.Sprintf("method=%s host=%q listener=%s peer=%s target-form=%s agent=%s test-pid=%d",
+			request.Method, request.Host, conn.LocalAddr(), conn.RemoteAddr(), targetForm, agent, os.Getpid())
 		n.mu.Lock()
-		n.refused = append(n.refused, request.Method+" "+request.Host)
+		n.refused = append(n.refused, detail)
 		n.mu.Unlock()
 		io.WriteString(conn, "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n")
 		return
@@ -156,7 +188,7 @@ func (n *testNetwork) plainRequests() []string {
 	return append([]string(nil), n.plain...)
 }
 
-func (n *testNetwork) refusedHosts() []string {
+func (n *testNetwork) refusedRequests() []string {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	return append([]string(nil), n.refused...)
