@@ -29,9 +29,10 @@ The store is `~/.local/state/agent-credentials-broker-studio`. It sits beside th
 
 Only the user can read the store:
 
-- The studio creates the store's directory on its first write, not at start, with mode `0700`. Missing parents are created with mode `0755`, as a user's `~/.local/state` usually is. A studio that only lists and opens writes nothing.
+- The studio creates the store's directory on its first write, not at start, with mode `0700`. Missing parents get mode `0755` or stricter permissions under the process umask. A studio that only lists and opens writes nothing.
 - Each directory that the studio creates inside the store has mode `0700`. Each file has mode `0600`.
 - When the store's directory exists, the studio checks it at start and before each write. If the directory is not owned by the user who runs the studio, or its mode gives any permission to group or others, the studio refuses: at start, the program exits with status 1; before a write, the action is refused and nothing is written. The studio does not change the mode itself, because `GUIDE_STUDIO_STATE` can name a directory that the user shares on purpose, such as a home directory.
+- The studio does not check macOS access control lists (ACLs), so the store's ACL must not grant access to other users.
 
 Tests never use the user's store. In a test binary (`testing.Testing()` reports true), resolving the store from the real environment without `GUIDE_STUDIO_STATE` is refused. Tests of `internal/studio` pass the store's directory directly. Tests that run the built program set `GUIDE_STUDIO_STATE` to a temporary directory, which takes precedence over the default.
 
@@ -65,7 +66,11 @@ The draft does not keep the explored address's path or query. A path or a query 
 
 The draft has no `version`, title, service, or routes yet. Later stages fill them. The recipe check would refuse this file, which is allowed: a draft MAY be incomplete. Stage 7 adds the lenient parse that reads any draft. Until then, `internal/studio` reads a draft with a small decoder that takes `name`, `origin`, and the labels of `steps`, and ignores other keys. A draft is readable when its file decodes, its `name` is its directory's `NAME`, and its `origin` is `https://SITE`. Otherwise the home screen lists it by its directory's names as a draft that cannot be read, and it does not open.
 
-Writes are atomic. Starting a draft creates `drafts/SITE/NAME` with `os.Mkdir`, which fails when the directory exists, so two starts of the same name on one site cannot both succeed. The studio writes `recipe.json` to a temporary file in that directory and renames it into place. If any step fails, the studio removes the directory that it created and refuses the action.
+The studio resolves and locks the store directory before it checks for duplicate names. It scans and writes relative to that opened directory, and refuses to publish if the configured path now points somewhere else.
+
+Writes are atomic. The studio writes `recipe.json` in a temporary directory at the store's root, then renames that directory to `drafts/SITE/NAME` without replacing an existing entry. An interruption before the rename leaves no visible draft and does not reserve its name. The studio ignores any temporary directory left by an interruption.
+
+If a site or name differs from the canonical form only by case, its drafts appear as unreadable and still reserve their names across sites. A differently cased directory cannot stand in for the canonical one, even on a volume that treats both spellings as the same path.
 
 Every action that names a site or a name checks it against its pattern before it builds a path, so `../` and similar values never reach the file system.
 

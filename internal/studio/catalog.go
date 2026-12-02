@@ -59,12 +59,22 @@ type draft struct {
 	Steps  []draftStep `json:"steps"`
 }
 
-func (s library) snapshot() (state, error) {
+func (s library) readState(json.RawMessage) (any, error) {
+	store, err := os.OpenRoot(s.store)
+	if err == nil {
+		defer store.Close()
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return nil, errDrafts
+	}
+	return s.snapshot(store)
+}
+
+func (s library) snapshot(store *os.Root) (state, error) {
 	guides, err := s.listGuides()
 	if err != nil {
 		return state{}, err
 	}
-	drafts, err := s.listDrafts()
+	drafts, err := listDrafts(store)
 	if err != nil {
 		return state{}, err
 	}
@@ -120,9 +130,12 @@ func (s library) listGuides() ([]entry, error) {
 	return guides, nil
 }
 
-func (s library) listDrafts() ([]entry, error) {
+func listDrafts(store *os.Root) ([]entry, error) {
 	drafts := []entry{}
-	dir, err := openCatalog(s.store, "drafts")
+	if store == nil {
+		return drafts, nil
+	}
+	dir, err := openDirectory(store, "drafts")
 	if errors.Is(err, os.ErrNotExist) {
 		return drafts, nil
 	}
@@ -135,26 +148,46 @@ func (s library) listDrafts() ([]entry, error) {
 		return nil, errDrafts
 	}
 	for _, site := range sites {
-		if !site.IsDir() || !sitePattern.MatchString(site.Name()) {
+		if !site.IsDir() || !sitePattern.MatchString(strings.ToLower(site.Name())) {
 			continue
 		}
-		names, err := fs.ReadDir(dir.FS(), site.Name())
+		items, err := listSiteDrafts(dir, site.Name())
 		if err != nil {
 			return nil, errDrafts
 		}
-		for _, name := range names {
-			if !name.IsDir() || !namePattern.MatchString(name.Name()) {
-				continue
-			}
-			item := entry{Name: name.Name(), Site: site.Name()}
-			recipe, err := readDraft(dir, item.Site, item.Name)
-			if err != nil {
-				item.Problem = errDraftRead
-			} else {
-				item.StepCount = len(recipe.Steps)
-			}
-			drafts = append(drafts, item)
+		drafts = append(drafts, items...)
+	}
+	return drafts, nil
+}
+
+func listSiteDrafts(dir *os.Root, site string) ([]entry, error) {
+	siteDir, err := openDirectory(dir, site)
+	if err != nil {
+		return nil, err
+	}
+	defer siteDir.Close()
+	names, err := fs.ReadDir(siteDir.FS(), ".")
+	if err != nil {
+		return nil, err
+	}
+	var drafts []entry
+	for _, name := range names {
+		if !name.IsDir() || !namePattern.MatchString(strings.ToLower(name.Name())) {
+			continue
 		}
+		item := entry{Name: name.Name(), Site: site, Problem: errDraftRead}
+		if item.Site == strings.ToLower(item.Site) && item.Name == strings.ToLower(item.Name) {
+			dir, err := openDirectory(siteDir, item.Name)
+			if err == nil {
+				recipe, err := readDraft(dir, item.Site, item.Name)
+				dir.Close()
+				if err == nil {
+					item.Problem = ""
+					item.StepCount = len(recipe.Steps)
+				}
+			}
+		}
+		drafts = append(drafts, item)
 	}
 	return drafts, nil
 }
@@ -206,7 +239,23 @@ func (s library) openDraft(body json.RawMessage) (any, error) {
 		return nil, errDrafts
 	}
 	defer dir.Close()
-	recipe, err := readDraft(dir, request.Site, request.Name)
+	site, err := openDraftKey(dir, request.Site)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, errMissing
+	}
+	if err != nil {
+		return nil, errDraftRead
+	}
+	defer site.Close()
+	draftDir, err := openDraftKey(site, request.Name)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, errMissing
+	}
+	if err != nil {
+		return nil, errDraftRead
+	}
+	defer draftDir.Close()
+	recipe, err := readDraft(draftDir, request.Site, request.Name)
 	if err != nil {
 		return nil, err
 	}
@@ -252,23 +301,27 @@ func readGuide(dir *os.Root, name string) (*guide.Recipe, error) {
 	return recipe, nil
 }
 
-func readDraft(dir *os.Root, site, name string) (draft, error) {
-	siteDir, err := openDirectory(dir, site)
-	if errors.Is(err, os.ErrNotExist) {
-		return draft{}, errMissing
-	}
+// An exact name wins even on a volume that supports both spellings. A
+// differently cased key alone cannot stand in for a canonical directory.
+func openDraftKey(dir *os.Root, key string) (*os.Root, error) {
+	entries, err := fs.ReadDir(dir.FS(), ".")
 	if err != nil {
-		return draft{}, errDraftRead
+		return nil, err
 	}
-	defer siteDir.Close()
-	draftDir, err := openDirectory(siteDir, name)
-	if errors.Is(err, os.ErrNotExist) {
-		return draft{}, errMissing
+	for _, entry := range entries {
+		if entry.Name() == key {
+			return openDirectory(dir, key)
+		}
 	}
-	if err != nil {
-		return draft{}, errDraftRead
+	for _, entry := range entries {
+		if strings.EqualFold(entry.Name(), key) {
+			return nil, errDraftRead
+		}
 	}
-	defer draftDir.Close()
+	return nil, os.ErrNotExist
+}
+
+func readDraft(draftDir *os.Root, site, name string) (draft, error) {
 	data, err := readRegular(draftDir, "recipe.json")
 	var recipe draft
 	if err != nil || json.Unmarshal(data, &recipe) != nil || recipe.Name != name || recipe.Origin != "https://"+site {

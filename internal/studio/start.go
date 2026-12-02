@@ -1,8 +1,11 @@
 package studio
 
 import (
+	"bytes"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -11,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/deinspanjer/agent-credentials-broker/app"
+	"golang.org/x/sys/unix"
 )
 
 const (
@@ -77,37 +81,42 @@ func (s library) startDraft(body json.RawMessage) (any, error) {
 	if err := s.checkWrittenName(name); err != nil {
 		return nil, err
 	}
-	if err := checkOutsideClone(s.store, s.clone); err != nil {
-		return nil, err
-	}
-	lock, err := lockStore(s.store)
+	lock, err := lockStore(s.store, s.clone)
 	if err != nil {
 		return nil, err
 	}
-	defer lock.Close()
-	current, err := s.snapshot()
+	defer lock.close()
+	return s.startDraftLocked(lock, site, name)
+}
+
+func (s library) startDraftLocked(lock *lockedStore, site, name string) (any, error) {
+	if err := lock.check(s.store); err != nil {
+		return nil, err
+	}
+	current, err := s.snapshot(lock.root)
 	if err != nil {
 		return nil, err
 	}
-	if slices.ContainsFunc(current.Drafts, func(item entry) bool { return item.Name == name }) {
+	if slices.ContainsFunc(current.Drafts, func(item entry) bool { return strings.EqualFold(item.Name, name) }) {
 		return nil, errNameInUse
 	}
 	if err := s.checkWrittenName(name); err != nil {
 		return nil, err
 	}
-	dir := s.store
-	for _, part := range []string{"drafts", site} {
-		dir = filepath.Join(dir, part)
-		if err := os.Mkdir(dir, 0o700); err != nil && !errors.Is(err, os.ErrExist) {
-			return nil, errDraftWrite
-		}
-		info, err := os.Lstat(dir)
-		if err != nil || !info.IsDir() {
-			return nil, errDraftWrite
-		}
+	if err := lock.check(s.store); err != nil {
+		return nil, err
 	}
+	dir, err := draftSiteForWrite(lock.root, site)
+	if err != nil {
+		return nil, err
+	}
+	defer dir.Close()
 	recipe := draft{Name: name, Origin: "https://" + site, Steps: []draftStep{}}
-	if err := writeDraft(filepath.Join(dir, name), recipe); err != nil {
+	data, err := json.MarshalIndent(recipe, "", "  ")
+	if err != nil {
+		return nil, errDraftWrite
+	}
+	if err := lock.writeDraft(s.store, dir, name, bytes.NewReader(append(data, '\n'))); err != nil {
 		return nil, err
 	}
 	current.Drafts = append(current.Drafts, entry{Site: site, Name: name})
@@ -138,32 +147,64 @@ func (s library) checkWrittenName(name string) error {
 	return nil
 }
 
-func writeDraft(dir string, recipe draft) error {
-	if err := os.Mkdir(dir, 0o700); err != nil {
-		if errors.Is(err, os.ErrExist) {
-			return errNameInUse
+func draftSiteForWrite(store *os.Root, site string) (*os.Root, error) {
+	if err := store.Mkdir("drafts", 0o700); err != nil && !errors.Is(err, os.ErrExist) {
+		return nil, errDraftWrite
+	}
+	drafts, err := openDirectory(store, "drafts")
+	if err != nil {
+		return nil, errDraftWrite
+	}
+	defer drafts.Close()
+	siteDir, err := openDraftKey(drafts, site)
+	if errors.Is(err, os.ErrNotExist) {
+		if err := drafts.Mkdir(site, 0o700); err != nil {
+			return nil, errDraftWrite
 		}
+		siteDir, err = openDirectory(drafts, site)
+	}
+	if err != nil {
+		return nil, errDraftRead
+	}
+	return siteDir, nil
+}
+
+func (store *lockedStore) writeDraft(configuredPath string, site *os.Root, name string, content io.Reader) error {
+	dest, err := site.Open(".")
+	if err != nil {
 		return errDraftWrite
 	}
-	if err := publishDraft(dir, recipe); err != nil {
-		os.Remove(dir)
+	defer dest.Close()
+	// A crash can leave a temporary directory, but it is outside drafts/.
+	stage := ".draft-" + rand.Text()
+	if err := store.root.Mkdir(stage, 0o700); err != nil {
+		return errDraftWrite
+	}
+	recipe := filepath.Join(stage, "recipe.json")
+	defer func() {
+		store.root.Remove(recipe)
+		store.root.Remove(stage)
+	}()
+	file, err := store.root.OpenFile(recipe, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return errDraftWrite
+	}
+	_, writeErr := io.Copy(file, content)
+	closeErr := file.Close()
+	if writeErr != nil || closeErr != nil {
+		return errDraftWrite
+	}
+	if err := store.check(configuredPath); err != nil {
+		return err
+	}
+	// Publish relative to the opened directories and never replace a draft,
+	// even when another program has created an empty destination directory.
+	err = unix.RenameatxNp(int(store.dir.Fd()), stage, int(dest.Fd()), name, unix.RENAME_EXCL)
+	if errors.Is(err, os.ErrExist) {
+		return errNameInUse
+	}
+	if err != nil {
 		return errDraftWrite
 	}
 	return nil
-}
-
-func publishDraft(dir string, recipe draft) error {
-	file, err := os.CreateTemp(dir, ".recipe-")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(file.Name())
-	encoder := json.NewEncoder(file)
-	encoder.SetIndent("", "  ")
-	writeErr := encoder.Encode(recipe)
-	closeErr := file.Close()
-	if err := errors.Join(writeErr, closeErr); err != nil {
-		return err
-	}
-	return os.Rename(file.Name(), filepath.Join(dir, "recipe.json"))
 }

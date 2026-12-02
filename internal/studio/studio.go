@@ -2,7 +2,6 @@
 package studio
 
 import (
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -38,17 +37,16 @@ func Handlers(dir, store string, selfCheck bool) (map[string]app.Handler, error)
 	if !filepath.IsAbs(store) {
 		return nil, errStorePath
 	}
-	if err := checkOutsideClone(store, dir); err != nil {
+	resolved, err := resolveOutsideClone(store, dir)
+	if err != nil {
 		return nil, err
 	}
-	if err := checkStore(store); err != nil {
+	if err := checkStore(resolved); err != nil {
 		return nil, err
 	}
 	studio := library{clone: dir, store: store, selfCheck: selfCheck}
 	return map[string]app.Handler{
-		"studio.state": func(json.RawMessage) (any, error) {
-			return studio.snapshot()
-		},
+		"studio.state":       studio.readState,
 		"studio.explore":     explore,
 		"studio.draft.start": studio.startDraft,
 		"studio.guide.open":  studio.openGuide,

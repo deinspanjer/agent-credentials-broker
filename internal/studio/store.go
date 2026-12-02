@@ -11,11 +11,12 @@ import (
 )
 
 const (
-	storeEnv       = "GUIDE_STUDIO_STATE"
-	errStorePath   = app.Error("GUIDE_STUDIO_STATE must be an absolute path.")
-	errStoreAccess = app.Error("The studio's store can be read by other users. Make its directory readable by you alone.")
-	errStoreInside = app.Error("The studio's store must be outside the clone.")
-	errStoreOpen   = app.Error("The studio could not open its store.")
+	storeEnv        = "GUIDE_STUDIO_STATE"
+	errStorePath    = app.Error("GUIDE_STUDIO_STATE must be an absolute path.")
+	errStoreAccess  = app.Error("The studio's store can be read by other users. Make its directory readable by you alone.")
+	errStoreInside  = app.Error("The studio's store must be outside the clone.")
+	errStoreOpen    = app.Error("The studio could not open its store.")
+	errStoreChanged = app.Error("The studio's store changed while starting the draft. Try again.")
 )
 
 func defaultStore(home string) string {
@@ -40,32 +41,45 @@ func ResolveStore() (string, error) {
 	return defaultStore(home), nil
 }
 
-// Check by identity so a symlink or case alias cannot point a store into the clone.
-// For a store that does not exist yet, check its nearest existing parent.
-func checkOutsideClone(path, clone string) error {
+// Resolve the existing part of the path, then check by identity so a symlink
+// or a case alias cannot point a store into the clone.
+func resolveOutsideClone(path, clone string) (string, error) {
 	cloneInfo, err := os.Stat(clone)
 	if err != nil {
-		return errStoreOpen
+		return "", errStoreOpen
+	}
+	ancestor := path
+	var resolved string
+	for {
+		real, err := filepath.EvalSymlinks(ancestor)
+		if err == nil {
+			suffix, err := filepath.Rel(ancestor, path)
+			if err != nil {
+				return "", errStoreOpen
+			}
+			resolved = filepath.Join(real, suffix)
+			ancestor = real
+			break
+		}
+		parent := filepath.Dir(ancestor)
+		if parent == ancestor || !errors.Is(err, os.ErrNotExist) {
+			return "", errStoreOpen
+		}
+		ancestor = parent
 	}
 	for {
-		info, err := os.Stat(path)
-		if err == nil && os.SameFile(info, cloneInfo) {
-			return errStoreInside
+		info, err := os.Stat(ancestor)
+		if err != nil {
+			return "", errStoreOpen
 		}
-		if err != nil && !errors.Is(err, os.ErrNotExist) {
-			return errStoreOpen
+		if os.SameFile(info, cloneInfo) {
+			return "", errStoreInside
 		}
-		if err == nil {
-			path, err = filepath.EvalSymlinks(path)
-			if err != nil {
-				return errStoreOpen
-			}
+		parent := filepath.Dir(ancestor)
+		if parent == ancestor {
+			return resolved, nil
 		}
-		parent := filepath.Dir(path)
-		if parent == path {
-			return nil
-		}
-		path = parent
+		ancestor = parent
 	}
 }
 
@@ -87,29 +101,67 @@ func privateStore(info os.FileInfo, err error) error {
 	return nil
 }
 
-// Lock the store directory itself: all starts share the name namespace,
+type lockedStore struct {
+	root *os.Root
+	dir  *os.File
+}
+
+func (store *lockedStore) close() {
+	store.dir.Close()
+	store.root.Close()
+}
+
+func (store *lockedStore) check(path string) error {
+	info, err := store.dir.Stat()
+	if err := privateStore(info, err); err != nil {
+		return err
+	}
+	// Check the configured path for replacement, but never use it for a write.
+	current, err := os.Stat(path)
+	if err != nil || !os.SameFile(info, current) {
+		return errStoreChanged
+	}
+	return nil
+}
+
+// Lock the open store directory itself: all starts share the name namespace,
 // including starts on different sites or in different clones.
-func lockStore(path string) (*os.File, error) {
-	if err := checkStore(path); err != nil {
+func lockStore(path, clone string) (*lockedStore, error) {
+	resolved, err := resolveOutsideClone(path, clone)
+	if err != nil {
 		return nil, err
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return nil, errStoreOpen
+	info, err := os.Lstat(resolved)
+	if errors.Is(err, os.ErrNotExist) {
+		if err := os.MkdirAll(filepath.Dir(resolved), 0o755); err != nil {
+			return nil, errStoreOpen
+		}
+		if err := os.Mkdir(resolved, 0o700); err != nil && !errors.Is(err, os.ErrExist) {
+			return nil, errStoreOpen
+		}
+		info, err = os.Lstat(resolved)
 	}
-	if err := os.Mkdir(path, 0o700); err != nil && !errors.Is(err, os.ErrExist) {
-		return nil, errStoreOpen
+	if err := privateStore(info, err); err != nil {
+		return nil, err
 	}
-	dir, err := os.Open(path)
+	root, err := os.OpenRoot(resolved)
 	if err != nil {
 		return nil, errStoreOpen
 	}
-	if err := syscall.Flock(int(dir.Fd()), syscall.LOCK_EX); err != nil {
-		dir.Close()
+	dir, err := root.Open(".")
+	if err != nil {
+		root.Close()
 		return nil, errStoreOpen
 	}
-	if err := privateStore(dir.Stat()); err != nil {
-		dir.Close()
-		return nil, err
+	store := &lockedStore{root: root, dir: dir}
+	opened, err := dir.Stat()
+	if err != nil || !os.SameFile(info, opened) {
+		store.close()
+		return nil, errStoreChanged
 	}
-	return dir, nil
+	if err := syscall.Flock(int(dir.Fd()), syscall.LOCK_EX); err != nil {
+		store.close()
+		return nil, errStoreOpen
+	}
+	return store, nil
 }

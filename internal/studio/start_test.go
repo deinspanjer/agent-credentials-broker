@@ -2,7 +2,9 @@ package studio
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"sync"
@@ -83,12 +85,23 @@ func TestFirstDraftKeepsOnlyItsOriginInThePrivateStore(t *testing.T) {
 		t.Errorf("saved draft: %s", data)
 	}
 	for loc, mode := range map[string]os.FileMode{
-		parent: 0o755, store: 0o700, filepath.Join(store, "drafts"): 0o700,
+		store: 0o700, filepath.Join(store, "drafts"): 0o700,
 		filepath.Dir(draftDir): 0o700, draftDir: 0o700, path: 0o600,
 	} {
 		if info, err := os.Stat(loc); err != nil || info.Mode().Perm() != mode {
 			t.Errorf("%s: got %v (%v), want mode %04o", loc, info, err, mode)
 		}
+	}
+	info, err := os.Stat(parent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mode := info.Mode().Perm()
+	if mode&^0o755 != 0 {
+		t.Errorf("parent mode %04o is more permissive than 0755", mode)
+	}
+	if os.Getenv("STUDIO_TEST_PRIVATE_PARENT") == "1" && mode != 0o700 {
+		t.Errorf("parent mode under umask 077: got %04o, want 0700", mode)
 	}
 }
 
@@ -145,6 +158,118 @@ func TestStartRechecksStorePermissions(t *testing.T) {
 	entries, err := os.ReadDir(store)
 	if err != nil || len(entries) != 0 {
 		t.Fatalf("a refusal wrote to the store: %v, %v", entries, err)
+	}
+}
+
+func TestStartRefusesWhenStoreLinkChangesAfterLock(t *testing.T) {
+	clone, parent := makeClone(t), t.TempDir()
+	original, replacement := filepath.Join(parent, "original"), filepath.Join(parent, "replacement")
+	for _, path := range []string{original, replacement} {
+		if err := os.Mkdir(path, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	alias := filepath.Join(parent, "store")
+	if err := os.Symlink(original, alias); err != nil {
+		t.Fatal(err)
+	}
+	lock, err := lockStore(alias, clone)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.close()
+	newAlias := filepath.Join(parent, "replacement-link")
+	if err := os.Symlink(replacement, newAlias); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(newAlias, alias); err != nil {
+		t.Fatal(err)
+	}
+
+	s := library{clone: clone, store: alias}
+	if _, err := s.startDraftLocked(lock, "example.com", "new-token"); !errors.Is(err, errStoreChanged) {
+		t.Errorf("starting a draft after the store link changed: %v", err)
+	}
+	for _, path := range []string{original, replacement} {
+		entries, err := os.ReadDir(path)
+		if err != nil || len(entries) != 0 {
+			t.Errorf("starting a draft touched %s: %v, %v", path, entries, err)
+		}
+	}
+}
+
+func TestMixedCaseDraftKeysAreUnreadableAndReserveTheirNames(t *testing.T) {
+	clone, store := makeClone(t), filepath.Join(t.TempDir(), "store")
+	writeFixture(t, filepath.Join(store, "drafts", "EXAMPLE.COM", "Existing-Token", "recipe.json"),
+		`{"name":"existing-token","origin":"https://example.com","steps":[]}`)
+	router := studioRouter(t, clone, store)
+	got := result[state](t, callStudio(t, router, "studio.state", nil))
+	want := []entry{{Name: "Existing-Token", Site: "EXAMPLE.COM", Problem: "This draft cannot be read."}}
+	if !reflect.DeepEqual(got.Drafts, want) || len(got.Sites) != 0 {
+		t.Errorf("mixed-case draft: got %+v, want %+v and no readable sites", got, want)
+	}
+	assertRefusal(t, callStudio(t, router, "studio.draft.open", map[string]string{
+		"site": "example.com", "name": "existing-token",
+	}), "This draft cannot be read.")
+	assertRefusal(t, startAt(t, router, "https://other.test", "existing-token"),
+		"A guide or a draft already has this name.")
+	assertRefusal(t, startAt(t, router, "https://example.com", "different-token"),
+		"This draft cannot be read.")
+}
+
+func TestInterruptedDraftIsUnlistedAndCanBeRetried(t *testing.T) {
+	const crash = "STUDIO_TEST_INTERRUPTED_STORE"
+	if store := os.Getenv(crash); store != "" {
+		lock, err := lockStore(store, os.Getenv("STUDIO_TEST_INTERRUPTED_CLONE"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer lock.close()
+		site, err := draftSiteForWrite(lock.root, "example.com")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer site.Close()
+		err = lock.writeDraft(store, site, "interrupted", exitDuringWrite{})
+		t.Fatalf("did not reach draft write: %v", err)
+	}
+
+	clone, store := makeClone(t), filepath.Join(t.TempDir(), "store")
+	cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestInterruptedDraftIsUnlistedAndCanBeRetried$")
+	cmd.Env = []string{"HOME=" + t.TempDir(), crash + "=" + store, "STUDIO_TEST_INTERRUPTED_CLONE=" + clone}
+	output, err := cmd.CombinedOutput()
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) || exit.ExitCode() != 91 {
+		t.Fatalf("child did not exit during draft write: %v\n%s", err, output)
+	}
+
+	router := studioRouter(t, clone, store)
+	got := result[state](t, callStudio(t, router, "studio.state", nil))
+	if len(got.Drafts) != 0 {
+		t.Errorf("interrupted start left a listed draft: %+v", got.Drafts)
+	}
+	result[state](t, startAt(t, router, "https://example.com", "interrupted"))
+	opened := result[outline](t, callStudio(t, router, "studio.draft.open", map[string]string{
+		"site": "example.com", "name": "interrupted",
+	}))
+	if opened.Name != "interrupted" {
+		t.Errorf("retry opened %+v", opened)
+	}
+}
+
+type exitDuringWrite struct{}
+
+func (exitDuringWrite) Read([]byte) (int, error) {
+	os.Exit(91)
+	return 0, nil
+}
+
+func TestFirstDraftHonorsRestrictiveUmask(t *testing.T) {
+	cmd := exec.CommandContext(t.Context(), "/bin/sh", "-c", `umask 077; exec "$@"`,
+		"sh", os.Args[0], "-test.run=^TestFirstDraftKeepsOnlyItsOriginInThePrivateStore$")
+	cmd.Env = []string{"HOME=" + t.TempDir(), "STUDIO_TEST_PRIVATE_PARENT=1"}
+	if output, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("first draft with umask 077: %v\n%s", err, output)
 	}
 }
 
