@@ -3,11 +3,15 @@
 ## ADDED Requirements
 
 ### Requirement: The provider's page and the studio's panel share one window
-The studio SHALL show the provider's page, the guide's strip as the guide's user sees it, and the studio's panel beside the page in one window. Each result, question, and refusal of an action SHALL show in the panel while the page stays in view. The provider's page SHALL NOT be able to call any action of the studio.
+The studio SHALL show the provider's page, the guide's strip as the guide's user sees it, and the studio's panel beside the page in one window. Each result, question, and refusal of an action of the work window SHALL show in the panel while the page stays in view. An action of the home screen, such as **Open**, **Explore**, or **Start draft**, SHALL show its refusal on the home screen, beside the action. The provider's page SHALL NOT be able to call any action of the studio.
 
 #### Scenario: A refused action
 - **WHEN** an action of the panel is refused while the panel shows a guide's outline that is taller than the panel
 - **THEN** the refusal shows at the top of the panel, beside the page, without scrolling
+
+#### Scenario: A refused action of the home screen
+- **WHEN** a work window is open and the author presses **Open** on another draft
+- **THEN** the refusal shows on the home screen beside that draft, and the panel of the open work window does not change
 
 #### Scenario: The provider's page
 - **WHEN** a script of the provider's page looks for the studio's message handler
@@ -91,6 +95,18 @@ The studio SHALL open a draft or a guide in `guides/` that passes the recipe che
 #### Scenario: A guide that fails the check
 - **WHEN** the author opens a guide in `guides/` that does not pass the recipe check
 - **THEN** the studio says that the guide does not pass the recipe check and opens no window
+
+### Requirement: The studio keeps what the developer typed
+The studio SHALL keep the text, choices, and rows that the author entered into a field of the studio's interface and that no action has taken yet, across every redraw of its screen: after another action, after a refused action, and after a change of the studio's state. It SHALL forget such input once the action that takes it succeeds, and SHALL keep it in the interface's memory only. This input is apart from the guide's draft, which the studio saves to its store.
+
+#### Scenario: A name that fails the rule
+- **WHEN** the author starts a guide from a site, leaves the name as proposed, and confirms
+- **THEN** the studio says that the name breaks the rule
+- **AND** the name field still holds what the author entered
+
+#### Scenario: An address typed before opening a guide
+- **WHEN** the author types an address under **Explore a site** without confirming it, and presses **Open** on a guide, once when the guide's work window opens and once when the studio refuses because a work window is open
+- **THEN** after each, the address field still holds the typed address, and no draft was started from it
 
 ### Requirement: The scaffold submits nothing on the provider
 The studio SHALL NOT press any page button, submit a form, or relay a next action. Only a click that the developer makes on a provider's page SHALL move that page on.

@@ -20,16 +20,17 @@ Stage 3 files four entries there. This change carries them as follows.
 
 | Requirement | Carried | Changed, and why |
 | --- | --- | --- |
-| New: The provider's page and the studio's panel share one window | Text as it was; one scenario reworded; three added | The scenario "A refused action" speaks of an action on a step, and no step action exists before stage 9. It becomes a refused action of the panel, which proves the same place. Three scenarios come from the roadmap's demo: the panel keeps its width, the panel follows the page's address, and a draft without steps has a strip that names no studio action. |
+| New: The provider's page and the studio's panel share one window | Text scoped to the work window; one scenario reworded; four added | "Each result, question, and refusal of an action" now names actions of the work window. The home screen keeps actions of its own, **Open**, **Explore**, and **Start draft**, which can be refused while a work window is open or while none is, so their refusals show on the home screen beside the action, and a scenario proves that a refused **Open** leaves the open panel as it was. The scenario "A refused action" speaks of an action on a step, and no step action exists before stage 9. It becomes a refused action of the panel, which proves the same place. Three scenarios come from the roadmap's demo: the panel keeps its width, the panel follows the page's address, and a draft without steps has a strip that names no studio action. |
 | Returns: The studio runs the same guide as the configuration app | Text as it was; both scenarios reworded | "The new-token recipe" does not exist until stage 23, so the first scenario names a guide in `guides/`, and the tests use the hand-made recipes. Stage 3 has a work window that closes apart from the studio, so the second scenario covers closing either. |
 | Changes: The home screen lists recipes and starts new ones | With the stage 2 parts kept | **Explore a site** opens the address in a work window and still proposes a name, because stage 4 moves the start of a guide into the explored site and the author needs a way to start a draft until then. |
 | Changes: A draft is kept outside the recipe directory as it is made | As filed, plus a scenario | The scenario proves that a draft and the store are as they were after the provider's session ends, and that no file holds the page's address. |
 
 The entry's note that "this stage also decides which address a draft opens on" is settled in design.md: the root of the draft's site.
 
-This change also modifies three requirements that the roadmap's stage 3 reaches and requirements.md does not file under it:
+This change also modifies four requirements that the roadmap's stage 3 reaches and requirements.md does not file under it:
 
 - **The author opens a draft or a guide** (stage 2): **Open** now opens a work window, and the outline shows in its panel.
+- **The studio keeps what the developer typed** (stage 2): its scenario "An address typed before opening a guide" relies on the outline screen and its **Home** button, which this change removes. The scenario now has the typed address survive an **Open** that opens a work window and an **Open** that the studio refuses.
 - **The scaffold submits nothing on the provider** (stage 1): the first provider page opens in this stage, so a scenario proves that the work window relays no next action. Stage 8 still rewords the requirement.
 - **The studio is a developer program outside the signed app** (stage 1): the roadmap's stage 3 carries D10 for the panel. The scenario "The panel's code", which requirements.md files under stage 5, comes forward to this stage. Stage 5 keeps the rest of that entry. This change notes the move in requirements.md.
 

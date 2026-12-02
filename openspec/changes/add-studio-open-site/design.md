@@ -95,7 +95,9 @@ type Opener func(work Work, closed func()) Window
 
 `studio.Handlers` takes the opener. The studio keeps at most one work window. An action that would open a second is refused with "A work window is open. Close it before you open another." The window's `closed` callback frees the place.
 
-`cmd/guide-studio` opens a work window as `app.GuideWindow(recipe, values, onClose)` with `NoRelay` set, through `webkit.OpenGuideWithPanel`. So the page view, its data store, the page script, the host, and its checks are those of the configuration app's guide window. `onClose` clears the outcome's token, which the studio's mode never holds, and calls `closed`. The panel is the interface's `panel.html` with a router of its own.
+`cmd/guide-studio` opens a work window as `app.GuideWindow(recipe, values, onClose)` with `NoRelay` set, through `webkit.OpenGuideWithPanel`. So the page view, its data store, the page script, the host, and its checks are those of the configuration app's guide window. `onClose` clears the outcome's token, which the studio's mode never holds, and calls `closed`. The panel is the interface's `panel.html`, served from the embedded `ui` files, with a router of its own.
+
+The program's opener builds the `webkit.Guide` and the `webkit.Panel` first and then hands both to an open function, which is `webkit.OpenGuideWithPanel` in the program and a recorder in tests. The window that the open function returns is the `Window` that `studio.work` reads. So a test can check the real description and the real panel, and that the panel's router answers with that window's address, without opening a window.
 
 **The panel's router serves one action**, and the home screen's router does not serve it:
 
@@ -157,7 +159,9 @@ The panel calls `studio.work` when it loads and on each `guidePanel.navigated()`
 
 - **Open** on a row sends `studio.draft.open` or `studio.guide.open`, which now open a work window and answer with nothing. A refusal shows beside the row, as other refusals do.
 - **Explore a site**: the button that sends the address is **Explore**. On success the work window opens, and the form shows the site, the name field with the proposal, and **Start draft**, as in stage 2.
-- Typed input, the lists, and **Start draft** behave as in stage 2.
+- Typed input, the lists, and **Start draft** behave as in stage 2. An **Open** takes no typed input, so the text in the address and name fields stays after an **Open** that opens a work window and after one that is refused.
+
+**Where a refusal shows.** A refusal shows where its action was taken. The actions of the home screen, **Open**, **Explore**, and **Start draft**, refuse on the home screen, beside the action, also while a work window is open; the panel shows the refusals of its own actions only. The home screen is where the author pressed, and the panel of an open window belongs to a different draft, guide, or site than the one a refused **Open** names.
 
 The home window stays as it is while a work window is open. Whether it should hide or show only what is open is left to a later stage, when the panel has tools and the home screen less to do.
 
@@ -172,7 +176,7 @@ The home window stays as it is while a work window is open. Whether it should hi
 | The panel keeps its width. | A tagged page test resizes the hidden window and reads the views' frames. |
 | A new session per window. | A tagged page test sets a cookie on `guide.test` in one panel window, closes it, and opens another: the cookie is gone. |
 | The app's build has no panel. | A Go test asks `go list` for the files of `app/webkit` without and with the tag: the panel's files are selected only with it. An untagged page test finds two views in the configuration app's window. The signed-build test searches the app's executable and a studio build for the markers. |
-| The same guide as the configuration app. | A tagged page test opens `form.json` through `app.GuideWindow` with and without `NoRelay` and a panel: both strips show the same step on the same page, and **Fill this step** sets the same fields. A tagged Go test of `cmd/guide-studio` checks that its work window is `app.GuideWindow` with `NoRelay` set. |
+| The same guide as the configuration app. | A tagged page test opens `form.json` through `app.GuideWindow` with and without `NoRelay` and a panel: both strips show the same step on the same page, and **Fill this step** sets the same fields. A tagged Go test of `cmd/guide-studio` checks that its work window is `app.GuideWindow` with `NoRelay` set, and that its panel loads `panel.html` from files that serve it and answers `studio.work` with the address of the window that the open function returned. |
 | No click from the studio. | A tagged page test on `form.json`'s token form, with the page's `window.clicks` recorder: the strip offers no button for **Generate token**, and a press of the strip records no click. A Go test of the host in the studio's mode. |
 | The strip's texts. | Go tests of the host: in the studio's mode each strip of the hand-made replies equals the app's but for the two replaced offers; a recipe without steps shows its text on the origin and the outside text off it. |
 | One window, where each opens, nothing written. | Go tests of `internal/studio` with a recording opener: each work's kind, recipe, values, and address; a second open refused; a free place after `closed`; `studio.work` answers and refusals; a failing guide refused; the store and the clone byte for byte unchanged after opening, navigating, and closing. |
