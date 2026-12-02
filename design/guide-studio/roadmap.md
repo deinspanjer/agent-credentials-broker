@@ -191,7 +191,7 @@ Stages 1 and 2 have no demo. **Demos**, from stage 3 on, use a provider's real s
 - **Demo.** In a test run, click the page's submitting button: nothing is sent, and the panel says that the click was held back and why. Press **Stay in the test run**. Click it again, then **Submit for real**: the button receives one click, and the run goes on as a full run. Quit at once and start again: the studio reminds of what the run may have made. Write the guide: the reminder does not stop it. Press **Deleted**: it goes.
 - **Adds.** The guard on a guide's page, the explanation, **Submit for real**, the full run, and the reminder.
 - **Leaves stubbed.** Nothing of runs.
-- **Carries.** D6, D12, D13. It narrows "The studio submits nothing on the provider". From requirements.md, stage 16.
+- **Carries.** D6, D12, D13. It narrows "The scaffold submits nothing on the provider". From requirements.md, stage 16.
 - **Depends on.** Stage 15.
 
 ### Stage 17: Hand-off: the draft
@@ -304,5 +304,5 @@ The rebuild was first planned as one OpenSpec change, `redesign-guide-studio`. I
 
 ## The changes that this roadmap touches
 
-- **`add-guide-studio`** is archived as built, before the first stage's change. Its group 6, the GitHub recipes, is the last stage here.
-- **`add-token-guide`**: its groups 4 to 7 follow the last stage, the GitHub guides. Stage 13 changes three requirements of `token-guide`; it writes them into `add-token-guide`'s spec while that change is open.
+- **`add-guide-studio`** is archived as built, before the first stage's change. Its group 6, the GitHub recipes, moved to stage 23.
+- **`add-token-guide`**: its groups 4 to 7 follow stage 23, the GitHub guides. Stage 13 changes three requirements of `token-guide`; it writes them into `add-token-guide`'s spec while that change is open.

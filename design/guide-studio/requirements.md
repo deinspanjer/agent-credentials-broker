@@ -9,7 +9,7 @@ A heading says what the stage does with the requirement:
 - **Changes a requirement that exists then**: an earlier stage added or returned it, or it never left.
 - **Removes**: the stage replaces it.
 
-Stage 1 is the change `add-studio-scaffold` and has its requirements there. The last stage, the GitHub guides, adds none.
+Stage 1 is the change `add-studio-scaffold` and has its requirements there. Stage 23, the GitHub guides, adds none.
 
 ## What stage 1 does with the requirements of `add-guide-studio`
 
@@ -21,7 +21,7 @@ The new studio replaces the old one in stage 1 and does almost nothing yet. So s
 | The studio runs the same guide as the configuration app | removed | Returns in stage 3, as it was. |
 | The studio runs recipes from the clone's files and reloads them live | removed | Returns in stage 7, with changed wording. |
 | A hand edit never drops unsaved work | removed | Does not return. Stages 2 and 7 replace it, and stage 17 after them. |
-| The studio submits nothing on the provider | changed | Stage 1 keeps what the studio must not do. Stage 8 returns the outline of the next action, and stage 16 narrows the rule. |
+| The studio submits nothing on the provider | replaced | Stage 1 replaces it with "The scaffold submits nothing on the provider". Stage 8 returns the outline of the next action, and stage 16 narrows the rule. |
 | The home screen lists recipes and starts new ones | removed | Returns in stage 2, with changed wording. |
 | New recipe proposes a name from the starting address | removed | Does not return. Stages 2 and 4 replace it. |
 | The developer edits steps while the recipe runs | removed | Does not return. Stages 8, 9, and 10 replace it. |
@@ -364,8 +364,12 @@ Each capture taken with a guide open SHALL record that guide and every step and 
   - **WHEN** the author captures a page of a site that has no guide yet
   - **THEN** the capture records that no guide looked at it, and no step is judged by it
 
-### Changes a requirement that exists then: The studio submits nothing on the provider
+### Changes a requirement that exists then: The scaffold submits nothing on the provider
 The studio SHALL NOT press any page button, submit a form, or relay a next action. Only a click that the developer makes on the page outside pick mode SHALL move the page on. Where the guide would relay a next action, the studio SHALL show the one element that the relay would click and how many elements match it.
+
+- Scenario: The studio's window
+  - **WHEN** the studio is started and its window is open
+  - **THEN** it has loaded no provider's page and has sent nothing to one
 
 - Scenario: A next action
   - **WHEN** the current step's fields are done and its next action is **Generate token**
@@ -833,8 +837,12 @@ On a page that shows an interruption or no step, the studio SHALL hold nothing. 
   - **WHEN** the author presses **Submit for real** twice
   - **THEN** the held button receives one click
 
-### Changes a requirement that exists then: The studio submits nothing on the provider
+### Changes a requirement that exists then: The scaffold submits nothing on the provider
 The studio SHALL NOT press any page button, submit a form, or relay a next action by itself. A click that the author makes on the page outside pick mode SHALL move the page on. The one thing that the studio sends SHALL be the author's own click on **Submit for real**: one click to the very element whose click the studio held back, or the one form submission that it held back. Where the guide would relay a next action, the studio SHALL show the one element that the relay would click and whether the guide finds it exactly once.
+
+- Scenario: The studio's window
+  - **WHEN** the studio is started and its window is open
+  - **THEN** it has loaded no provider's page and has sent nothing to one
 
 - Scenario: A next action
   - **WHEN** the current step's fields are done and its next action is **Generate token**
