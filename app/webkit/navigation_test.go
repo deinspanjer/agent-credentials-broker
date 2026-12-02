@@ -173,7 +173,7 @@ func TestGuideKeepsReadingAfterSameDocumentURLRoundTrips(t *testing.T) {
 func TestGuideReadsAndFillsURLsWebKitPercentEncodes(t *testing.T) {
 	for _, tc := range []struct{ name, suffix string }{
 		{"brackets", `&q[x]=1#[section]`},
-		{"braces", "&q={a}|b^`#{section}"},
+		{"braces", "&q={a}|b^`#{section}#part"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := navigationFixture(t, nil)

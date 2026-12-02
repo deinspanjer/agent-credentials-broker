@@ -175,7 +175,10 @@ WKWebsiteDataStore *guide_data_store(int proxyPort) {
     // NSURL can percent-encode characters that location.href leaves raw.
     // Escape both forms without decoding existing escapes into delimiters.
     NSString *guard = @"{\n"
-                      "  const canonical = url => encodeURI(url).replace(/%25([0-9a-f]{2})/gi, '%$1');\n"
+                      "  const canonical = url => {\n"
+                      "    const [base, ...fragment] = encodeURI(url).replace(/%25([0-9a-f]{2})/gi, '%$1').split('#');\n"
+                      "    return fragment.length ? base + '#' + fragment.join('%23') : base;\n"
+                      "  };\n"
                       "  if (canonical(location.href) !== canonical(new URL(documentURL).href)) return null;\n"
                       "}\n";
     NSString *function = [guard stringByAppendingString:body];
