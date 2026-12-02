@@ -15,13 +15,30 @@ import (
 )
 
 type fakeWindow struct {
-	address string
-	closed  atomic.Bool
+	address    string
+	closed     atomic.Bool
+	revision   atomic.Uint64
+	onRevision func()
+	run        func([]byte, func([]byte, bool))
 }
 
 func (w *fakeWindow) Address() string { return w.address }
 func (w *fakeWindow) Closed() bool    { return w.closed.Load() }
 func (w *fakeWindow) Close()          { w.closed.Store(true) }
+func (w *fakeWindow) DocumentRevision() uint64 {
+	if w.onRevision != nil {
+		w.onRevision()
+	}
+	return w.revision.Load()
+}
+func (w *fakeWindow) Run(_ string, input []byte, done func([]byte, bool)) {
+	if w.run != nil {
+		w.run(input, done)
+	} else {
+		done(nil, false)
+	}
+}
+func (w *fakeWindow) Reload(*guide.Recipe, guide.Values) {}
 
 type workRecorder struct {
 	work   Work

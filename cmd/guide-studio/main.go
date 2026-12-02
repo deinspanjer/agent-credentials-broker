@@ -12,7 +12,6 @@ import (
 
 	"github.com/deinspanjer/agent-credentials-broker/app"
 	"github.com/deinspanjer/agent-credentials-broker/app/webkit"
-	"github.com/deinspanjer/agent-credentials-broker/internal/guide"
 	"github.com/deinspanjer/agent-credentials-broker/internal/studio"
 )
 
@@ -52,12 +51,5 @@ func main() {
 }
 
 func studioControls[W studio.Window](dir, store string, selfCheck bool, open func(webkit.Guide) W) (*studio.Controls, error) {
-	return studio.NewControls(dir, store, selfCheck, time.After, func(work studio.Work, closed func()) studio.Window {
-		g := app.GuideWindow(work.Recipe, work.Values, func(outcome guide.Outcome) {
-			outcome.Token.Clear()
-			closed()
-		})
-		g.NoRelay = true
-		return open(g)
-	})
+	return studio.NewControls(dir, store, selfCheck, time.After, studio.GuideOpener(open))
 }

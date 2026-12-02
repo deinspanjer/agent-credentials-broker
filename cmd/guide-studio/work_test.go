@@ -21,9 +21,12 @@ type workWindow struct {
 	closed  bool
 }
 
-func (w *workWindow) Address() string { return w.address }
-func (w *workWindow) Close()          { w.closed = true }
-func (w *workWindow) Closed() bool    { return w.closed }
+func (w *workWindow) Address() string                                 { return w.address }
+func (w *workWindow) Close()                                          { w.closed = true }
+func (w *workWindow) Closed() bool                                    { return w.closed }
+func (w *workWindow) DocumentRevision() uint64                        { return 1 }
+func (w *workWindow) Run(_ string, _ []byte, done func([]byte, bool)) { done(nil, false) }
+func (w *workWindow) Reload(*guide.Recipe, guide.Values)              {}
 
 func TestTheStudioOpensTheConfigurationAppsGuide(t *testing.T) {
 	dir, store := t.TempDir(), filepath.Join(t.TempDir(), "store")
@@ -50,8 +53,8 @@ func TestTheStudioOpensTheConfigurationAppsGuide(t *testing.T) {
 	if !reflect.DeepEqual(description.Recipe, wantRecipe) || !reflect.DeepEqual(description.Values, guide.Values{}) {
 		t.Fatalf("the window got recipe %+v and values %+v", description.Recipe, description.Values)
 	}
-	if !description.NoRelay || !slices.Equal(description.Scripts, []string{guide.PageScript()}) || len(description.StartScripts) != 0 {
-		t.Fatal("the work window must run only the configuration app's page script, with NoRelay")
+	if !description.NoRelay || !slices.Equal(description.Scripts, []string{guide.PageScript()}) || !slices.Equal(description.StartScripts, []string{studio.StartScript()}) {
+		t.Fatal("the work window must add the studio listeners at document start and keep NoRelay")
 	}
 	if got := home.Handle([]byte(`{"action":"studio.state"}`)); !bytes.Contains(got, []byte(dir)) {
 		t.Fatalf("state: %s", got)

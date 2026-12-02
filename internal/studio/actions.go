@@ -1,0 +1,417 @@
+package studio
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"maps"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+	"unicode/utf8"
+
+	"github.com/deinspanjer/agent-credentials-broker/app"
+	"github.com/deinspanjer/agent-credentials-broker/internal/guide"
+)
+
+const (
+	errPageChanged = app.Error("The page changed. Try again.")
+	errOffSite     = app.Error("This page is not on the open site. Capture a page of the site.")
+	errValue       = app.Error("Choose a personal value of at least two characters that is not a token or a placeholder.")
+	errHostLabel   = app.Error("The studio cannot scrub a part of the site's address.")
+	errDuplicate   = app.Error("The session already has this value.")
+)
+
+type pageRequest struct {
+	Call     string           `json:"call"`
+	Origin   string           `json:"origin"`
+	Personal []Personal       `json:"personal,omitempty"`
+	Next     map[string]int   `json:"next,omitempty"`
+	Ignored  []string         `json:"ignored,omitempty"`
+	Collect  []*guide.Collect `json:"collect,omitempty"`
+	Source   *int             `json:"source,omitempty"`
+	Part     *int             `json:"part,omitempty"`
+	Revision string           `json:"revision,omitempty"`
+}
+
+type pageTools struct {
+	// Serializes collect, capture and take, including the page's choice of
+	// placeholders. A pick releases it immediately after dispatch to WebKit.
+	mu      sync.Mutex
+	values  []Personal
+	next    map[string]int
+	ignored []string
+	mark    *pendingMark
+}
+
+func hostLabel(site, value string) bool {
+	host, _, _ := strings.Cut(site, ":")
+	return slices.Contains(strings.Split(host, "."), strings.ToLower(value))
+}
+
+type valueView struct {
+	Personal
+	NotUsed bool `json:"notUsed,omitempty"`
+}
+type valuesReply struct {
+	Values []valueView `json:"values"`
+}
+
+func (t *pageTools) list(site string) valuesReply {
+	v := valuesReply{Values: make([]valueView, 0, len(t.values))}
+	for _, p := range t.values {
+		v.Values = append(v.Values, valueView{p, hostLabel(site, p.Value)})
+	}
+	return v
+}
+
+func (s library) describe(raw json.RawMessage) (any, error) {
+	v, err := s.windows.describe(raw)
+	if err != nil || v == nil {
+		return v, err
+	}
+	view := v.(workView)
+	f, err := siteFlow(s.store, view.Site)
+	if err != nil {
+		return nil, err
+	}
+	s.tools.mu.Lock()
+	defer s.tools.mu.Unlock()
+	return struct {
+		workView
+		valuesReply
+		flow
+	}{view, s.tools.list(view.Site), f}, nil
+}
+
+func (s library) page() (*workWindow, error) {
+	w, _ := s.windows.currentSite(false)
+	if w == nil {
+		return nil, errOffSite
+	}
+	<-w.ready
+	site, err := addressSite(w.window.Address())
+	if err != nil || site != w.view.Site || w.window.Closed() {
+		return nil, errOffSite
+	}
+	if w.window.DocumentRevision() == 0 {
+		return nil, errPageChanged
+	}
+	return w, nil
+}
+
+func (t *pageTools) request(w *workWindow, call string) pageRequest {
+	site := w.view.Site
+	in := pageRequest{Call: call, Origin: "https://" + site, Next: t.next, Ignored: t.ignored, Collect: SiteRules(site)}
+	for _, p := range t.values {
+		if !hostLabel(site, p.Value) {
+			in.Personal = append(in.Personal, p)
+		}
+	}
+	if w.recipe.Scrub != nil {
+		in.Collect = append(in.Collect, w.recipe.Scrub.Collect...)
+	}
+	return in
+}
+
+func dispatch(w Window, in pageRequest, done func(pageAnswer)) {
+	buf, _ := json.Marshal(in)
+	w.Run(CallBody(), buf, func(data []byte, ok bool) {
+		var reply pageAnswer
+		if !ok || json.Unmarshal(data, &reply) != nil {
+			reply = pageAnswer{}
+		}
+		done(reply)
+	})
+}
+
+func pageCall(w Window, in pageRequest) (pageAnswer, error) {
+	done := make(chan pageAnswer, 1)
+	dispatch(w, in, func(p pageAnswer) { done <- p })
+	p := <-done
+	if p.Page != "ok" {
+		return pageAnswer{}, errPageChanged
+	}
+	return p, nil
+}
+
+var placeholderPattern = regexp.MustCompile(`(?i)[a-z]+-placeholder(?:-\d+)?|TOKEN_PLACEHOLDER|SCRUBBED|192\.0\.2\.1`)
+var valueKind = regexp.MustCompile(`^[a-z]+$`)
+
+func allowedValue(p Personal, site string, known []Personal) error {
+	if !valueKind.MatchString(p.Kind) || utf8.RuneCountInString(p.Value) < 2 || placeholderPattern.MatchString(p.Value) {
+		return errValue
+	}
+	for _, form := range tokenForms {
+		if form.pattern.MatchString(p.Value) {
+			return errValue
+		}
+	}
+	if hostLabel(site, p.Value) {
+		return errHostLabel
+	}
+	if slices.ContainsFunc(known, func(old Personal) bool { return strings.EqualFold(old.Value, p.Value) }) {
+		return errDuplicate
+	}
+	return nil
+}
+
+func placeholder(kind string, next map[string]int) string {
+	n := max(1, next[kind])
+	next[kind] = n + 1
+	if n == 1 {
+		return kind + "-placeholder"
+	}
+	return kind + "-placeholder-" + strconv.Itoa(n)
+}
+
+func ignoredDigest(value string) string {
+	sum := sha256.Sum256([]byte(strings.ToLower(value)))
+	return hex.EncodeToString(sum[:])
+}
+
+// Validate the entire batch on a copy before accepting any of it.
+func (t *pageTools) merge(site string, found []Personal) error {
+	if len(found) == 0 {
+		return nil
+	}
+	values := slices.Clone(t.values)
+	next := maps.Clone(t.next)
+	for _, p := range found {
+		if slices.Contains(t.ignored, ignoredDigest(p.Value)) {
+			continue
+		}
+		if err := allowedValue(p, site, values); err != nil {
+			if err == errDuplicate && slices.ContainsFunc(values, func(v Personal) bool {
+				return strings.EqualFold(v.Value, p.Value) && v.Kind == p.Kind && v.Placeholder == p.Placeholder
+			}) {
+				continue
+			}
+			return errPageChanged
+		}
+		if p.Placeholder != placeholder(p.Kind, next) {
+			return errPageChanged
+		}
+		p.Collected = true
+		values = append(values, p)
+	}
+	t.values, t.next = values, next
+	return nil
+}
+
+func (s library) collect(json.RawMessage) (any, error) {
+	t := s.tools
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	w, err := s.page()
+	if err != nil {
+		site := ""
+		if active, _ := s.windows.currentSite(false); active != nil {
+			site = active.view.Site
+		}
+		return t.list(site), nil
+	}
+	p, err := pageCall(w.window, t.request(w, "collect"))
+	if err == nil {
+		if err := t.merge(w.view.Site, p.Collected); err != nil {
+			return nil, err
+		}
+	}
+	return t.list(w.view.Site), nil
+}
+
+func (s library) capturePage(json.RawMessage) (any, error) {
+	t := s.tools
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	w, err := s.page()
+	if err != nil {
+		return nil, err
+	}
+	p, err := pageCall(w.window, t.request(w, "capture"))
+	if err != nil {
+		return nil, err
+	}
+	if err := t.merge(w.view.Site, p.Collected); err != nil {
+		return nil, err
+	}
+	c, findings, err := s.writeCapture(w.view.Site, p, t.request(w, "capture").Personal)
+	if err != nil {
+		return nil, err
+	}
+	if len(findings) > 0 {
+		return map[string]any{"findings": findings}, nil
+	}
+	return map[string]any{"capture": c}, nil
+}
+
+func (s library) forget(body json.RawMessage) (any, error) {
+	var req struct{ Placeholder string }
+	if json.Unmarshal(body, &req) != nil {
+		return nil, errValue
+	}
+	t := s.tools
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	w, _ := s.windows.currentSite(false)
+	if w == nil {
+		return nil, errOffSite
+	}
+	for i, p := range t.values {
+		if p.Placeholder != req.Placeholder {
+			continue
+		}
+		if p.Collected {
+			t.ignored = append(t.ignored, ignoredDigest(p.Value))
+		}
+		t.values = slices.Delete(t.values, i, i+1)
+		return t.list(w.view.Site), nil
+	}
+	return nil, errValue
+}
+
+type pendingMark struct {
+	window   Window
+	revision uint64
+	done     chan struct{}
+	once     sync.Once
+	answer   pageAnswer
+}
+
+func (m *pendingMark) finish(p pageAnswer) { m.once.Do(func() { m.answer = p; close(m.done) }) }
+func (m *pendingMark) current() bool {
+	return !m.window.Closed() && m.revision == m.window.DocumentRevision()
+}
+
+func (t *pageTools) clearMark() {
+	if m := t.mark; m != nil {
+		m.finish(pageAnswer{Cancelled: true})
+		if !m.window.Closed() {
+			site, err := addressSite(m.window.Address())
+			if err == nil {
+				dispatch(m.window, pageRequest{Call: "cancel", Origin: "https://" + site}, func(pageAnswer) {})
+			}
+		}
+		t.mark = nil
+	}
+}
+
+func (s library) startMark(json.RawMessage) (any, error) {
+	t := s.tools
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.clearMark()
+	w, err := s.page()
+	if err != nil {
+		return nil, err
+	}
+	revision := w.window.DocumentRevision()
+	p, err := pageCall(w.window, t.request(w, "collect"))
+	if err != nil {
+		return nil, err
+	}
+	if err := t.merge(w.view.Site, p.Collected); err != nil {
+		return nil, err
+	}
+	m := &pendingMark{window: w.window, revision: revision, done: make(chan struct{})}
+	if !m.current() {
+		return nil, errPageChanged
+	}
+	t.mark = m
+	in := t.request(w, "pick")
+	in.Revision = strconv.FormatUint(revision, 10)
+	dispatch(w.window, in, m.finish)
+	return nil, nil
+}
+
+func (s library) cancelMark(json.RawMessage) (any, error) {
+	t := s.tools
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.clearMark()
+	return nil, nil
+}
+
+func (s library) markResult(json.RawMessage) (any, error) {
+	t := s.tools
+	t.mu.Lock()
+	m := t.mark
+	t.mu.Unlock()
+	cancelled := map[string]any{"cancelled": true}
+	if m == nil {
+		return cancelled, nil
+	}
+	// WebKit need not deliver an outstanding JS promise when its document
+	// is replaced. Observe the same revision that guards Run, even on reload.
+	tick := time.NewTicker(10 * time.Millisecond)
+	defer tick.Stop()
+	for m.current() {
+		select {
+		case <-m.done:
+			if m.answer.Page != "ok" || m.answer.Cancelled || !m.current() {
+				return cancelled, nil
+			}
+			return map[string]any{"sources": m.answer.Sources}, nil
+		case <-tick.C:
+		}
+	}
+	t.mu.Lock()
+	if t.mark == m {
+		t.clearMark()
+	}
+	t.mu.Unlock()
+	return cancelled, nil
+}
+
+func (s library) takeMark(body json.RawMessage) (any, error) {
+	var req struct {
+		Source, Part *int
+		Kind         string
+	}
+	dec := json.NewDecoder(bytes.NewReader(body))
+	dec.DisallowUnknownFields()
+	if dec.Decode(&req) != nil || req.Source == nil || *req.Source < 0 || req.Part != nil && *req.Part < 0 ||
+		!slices.Contains([]string{"login", "name", "org", "id", "other"}, req.Kind) {
+		return nil, errValue
+	}
+	t := s.tools
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	w, err := s.page()
+	if err != nil {
+		return nil, err
+	}
+	m := t.mark
+	if m == nil || m.window != w.window || !m.current() {
+		return nil, errPageChanged
+	}
+	select {
+	case <-m.done:
+	default:
+		return nil, errPageChanged
+	}
+	if m.answer.Page != "ok" || m.answer.Cancelled {
+		return nil, errPageChanged
+	}
+	in := t.request(w, "take")
+	in.Source, in.Part = req.Source, req.Part
+	p, err := pageCall(w.window, in)
+	if err != nil {
+		return nil, err
+	}
+	if err := t.merge(w.view.Site, p.Collected); err != nil {
+		return nil, err
+	}
+	v := Personal{Kind: req.Kind, Value: strings.TrimSpace(p.Value)}
+	if err := allowedValue(v, w.view.Site, t.values); err != nil {
+		return nil, err
+	}
+	v.Placeholder = placeholder(v.Kind, t.next)
+	t.values = append(t.values, v)
+	t.clearMark()
+	return t.list(w.view.Site), nil
+}

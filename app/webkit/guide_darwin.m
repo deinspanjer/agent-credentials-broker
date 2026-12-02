@@ -146,6 +146,10 @@ WKWebsiteDataStore *guide_data_store(int proxyPort) {
     self.documentURL = url;
     self.pageRevision++;
     [self readDocument];
+    [self pageDocumentDidActivate];
+}
+
+- (void)pageDocumentDidActivate {
 }
 
 - (void)readDocument {
