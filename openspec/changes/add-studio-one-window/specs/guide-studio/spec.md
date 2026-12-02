@@ -63,8 +63,8 @@ The studio SHALL show, when nothing is open, a home screen that lists each guide
 - **AND** the left column proposes the name `example-` for the author to finish
 
 #### Scenario: Starting a draft
-- **WHEN** the author, while exploring `example.com`, finishes the proposed name as `example-new-token` and confirms, and then closes the site
-- **THEN** the site stayed open until it was closed, and the home screen lists the draft `example-new-token` with the site `example.com` and no steps, and lists the site `example.com`
+- **WHEN** the author, while exploring `example.com`, finishes the proposed name as `example-new-token` and confirms, and then goes back to Home
+- **THEN** the site stayed open until the author went back to Home, and the home screen lists the draft `example-new-token` with the site `example.com` and no steps, and lists the site `example.com`
 
 #### Scenario: An address that is not HTTPS
 - **WHEN** the author enters `http://example.com/tokens`
@@ -79,14 +79,14 @@ The studio SHALL show, when nothing is open, a home screen that lists each guide
 - **THEN** the home screen lists it by its name as a guide that does not pass the recipe check
 
 ### Requirement: A draft is kept outside the recipe directory as it is made
-A guide in progress SHALL be a draft in the studio's store for the user, outside the clone. Each change SHALL be saved to the draft as the author makes it, with no separate save, and the draft SHALL be there after the studio quits, the draft is closed, or the provider's session ends. A draft MAY be incomplete. The studio SHALL NOT write a draft into `guides/` or `testdata/guides/`.
+A guide in progress SHALL be a draft in the studio's store for the user, outside the clone. Each change SHALL be saved to the draft as the author makes it, with no separate save, and the draft SHALL be there after the studio quits, the author goes back to Home, or the provider's session ends. A draft MAY be incomplete. The studio SHALL NOT write a draft into `guides/` or `testdata/guides/`.
 
 #### Scenario: Starting again
 - **WHEN** the author starts a draft, quits the studio, and starts it again
 - **THEN** the home screen lists the draft, it opens with its name, its site, and no steps, and `guides/` holds no file of it
 
 #### Scenario: The provider's session ends
-- **WHEN** the author opens a draft, signs in on the page, goes to another page, and closes the draft
+- **WHEN** the author opens a draft, signs in on the page, goes to another page, and goes back to Home
 - **THEN** the draft's file is byte for byte as it was, no file of the store or of the clone holds an address that the page showed, and the home screen lists the draft
 
 ### Requirement: The author opens a draft or a guide
@@ -118,7 +118,7 @@ The studio SHALL keep the text, choices, and rows that the author entered into a
 - **AND** the name field still holds what the author entered
 
 #### Scenario: An address typed before opening a guide
-- **WHEN** the author types an address under **Explore a site** without confirming it, opens a guide, and closes it
+- **WHEN** the author types an address under **Explore a site** without confirming it, opens a guide, and goes back to Home
 - **THEN** the home screen's address field holds the typed address, and no draft was started from it
 
 #### Scenario: A refused open
@@ -126,11 +126,11 @@ The studio SHALL keep the text, choices, and rows that the author entered into a
 - **THEN** the refusal shows beside that row, and the address field still holds the typed address
 
 #### Scenario: A proposed name after closing the site
-- **WHEN** the author explores a site, changes the proposed name without confirming it, and closes the site
+- **WHEN** the author explores a site, changes the proposed name without confirming it, and goes back to Home
 - **THEN** the home screen's **Explore a site** shows the proposal, and the name field holds the changed name
 
 ### Requirement: The provider's page and the studio's panel share one window
-The studio SHALL show its controls in a fixed-width left column and, while something is open, the provider's page with the guide's strip on the right, in one window. Each result, question, and refusal SHALL show in the left column, beside its action, while the page stays in view. Closing what is open SHALL clear the right side and show the home screen. The provider's page SHALL NOT be able to call any action of the studio.
+The studio SHALL show its controls in a fixed-width left column and, while something is open, the provider's page with the guide's strip on the right, in one window. Each result, question, and refusal SHALL show in the left column, beside its action, while the page stays in view. Going back to Home SHALL clear the right side and show the home screen. The provider's page SHALL NOT be able to call any action of the studio.
 
 #### Scenario: A refused action
 - **WHEN** an action of the work panel is refused while the left column shows a guide's outline that is taller than the column
@@ -156,12 +156,12 @@ The studio SHALL show its controls in a fixed-width left column and, while somet
 - **WHEN** the author opens a draft that has no steps, and the right side shows a page of the draft's site
 - **THEN** the strip says that the guide has no steps yet and names no action of the studio
 
-#### Scenario: Closing
-- **WHEN** a draft is open and the author presses **Close** in the left column or presses ⌘W
+#### Scenario: Going back to Home
+- **WHEN** a draft is open and the author presses **Back to Home** in the left column, or ⌘W
 - **THEN** the right side shows no page and says that nothing is open, the left column shows the home screen, and the studio stays open
 
-#### Scenario: Closing with nothing open
-- **WHEN** nothing is open and the author presses ⌘W or the window's close button
+#### Scenario: Quitting
+- **WHEN** the author presses the window's close button or ⌘Q, with a draft open or nothing open
 - **THEN** the studio quits
 
 #### Scenario: The page closes itself
@@ -176,5 +176,5 @@ The studio SHALL show a recipe with the configuration app's guide: the same page
 - **THEN** the strip shows the step that the configuration app's guide shows for that page
 
 #### Scenario: A new session
-- **WHEN** the developer signs in on the page, closes the guide or quits the studio, and opens the guide again
+- **WHEN** the developer signs in on the page, goes back to Home or quits the studio, and opens the guide again
 - **THEN** the page asks for a sign-in
