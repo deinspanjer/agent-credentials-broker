@@ -33,7 +33,7 @@ The earlier attempt's files on branch `feat/token-guide-capture` (`tools/scrub-p
 
 ## 6. The GitHub recipes
 
-Moved to a later change, stage 24 of the studio's roadmap, `design/guide-studio/roadmap.md`: the recipes are authored with the studio as the roadmap's stages rebuild it.
+Moved to a later change, the last stage of the studio's roadmap, `design/guide-studio/roadmap.md`: the recipes are authored with the studio as the roadmap's stages rebuild it.
 
 ## 7. Usability after the first authoring
 

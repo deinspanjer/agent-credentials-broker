@@ -16,38 +16,39 @@ This roadmap names the stages, their order, and what each carries. It is not a s
 
 Only stage 1 is a change yet: `add-studio-scaffold`.
 
-**The studio as it is stays usable.** The new studio grows beside it. From stage 1 on, the program opens the new studio, and `-classic` opens the studio as `add-guide-studio` built it. A requirement of `add-guide-studio` describes the classic studio until a stage replaces it; each stage removes or changes the old requirements that it replaces, and stage 15 retires the classic studio.
+**The new studio replaces the old one in stage 1.** There is no time with two studios. From stage 1 until stage 14 the studio cannot author a guide; each stage's entry says what it can do by then. Stage 1 removes each requirement of `add-guide-studio` that the new studio does not meet yet, and requirements.md lists where each returns or what replaces it.
 
-**Demos** use a provider's real site with the presenter's own account, or the hand-made pages of `testdata/guide-pages/` where a stage's test set-up serves them. No demo creates a token before stage 17 unless its script says so.
+**Demos** use a provider's real site with the presenter's own account, or the hand-made pages of `testdata/guide-pages/` where a stage's test set-up serves them. No demo creates a token before stage 16.
 
 ## The decisions that the stages carry
 
 | No. | Decision | Stages |
 | --- | --- | --- |
-| D1 | Pair authoring: a person captures and verifies, an agent or the studio drafts, the recipe file is the hand-off, rare constructs stay in the file. | 7, 8, 18, 19 |
+| D1 | Pair authoring: a person captures and verifies, an agent or the studio drafts, the recipe file is the hand-off, rare constructs stay in the file. | 7, 8, 17, 18 |
 | D2 | One window: the provider's page with the studio's panel beside it. | 3 |
 | D3 | Saving is apart from verifying: a draft outside `guides/`, each step verified on its live page, the guide written only when all are. | 2, 7, 12, 14 |
-| D4 | Offline checks against saved pages as a quick check and for variants; live stays the authority. | 20 |
-| D5 | Variants are captures with expected outcomes; no alternatives in the recipe format until two real variants need them. | 21 |
-| D6 | A test run stops before any click that submits; a full run is asked for. | 16, 17 |
+| D4 | Offline checks against saved pages as a quick check and for variants; live stays the authority. | 19 |
+| D5 | Variants are captures with expected outcomes; no alternatives in the recipe format until two real variants need them. | 20 |
+| D6 | A test run stops before any click that submits; a full run is asked for. | 15, 16 |
 | D7 | One profile per site (interruptions, their routes, scrub rules) in `guides/sites/SITE.json`, merged by the engine. | 13 |
-| D8 | A missing app value is a gap with a stand-in; authoring lists the code changes it needs. | 23 |
+| D8 | A missing app value is a gap with a stand-in; authoring lists the code changes it needs. | 22 |
 | D9 | Privacy evidence: the saved page shown, a search for any value, and a second look at earlier captures when a value is learned. | 6 |
 | D10 | All studio-only code in packages that the signed app links is compiled out of the app with a build tag; the app's tests run on the build that ships. | 1, 3, 5 |
-| D11 | Drafts and captures live in a store for the user, outside the clone; another program works on checked copies under `.studio/handoff/`. | 2, 4, 7, 18, 19 |
-| D12 | In a test run a click that submits is held back and explained, with **Submit for real** sending that one held thing once. | 17 |
-| D13 | **Write guide** does not wait for a test token's deletion; the studio reminds until the author settles it. | 17 |
-| D14 | Mapping an example address may load the page once per parameter. | 22 |
+| D11 | Drafts and captures live in a store for the user, outside the clone; another program works on checked copies under `.studio/handoff/`. | 2, 4, 7, 17, 18 |
+| D12 | In a test run a click that submits is held back and explained, with **Submit for real** sending that one held thing once. | 16 |
+| D13 | **Write guide** does not wait for a test token's deletion; the studio reminds until the author settles it. | 16 |
+| D14 | Mapping an example address may load the page once per parameter. | 21 |
+| D15 | The new studio replaces the old one in stage 1; there is no second studio beside it. | 1, 14 |
 
 | Outcome | Stages | | Outcome | Stages |
 | --- | --- | --- | --- | --- |
-| R1 verdicts in the page's words | 8 | | R11 test values; gaps | 11, 23 |
-| R2 a walk with a verdict per step | 12, 16, 17 | | R12 an agent's draft, verified | 7, 18, 19 |
-| R3 a failure names what is missing | 8 | | R13 situations | 21 |
-| R4 a failing recipe still opens | 7 | | R14 offline checks | 20 |
+| R1 verdicts in the page's words | 8 | | R11 test values; gaps | 11, 22 |
+| R2 a walk with a verdict per step | 12, 15, 16 | | R12 an agent's draft, verified | 7, 17, 18 |
+| R3 a failure names what is missing | 8 | | R13 situations | 20 |
+| R4 a failing recipe still opens | 7 | | R14 offline checks | 19 |
 | R5 repair by pointing | 3, 9 | | R15 one summary before the write | 14 |
-| R6 no recipe syntax to type | 9, 10, 11, 22 | | R16 a known site's profile | 4, 13 |
-| R7 capture without a recipe | 4 | | R17 prefill from an example | 22 |
+| R6 no recipe syntax to type | 9, 10, 11, 21 | | R16 a known site's profile | 4, 13 |
+| R7 capture without a recipe | 4 | | R17 prefill from an example | 21 |
 | R8 what a capture still holds | 6 | | R18 proposed words | 11 |
 | R9 the next action, always | 3, 10 | | R19 last verified | 14 |
 | R10 work survives | 2, 7 | | | |
@@ -56,10 +57,11 @@ Only stage 1 is a change yet: `add-studio-scaffold`.
 
 ### Stage 1: Scaffold
 
-- **Demo.** Run `go run -tags studio ./cmd/guide-studio`: the new studio's window opens and names the clone it runs in. Quit. Run `go run ./cmd/guide-studio`: it prints how to run the studio and exits with status 2. Run it with the tag and `-classic`: the studio as it was opens. Show the build test: the configuration app's executable holds nothing of either studio, also when the build environment sets the tag.
-- **Adds.** The studio's own build tag, a program that explains itself without it, the new studio's shell (its window, one state call, the layout of its interface and tests), the classic studio behind `-classic`, and a build of the configuration app that chooses its own tags.
-- **Leaves stubbed.** Everything else. The home screen lists nothing.
-- **Carries.** D10, for the program. Requirements in `add-studio-scaffold`.
+- **Demo.** Run `go run -tags studio ./cmd/guide-studio`: the new studio's window opens and names the clone it runs in. Quit. Run `go run ./cmd/guide-studio`: it prints how to run the studio and exits with status 2. Show that the old studio is gone from the tree and that the branch `archive/guide-studio-classic` holds it. Show the build test: the configuration app's executable holds nothing of the studio, also when the build environment sets the tag.
+- **Adds.** The studio's own build tag, a program that explains itself without it, the new studio's shell (its window, one state call, the layout of its interface and tests), and a build of the configuration app that chooses its own tags.
+- **Removes.** The old studio from the tree: its interface, its Go package, its tests, and its documentation, and with them every requirement of `add-guide-studio` that the new studio does not meet yet. Nothing of it stays runnable or reachable. Its code is kept for reference on a branch; see "Where the old studio's code goes". The guide's engine and window, which the configuration app uses, are not touched.
+- **Leaves stubbed.** Everything else. The window lists nothing, and the studio cannot author a guide until stage 14.
+- **Carries.** D10, for the program. D15. Requirements in `add-studio-scaffold`.
 - **Depends on.** `add-guide-studio`, as built.
 
 ### Stage 2: Open or start a guide
@@ -88,7 +90,7 @@ Only stage 1 is a change yet: `add-studio-scaffold`.
 
 ### Stage 5: Old studio parts leave the app's build
 
-- **Demo.** Show the test that asks the Go tool which files the configuration app's build selects from `app/webkit` and `internal/guide`: none is a studio file, and a studio build selects each. Show the configuration app's suite passing without the tag and the studio's with it. Open the studio and pick an element in the classic studio, to show that nothing was lost.
+- **Demo.** Show the test that asks the Go tool which files the configuration app's build selects from `app/webkit` and `internal/guide`: none is a studio file, and a studio build selects each. Show the configuration app's suite passing without the tag and the studio's with it. Show a studio's page test that uses one of those parts passing with the tag.
 - **Adds.** The studio-only parts that the two packages have had since `add-guide-studio` (page calls for the studio, start scripts, the reload of a running recipe, the next-action question, the mode that relays no click) move into files that only the studio's build compiles.
 - **Leaves stubbed.** Nothing new for the author.
 - **Carries.** D10 in full. From requirements.md, stage 5.
@@ -162,89 +164,82 @@ Only stage 1 is a change yet: `add-studio-scaffold`.
 
 - **Demo.** With one step unverified, **Write guide** is not available and the panel names the step. Verify it. The summary lists each file that the write adds, replaces, or removes, and each fixture's scrub report; confirm. `guides/NAME.json`, its fixtures, its manifest, and the site's profile are there, and the project's tests pass. Repair one step of the written guide, verify it, and write again: the version is one higher and only that step's fixture is replaced. The home screen says when the guide was last verified.
 - **Adds.** The one write, its conditions, its summary, and its putting back on a failure; the manifest; a privacy finding that holds the write.
-- **Leaves stubbed.** Nothing of the core. With this stage the new studio can do what the classic studio could.
-- **Carries.** D3. R15, R19. From requirements.md, stage 14.
-- **Depends on.** Stages 6, 12, and 13.
+- **Removes.** The branch `archive/guide-studio-classic`: with this stage the last part of the old studio is rebuilt, and the branch is deleted.
+- **Leaves stubbed.** Nothing of the core. With this stage the studio can author a guide again, and better than the old one could.
+- **Carries.** D3, and the end of D15. R15, R19. From requirements.md, stage 14.
+- **Depends on.** Stages 6, 12, and 13. Its change has the task to delete the branch `archive/guide-studio-classic`, on the remote and in each clone that has it.
 
-### Stage 15: Retire the classic studio
-
-- **Demo.** `-classic` is refused with a line that says the classic studio is gone. The repository no longer holds its interface, and the tests pass.
-- **Adds.** Nothing. It removes the classic studio and the requirement that kept it.
-- **Leaves stubbed.** Nothing.
-- **Carries.** No requirement. It ends the arrangement of stage 1.
-- **Depends on.** Stage 14.
-
-### Stage 16: Test runs
+### Stage 15: Test runs
 
 - **Demo.** Press **Test run** on a written guide: the studio fills each step in turn, asks for the click where the page moves on, and lists a verdict per step, down to the step whose next action submits, where it stops and names the steps it did not reach. Quit, start in another worktree: the run's verdicts are still listed.
 - **Adds.** The walk of a whole guide with a verdict per step; the run's verdicts kept in the store.
-- **Leaves stubbed.** The run does not guard the submitting button: until stage 17 the panel only says that the next click submits.
-- **Carries.** D6 in part. R2. From requirements.md, stage 16.
+- **Leaves stubbed.** The run does not guard the submitting button: until stage 16 the panel only says that the next click submits.
+- **Carries.** D6 in part. R2. From requirements.md, stage 15.
 - **Depends on.** Stage 14.
 
-### Stage 17: The submit guard
+### Stage 16: The submit guard
 
 - **Demo.** In a test run, click the page's submitting button: nothing is sent, and the panel says that the click was held back and why. Press **Stay in the test run**. Click it again, then **Submit for real**: the button receives one click, and the run goes on as a full run. Quit at once and start again: the studio reminds of what the run may have made. Write the guide: the reminder does not stop it. Press **Deleted**: it goes.
 - **Adds.** The guard on a guide's page, the explanation, **Submit for real**, the full run, and the reminder.
 - **Leaves stubbed.** Nothing of runs.
-- **Carries.** D6, D12, D13. It narrows "The studio submits nothing on the provider". From requirements.md, stage 17.
-- **Depends on.** Stage 16.
+- **Carries.** D6, D12, D13. It narrows "The studio submits nothing on the provider". From requirements.md, stage 16.
+- **Depends on.** Stage 15.
 
-### Stage 18: Hand-off: the draft
+### Stage 17: Hand-off: the draft
 
 - **Demo.** Open a draft: its copy and a status file appear under `.studio/handoff/`. Change a step in the copy with an editor and save: the panel shows the change at once, that step unverified, and the status file names it. Save the copy with your login in a sentence: the draft stays, and the panel names the line. Change a label in the panel while a script saves another step into the copy: both are in the draft.
 - **Adds.** The watched copy of the open draft, its checked way in, both changes kept, and the status file for another program.
 - **Leaves stubbed.** Another program still reads no capture.
-- **Carries.** D1, D11. R12. It makes automatic what stage 7 does on the author's action. From requirements.md, stage 18.
+- **Carries.** D1, D11. R12. It makes automatic what stage 7 does on the author's action. From requirements.md, stage 17.
 - **Depends on.** Stages 7 and 14.
 
-### Stage 19: Hand-off: captures
+### Stage 18: Hand-off: captures
 
 - **Demo.** Start the studio in a checkout that holds copies of captures from the last session: they are gone until the first signed-in page has loaded, then back. Mark a value that one capture holds: the capture and its copy hold the placeholder, in this checkout and in a second one. Put a capture from another studio into `incoming/`: it is listed as from elsewhere. Put a page saved by a browser there: it is refused.
 - **Adds.** Copies of captures for another program, only after the session's check, kept in step in every checkout; captures that come in from another studio.
 - **Leaves stubbed.** Nothing of the hand-off.
-- **Carries.** D11, D9. R12. From requirements.md, stage 19.
-- **Depends on.** Stages 6 and 18.
+- **Carries.** D11, D9. R12. From requirements.md, stage 18.
+- **Depends on.** Stages 6 and 17.
 
-### Stage 20: Offline checks
+### Stage 19: Offline checks
 
 - **Demo.** Without signing in, check a written guide against its fixtures: the panel gives a verdict per saved page, marked as from a saved page, and no step changes its verified state. A fill on a menu that a script draws is reported as inconclusive; one on a saved menu without its option as failed. Show the test behind a recording proxy: showing a saved page sends no request.
 - **Adds.** A saved page shown in the guide window in place of a live one, compiled only into the studio's build; the check of a guide against saved pages; a scrubbed capture that keeps its step verified when the check still shows the step.
 - **Leaves stubbed.** A saved page has no expected outcome yet.
-- **Carries.** D4. R14. From requirements.md, stage 20.
+- **Carries.** D4. R14. From requirements.md, stage 19.
 - **Depends on.** Stages 5, 12, and 14.
 
-### Stage 21: Situations
+### Stage 20: Situations
 
 - **Demo.** Capture a form opened without presets and name its situation; say what the guide should show on it. Write the guide: the manifest lists the fixture with its situation and its outcome. Change a marker so that the outcome changes: the offline check and `go test` both report it. Change an interruption so that it is found on another guide's page: **Write guide** names that guide's fixture.
 - **Adds.** A capture's situation and expected outcome; the same comparison as a test over `testdata/guides/`; a changed profile written only when every guide's saved pages still agree.
 - **Leaves stubbed.** Alternatives inside one step of a recipe, which no stage plans.
-- **Carries.** D5. R13. From requirements.md, stage 21.
-- **Depends on.** Stages 13 and 20.
+- **Carries.** D5. R13. From requirements.md, stage 20.
+- **Depends on.** Stages 13 and 19.
 
-### Stage 22: Prefill mapping
+### Stage 21: Prefill mapping
 
 - **Demo.** On a guide whose steps pass, give an example address with two parameters: the panel says how many loads it takes, maps each parameter to the field that it changes, and asks what each carries. Confirm: the opening address is built, and both steps are verified from the prefilled and the plain page. A parameter that changes nothing is reported as not mapped.
 - **Adds.** The opening address built from one example, in place of naming query parameters by hand.
 - **Leaves stubbed.** Nothing.
-- **Carries.** D14. R17, R6 for the opening address. From requirements.md, stage 22.
+- **Carries.** D14. R17, R6 for the opening address. From requirements.md, stage 21.
 - **Depends on.** Stage 12.
 
-### Stage 23: Value gaps
+### Stage 22: Value gaps
 
 - **Demo.** Pick a field that needs a value the app does not provide; name it and give a stand-in. **Verify this step** fills the stand-in. The panel lists the gap as the change that the app needs, and **Write guide** is not available while it is open.
 - **Adds.** Gaps with stand-ins in a draft, resolved only in the studio's build; the list of changes that the app needs.
 - **Leaves stubbed.** The app value itself, which is a change of the app.
-- **Carries.** D8. R11. From requirements.md, stage 23.
+- **Carries.** D8. R11. From requirements.md, stage 22.
 - **Depends on.** Stages 11 and 14. It is needed before a guide for a provider whose values the app lacks.
 
-### Stage 24: The GitHub guides
+### Stage 23: The GitHub guides
 
 - **Demo.** The studio's home screen lists `github-new-token` and `github-review-token` as written, each with its last verification; the project's tests pass with their fixtures; `add-token-guide`'s remaining groups can start.
 - **Adds.** The two guides of `add-token-guide`, authored with the studio on GitHub's live pages, with GitHub's profile. The notes list what the authoring must do, such as the test token that the review guide needs.
 - **Leaves stubbed.** Nothing.
 - **Carries.** Group 6 of `add-guide-studio`, which was withdrawn there. It adds no requirement.
-- **Depends on.** Stage 14 at the least. It is listed last, after the stages that make the authoring easier; it can be proposed as soon as stage 14 is built, which lets `add-token-guide` go on sooner.
+- **Depends on.** Stage 14 at the least. It is last, after the stages that make the authoring easier.
 
 ## Order and dependencies
 
@@ -262,23 +257,43 @@ Only stage 1 is a change yet: `add-studio-scaffold`.
 |                       +- 12 Verify a step (also 6)
 |                          +- 13 Site profiles
 |                          |  +- 14 Write guide (also 6)
-|                          |     +- 15 Retire the classic studio
-|                          |     +- 16 Test runs -- 17 The submit guard
-|                          |     +- 18 Hand-off: the draft -- 19 Hand-off: captures (also 6)
-|                          |     +- 20 Offline checks (also 5) -- 21 Situations
-|                          |     +- 23 Value gaps
-|                          |     +- 24 The GitHub guides
-|                          +- 22 Prefill mapping
+|                          |     +- 15 Test runs -- 16 The submit guard
+|                          |     +- 17 Hand-off: the draft -- 18 Hand-off: captures (also 6)
+|                          |     +- 19 Offline checks (also 5) -- 20 Situations
+|                          |     +- 22 Value gaps
+|                          |     +- 23 The GitHub guides
+|                          +- 21 Prefill mapping
 +- 5 Old studio parts leave the app's build
 ```
 
 Stages 1 to 14 are a line: each needs the one before it, but for stages 5 and 6, which only need to be done before the stages that name them. After stage 14 the remaining stages are independent of each other except as drawn, and their order is a matter of what is wanted first.
 
+## Where the old studio's code goes
+
+Stage 1 deletes the old studio from the tree: `cmd/guide-studio`'s interface, the package `internal/guidestudio`, the tests of both, the page tests in `app/webkit` that exist only for the old studio, and its documentation. Nothing of it stays behind, unreachable or behind a build tag. What the configuration app uses stays as it is: the guide's engine in `internal/guide` and its window in `app/webkit`, with the few parts there that only a studio calls, which stage 5 deals with.
+
+**For reference, the old studio is on the branch `archive/guide-studio-classic`**, which points at the last commit of `main` before stage 1. Read a file of it with `git show archive/guide-studio-classic:internal/guidestudio/pick.js`, or list it with `git ls-tree -r --name-only archive/guide-studio-classic internal/guidestudio`. A stage that rebuilds a part reads the old code there and writes its own; nothing is merged from the branch.
+
+| Old code on the branch | Of use to |
+| --- | --- |
+| The pick script: picking, counting, proposals | Stages 4, 8, and 9 |
+| The pick script's serializer and scrub; the check for token forms, email addresses, and personal values | Stage 4 |
+| The studio's own scrub rules for GitHub | Stage 4, then stage 13 |
+| The file watcher | Stage 7 |
+| The edits of a recipe: steps, parts, routes | Stages 10 and 11 |
+| The values the app fills in | Stage 11 |
+| The opening address and its presets | Stage 11, then stage 21 |
+| The writer of a recipe, its fixtures, and its manifest | Stage 14 |
+
+The branch is temporary. Stage 14, **Write guide**, rebuilds the last part, and its change has the task to delete the branch.
+
+Alternatives that lost: leaving the old Go code in the tree, unlinked, for later stages to move, because code that nothing runs still has to be read, built, and kept passing; and keeping the old studio runnable beside the new one, because two studios would have to be explained and maintained until the new one caught up.
+
 ## What became of the single plan
 
-The redesign was first planned as one OpenSpec change, `redesign-guide-studio`. It was too large to settle before any of it was built: each correction of one part unsettled another. That change is withdrawn. Its requirements are in requirements.md, each under its stage, and its design and the checks it named are in design-notes.md. No requirement or decision of it was dropped.
+The rebuild was first planned as one OpenSpec change, `redesign-guide-studio`. It was too large to settle before any of it was built: each correction of one part unsettled another. That change is withdrawn. Its requirements are in requirements.md, each under its stage, and its design and the checks it named are in design-notes.md. No requirement or decision of it was dropped.
 
 ## The changes that this roadmap touches
 
-- **`add-guide-studio`** is archived as built, before the first stage's change. Its group 6, the GitHub recipes, is stage 24 here.
-- **`add-token-guide`**: its groups 4 to 7 follow stage 24. Stage 13 changes three requirements of `token-guide`; it writes them into `add-token-guide`'s spec while that change is open.
+- **`add-guide-studio`** is archived as built, before the first stage's change. Its group 6, the GitHub recipes, is the last stage here.
+- **`add-token-guide`**: its groups 4 to 7 follow the last stage, the GitHub guides. Stage 13 changes three requirements of `token-guide`; it writes them into `add-token-guide`'s spec while that change is open.

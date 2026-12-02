@@ -1,13 +1,53 @@
 # Requirements kept for the studio's stages
 
-This is not a spec. It keeps the wording of each behavior that the planning of the studio's redesign settled, grouped by the stage of [roadmap.md](roadmap.md) that is to propose it. A stage's OpenSpec change lifts its requirements from here and adapts them to the code that exists by then. A heading says whether the stage adds the requirement, changes one that the `guide-studio` or `token-guide` capability has by then, or removes one of `add-guide-studio`.
+This is not a spec. It keeps the wording of each behavior that the planning of the studio's rebuild settled, grouped by the stage of [roadmap.md](roadmap.md) that is to propose it. A stage's OpenSpec change lifts its requirements from here and adapts them to the code that exists by then. Nothing that was agreed is dropped: each requirement sits under exactly one stage.
 
-Stage 1 is the change `add-studio-scaffold` and has its requirements there. Stages 15 and 24 add none.
+A heading says what the stage does with the requirement:
+
+- **New**: the capability gains it.
+- **Returns**: stage 1 removed it, because the new studio could not do it yet, and this stage brings it back, as it was or with the wording given.
+- **Changes a requirement that exists then**: an earlier stage added or returned it, or it never left.
+- **Removes**: the stage replaces it.
+
+Stage 1 is the change `add-studio-scaffold` and has its requirements there. The last stage, the GitHub guides, adds none.
+
+## What stage 1 does with the requirements of `add-guide-studio`
+
+The new studio replaces the old one in stage 1 and does almost nothing yet. So stage 1 removes each requirement of `add-guide-studio` that would no longer be true, and says here where it goes.
+
+| Requirement of `add-guide-studio` | In stage 1 | Afterwards |
+| --- | --- | --- |
+| The studio is a developer program outside the signed app | stays | Stage 5 changes it. |
+| The studio runs the same guide as the configuration app | removed | Returns in stage 3, as it was. |
+| The studio runs recipes from the clone's files and reloads them live | removed | Returns in stage 7, with changed wording. |
+| A hand edit never drops unsaved work | removed | Does not return. Stages 2 and 7 replace it, and stage 17 after them. |
+| The studio submits nothing on the provider | changed | Stage 1 keeps what the studio must not do. Stage 8 returns the outline of the next action, and stage 16 narrows the rule. |
+| The home screen lists recipes and starts new ones | removed | Returns in stage 2, with changed wording. |
+| New recipe proposes a name from the starting address | removed | Does not return. Stages 2 and 4 replace it. |
+| The developer edits steps while the recipe runs | removed | Does not return. Stages 8, 9, and 10 replace it. |
+| Pick mode keeps the click from the page and proposes a matcher | removed | Returns in stage 9, with changed wording. Stage 4 already keeps a click from the page when a value is marked. |
+| Pick mode asks what the element is | removed | Returns in stage 11, with changed wording. |
+| Pick mode answers for a provider's own controls | removed | Does not return. Stage 7 lets the draft's file hold these, and stage 8 shows them. |
+| The studio builds the opening address | removed | Returns in stage 11, as it was. Stage 21 changes it. |
+| The developer marks personal values on the page | removed | Returns in stage 4, with changed wording. Stage 13 changes it. |
+| A recipe on a site that the studio knows starts with its scrub rules | removed | Returns in stage 4, with changed wording. Stage 13 replaces it with site profiles. |
+| The studio keeps what the developer typed | removed | Returns in stage 2, with changed wording. |
+| The strip names the studio's next action | removed | Does not return. Stages 3 and 10 replace it. |
+| The studio's text fields take text as typed | removed | Returns in stage 2, as it was. |
+| A step is saved only when it is complete and exact | removed | Does not return. Stages 12 and 14 replace it. |
+| Each saved step saves a scrubbed fixture | removed | Does not return. Stages 12 and 14 replace it. |
+| The studio refuses to write a fixture that still holds a secret or a personal value | removed | Returns in stage 4, with changed wording. |
+| The studio saves scrubbed snapshots of any page | removed | Does not return. Stage 4 replaces it. |
+| No write replaces a file unseen | removed | Returns in stage 14, with changed wording. |
+| Snapshots stay out of the repository | removed | Does not return. Stage 2 replaces it. |
+| A page state can be saved before the first step | removed | Does not return. Stage 10 replaces it. |
+| The studio edits scrub rules and a next action's condition | removed | Does not return. Stage 7 lets the draft's file hold these, and stage 13 proposes rules. |
+| The values the app fills in apply to the open page | removed | Returns in stage 11, with changed wording. |
 
 
 ## Stage 2: Open or start a guide
 
-### Changes a requirement that exists then: The home screen lists recipes and starts new ones
+### Returns, with this wording: The home screen lists recipes and starts new ones
 The studio SHALL open on a home screen that lists each guide with its service, version, and step count, whether it has a draft and how much of that is left, and when it was last verified. It SHALL list each site with its captures. **Explore a site** SHALL ask for an HTTPS address and open it in the window for the author to sign in.
 
 - Scenario: Exploring a site
@@ -44,9 +84,24 @@ The studio SHALL keep drafts and captures only in its store for the user, outsid
   - **WHEN** the author captured pages and verified steps, and has written no guide
   - **THEN** the clone holds, of the studio's, nothing but what the author wrote out to its work area
 
-### Removes: New recipe proposes a name from the starting address
-**Reason**: Work starts from a site, with no name. A name is proposed when a guide is started from the site's pages.
-**Migration**: Use **Explore a site**, then start a guide. "The studio captures a site's pages without a recipe" covers the proposed name.
+### Returns, with this wording: The studio keeps what the developer typed
+The studio SHALL keep the text, choices, and rows that the author entered into a field of the panel and that no action has taken yet, across every redraw of its screen: after another action, after a refused action, and after a change of the studio's state. It SHALL forget such input once the action that takes it succeeds, and SHALL keep it in the panel's memory only. This input is apart from the guide's draft, which the studio saves to its store.
+
+- Scenario: A name that fails the rule
+  - **WHEN** the author starts a guide from a site, leaves the name as proposed, and confirms
+  - **THEN** the studio says that the name breaks the rule
+  - **AND** the name field still holds what the author entered
+
+- Scenario: Another section's action
+  - **WHEN** the author types a by-hand sentence without leaving the field, and changes a test value
+  - **THEN** the typed sentence is still in its field, and no file holds it yet
+
+### Returns, as it was: The studio's text fields take text as typed
+No text field of the studio's interface SHALL capitalize, correct, or check the spelling of what the developer types.
+
+- Scenario: Typing a matcher
+  - **WHEN** the developer types `token name` into a field of the studio
+  - **THEN** the field holds `token name`
 
 
 ## Stage 3: Open the site
@@ -62,9 +117,16 @@ The studio SHALL show the provider's page, the guide's strip as the guide's user
   - **WHEN** a script of the provider's page looks for the studio's message handler
   - **THEN** it finds none
 
-### Removes: The strip names the studio's next action
-**Reason**: The strip pointed into a second window. With the panel beside the page, the strip shows what the guide's user sees, and the panel names the next action.
-**Migration**: "The panel names the next action and what is left" replaces it.
+### Returns, as it was: The studio runs the same guide as the configuration app
+The studio SHALL show a recipe in the same guide window as the configuration app, with the same non-persistent data store, page script, step engine, and host checks. Opening a recipe SHALL show the current step that the user's guide would show on the same page, and **Fill this step** SHALL set the same fields.
+
+- Scenario: Opening a recipe on its first page
+  - **WHEN** the developer opens the new-token recipe and signs in on the page
+  - **THEN** the strip shows the step that the configuration app's guide shows for that page
+
+- Scenario: A new session
+  - **WHEN** the developer closes the studio after signing in and opens it again
+  - **THEN** the page asks for a sign-in
 
 
 ## Stage 4: Capture pages
@@ -84,7 +146,7 @@ The studio SHALL show the provider's page, the guide's strip as the guide's user
   - **WHEN** the author gives the new guide the name of an existing guide or draft
   - **THEN** the studio says that the name is in use and starts no draft
 
-### Changes a requirement that exists then: The studio refuses to write a fixture that still holds a secret or a personal value
+### Returns, with this wording: The studio refuses to write a fixture that still holds a secret or a personal value
 Before it writes a capture, a draft, a file that goes out to the checkout, a recipe, or a fixture, the studio SHALL check it for every token form, every email address, and every personal value of the session. If any remains, it SHALL name each kind and line, SHALL write nothing of that file, and SHALL offer no way to write anyway.
 
 - Scenario: A token on the page
@@ -95,7 +157,7 @@ Before it writes a capture, a draft, a file that goes out to the checkout, a rec
   - **WHEN** the author types their login into a step's by-hand sentence
   - **THEN** the studio names a personal value in the draft and does not save that sentence
 
-### Changes a requirement that exists then: The developer marks personal values on the page
+### Returns, with this wording: The developer marks personal values on the page
 A pick SHALL be able to mark the element's text, or a part of its text or an attribute that the author clicks, as a personal value with its kind, which then serves as a typed value does, with or without a draft. The values that the scrub rules of the draft, or of the studio for the site, find on a page SHALL join the session's personal values when the page loads in the studio, shown as collected. No personal value SHALL be written to a file, and none SHALL need to be typed before the author starts.
 
 - Scenario: Marking the login
@@ -119,7 +181,7 @@ A pick SHALL be able to mark the element's text, or a part of its text or an att
   - **WHEN** the author, on a site without a guide, marks their name on the page
   - **THEN** the name joins the personal values, and the next capture holds its placeholder
 
-### Changes a requirement that exists then: A recipe on a site that the studio knows starts with its scrub rules
+### Returns, with this wording: A recipe on a site that the studio knows starts with its scrub rules
 The studio SHALL keep its own scrub rules for the sites whose pages it knows, GitHub first, which name the signed-in login, name, and user ID, organizations, and the IDs, names, and descriptions of tokens and repositories, by elements and patterns and never by value. The studio SHALL apply them to every page and every capture of such a site, with or without a guide, and a new draft on such a site SHALL start with them.
 
 - Scenario: A new GitHub recipe
@@ -129,14 +191,6 @@ The studio SHALL keep its own scrub rules for the sites whose pages it knows, Gi
 - Scenario: A capture while exploring
   - **WHEN** the author captures that list
   - **THEN** the capture holds a placeholder for the login and for each token's ID and name
-
-### Removes: The studio saves scrubbed snapshots of any page
-**Reason**: A snapshot needed an open recipe and stood outside any order.
-**Migration**: "The studio captures a site's pages without a recipe" replaces it. Snapshots under `.studio-snapshots/` are not carried over; capture the pages again.
-
-### Removes: Snapshots stay out of the repository
-**Reason**: The store and the work area replace the snapshot directory.
-**Migration**: "The work area stays out of the repository" replaces it.
 
 
 ## Stage 5: Old studio parts leave the app's build
@@ -233,7 +287,7 @@ The studio SHALL open a draft, and a guide in `guides/`, that fails the recipe c
   - **WHEN** a file in `guides/` has a step without a Done condition
   - **THEN** the home screen lists the guide with that failure, and opening it shows the failure in the list of what is left
 
-### Changes a requirement that exists then: The studio runs recipes from the clone's files and reloads them live
+### Returns, with this wording: The studio runs recipes from the clone's files and reloads them live
 The studio SHALL read and run, at run time, the guides in the clone's `guides/` directory and the drafts in its store, and SHALL run a draft before the guide is first written. A change that the author makes in the studio SHALL apply to the running guide at once. A change of the open guide's file on disk SHALL apply without a restart and without reloading the page. A changed file that is not a recipe SHALL leave the guide running as it was, and one that is a recipe with a failing step SHALL run its complete steps.
 
 - Scenario: A hand edit of the open guide
@@ -247,22 +301,6 @@ The studio SHALL read and run, at run time, the guides in the clone's `guides/` 
 - Scenario: A draft built from scratch
   - **WHEN** the author starts a guide and answers that the page in the window is one the guide works on
   - **THEN** the studio shows the step as found on the page, before anything is written to `guides/`
-
-### Changes a requirement that exists then: The studio keeps what the developer typed
-The studio SHALL keep the text, choices, and rows that the author entered into a field of the panel and that no action has taken yet, across every redraw of its screen: after another action, after a refused action, and after a change of the studio's state. It SHALL forget such input once the action that takes it succeeds, and SHALL keep it in the panel's memory only. This input is apart from the guide's draft, which the studio saves to its store.
-
-- Scenario: A name that fails the rule
-  - **WHEN** the author starts a guide from a site, leaves the name as proposed, and confirms
-  - **THEN** the studio says that the name breaks the rule
-  - **AND** the name field still holds what the author entered
-
-- Scenario: Another section's action
-  - **WHEN** the author types a by-hand sentence without leaving the field, and changes a test value
-  - **THEN** the typed sentence is still in its field, and no file holds it yet
-
-### Removes: A hand edit never drops unsaved work
-**Reason**: The studio holds no unsaved work. Each change is saved to the draft as it is made, only the studio writes the draft, and a file comes in on the author's action.
-**Migration**: None. "A draft is kept outside the recipe directory as it is made" and "A draft goes out to a file and comes back in on the author's action" replace it.
 
 
 ## Stage 8: What the page shows
@@ -326,9 +364,13 @@ Each capture taken with a guide open SHALL record that guide and every step and 
   - **WHEN** the author captures a page of a site that has no guide yet
   - **THEN** the capture records that no guide looked at it, and no step is judged by it
 
-### Removes: The developer edits steps while the recipe runs
-**Reason**: A count per matcher did not tell a step on another page from a broken one, and it showed matchers, not the page's words.
-**Migration**: "The panel reports the current page in the page's words", "A step on another page is told apart from a broken step", and "A repair re-points one part and keeps what it means" replace it. Steps are still added, removed, and reordered, in the panel's flow.
+### Changes a requirement that exists then: The studio submits nothing on the provider
+The studio SHALL NOT press any page button, submit a form, or relay a next action. Only a click that the developer makes on the page outside pick mode SHALL move the page on. Where the guide would relay a next action, the studio SHALL show the one element that the relay would click and how many elements match it.
+
+- Scenario: A next action
+  - **WHEN** the current step's fields are done and its next action is **Generate token**
+  - **THEN** the studio outlines the page's **Generate token** button with a match count of one
+  - **AND** the button receives no click until the developer clicks it on the page
 
 
 ## Stage 9: Repair by pointing
@@ -344,7 +386,7 @@ The author SHALL be able to point at an element of the page as the new place of 
   - **WHEN** the author repairs a part of the first step of a written guide
   - **THEN** only the first step is unverified
 
-### Changes a requirement that exists then: Pick mode keeps the click from the page and proposes a matcher
+### Returns, with this wording: Pick mode keeps the click from the page and proposes a matcher
 In pick mode, a click on the page SHALL select an element for the studio and SHALL NOT reach the page or follow a link. The studio SHALL choose a matcher for the element that finds exactly one element by the guide's rule, preferring its label, its accessible name, or its `name` attribute over a CSS path, and SHALL describe the choice in the page's words. Where the element's own text is the value it shows, the studio SHALL choose the element around it that holds whatever value the control shows.
 
 - Scenario: Picking a button
@@ -400,14 +442,10 @@ In the panel's flow, the author SHALL be able to move a step before or after ano
   - **WHEN** the author removes a step of a written guide
   - **THEN** the write's list names that step's fixtures as removed
 
-### Removes: A page state can be saved before the first step
-**Reason**: A draft may be incomplete, so an interruption that comes before the first step needs no holding in memory.
-**Migration**: None. "The panel asks what an unknown page is" covers a sign-in page that comes first.
-
 
 ## Stage 11: Build: parts
 
-### Changes a requirement that exists then: Pick mode asks what the element is
+### Returns, with this wording: Pick mode asks what the element is
 After a pick, the studio SHALL ask what the guide does with the element, offering what fits its kind: mark the page, type an app value, choose an option for an app value or a fixed option, check a box, press it to move on, read the new token from it, or only check that it shows. It SHALL derive the reading and the Done condition of a field that the guide fills. A fill SHALL take its value only from the app's fixed list of values or a fixed option label.
 
 - Scenario: A field to fill
@@ -433,7 +471,7 @@ The studio SHALL derive each matcher, route, step id, fixture name, and option m
   - **WHEN** a draft that the author took in from a file has a step whose marker the studio finds on a page that no route of the draft covers
   - **THEN** the panel offers to add that page to the guide with one action, and the step runs there after it
 
-### Changes a requirement that exists then: The values the app fills in apply to the open page
+### Returns, with this wording: The values the app fills in apply to the open page
 The panel SHALL show the test values for the app values that the open guide uses, and no other, each with the configuration app's default. A change of a test value SHALL apply to the page in the window without a navigation. The studio SHALL name each preset whose value, with the current test values, none of its field's options has.
 
 - Scenario: A guide that fills two values
@@ -455,13 +493,13 @@ For a new step, the studio SHALL propose its label and its by-hand sentence from
   - **WHEN** a step fills the fields labelled Token name and Expiration
   - **THEN** the panel proposes a by-hand sentence that names both fields
 
-### Removes: Pick mode answers for a provider's own controls
-**Reason**: A date behind a menu choice, a fill that prepares another, an action offered only after a fill, and what the page adds are constructs that few guides need, and their answers crowded every pick.
-**Migration**: Write the draft out, write them in the file, and take it in. "The panel shows and verifies what it does not edit" covers how the panel shows them.
+### Returns, as it was: The studio builds the opening address
+The studio SHALL build the recipe's opening address from its preset fields: the page on which the developer marked a preset, with one query parameter per preset, which carries an app value or fixed text that the developer chose. It SHALL show the opening address with the current values the app fills in, and **Open with presets** SHALL load it in the guide window without closing the window.
 
-### Removes: The studio edits scrub rules and a next action's condition
-**Reason**: A scrub rule's matcher and pattern and a next action's condition are constructs that stay in the draft's file, with the editors that asked for them as JSON and patterns gone.
-**Migration**: Mark a personal value on the page for the session, or write the rule or the condition in the draft's file: write the draft out, edit it, and take it in. `add-site-profiles` proposes a rule from a marked value.
+- Scenario: Opening with presets
+  - **WHEN** the developer, who started the recipe on the site's settings page, marks the token name field on the form as preset by `name` and presses **Open with presets**
+  - **THEN** the window loads the form's address with `name` set to the token name that the app fills in
+  - **AND** the form shows that name
 
 
 ## Stage 12: Verify a step
@@ -693,7 +731,7 @@ When **Write guide** cannot replace one of its files, the studio SHALL put back 
   - **WHEN** the fixtures were replaced and the recipe file cannot be
   - **THEN** the fixtures are as before the write, and the panel says that nothing was written
 
-### Changes a requirement that exists then: No write replaces a file unseen
+### Returns, with this wording: No write replaces a file unseen
 The studio SHALL NOT replace or remove a file of the repository that the author was not shown. A capture SHALL never replace a capture: a further capture of a page gets the next number. Before **Write guide** writes, the studio SHALL list each file that the write adds, replaces, or removes and SHALL write only on the author's confirmation of that list as it still stands on disk.
 
 - Scenario: Two captures of one page
@@ -722,16 +760,8 @@ The studio SHALL NOT replace or remove a file of the repository that the author 
   - **WHEN** a fixture in `testdata/guides/` holds a name that the session learned after it was written
   - **THEN** **Write guide** is not available until that fixture is replaced, and the panel names the file and the line
 
-### Removes: A step is saved only when it is complete and exact
-**Reason**: Saving one step at a time into `guides/`, each with its own save and write, is replaced by a draft that is verified per step and written once.
-**Migration**: "A step is verified on its live page" and "A guide is written once, when every step is verified" replace it.
 
-### Removes: Each saved step saves a scrubbed fixture
-**Reason**: A fixture is now the capture taken when its step was verified, written with the guide.
-**Migration**: "A step is verified on its live page" and "A guide is written once, when every step is verified" replace it. The scrub, its report, and the manifest's fields are as before.
-
-
-## Stage 16: Test runs
+## Stage 15: Test runs
 
 ### New: A test run stops before any click that submits
 A test run SHALL walk the guide on the live site in step order, fill each step with a token name that marks a test, and record a verdict per step. The author SHALL make each click that moves the page on. A test run SHALL stop at the first next action that the recipe marks as submitting and SHALL name the steps that it did not reach. It SHALL stay open there, with submitting guarded, until the author ends it, runs it again, or submits for real.
@@ -752,7 +782,7 @@ The verdicts of a guide's last run, with each failing part and each step that wa
   - **THEN** the home screen still lists that run's date and that every step passed
 
 
-## Stage 17: The submit guard
+## Stage 16: The submit guard
 
 ### New: A held click is explained
 While a test run is open, on a page that shows a step of the guide and no interruption, the studio SHALL keep from the page every click on a control that submits a form, every submission of a form, and every click on an element that a submitting next action of the recipe names, whichever step the guide offers at that moment. The panel SHALL say at once that the studio held it back, why, and what was held, and SHALL offer **Submit for real** and a way to stay in the test run.
@@ -838,7 +868,7 @@ From the start of a full run, the studio SHALL keep a reminder of what the run m
   - **THEN** the reminder goes
 
 
-## Stage 18: Hand-off: the draft
+## Stage 17: Hand-off: the draft
 
 ### New: A draft that another program writes is run and reported
 The studio SHALL keep, in the checkout's work area, a copy of the open draft for another program to read and change, with a status file that says, per step, whether it is verified and each failing part with what was looked for. It SHALL run a change of that copy without a restart, except where the copies are for reading only.
@@ -874,7 +904,7 @@ The studio SHALL take a change of the copy into the draft only when it holds no 
   - **THEN** the draft outside the clone is as it was, and the panel names a personal value at its line in the copy
 
 
-## Stage 19: Hand-off: captures
+## Stage 18: Hand-off: captures
 
 ### New: Another program reads captures only as checked copies
 The studio SHALL put a copy of a capture into the checkout's work area only after the capture passed the check with the personal values of the running session. When it opens a site in a checkout, it SHALL take away the copies of that site's captures there, and SHALL put them back only once the session has its personal values: the site's rules found at least one on a loaded page, or the author said that the site shows none.
@@ -914,7 +944,7 @@ A capture that another person's studio made SHALL come in through a place in the
   - **THEN** the studio refuses it and uses none of it
 
 
-## Stage 20: Offline checks
+## Stage 19: Offline checks
 
 ### New: A guide is checked against saved pages without a sign-in
 The studio SHALL check a guide against a capture or a fixture, shown as the page at its recorded address with every network request blocked, and SHALL report per step what the guide finds and reads there. It SHALL compare what the guide shows there with the expected outcome of the capture's situation. A check against a saved page SHALL NOT make a step verified.
@@ -946,7 +976,7 @@ Where a later look scrubs the capture that a step was verified on, the step SHAL
   - **THEN** the step stays verified, with the scrubbed capture as its saved page
 
 
-## Stage 21: Situations
+## Stage 20: Situations
 
 ### New: A capture records its situation and what the guide should do there
 A capture MAY name its situation, such as a form opened without presets or an account under an organization's policy, and what the guide should show on it: a named step, a named step's by-hand sentence, a named interruption, or no step. The situation and the expected outcome SHALL be written with the capture's fixture.
@@ -970,7 +1000,7 @@ Where a site has a profile, a changed profile SHALL be written only when each fi
   - **THEN** **Write guide** is not available, and the panel names that guide's fixture whose outcome changed
 
 
-## Stage 22: Prefill mapping
+## Stage 21: Prefill mapping
 
 ### Changes a requirement that exists then: The studio builds the opening address
 The studio SHALL offer a prefilled opening address only for a guide whose steps pass without one. The author SHALL give one example address with the provider's parameters. The studio SHALL load the page with each parameter alone and map a parameter to the one field of the guide whose shown value it changes, without a field's text leaving the page, SHALL propose what each parameter carries, an app value or the example's fixed text, for the author to confirm, and SHALL build the opening address from those. It SHALL show the opening address with the current test values and load it in the window on the author's action.
@@ -1004,7 +1034,7 @@ The studio SHALL offer a prefilled opening address only for a guide whose steps 
   - **THEN** the window loads the form's address with `name` set to the token name's test value, and the form shows that name
 
 
-## Stage 23: Value gaps
+## Stage 22: Value gaps
 
 ### New: A missing app value is recorded as a gap
 Where a field needs a value that the app does not provide, the author SHALL be able to name the value and give a stand-in to test with. The draft SHALL record it as a gap, and the guide SHALL fill and verify with the stand-in. The studio SHALL list each gap as a change that the app needs, with the value's name, its kind, and where the guide uses it. A draft with a gap SHALL NOT be written as a guide.
