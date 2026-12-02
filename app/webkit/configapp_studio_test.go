@@ -3,6 +3,8 @@
 package webkit_test
 
 import (
+	"bytes"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -56,9 +58,6 @@ func waitForStrip(t *testing.T, w *webkit.GuideWindow, want string) {
 
 func TestTheStudioShowsTheSameStepAsTheApp(t *testing.T) {
 	g := fixtureWindow(t, "form.json")
-	// A recipe saved with an explicit default port still reads the page:
-	// WebKit reports the origin without that port in both Go and JavaScript.
-	g.Recipe.Origin = "https://guide.test:443"
 	a := webkit.OpenForTest(g, webkit.NewTestNetwork(t), webkit.NewRecorder())
 	t.Cleanup(a.Close)
 	s := studioWindow(t, g, webkit.Panel{}, webkit.NewRecorder())
@@ -71,6 +70,70 @@ func TestTheStudioShowsTheSameStepAsTheApp(t *testing.T) {
 		webkit.WaitFor(t, "the repository choice filled in the page", func() bool {
 			return webkit.EvalPage(window, `return document.querySelector('input[value=all]').checked`) == "1"
 		})
+	}
+}
+
+func TestTheStudioOpensAGuideWithAnExplicitDefaultPort(t *testing.T) {
+	clone := studioClone(t)
+	data, err := os.ReadFile(filepath.Join("..", "..", "testdata", "guide-pages", "form.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Keep the opening URL portless. The studio must parse the on-disk
+	// recipe, treating both spellings as the same origin.
+	var recipe map[string]json.RawMessage
+	if err := json.Unmarshal(data, &recipe); err != nil {
+		t.Fatal(err)
+	}
+	recipe["origin"] = json.RawMessage(`"https://guide.test:443"`)
+	if !bytes.HasPrefix(recipe["open"], []byte(`"https://guide.test/tokens/new?`)) {
+		t.Fatal("the fixture must open without an explicit port")
+	}
+	data, err = json.Marshal(recipe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	guides := filepath.Join(clone, "guides")
+	if err := os.Mkdir(guides, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(guides, "test-form.json"), data, 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	var window *webkit.GuideWindow
+	home, _, err := studio.Handlers(clone, filepath.Join(t.TempDir(), "store"), false, func(work studio.Work, closed func()) studio.Window {
+		g := app.GuideWindow(work.Recipe, work.Values, func(outcome guide.Outcome) {
+			outcome.Token.Clear()
+			closed()
+		})
+		window = studioWindow(t, g, webkit.Panel{}, webkit.NewRecorder())
+		return window
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	router := app.NewRouter(home)
+	var state struct {
+		Result struct {
+			Guides []struct{ Name, Site, Problem string }
+		}
+	}
+	list := router.Handle([]byte(`{"action":"studio.state"}`))
+	if err := json.Unmarshal(list, &state); err != nil {
+		t.Fatal(err)
+	}
+	rows := state.Result.Guides
+	if len(rows) != 1 || rows[0].Name != "test-form" || rows[0].Site != "guide.test" || rows[0].Problem != "" {
+		t.Errorf("the studio did not list test-form as readable on guide.test: %s", list)
+	}
+	reply := router.Handle([]byte(`{"action":"studio.guide.open","body":{"name":"test-form"}}`))
+	if string(reply) != `{"result":null}` || window == nil {
+		t.Fatalf("the studio did not open test-form: %s", reply)
+	}
+	waitForStrip(t, window, "2. Repository access|Fill this step")
+	if got := window.Address(); !strings.HasPrefix(got, "https://guide.test/tokens/new?") {
+		t.Fatalf("the guide opened %q", got)
 	}
 }
 
@@ -119,11 +182,17 @@ func TestTheStudioFillUsesOnlyNonSubmittingMenus(t *testing.T) {
 	}
 }
 
-func TestTheWorkPanelLoadsItsInterface(t *testing.T) {
+func studioClone(t *testing.T) string {
+	t.Helper()
 	clone := t.TempDir()
 	if err := os.WriteFile(filepath.Join(clone, "go.mod"), []byte("module github.com/deinspanjer/agent-credentials-broker\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
+	return clone
+}
+
+func TestTheWorkPanelLoadsItsInterface(t *testing.T) {
+	clone := studioClone(t)
 	var panelRouter *app.Router
 	var window *webkit.GuideWindow
 	home, panel, err := studio.Handlers(clone, filepath.Join(t.TempDir(), "store"), false, func(work studio.Work, closed func()) studio.Window {
