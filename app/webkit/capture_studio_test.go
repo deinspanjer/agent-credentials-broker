@@ -120,6 +120,39 @@ func TestTheCaptureScrubsEachKind(t *testing.T) {
 	}
 }
 
+func TestCapturePrivacyLayers(t *testing.T) {
+	w := pageWindow(t, "/cases/privacy")
+	webkit.EvalPage(w, `history.replaceState(null,'','/a%2Ffixturelogin/x?access_token=fixture-query-value');return 1`)
+	got, _ := pageResult(t, runPage(t, w, "capture", map[string]any{"personal": []studio.Personal{
+		{Value: "fixturelogin", Kind: "login", Placeholder: "login-placeholder"},
+		{Value: "7654321", Kind: "id", Placeholder: "id-placeholder"},
+		{Value: "Ada Lovelace", Kind: "name", Placeholder: "name-placeholder"},
+		{Value: "Renée", Kind: "name", Placeholder: "name-placeholder-2"},
+	}}))
+	t.Run("escapes", func(t *testing.T) {
+		for _, v := range []string{"fixturelogin", "7654321", `Ren\u00e9e`, "fixture<wbr>login"} {
+			if strings.Contains(got.HTML, v) {
+				t.Errorf("HTML kept %s", v)
+			}
+		}
+		if !strings.Contains(got.Address, "/a%2Flogin-placeholder/x") {
+			t.Errorf("address: %s", got.Address)
+		}
+	})
+	t.Run("credentials", func(t *testing.T) {
+		for _, v := range []string{"fixture-feed-value", "fixture-query-value", "fixture-hidden-value", "fixture-form-value", "FixtureRawValue", "fixture-password-value", "fixturemail＠", "fixture-nested-value", "quoted;value", "%26suffix", "fixture-textarea-value", "fixture-option-"} {
+			if strings.Contains(got.HTML+got.Address, v) {
+				t.Errorf("reply kept %s", v)
+			}
+		}
+	})
+	t.Run("whitespace", func(t *testing.T) {
+		if strings.Contains(got.HTML, "Lovelace") || strings.Count(got.HTML, "<p>name-placeholder</p>") != 3 {
+			t.Error("not all three whitespace runs were replaced")
+		}
+	})
+}
+
 func TestTheGitHubRulesCollectOnTheTokenList(t *testing.T) {
 	w := pageWindow(t, "/cases/tokens")
 	rules := append(studio.SiteRules("github.com"), &guide.Collect{Kind: "name", Control: &guide.Matcher{CSS: "#host-label"}})
@@ -356,5 +389,19 @@ func TestActivationCollectsTheNewDocument(t *testing.T) {
 	files, e := os.ReadDir(dir)
 	if e != nil || len(files) != 2 {
 		t.Fatal("collect changed the flow")
+	}
+	webkit.EvalPage(w, `location.assign('/cases/privacy');return 1`)
+	webkit.WaitFor(t, "privacy fixture", func() bool { return webkit.EvalPage(w, "return document.title") == "Capture privacy fixtures" })
+	webkit.EvalPage(w, `history.replaceState(null,'','/a%2Ffixturelogin/x?token=fixture-feed-value&tab=kept');return 1`)
+	webkit.WaitFor(t, "capture address", func() bool { return w.DocumentRevision() != 0 && strings.Contains(w.Address(), "/a%2Ffixturelogin/") })
+	reply := host.Left(`return JSON.stringify(await send("studio.page.capture"))`)
+	if json.Unmarshal([]byte(reply), &saved) != nil || saved.Result.Capture.File != "002-a-login-placeholder-2-x.html" {
+		t.Fatalf("privacy fixture capture: %s", reply)
+	}
+	for _, file := range []string{saved.Result.Capture.File, "captures.json"} {
+		b, err := os.ReadFile(filepath.Join(dir, file))
+		if err != nil || strings.Contains(string(b), "fixturelogin") || strings.Contains(string(b), "fixture-feed-value") {
+			t.Fatalf("privacy capture not clean: %s", file)
+		}
 	}
 }

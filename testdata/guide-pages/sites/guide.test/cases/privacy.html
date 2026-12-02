@@ -1,0 +1,23 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Capture privacy fixtures</title>
+<meta name="user-login" content="fixturelogin">
+<!-- All values on this page are synthetic test stand-ins. -->
+<a href="/pulls?q=is%3Aopen+author%3Afixturelogin">Pulls</a>
+<a href="/go?return_to=%2Ffixturelogin%2Frepo&q=%40fixturelogin">Return</a>
+<a href="/by%20fixturelogin/%227654321%22">Attribution</a>
+<div data-props='{"owner":"\u003efixturelogin","note":"hi\nfixturelogin","name":"Ren\u00e9e"}'></div>
+<a href="/private.atom?token=fixture-feed-value">Feed</a>
+<a href="/go?return_to=%2Ffeed%3Ftoken%3Dfixture-nested-value">Nested feed</a>
+<a href="/feed?%74oken=fixture'quoted;value%26suffix&amp;tab=kept">Feed query</a>
+<form><input value="fixture-hidden-value" name="atl_token" type="hidden">
+<input type="hidden" name="_token" value="fixture-form-value">
+<textarea name="access_token">fixture-textarea-value</textarea>
+<select name="sid"><option value="fixture-option-value">fixture-option-label</option></select>
+<input id="revealed" type="password" value="fixture-password-value"></form>
+<script>document.querySelector('#revealed').type='text';</script>
+<p id="raw-token"></p>
+<script>document.querySelector('#raw-token').textContent='GHSAT'+'FixtureRawValue';</script>
+<p>Ada
+    Lovelace</p><p>Ada&nbsp;Lovelace</p><p>Ada  Lovelace</p>
+<p>fixture<wbr>login</p><p>fixturemail＠example.org</p>
