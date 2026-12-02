@@ -98,7 +98,7 @@ func TestTheStudioOpensAGuideWithAnExplicitDefaultPort(t *testing.T) {
 	}
 
 	var window *webkit.GuideWindow
-	controls, err := studio.NewControls(clone, filepath.Join(t.TempDir(), "store"), false, func(work studio.Work, closed func()) studio.Window {
+	controls, err := studio.NewControls(clone, filepath.Join(t.TempDir(), "store"), false, time.After, func(work studio.Work, closed func()) studio.Window {
 		g := app.GuideWindow(work.Recipe, work.Values, func(outcome guide.Outcome) {
 			outcome.Token.Clear()
 			closed()
@@ -207,7 +207,7 @@ func TestTheStudioWindowLoadsItsInterface(t *testing.T) {
 	clone := studioClone(t)
 	ready := make(chan *webkit.TestStudio, 1)
 	opened := make(chan *webkit.GuideWindow, 1)
-	controls, err := studio.NewControls(clone, filepath.Join(t.TempDir(), "store"), false, func(work studio.Work, closed func()) studio.Window {
+	controls, err := studio.NewControls(clone, filepath.Join(t.TempDir(), "store"), false, time.After, func(work studio.Work, closed func()) studio.Window {
 		g := app.GuideWindow(work.Recipe, work.Values, func(outcome guide.Outcome) {
 			outcome.Token.Clear()
 			closed()
@@ -254,20 +254,29 @@ func TestTheStudioWindowLoadsItsInterface(t *testing.T) {
 	}
 }
 
-func TestCommandWLeavesASiteWhileItsOpenerIsPaused(t *testing.T) {
-	checkCommandW(t, true)
+func TestCloseOutlastsTheOpeningDeadline(t *testing.T) {
+	for _, action := range []string{"command-w", "studio.work.close"} {
+		t.Run(action, func(t *testing.T) { checkClose(t, action) })
+	}
 }
 
 func TestBackToHomeLeavesTheSite(t *testing.T) {
-	checkCommandW(t, false)
+	checkClose(t, "")
 }
 
-func checkCommandW(t *testing.T, pauseOpen bool) {
+func checkClose(t *testing.T, whileOpening string) {
 	t.Helper()
 	reserved := make(chan struct{})
 	resume := make(chan *webkit.TestStudio)
 	closed := make(chan struct{})
-	controls, err := studio.NewControls(studioClone(t), filepath.Join(t.TempDir(), "store"), false, func(work studio.Work, onClose func()) studio.Window {
+	deadline := make(chan time.Time)
+	after := func(d time.Duration) <-chan time.Time {
+		if d != 10*time.Second {
+			t.Errorf("close deadline: %s", d)
+		}
+		return deadline
+	}
+	controls, err := studio.NewControls(studioClone(t), filepath.Join(t.TempDir(), "store"), false, after, func(work studio.Work, onClose func()) studio.Window {
 		close(reserved)
 		host := <-resume
 		g := app.GuideWindow(work.Recipe, work.Values, func(outcome guide.Outcome) {
@@ -291,15 +300,33 @@ func checkCommandW(t *testing.T, pauseOpen bool) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("Explore did not reserve the site")
 	}
-	if pauseOpen {
+	switch whileOpening {
+	case "command-w":
 		title := host.CommandW()
 		right := host.Right()
 		if title != "Back to Home" || !strings.HasPrefix(right, "0|Nothing is open|") {
 			t.Errorf("⌘W during accepted open: %s; studio after press: %s", title, right)
 		}
+	case "studio.work.close":
+		host.Left(`window.webkit.messageHandlers.broker.postMessage(JSON.stringify({action:"studio.work.close"}))
+			.then(reply => { window.closeError = JSON.parse(reply).error }); return 1`)
+	}
+	if whileOpening != "" {
+		// An unbuffered tick proves the waiter took the timeout branch while
+		// the opener was still blocked. No wall-clock delay is needed.
+		select {
+		case deadline <- time.Unix(10, 0):
+		case <-time.After(10 * time.Second):
+			t.Fatal("close did not arm the deadline")
+		}
+		if whileOpening == "studio.work.close" {
+			webkit.WaitFor(t, "close timeout reply", func() bool {
+				return host.Left(`return window.closeError`) == "The page did not close."
+			})
+		}
 	}
 	resume <- host
-	if !pauseOpen {
+	if whileOpening == "" {
 		webkit.WaitFor(t, "work screen", func() bool {
 			return host.Left(`return !!document.querySelector('#page-address')`) == "1"
 		})
@@ -310,7 +337,7 @@ func checkCommandW(t *testing.T, pauseOpen bool) {
 	select {
 	case <-closed:
 	case <-time.After(10 * time.Second):
-		t.Fatal("⌘W did not close the accepted guide")
+		t.Fatalf("accepted guide did not close; right side: %s", host.Right())
 	}
 	if t.Failed() {
 		return

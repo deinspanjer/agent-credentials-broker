@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/deinspanjer/agent-credentials-broker/app"
 )
@@ -159,7 +160,7 @@ func studioRouter(t *testing.T, clone, store string) *app.Router {
 
 func routerWithOpener(t *testing.T, clone, store string, open Opener) *app.Router {
 	t.Helper()
-	controls, err := NewControls(clone, store, false, open)
+	controls, err := NewControls(clone, store, false, time.After, open)
 	if err != nil {
 		t.Fatal(err)
 	}

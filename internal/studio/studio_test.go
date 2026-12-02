@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/deinspanjer/agent-credentials-broker/app"
 )
@@ -23,18 +24,18 @@ func TestTheStudioStartsOnlyInAClone(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		if _, err := NewControls(dir, filepath.Join(t.TempDir(), "store"), false, new(workRecorder).open); err == nil {
+		if _, err := NewControls(dir, filepath.Join(t.TempDir(), "store"), false, time.After, new(workRecorder).open); err == nil {
 			t.Errorf("started with go.mod %q", content)
 		}
 	}
-	if _, err := NewControls(filepath.Join("..", ".."), filepath.Join(t.TempDir(), "store"), false, new(workRecorder).open); err != nil {
+	if _, err := NewControls(filepath.Join("..", ".."), filepath.Join(t.TempDir(), "store"), false, time.After, new(workRecorder).open); err != nil {
 		t.Fatalf("the clone itself was refused: %v", err)
 	}
 }
 
 func TestStateNamesTheClone(t *testing.T) {
 	dir := makeClone(t)
-	controls, err := NewControls(dir, filepath.Join(t.TempDir(), "store"), false, new(workRecorder).open)
+	controls, err := NewControls(dir, filepath.Join(t.TempDir(), "store"), false, time.After, new(workRecorder).open)
 	if err != nil {
 		t.Fatal(err)
 	}

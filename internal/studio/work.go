@@ -41,10 +41,10 @@ type workView struct {
 }
 
 type workWindow struct {
-	view      workView
-	window    Window
-	ready     chan struct{}
-	closeOnce sync.Once
+	view           workView
+	window         Window
+	ready          chan struct{}
+	closeRequested bool // protected by workWindows.mu
 }
 
 type workWindows struct {
@@ -86,8 +86,12 @@ func (w *workWindows) show(work Work, outline *outline) error {
 	})
 	w.mu.Lock()
 	current.window = window
+	closeOnOpen := current.closeRequested
 	close(current.ready)
 	w.mu.Unlock()
+	if closeOnOpen && !window.Closed() {
+		window.Close()
+	}
 	return nil
 }
 
@@ -110,40 +114,46 @@ func (w *workWindows) describe(json.RawMessage) (any, error) {
 	}
 }
 
-func (w *workWindows) currentSite() *workWindow {
+// The first close request takes the window if published. Otherwise the
+// opener owns the close. Neither depends on how long a caller waits.
+func (w *workWindows) currentSite(requestClose bool) (site *workWindow, toClose Window) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	return w.current()
+	current := w.current()
+	if requestClose && current != nil && !current.closeRequested {
+		current.closeRequested = true
+		return current, current.window
+	}
+	return current, nil
 }
 
 func (w *workWindows) backToHome(pressed bool) bool {
-	current := w.currentSite()
+	current, toClose := w.currentSite(pressed)
 	if pressed && current != nil {
 		// AppKit must remain free to present and dismiss the guide.
-		go w.closeWindow(current)
+		go w.closeWindow(current, toClose)
 	}
 	return current != nil
 }
 
 func (w *workWindows) closeSite(json.RawMessage) (any, error) {
-	current := w.currentSite()
+	current, toClose := w.currentSite(true)
 	if current == nil {
 		return nil, nil
 	}
-	return nil, w.closeWindow(current)
+	return nil, w.closeWindow(current, toClose)
 }
 
-func (w *workWindows) closeWindow(current *workWindow) error {
+func (w *workWindows) closeWindow(current *workWindow, toClose Window) error {
 	deadline := w.after(10 * time.Second)
+	if toClose != nil && !toClose.Closed() {
+		toClose.Close()
+	}
 	select {
 	case <-current.ready:
 	case <-deadline:
 		return errCloseTimeout
 	}
-	if current.window.Closed() {
-		return nil
-	}
-	current.closeOnce.Do(current.window.Close)
 	// Native teardown sets Closed before it schedules the Go callback.
 	// Observe that flag even when the callback has not yet run.
 	tick := time.NewTicker(10 * time.Millisecond)

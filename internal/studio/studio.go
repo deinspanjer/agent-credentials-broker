@@ -37,7 +37,7 @@ type Controls struct {
 	BackToHome func(pressed bool) bool
 }
 
-func NewControls(dir, store string, selfCheck bool, open Opener) (*Controls, error) {
+func NewControls(dir, store string, selfCheck bool, after func(time.Duration) <-chan time.Time, open Opener) (*Controls, error) {
 	data, err := os.ReadFile(filepath.Join(dir, "go.mod"))
 	match := moduleLine.FindSubmatch(data)
 	if err != nil || match == nil || string(match[1]) != module {
@@ -53,7 +53,7 @@ func NewControls(dir, store string, selfCheck bool, open Opener) (*Controls, err
 	if err := checkStore(resolved); err != nil {
 		return nil, err
 	}
-	studio := library{clone: dir, store: store, selfCheck: selfCheck, windows: &workWindows{open: open, after: time.After}}
+	studio := library{clone: dir, store: store, selfCheck: selfCheck, windows: &workWindows{open: open, after: after}}
 	actions := map[string]app.Handler{
 		"studio.state":       studio.readState,
 		"studio.explore":     studio.explore,
