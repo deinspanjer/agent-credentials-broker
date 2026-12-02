@@ -14,6 +14,20 @@ function guideStudioListen() {
   const state = (globalThis.guideStudioState ??= { pick: null });
   if (!state.listening) {
     state.listening = true;
+    // A provider's Show password button changes type to text. Remember
+    // password fields from document start, even before the first capture.
+    const passwords = new WeakSet();
+    function remember(changes) {
+      for (const change of changes) {
+        if (change.target instanceof HTMLInputElement && change.oldValue?.toLowerCase() === 'password') passwords.add(change.target);
+      }
+    }
+    const types = new MutationObserver(remember);
+    types.observe(document, { subtree: true, attributes: true, attributeFilter: ['type'], attributeOldValue: true });
+    state.isPassword = el => {
+      remember(types.takeRecords());
+      return passwords.has(el) || el.type === 'password' || /password/i.test(el.autocomplete);
+    };
     state.activated = revision => {
       if (state.pick && state.pick.revision !== revision) state.pick.finish(null);
       if (state.selection?.revision !== revision) state.selection = null;

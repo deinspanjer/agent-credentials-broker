@@ -219,10 +219,18 @@ func (c capture) findings(values []Personal) []Finding {
 	data, _ := json.MarshalIndent(c, "", "  ")
 	var result []Finding
 	for i, line := range strings.Split(string(data), "\n") {
-		hits := Leaks("entry", line, values)
+		// URL and form syntax belongs to the field value, not its JSON
+		// wrapper (which represents '&' as a six-byte escape).
+		hits := inspectText("entry", line, values, false)
+		if strings.HasPrefix(strings.TrimSpace(line), `"address":`) && addressHasCredential(c.Address) {
+			hits = append(hits, Finding{Where: "entry", Kind: "credential parameter"})
+		}
+		if strings.HasPrefix(strings.TrimSpace(line), `"file":`) {
+			hits = append(hits, filenameFindings(c.File, values)...)
+		}
 		_, raw, field := strings.Cut(line, ": ")
 		var decoded string
-		if field && json.Unmarshal([]byte(strings.TrimSuffix(raw, ",")), &decoded) == nil && strings.Contains(raw, `\`) {
+		if field && json.Unmarshal([]byte(strings.TrimSuffix(raw, ",")), &decoded) == nil {
 			existing := map[string]int{}
 			for _, f := range hits {
 				existing[f.Kind]++
@@ -241,6 +249,25 @@ func (c capture) findings(values []Personal) []Finding {
 		}
 	}
 	return result
+}
+
+// Slugging turns path separators and punctuation into hyphens. Check the
+// resulting segments independently of the address that supplied them.
+func filenameFindings(file string, values []Personal) []Finding {
+	name := strings.TrimSuffix(strings.ToLower(file), ".html")
+	for _, p := range values {
+		if p.Placeholder != "" {
+			name = strings.ReplaceAll(name, p.Placeholder, "/")
+		}
+	}
+	var hits []Finding
+	for _, p := range values {
+		slug := strings.Trim(nonSlug.ReplaceAllString(strings.ToLower(p.Value), "-"), "-")
+		if slug != "" && strings.Contains("-"+name+"-", "-"+slug+"-") {
+			hits = append(hits, Finding{Where: "entry", Kind: "personal value (" + p.Kind + ")"})
+		}
+	}
+	return hits
 }
 
 func (s library) writeCapture(site string, p pageAnswer, values []Personal) (capture, []Finding, error) {

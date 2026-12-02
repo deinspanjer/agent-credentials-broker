@@ -13,12 +13,15 @@ var listenScript string
 //go:embed page/capture.js
 var captureScript string
 
+//go:embed page/decoded.js
+var decodedScript string
+
 //go:embed sites/github.com.json
 var githubRules []byte
 
 func StartScript() string { return listenScript + "\n;guideStudioListen();" }
 
-var callBody = guide.MatcherScript() + "\n;" + listenScript + "\n;" + captureScript + "\n;return JSON.stringify(await guideStudioPage(JSON.parse(input)));"
+var callBody = guide.MatcherScript() + "\n;" + listenScript + "\n;" + decodedScript + "\n;" + captureScript + "\n;return JSON.stringify(await guideStudioPage(JSON.parse(input)));"
 
 func CallBody() string { return callBody }
 

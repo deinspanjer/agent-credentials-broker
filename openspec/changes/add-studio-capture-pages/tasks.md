@@ -16,7 +16,7 @@ Names, texts, and shapes are those of design.md. Groups 1 to 3 are the first pul
 
 ## 2. The check and the capture store
 
-- [x] 2.1 Port the old studio's `leaks.go` into `internal/studio`: token forms, email addresses, and personal values in each form, as findings with a kind and a line and no value. Verify with Go tests ported from `leaks_test.go`, and that a finding's JSON holds no part of the value.
+- [x] 2.1 Check the bytes independently in Go: token forms, credential-bearing queries and form controls, email addresses, and personal values across decoded layers and whitespace runs. Findings name a kind and an original line, never a value. Feed raw fixture text to the writer with the page scrub bypassed and check the generated filename separately. Verify with Go tests ported from `leaks_test.go`, and that a finding's JSON holds no part of the value.
 - [x] 2.2 Add the capture store of design.md: `sites/SITE/captures.json` and `sites/SITE/NNN-NAME.html` under the store's lock, the name from the scrubbed path, the check of the capture's text and its entry before anything is written, staging, `RENAME_EXCL`, and the modes. Read the flows of all sites for the home screen, and list a site that has only captures. Verify with Go tests:
   - `TestCapturesNumberInOrder`: three captures are `001`, `002`, and `003`; two captures of one page are two files; a file that no entry lists raises the next number and is not replaced.
   - `TestACaptureThatHoldsAValueWritesNothing`: a capture text with a token in an attribute, one with an email address, and one with a session value, and an entry whose title holds a session value, each leave the site's directory as it was and return each finding.

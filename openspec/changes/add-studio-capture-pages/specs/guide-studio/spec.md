@@ -34,7 +34,18 @@ The author SHALL be able to capture the page on the right side with one action, 
 - **THEN** a script of the provider's page still finds no handler, function, or value of the studio
 
 ### Requirement: The studio refuses to write a file that still holds a secret or a personal value
-Before it writes a capture, its entry in the site's flow, or a draft, the studio SHALL check it for every token form, every email address, and every personal value of the session, in each form in which a page carries text. If any remains, it SHALL name each kind and line, SHALL write nothing of that file, and SHALL offer no way to write anyway. An unscrubbed page SHALL NOT leave the page's process.
+Before writing a capture, flow entry or draft, the studio SHALL independently check raw and decoded text for known token forms, credential-bearing query and form fields, email addresses, and session personal values. Any finding SHALL refuse the whole write, without override, and report only its kind and location. An unscrubbed page SHALL NOT leave the page's process.
+
+#### Scenario: A signed feed or credential field
+- **WHEN** a page includes a private feed URL with a `token` parameter, a hidden input named `atl_token`, or a GitHub raw-content token
+- **THEN** the page replaces the credential before it returns the capture
+- **AND** if any credential survives in the page text or the flow entry, the independent check refuses both files even when the session has never seen that credential
+
+#### Scenario: Encoded boundaries in a page and its filename
+- **WHEN** an escape precedes a known login or numeric ID, or a known multi-word name is displayed with a line break or nonbreaking space
+- **THEN** the page replaces the value without rewriting unrelated URL delimiters
+- **AND** the check covers nested HTML entities, percent encoding and JSON escapes, and matches names across whitespace runs, including nonbreaking spaces
+- **AND** if the value survives in the HTML, address, generated filename or other flow field, the studio writes neither capture nor entry
 
 #### Scenario: A token on the page
 - **WHEN** the page shows a new token and its value survives the scrub in an attribute
