@@ -32,6 +32,7 @@ A Go daemon that leases credentials from supported secret stores, packaged as an
 ## Planning a change
 
 - Plan a behavior change as an OpenSpec change.
+- An owner demo or manual check holds only what automated tests cannot prove: a live provider's sign-in and accounts, real password-manager, clipboard, or OS behavior in a visible window, and judgments of look and feel. Each step says why it needs the owner. Agents run every other check, such as the tests, `git status`, and the isolation tests.
 - A change that weakens an invariant above, a decision in [docs/design.md](docs/design.md), or an accepted ADR in `docs/architecture` says so and asks the owner.
 
 ## Decision records
