@@ -110,7 +110,7 @@ The studio SHALL load a draft, or a guide in `guides/` that passes the recipe ch
 - **THEN** the studio says beside the guide that it does not pass the recipe check, and loads nothing
 
 ### Requirement: The studio keeps what the developer typed
-The studio SHALL keep the text, choices, and rows that the author entered into a field of the studio's interface and that no action has taken yet, across every redraw of its screen: after another action, after a refused action, after a change of the studio's state, and after something is opened and closed. It SHALL forget such input once the action that takes it succeeds, and SHALL keep it in the interface's memory only.
+The studio SHALL keep the text, choices, and rows that the author entered into a field of the studio's interface and that no action has taken yet, across every redraw of its screen: after another action, after a refused action, after a change of the studio's state, and after something is opened and closed. It SHALL forget such input once the action that takes it succeeds, and SHALL keep it in the interface's memory only, apart from the draft in the store.
 
 #### Scenario: A name that fails the rule
 - **WHEN** the author starts a guide from a site, leaves the name as proposed, and confirms
@@ -157,12 +157,16 @@ The studio SHALL show its controls in a fixed-width left column and, while somet
 - **THEN** the strip says that the guide has no steps yet and names no action of the studio
 
 #### Scenario: Closing
-- **WHEN** a draft is open and the author presses **Close** in the left column, presses the window's close button, or chooses **Close** in the Window menu
+- **WHEN** a draft is open and the author presses **Close** in the left column or presses ⌘W
 - **THEN** the right side shows no page and says that nothing is open, the left column shows the home screen, and the studio stays open
 
 #### Scenario: Closing with nothing open
-- **WHEN** nothing is open and the author presses the window's close button
+- **WHEN** nothing is open and the author presses ⌘W or the window's close button
 - **THEN** the studio quits
+
+#### Scenario: The page closes itself
+- **WHEN** the open guide closes itself, as it does when its strip says that the token was copied by hand
+- **THEN** the right side says that nothing is open, and the left column shows the home screen
 
 ### Requirement: The studio runs the same guide as the configuration app
 The studio SHALL show a recipe with the configuration app's guide: the same page view, page script, step engine, and host checks, and a non-persistent data store of its own for each open. Opening a recipe SHALL show the current step that the user's guide would show on the same page, and **Fill this step** SHALL set the same fields.

@@ -6,7 +6,9 @@ Names, texts, and sizes are those of design.md. Groups 1 and 2 are the first pul
 
 ## 1. Untagged extension points
 
-- [ ] 1.1 In `app/webkit/guide_darwin.{h,m}`, add `presentContent:visible:` and `dismiss` to `GuideWindow`, move the body of `windowWillClose:` into `finishClosing`, and make `guide_close` call `dismiss`. The base class keeps today's behavior. Add `Closed()` to the Go `GuideWindow`. In `webkit_darwin.{h,m}`, export `mainMenu` as a function with its contents unchanged. Name no studio feature. Verify with the untagged page tests of `app/webkit`, unchanged, including `TestTheConfigurationAppsWindowInjectsOnlyThePageScript` with two views. Verify that stage 3's tagged panel tests still pass on `GuidePanelWindow`. Add an untagged test that `Closed()` is false while the window is open and true after `OnClose` runs.
+- [ ] 1.1 In `app/webkit/guide_darwin.{h,m}`, add `presentContent:visible:` and `dismiss` to `GuideWindow`, move the body of `windowWillClose:` into `finishClosing`, and make `guide_close` call `dismiss`. The base class keeps today's behavior. Add `Closed()` to the Go `GuideWindow`. In `webkit_darwin.{h,m}`, export `mainMenu` as a function with its contents unchanged. Name no studio feature. Verify with the untagged page tests of `app/webkit`, unchanged, including `TestTheConfigurationAppsWindowInjectsOnlyThePageScript` with two views. Verify that stage 3's tagged panel tests still pass on `GuidePanelWindow`. Make `finishClosing` release the views as design.md says. Add untagged tests:
+  - `Closed()` is false while the window is open and true after `OnClose` runs.
+  - `TestAClosedGuideReleasesItsPage`: a weak reference to a closed guide window's page view is `nil` after the close and one turn of the run loop. It fails on the baseline.
 
 ## 2. The studio's window
 
@@ -16,13 +18,15 @@ Names, texts, and sizes are those of design.md. Groups 1 and 2 are the first pul
   - `TestTheLeftViewAnswersOnlyItsMainFrame`: ported from `TestThePanelAnswersOnlyItsMainFrame`.
   - `TestTheEmptyRightSide`: the right side holds no web view and shows the note, and the window's title is the studio's.
   - `TestTheLeftColumnKeepsItsWidth` with nothing open: after the window grows 200 points and shrinks 300, the column is 400 points wide, and the right side changed by the same amounts. The window's sizes are those of design.md, clipped to the screen.
-- [ ] 2.2 Add `StudioGuideWindow` and `OpenGuideInStudio` to the same files. Add a test helper that opens a guide in a given studio window. Make `windowShouldClose:` close the open guide, or let the window close when nothing is open. Verify with tagged page tests that open `form.json` in a hidden studio window:
+- [ ] 2.2 Add `StudioGuideWindow` and `OpenGuideInStudio` to the same files. Add a test helper that opens a guide in a given studio window, and helpers that read the right side, the title, and the first responder. Make the ⌘W item **Close Page** while a guide is open, and make the page view first responder on open and the left view on close. Before building the close split, confirm the owner's answer to design.md's Open Question 1. Verify with tagged page tests that open `form.json` in a hidden studio window:
   - `TestThePageFindsNoHandlerOfTheStudio`, ported: the page sees no `window.webkit`, the strip sees only `guide`, and the left view sees only `broker`.
   - `TestTheStudiosFilesReachNeitherThePageNorTheStrip`: a fetch of `broker-panel://panel/` in the strip fails, a page navigation to it leaves the page where it was, and neither the page's nor the strip's configuration has a `broker-panel` handler.
   - `TestTheLeftColumnFollowsThePagesAddress`: ported. The studio window's title names the guide and the host.
   - `TestTheLeftColumnKeepsItsWidth` gains a case with a guide open: the strip and the page take the change.
-  - `TestClosingClearsTheRightSide`: after `Close()`, the right side holds no web view and shows the note, `guidePanel.closed` has run in the left view, `Closed()` is true, `OnClose` ran once, and the title is the studio's again.
-  - `TestTheWindowsCloseButtonClosesTheGuideFirst`: `performClose:` with a guide open closes the guide and keeps the window. Again, with nothing open, it closes the window.
+  - `TestClosingClearsTheRightSide`: after `Close()`, the right side holds no web view and shows the note, `guidePanel.closed` has run in the left view, `Closed()` is true, `OnClose` ran once, the title is the studio's again, and the left view is first responder. A second `Close()` changes nothing.
+  - `TestAGuideThatClosesItselfClearsTheRightSide`: the strip posts `{"command":"copied"}` on a hosted guide, and the checks of `TestClosingClearsTheRightSide` pass.
+  - `TestCommandWClosesThePageFirst`: the ⌘W item with a guide open closes the guide and keeps the window. With nothing open, it closes the window.
+  - `TestOpeningFocusesThePage`: after an open, the page view is first responder.
   - `TestEachOpenHasItsOwnSession`: a cookie set on `guide.test` is absent after a close and a second open in the same studio window.
   - Proof: `go test -race -tags studio ./app/webkit`.
 - [ ] 2.3 Extend `TestThePanelIsOnlyInTheStudioBuild`, renamed `TestTheStudioWindowIsOnlyInTheStudioBuild`, with `studio_window_darwin.{go,h,m}` and their cgo test helpers. Add `StudioWindow`, `StudioGuideWindow`, and `OpenGuideInStudio` to the markers of `test/signed-build.bun.js`. Verify that each check fails when one file's build line is removed through a Go overlay, or when one marker is misspelled.
@@ -30,9 +34,9 @@ Names, texts, and sizes are those of design.md. Groups 1 and 2 are the first pul
 ## 3. One set of actions
 
 - [ ] 3.1 In `internal/studio`, make `Handlers` return one set of actions. Add `Closed()` and `Close()` to `Window`. Make `studio.work` answer `null` when nothing is open or the open window reports `Closed()`. Add `studio.work.close`. Change the refusal of a second open to "Something is open. Close it before you open another." Free the place when the window reports `Closed()`, as well as on the `closed` callback. Verify with Go tests that use a fake window:
-  - `TestOneOpenAtATime`, from `TestOneWorkWindowAtATime`: each open is refused while something is open, and nothing new opens. After the fake window reports `Closed()`, and before its callback runs, the next open succeeds.
+  - `TestOneOpenAtATime`, from `TestOneWorkWindowAtATime`: each open is refused while something is open, and nothing new opens. That includes an open that arrives while the opener has not yet returned, with no call on a nil window. After the fake window reports `Closed()`, and before its callback runs, the next open succeeds.
   - `TestTheLeftColumnAsksWhatIsOpen`, from `TestThePanelAnswersWhatIsOpen`: `studio.work` answers each kind, and answers `null` with nothing open.
-  - `TestClosingWaitsForThePage`: `studio.work.close` calls `Close()` once and answers `null` only after `Closed()` is true. With nothing open, it answers `null` and calls nothing. A window that never closes is refused after the time limit; use an injected clock.
+  - `TestClosingWaitsForThePage`: `studio.work.close` sent while the opener has not yet returned waits for the window. It calls `Close()` once and answers `null` only after `Closed()` is true. With nothing open, it answers `null` and calls nothing. A window that never closes is refused after the time limit; use an injected clock.
   - `TestOpeningAndClosingWriteNothing`, from `TestWorkWindowsWriteNothing`: the stage 3 assertions, with `studio.work.close` in the sequence.
   - Proof: `go test -race ./internal/studio`.
 
@@ -43,6 +47,7 @@ Names, texts, and sizes are those of design.md. Groups 1 and 2 are the first pul
   - The stage 3 panel tests, now on the work screen: each kind's header and outline, the address after `navigated()`, out-of-order replies, the refusal above a 40-step outline, and no request to another origin.
   - **Open** shows the work screen, which has no **Open** or **Explore**. **Close** sends `studio.work.close` and shows the home screen with the state read again.
   - `guidePanel.closed()` shows the home screen. A second call changes nothing.
+  - Focus: after **Open**, the work screen's heading has focus. After a close, the closed row's **Open** button has focus, or the **Explore a site** address field after an explored site.
   - An address typed under **Explore a site** survives an **Open** and a **Close**, and survives a refused **Open**, with the refusal beside the row.
   - After **Explore**, the work screen shows the proposal. A changed name survives **Close** and shows on the home screen. **Start draft** in the work screen shows the saved message and removes the form.
   - The home screen shows **Broker checkout**, the path, and the help line, with no horizontal scroll at 400 points for a 120-character path.

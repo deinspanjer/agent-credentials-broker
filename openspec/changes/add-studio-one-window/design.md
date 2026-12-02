@@ -40,17 +40,19 @@ Alternative: one pull request. Lost for the same reason as in stage 3. The nativ
 
 - `- (void)presentContent:(NSView *)content visible:(BOOL)visible`. `openURL:start:visible:proxyPort:` builds both configurations and both views as it does today, lays them out in a content view, and passes that view to this method. The base class does what `openURL:` does today: it creates the `NSWindow`, makes itself the window's delegate, sets the sizes and the title, installs the content, and shows the window when `visible`.
 - `- (void)dismiss`. `guide_close` calls it instead of `[guide.window close]`. The base class closes its `NSWindow`, so `windowWillClose:` runs as today.
-- The body of `windowWillClose:` moves to `- (void)finishClosing`, which sets `closed`, calls `closeViews`, removes the object from the registry, and calls `goGuideClosed`, once. A subclass that has no window calls it from `dismiss`.
+- The body of `windowWillClose:` moves to `- (void)finishClosing`, which sets `closed`, calls `closeViews`, removes the object from the registry, and calls `goGuideClosed`, once. A subclass that has no window calls it from `dismiss`. A second call does nothing.
+- **`finishClosing` also releases the views.** Today nothing frees a closed guide's views. The strip's configuration keeps its scheme handler, the `GuideWindow` itself, and the `GuideWindow` keeps `strip` and `page`. So a closed page stays in memory, and its scripts can keep running. Stage 3 hid this because the page's window went away from view, and it applies to the configuration app's guide window too. After `closeViews`, `finishClosing` removes both views from their superview, clears their navigation and UI delegates, and sets `page` and `strip` to `nil`. That breaks the cycle, so the page view, its web content process, and its data store end. The configuration app gains the same release, and an untagged test proves it.
 - `initialContentSize` and `minimumContentSize` stay on the base class, and nothing overrides them once `GuidePanelWindow` is removed. The second pull request folds them back into the base implementation of `presentContent:visible:`.
 
 **The tagged subclass `StudioGuideWindow`**, in `studio_window_darwin.m`, has no `NSWindow` of its own. Its `window` property stays `nil`, so the base class's title update is a no-op.
 
-- `presentContent:visible:` adds the content view to the studio window's right side and fills it, and hides the note that nothing is open. The studio window's resize handler calls the guide's `layoutViewsInRect:` with the right side's bounds.
-- `dismiss` removes the content view, shows the note again, sets the studio window's title back to the studio's title, and calls `finishClosing`. `closeViews` stops the page, removes the URL observer and the strip's handler, and invalidates the timer, as today. Removing the views releases their configurations and the page's data store.
+- `presentContent:visible:` adds the content view to the studio window's right side, sizes it to the right side's bounds, and calls `layoutViewsInRect:` at once. It hides the note that nothing is open and ignores `visible`, because the studio window decides what is shown. On each resize, the studio window's handler sizes the content view again and calls the guide's `layoutViewsInRect:`.
+- `dismiss` returns at once if `closed` is set. Otherwise it removes the content view, shows the note again, sets the studio window's title back to the studio's title, and calls `finishClosing`. `closeViews` stops the page, removes the URL observer and the strip's handler, and invalidates the timer, as today. `finishClosing` then releases the views.
+- `guide_test_page` reads the views and the title through `window`, which is `nil` here. The studio's page tests therefore use helpers of their own, which read the studio window's right side and title.
 - `pageAddressDidChange:` calls `super`, sets the studio window's title to `Guide studio · TITLE · HOST`, and evaluates `window.guidePanel?.navigated()` in the left view, as `GuidePanelWindow` does now.
 - After `finishClosing`, it evaluates `window.guidePanel?.closed()` in the left view.
 
-**Each open is a new `GuideWindow` object.** `openURL:` calls `guide_data_store`, which returns `WKWebsiteDataStore.nonPersistentDataStore`, a new store on each call. So each **Open** and **Explore** starts signed out, whatever the previous open left behind, even if WebKit releases the old store late. Closing ends the session because the store's last view is gone, and the next open does not depend on that.
+**Each open is a new `GuideWindow` object.** `openURL:` calls `guide_data_store`, which returns `WKWebsiteDataStore.nonPersistentDataStore`, a new store on each call. So each **Open** and **Explore** starts signed out, whatever the previous open left behind, even if WebKit releases the old store late. Closing ends the session because `finishClosing` releases the store's only view. The next open does not depend on that release.
 
 Alternatives:
 
@@ -117,18 +119,26 @@ Alternative: the window shrinks to the left column when nothing is open and grow
 
 ### Closing
 
-Four ways close what is open:
+Three ways close what is open, and the studio stays open after each:
 
 - **Close**, a button at the right of the work panel's header. Its accessible name is "Close NAME", or "Close SITE" for an explored site. Under the header, a muted line says "Closing ends this page's session. Drafts are saved as you work."
-- The window's close button.
-- **Close** in the Window menu, ⌘W.
-- An effect of the guide's host that closes the window. The studio's mode does not use one today.
+- **Close Page** in the Window menu, ⌘W. `RunStudio` changes the shared menu's ⌘W item: while a page is open, its title is **Close Page** and it calls `dismiss` on the open guide. While nothing is open, it is **Close** and closes the window, as it does today.
+- A close that the guide itself asks for. In the studio's mode, the strip can still send `copied`, and `Host.Copied` answers with `Close`. `apply` then calls `GuideWindow.Close()`, which reaches `dismiss`.
 
-`StudioWindow`'s `windowShouldClose:` calls `dismiss` on the open guide and returns `NO`. With nothing open, it returns `YES`, the window closes, and the studio quits. Closing never asks for confirmation: drafts are saved as they are made, and only the sign-in is lost.
+The window's close button closes the studio, with or without a page open, as a macOS window does. A browser works the same way: ⌘W closes a tab, and the window's close button closes the window.
 
-**Every close takes one path:** `dismiss`, then `finishClosing`, then `window.guidePanel?.closed()` in the left view. `finishClosing` calls `goGuideClosed` on the main thread, which marks the Go `GuideWindow` closed before the left view's script can run. The studio's `closed` callback runs later, on its own goroutine. So `internal/studio` treats a work whose window reports `Closed()` as no work, and does not wait for the callback. Without that, a quick **Open** right after a close could be refused by mistake.
+Closing never asks for confirmation. Drafts are saved as they are made, and only the sign-in is lost.
 
-Alternative: the window's close button and ⌘W close the studio, and only the panel's **Close** closes the page. Lost: in the stage 3 demo the author closed the work with the window's close button and ⌘W. In one window, that habit would quit the studio and lose the typed input. This is a question for the owner below.
+**Every close takes one path:** `dismiss`, then `finishClosing`, then `window.guidePanel?.closed()` in the left view. `finishClosing` calls `goGuideClosed` on the main thread, which marks the Go `GuideWindow` closed before the left view's script can run. The studio's `closed` callback runs later, on its own goroutine. So `internal/studio` treats a work whose window reports `Closed()` as no work, and does not wait for the callback. Without that, a quick **Open** right after a close could be refused by mistake. A work whose opener has not yet returned its window, so that its `ready` channel is still open, counts as open. No code calls `Closed()` or `Close()` on that work before `ready` closes.
+
+**Focus.** On each open, the page view becomes the window's first responder, because the author's next step is on the page, such as signing in. In the left view, the work screen focuses its heading, which has `tabindex="-1"`, so the next Tab in the column starts at **Close**. On each close, the left view becomes the first responder. The home screen focuses the **Open** button of the draft or guide that was just closed, or the address field of **Explore a site** after an explored site. Tab does not move between the left view and the page. The author clicks to move between them, as in stage 3's two views.
+
+Alternatives:
+
+- **The window's close button and ⌘W both close the page first, and close the studio only when nothing is open.** Lost: a window's close button that does not close its window surprises macOS users, and two quick presses would quit the studio anyway.
+- **Only the column's Close closes the page, and ⌘W closes the studio.** Lost: ⌘W is the habit of closing the page that the stage 3 demo used.
+
+The owner confirms this split before task 2.2 builds it. See Open Questions.
 
 ### The studio's actions: one router for the one studio view
 
@@ -151,7 +161,7 @@ type Window interface {
 | `studio.draft.start` | `address`, `name` | the new state | It is also allowed while a site is open, as in stage 3 |
 | `studio.draft.open`, `studio.guide.open` | `site` and `name`, or `name` | `null` | none: each loads the page on the right side |
 | `studio.work` | none | the kind, the site, the address, and the outline; or `null` when nothing is open | `null` replaces the refusal "No work window is open." |
-| `studio.work.close` | none | `null` once the page is closed | new: it calls `Close()` and waits for `Closed()`. After 10 seconds it refuses with "The page did not close." With nothing open, it answers `null`. |
+| `studio.work.close` | none | `null` once the page is closed | new: it waits for the work's `ready`, calls `Close()`, and waits for `Closed()`. After 10 seconds it refuses with "The page did not close." With nothing open, it answers `null`. |
 | `studio.shown` | the checkout's path | `null` | self-check only, as today |
 
 The refusal of a second open becomes "Something is open. Close it before you open another." The left column never offers **Open** or **Explore** while something is open, so only an action sent outside the interface meets this refusal. The check stays in `internal/studio`, so the interface is not the only gate.
@@ -209,7 +219,8 @@ Stage 4's **Capture this page**, its flow list, and **Mark a personal value** go
 | The left column follows the page's address. | A tagged page test: after the page changes path, `guidePanel.navigated` has run and `Address()` has the new address. Ported. |
 | The left column keeps its width. The page takes the change. | A tagged page test resizes the hidden studio window, with a guide open and with nothing open. |
 | A fresh session for each open. | A tagged page test sets a cookie on `guide.test`, closes, and opens again in the same studio window: the cookie is gone. |
-| **Close** tears the guide down. | A tagged page test: after `Close()`, the right side holds no web view and shows the note, `guidePanel.closed` has run, `Closed()` is true, and `OnClose` ran once. The window's close button with a guide open closes the guide and keeps the window. With nothing open, it closes the window. |
+| **Close** tears the guide down. | A tagged page test: after `Close()`, the right side holds no web view and shows the note, `guidePanel.closed` has run, `Closed()` is true, `OnClose` ran once, and the left view is first responder. A strip `copied` command on a hosted guide passes the same checks. The ⌘W item closes the page and keeps the window, and closes the window once nothing is open. An untagged test holds a weak reference to a closed guide window's page view and finds it `nil`. |
+| Focus moves with the work. | A tagged page test: after an open, the page view is first responder. After a close, the left view is first responder. Interface tests: the focused element after each screen switch. |
 | One open at a time. | Go tests of `internal/studio`: each open is refused while something is open. A window that reports `Closed()` frees the place before its callback runs. Interface tests: the work screen has no **Open** or **Explore**. |
 | The checkout and the store are unchanged. | `TestWorkWindowsWriteNothing`, renamed `TestOpeningAndClosingWriteNothing`, adds `studio.work.close`. |
 | The signed app holds no studio window. | The `go list` test selects the new tagged files only with the tag. The signed-build test's markers are `broker-panel`, `StudioWindow`, `StudioGuideWindow`, and `OpenGuideInStudio`. An untagged page test still finds the configuration app's guide window with two views. |
@@ -228,7 +239,7 @@ Stage 4's **Capture this page**, its flow list, and **Mark a personal value** go
 7. Go to **Settings**. Check that **This page** shows the new address. Copy a word on the page and paste it into GitHub's search field.
 8. Drag the window's edge narrower, then wider. Check that the column keeps its width and the page takes the change.
 9. Press ⌘W. The page closes, the studio stays open, and the address field holds `https://example.com/typed`. Paste the copied word into it, then restore the address.
-10. Press **Open** on the draft again. Check that the page is signed out. Close it with the window's close button. With nothing open, press the window's close button again: the studio quits.
+10. Press **Open** on the draft again. Check that the page is signed out. Press **Close** in the column. Press the window's close button: the studio quits.
 11. Run `go test -race -tags studio -run TestThePageFindsNoHandlerOfTheStudio -v ./app/webkit`. Run `git status --porcelain` and confirm that it still prints nothing.
 
 If the window misbehaves in a visible run, such as focus that stays in the column while the author types on the page, report it with the step to the owner before stage 4.
@@ -242,7 +253,8 @@ No change. The C4 model in `docs/architecture` does not show the studio.
 - **Two web views of different trust side by side in one window.** Focus or the Edit menu could act on the wrong view. → Each view keeps its own configuration. The demo checks typing on the page, and copy and paste in both views.
 - **A torn-down view lingers.** A pending `callAsyncJavaScript` completion or the KVO observer could hold the page view after **Close**. → `closed` checks stay in every completion, as today. `closeViews` removes the observer. The fresh-session test does not depend on release timing, because each open gets a new store.
 - **A mistake in the untagged extension points changes the configuration app's guide window.** → The untagged page tests run unchanged, and one counts the window's views. The base class's `presentContent:visible:` and `dismiss` hold today's code.
-- **The window's close button closes the page, not the studio.** This is unusual on macOS. → The owner decides; see Open Questions. Changing it touches only `windowShouldClose:` and one test.
+- **The window's close button quits the studio with a page open**, which ends the sign-in and loses typed input. → ⌘W and **Close** close only the page. The owner confirms the split before task 2.2. Changing it touches only the ⌘W item, the window's delegate, and one test.
+- **A page released late keeps running.** → `finishClosing` breaks the retain cycle, and an untagged test proves the page view is released.
 - **400 points is narrow for the home screen.** → Paths wrap, and rows stack their details. The interface tests load the home screen at 400 by 600 points. Stage 4 can widen the column if its tools need it.
 
 ## Migration Plan
@@ -253,7 +265,7 @@ None. The store and the drafts are as stage 3 left them.
 
 For the owner:
 
-1. Should the window's close button and ⌘W close the open page first, as this design proposes, or close the studio, leaving **Close** in the column as the only way to close a page?
+1. Confirm the closing split: ⌘W and **Close** in the column close the page and keep the studio open, and the window's close button closes the studio, even with a page open. The alternative makes the window's close button close the page first. Needed before task 2.2.
 2. Is **Broker checkout** with its help line the label you want, or do you prefer another, such as **Guides checkout**?
 3. Is a fixed 400-point column right, or should it be wider now that it holds the home screen?
 
