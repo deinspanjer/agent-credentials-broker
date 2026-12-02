@@ -135,13 +135,14 @@ WKWebsiteDataStore *guide_data_store(int proxyPort) {
 - (void)pageAddressDidChange:(NSURL *)url {
     self.window.title = url.host.length ? [NSString stringWithFormat:@"%@ · %@", self.title, url.host] : self.title;
     if (![self.documentURL isEqual:url]) {
+        uint64_t revision = ++self.pageRevision;
         sendString(goGuideNavigated, self.ident, url.absoluteString ?: @"");
         // WebKit updates URL before calling didStartProvisionalNavigation.
-        // Let that delegate call run before treating the change as same-document.
+        // Let that callback run first. For a same-document change, reconcile
+        // the latest URL even if it has already come back to documentURL.
         dispatch_async(dispatch_get_main_queue(), ^{
-            if (!self.closed && !self.provisional && self.documentURL != nil &&
-                [self.page.URL isEqual:url] && ![self.documentURL isEqual:url]) {
-                [self activateDocument:url];
+            if (!self.closed && !self.provisional && self.documentURL != nil && self.pageRevision == revision) {
+                [self activateDocument:self.page.URL];
             }
         });
     }
@@ -171,7 +172,13 @@ WKWebsiteDataStore *guide_data_store(int proxyPort) {
         return;
     }
     uint64_t revision = self.pageRevision;
-    NSString *function = [@"if (location.href !== new URL(documentURL).href) return null;\n" stringByAppendingString:body];
+    // NSURL can percent-encode characters that location.href leaves raw.
+    // Escape both forms without decoding existing escapes into delimiters.
+    NSString *guard = @"{\n"
+                      "  const canonical = url => encodeURI(url).replace(/%25([0-9a-f]{2})/gi, '%$1');\n"
+                      "  if (canonical(location.href) !== canonical(new URL(documentURL).href)) return null;\n"
+                      "}\n";
+    NSString *function = [guard stringByAppendingString:body];
     [self.page callAsyncJavaScript:function
                         arguments:@{@"input": input, @"documentURL": self.documentURL.absoluteString}
                            inFrame:nil

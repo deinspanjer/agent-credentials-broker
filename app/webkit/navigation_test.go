@@ -141,6 +141,56 @@ func TestGuideReportsNoPageWhenTheInitialNavigationFails(t *testing.T) {
 	})
 }
 
+func TestGuideKeepsReadingAfterSameDocumentURLRoundTrips(t *testing.T) {
+	for _, tc := range []struct{ name, change string }{
+		{"hash", `location.hash = "temporary";`},
+		{"pushState", `history.pushState({}, "", "/settings");`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := navigationFixture(t, nil)
+			s.waitStep(2, guide.ButtonFill)
+			original := s.win.Address()
+			for i := range 8 {
+				// Toggle the first step so a reading from before this
+				// round trip cannot satisfy the assertion.
+				want := 1 + i%2
+				name := "changed"
+				if want == 2 {
+					name = testValues().TokenName
+				}
+				s.eval(`const original = location.href; ` + tc.change + `
+					history.replaceState({}, "", original);
+					document.getElementById("name").value = ` + quote(name) + `;
+					return location.href;`)
+				s.waitStrip("the new reading at the restored URL", func(strip guide.Strip) bool {
+					return s.win.Address() == original && strip.Number == want && strip.Button == guide.ButtonFill
+				})
+			}
+		})
+	}
+}
+
+func TestGuideReadsAndFillsURLsWebKitPercentEncodes(t *testing.T) {
+	for _, tc := range []struct{ name, suffix string }{
+		{"brackets", `&q[x]=1#[section]`},
+		{"braces", "&q={a}|b^`#{section}"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := navigationFixture(t, nil)
+			s.waitStep(2, guide.ButtonFill)
+			s.eval(`history.replaceState({}, "", location.href + ` + quote(tc.suffix) + `);
+				document.getElementById("name").value = "changed";
+				return location.href;`)
+			s.waitStep(1, guide.ButtonFill)
+			s.press()
+			s.waitStep(2, guide.ButtonFill)
+			if got := s.eval(`return document.getElementById("name").value`); got != testValues().TokenName {
+				t.Fatalf("the guide did not fill the name: %q", got)
+			}
+		})
+	}
+}
+
 func TestGuideReloadsAfterItsWebContentProcessTerminates(t *testing.T) {
 	var requests atomic.Int32
 	s := navigationFixture(t, map[string]http.HandlerFunc{
