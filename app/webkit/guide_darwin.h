@@ -52,6 +52,9 @@ long guide_test_pasteboard(void);
 // many user scripts the page view has, the view count, and the window title.
 void guide_test_page(uint64_t id, uint64_t token);
 
+// For tests: simulates a content-process termination for the fixture page.
+void guide_test_terminate_page(uint64_t id, uint64_t token);
+
 #ifdef __OBJC__
 #import <AppKit/AppKit.h>
 #import <WebKit/WebKit.h>

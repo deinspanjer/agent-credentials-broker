@@ -50,10 +50,11 @@ var servedHosts = []string{"guide.test", "idp.test"}
 
 func newTestNetwork(t testingT) *testNetwork {
 	t.Helper()
-	return newTestNetworkWithRequestHook(t, nil)
+	return newTestNetworkWithResponse(t, nil)
 }
 
-func newTestNetworkWithRequestHook(t testingT, beforeServe func(*http.Request)) *testNetwork {
+// respond can handle an individual fixture request in place of serving a file.
+func newTestNetworkWithResponse(t testingT, respond func(http.ResponseWriter, *http.Request) bool) *testNetwork {
 	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
@@ -74,10 +75,9 @@ func newTestNetworkWithRequestHook(t testingT, beforeServe func(*http.Request)) 
 	}
 	n := &testNetwork{certificate: der}
 	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if beforeServe != nil {
-			beforeServe(r)
+		if respond == nil || !respond(w, r) {
+			n.serve(w, r)
 		}
-		n.serve(w, r)
 	}))
 	server.TLS = &tls.Config{Certificates: []tls.Certificate{{Certificate: [][]byte{der}, PrivateKey: key}}}
 	server.StartTLS()

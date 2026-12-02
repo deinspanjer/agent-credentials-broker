@@ -1,0 +1,164 @@
+package webkit
+
+import (
+	"fmt"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+
+	"github.com/deinspanjer/agent-credentials-broker/internal/guide"
+)
+
+func navigationFixture(t *testing.T, responses map[string]http.HandlerFunc) *session {
+	t.Helper()
+	network := newTestNetworkWithResponse(t, func(w http.ResponseWriter, r *http.Request) bool {
+		respond := responses[r.URL.Path]
+		if respond == nil {
+			return false
+		}
+		respond(w, r)
+		return true
+	})
+	return openOnNetwork(t, network, testRecipe(t, "form.json"))
+}
+
+func tokenFormHTML(t *testing.T) string {
+	t.Helper()
+	body, err := os.ReadFile(filepath.Join(pages, "guide.test", "tokens", "new.html"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(body)
+}
+
+// A response stays open until the test releases it, even if an assertion fails.
+func responseGate() (<-chan struct{}, func()) {
+	release := make(chan struct{})
+	return release, sync.OnceFunc(func() { close(release) })
+}
+
+func TestGuideReadsACommittedFormWithAnUnfinishedImage(t *testing.T) {
+	release, unblock := responseGate()
+	defer unblock()
+	form := strings.Replace(tokenFormHTML(t), "</body>", `<img src="/held.png"></body>`, 1)
+	s := navigationFixture(t, map[string]http.HandlerFunc{
+		"/tokens/new": func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, form) },
+		"/held.png":   func(w http.ResponseWriter, r *http.Request) { <-release; http.NotFound(w, r) },
+	})
+	waitFor(t, "the form waiting on its image", func() bool {
+		return s.eval(`return document.readyState + "|" + Boolean(document.getElementById("generate"))`) == "interactive|true"
+	})
+	s.waitStep(2, guide.ButtonFill)
+}
+
+func TestGuideReadsACommittedFormAfterItsResponseFails(t *testing.T) {
+	release, abort := responseGate()
+	defer abort()
+	form := tokenFormHTML(t)
+	s := navigationFixture(t, map[string]http.HandlerFunc{
+		"/tokens/new": func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Length", strconv.Itoa(len(form)+5000))
+			fmt.Fprint(w, form)
+			w.(http.Flusher).Flush()
+			<-release
+			panic(http.ErrAbortHandler)
+		},
+	})
+	waitFor(t, "the committed form before the connection closes", func() bool {
+		return s.eval(`return document.readyState + "|" + Boolean(document.getElementById("generate"))`) == "loading|true"
+	})
+	abort()
+	// The aborted form did not run its DOMContentLoaded prefill. Set its
+	// first step by hand to prove the guide can still read the document.
+	if got := s.eval(`const params = new URLSearchParams(location.search);
+		document.getElementById("name").value = params.get("name");
+		const expiry = document.getElementById("expiry");
+		expiry.value = params.get("expires_in");
+		expiry.dispatchEvent(new Event("change"));
+		return "changed"`); got != "changed" {
+		t.Fatalf("could not change the retained form: %s", got)
+	}
+	s.waitStep(2, guide.ButtonFill)
+}
+
+func TestGuideReturnsToTheCommittedFormWhenTheNextResponseDoesNotCommit(t *testing.T) {
+	for _, kind := range []string{"download", "no-content", "same-document"} {
+		t.Run(kind, func(t *testing.T) {
+			releaseImage, unblockImage := responseGate()
+			defer unblockImage()
+			releaseNext, unblockNext := responseGate()
+			defer unblockNext()
+			form := strings.Replace(tokenFormHTML(t), "</body>", `<img src="/held.png"></body>`, 1)
+			var requested atomic.Bool
+			s := navigationFixture(t, map[string]http.HandlerFunc{
+				"/tokens/new": func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, form) },
+				"/held.png":   func(w http.ResponseWriter, r *http.Request) { <-releaseImage; http.NotFound(w, r) },
+				"/next": func(w http.ResponseWriter, r *http.Request) {
+					requested.Store(true)
+					<-releaseNext
+					if kind == "download" {
+						w.Header().Set("Content-Type", "application/octet-stream")
+						fmt.Fprint(w, "fixture download")
+					} else {
+						w.WriteHeader(http.StatusNoContent)
+					}
+				},
+			})
+			waitFor(t, "the form waiting on its image", func() bool {
+				return s.eval(`return document.readyState + "|" + Boolean(document.getElementById("generate"))`) == "interactive|true"
+			})
+			s.eval(`location.assign("/next"); return 1`)
+			waitFor(t, "the next navigation request", requested.Load)
+			s.waitStrip("a provisional navigation", func(strip guide.Strip) bool {
+				return strip.Status == "Reading the page…"
+			})
+			if kind == "same-document" {
+				s.eval(`history.pushState({}, "", "/tokens/new?changed"); return 1`)
+			}
+			if got := s.eval(`document.getElementById("name").value = "changed"; return location.pathname`); got != "/tokens/new" {
+				t.Fatalf("the first form was replaced before the next response: %s", got)
+			}
+			unblockNext()
+			s.waitStep(1, guide.ButtonFill)
+			if kind == "same-document" && s.win.Address() != "https://guide.test/tokens/new?changed" {
+				t.Fatalf("the guide lost the history change: %s", s.win.Address())
+			}
+		})
+	}
+}
+
+func TestGuideReportsNoPageWhenTheInitialNavigationFails(t *testing.T) {
+	s := navigationFixture(t, map[string]http.HandlerFunc{
+		"/tokens/new": func(w http.ResponseWriter, r *http.Request) { panic(http.ErrAbortHandler) },
+	})
+	s.waitStrip("the initial failure message", func(strip guide.Strip) bool {
+		return strings.HasPrefix(strip.Status, "The guide runs nothing on this page.") && strip.Button == ""
+	})
+}
+
+func TestGuideReloadsAfterItsWebContentProcessTerminates(t *testing.T) {
+	var requests atomic.Int32
+	s := navigationFixture(t, map[string]http.HandlerFunc{
+		"/tokens/new": func(w http.ResponseWriter, r *http.Request) {
+			requests.Add(1)
+			w.Header().Set("Cache-Control", "no-store")
+			http.ServeFile(w, r, filepath.Join(pages, "guide.test", "tokens", "new.html"))
+		},
+	})
+	s.waitStep(2, guide.ButtonFill)
+	waitFor(t, "the form to finish loading before termination", func() bool {
+		return s.eval(`return document.readyState`) == "complete"
+	})
+	if result := <-terminateGuidePage(s.win); result == "WebKit test selector unavailable" {
+		t.Skipf("cannot terminate the fixture view's content process: %s", result)
+	} else if result != "terminated" {
+		t.Fatalf("content process termination: %s", result)
+	}
+	waitFor(t, "WebKit to request the page again", func() bool { return requests.Load() == 2 })
+	s.waitStep(2, guide.ButtonFill)
+}

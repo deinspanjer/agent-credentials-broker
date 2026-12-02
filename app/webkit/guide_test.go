@@ -129,13 +129,14 @@ func TestGuideReadsTheInitialDocumentAfterATickDuringNavigation(t *testing.T) {
 	requested, release := make(chan struct{}), make(chan struct{})
 	var requests atomic.Int32
 	releaseResponse := sync.OnceFunc(func() { close(release) })
-	network := newTestNetworkWithRequestHook(t, func(r *http.Request) {
+	network := newTestNetworkWithResponse(t, func(_ http.ResponseWriter, r *http.Request) bool {
 		if r.URL.Path == "/tokens/new" {
 			if requests.Add(1) == 1 {
 				close(requested)
 			}
 			<-release
 		}
+		return false
 	})
 	defer releaseResponse()
 	s := openOnNetwork(t, network, testRecipe(t, "form.json"))

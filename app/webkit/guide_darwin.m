@@ -1,4 +1,5 @@
 #import <Network/Network.h>
+#include <signal.h>
 #include "guide_darwin.h"
 #include "_cgo_export.h"
 
@@ -16,10 +17,11 @@ static BOOL isStripURL(NSURL *url) {
 }
 
 @interface GuideWindow ()
-// WebKit's URL can refer to a provisional load. Keep the last finished
-// document separately, and identify its navigation even on a same-URL reload.
+// WebKit's URL can refer to a provisional load. Keep the committed document
+// separately, including when a navigation away from it fails.
 @property(strong) NSURL *documentURL;
 @property(strong) WKNavigation *pageNavigation;
+@property BOOL provisional;
 @property uint64_t pageRevision;
 @end
 
@@ -91,7 +93,7 @@ WKWebsiteDataStore *guide_data_store(int proxyPort) {
     [self layoutViewsInRect:content.bounds];
 
     [self.strip loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:[NSString stringWithFormat:@"%@://%@/index.html", stripScheme, stripHost]]]];
-    self.pageNavigation = [self.page loadRequest:[NSURLRequest requestWithURL:url]];
+    [self.page loadRequest:[NSURLRequest requestWithURL:url]];
 
     // Read the page again each second, so a field the user sets counts.
     uint64_t ident = self.ident;
@@ -134,20 +136,30 @@ WKWebsiteDataStore *guide_data_store(int proxyPort) {
     self.window.title = url.host.length ? [NSString stringWithFormat:@"%@ · %@", self.title, url.host] : self.title;
     if (![self.documentURL isEqual:url]) {
         sendString(goGuideNavigated, self.ident, url.absoluteString ?: @"");
-        if (self.documentURL != nil && self.pageNavigation == nil && !self.page.isLoading) {
-            [self pageLoaded]; // A same-document navigation finishes at once.
-        }
+        // WebKit updates URL before calling didStartProvisionalNavigation.
+        // Let that delegate call run before treating the change as same-document.
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (!self.closed && !self.provisional && self.documentURL != nil &&
+                [self.page.URL isEqual:url] && ![self.documentURL isEqual:url]) {
+                [self activateDocument:url];
+            }
+        });
     }
 }
 
-- (void)pageLoaded {
-    self.documentURL = self.page.URL;
+- (void)activateDocument:(NSURL *)url {
+    self.documentURL = url;
     self.pageRevision++;
-    goGuideLoaded(self.ident, self.pageRevision, (char *)(self.documentURL.absoluteString ?: @"").UTF8String);
+    [self readDocument];
+}
+
+- (void)readDocument {
+    NSURL *url = self.documentURL;
+    goGuideDocument(self.ident, url == nil ? 0 : self.pageRevision, (char *)(url.absoluteString ?: @"").UTF8String);
 }
 
 - (BOOL)canEvaluatePage {
-    return !self.closed && self.pageNavigation == nil && !self.page.isLoading &&
+    return !self.closed && !self.provisional &&
            self.documentURL != nil && [self.documentURL isEqual:self.page.URL];
 }
 
@@ -193,44 +205,39 @@ WKWebsiteDataStore *guide_data_store(int proxyPort) {
 - (void)webView:(WKWebView *)webView didStartProvisionalNavigation:(WKNavigation *)navigation {
     if (webView == self.page && !self.closed) {
         self.pageNavigation = navigation;
+        self.provisional = YES;
         goGuideLoading(self.ident);
     }
 }
 
 - (void)webView:(WKWebView *)webView didCommitNavigation:(WKNavigation *)navigation {
     if (webView == self.page && !self.closed && self.pageNavigation == navigation) {
-        self.documentURL = nil;
+        self.provisional = NO;
+        [self activateDocument:webView.URL];
     }
 }
 
 - (void)webView:(WKWebView *)webView didFinishNavigation:(WKNavigation *)navigation {
-    if (webView == self.page && !self.closed && self.pageNavigation == navigation) {
+    if (webView == self.page && !self.closed && self.pageNavigation == navigation && !self.provisional) {
         self.pageNavigation = nil;
-        [self pageLoaded];
+        [self readDocument];
     }
 }
 
 - (void)webView:(WKWebView *)webView didFailProvisionalNavigation:(WKNavigation *)navigation withError:(NSError *)error {
-    if (webView == self.page && !self.closed && self.pageNavigation == navigation) {
+    if (webView == self.page && !self.closed && self.pageNavigation == navigation && self.provisional) {
         self.pageNavigation = nil;
-        // A provisional failure can leave the previous document in place.
-        if ([self.documentURL isEqual:webView.URL]) {
-            [self pageLoaded];
-        }
+        self.provisional = NO;
+        // WebKit restores the retained document's URL before this callback.
+        // It may include a history change made while the request was pending.
+        [self activateDocument:self.documentURL != nil ? webView.URL : nil];
     }
 }
 
 - (void)webView:(WKWebView *)webView didFailNavigation:(WKNavigation *)navigation withError:(NSError *)error {
-    if (webView == self.page && !self.closed && self.pageNavigation == navigation) {
+    if (webView == self.page && !self.closed && self.pageNavigation == navigation && !self.provisional) {
         self.pageNavigation = nil;
-    }
-}
-
-- (void)webViewWebContentProcessDidTerminate:(WKWebView *)webView {
-    if (webView == self.page && !self.closed) {
-        self.pageNavigation = nil;
-        self.documentURL = nil;
-        goGuideLoading(self.ident);
+        [self readDocument];
     }
 }
 
@@ -441,5 +448,27 @@ void guide_test_page(uint64_t ident, uint64_t token) {
                                                                    (unsigned long)configuration.userContentController.userScripts.count,
                                                                    (unsigned long)guide.window.contentView.subviews.count,
                                                                    guide.window.title]);
+    });
+}
+
+void guide_test_terminate_page(uint64_t ident, uint64_t token) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        GuideWindow *guide = guideFor(ident);
+        WKWebView *view = guide.page;
+        SEL processIdentifier = NSSelectorFromString(@"_webProcessIdentifier");
+        SEL occlusion = NSSelectorFromString(@"_setWindowOcclusionDetectionEnabled:");
+        if (guide.anchor == nil || ![view respondsToSelector:processIdentifier] || ![view respondsToSelector:occlusion]) {
+            sendString(goGuideEval, token, @"WebKit test selector unavailable");
+            return;
+        }
+        // WebKit reloads a crashed view only when it is visible. In tests
+        // another window may cover it, including on the CI desktop.
+        ((void (*)(id, SEL, BOOL))[view methodForSelector:occlusion])(view, occlusion, NO);
+        [guide.window orderFrontRegardless];
+        pid_t pid = ((pid_t (*)(id, SEL))[view methodForSelector:processIdentifier])(view, processIdentifier);
+        // Signal only the fixture view's WebContent child. An external
+        // termination exercises WebKit's crash policy.
+        BOOL stopped = pid > 0 && kill(pid, SIGKILL) == 0;
+        sendString(goGuideEval, token, stopped ? @"terminated" : @"could not signal fixture content process");
     });
 }

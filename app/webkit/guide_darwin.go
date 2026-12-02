@@ -62,7 +62,7 @@ type GuideWindow struct {
 	body   string
 	mu     sync.Mutex
 	url    string
-	page   uint64 // the active document's revision; zero while it loads
+	page   uint64 // the active document's revision; zero when unavailable
 	closed bool
 	// origin is the running recipe's origin, which a reload can change.
 	origin string
@@ -143,7 +143,7 @@ var (
 
 // Run runs body as an async function with the argument input in the
 // guide's content world of the page view, for the guide studio. It runs
-// only on a loaded page whose address is HTTPS on the recipe's origin, on any
+// only on a committed page whose address is HTTPS on the recipe's origin, on any
 // path. done receives the function's result, which must be a string, or
 // ok false.
 func (w *GuideWindow) Run(body string, input []byte, done func(output []byte, ok bool)) {
@@ -257,7 +257,7 @@ func goGuideNavigated(id C.uint64_t, bytes unsafe.Pointer, length C.size_t) {
 		w.page = 0
 		w.mu.Unlock()
 		w.observe("navigated", []byte(address))
-		w.host.Navigated("")
+		w.host.Loading()
 		w.showStrip()
 	}
 }
@@ -268,20 +268,23 @@ func goGuideLoading(id C.uint64_t) {
 		w.mu.Lock()
 		w.page = 0
 		w.mu.Unlock()
-		w.host.Navigated("")
+		w.host.Loading()
 		w.showStrip()
 	}
 }
 
-//export goGuideLoaded
-func goGuideLoaded(id, page C.uint64_t, address *C.char) {
+//export goGuideDocument
+func goGuideDocument(id, page C.uint64_t, address *C.char) {
 	if w := guideWindow(id); w != nil {
 		url := C.GoString(address)
 		w.mu.Lock()
+		changed := w.page != uint64(page) || w.url != url
 		w.url, w.page = url, uint64(page)
 		w.mu.Unlock()
-		w.host.Navigated(url)
-		w.apply(w.host.Loaded())
+		if changed || page == 0 {
+			w.host.Navigated(url)
+		}
+		w.apply(w.host.Tick())
 	}
 }
 

@@ -182,9 +182,19 @@ func (h *Host) placeOf(address string) string {
 	return placePage
 }
 
-// Navigated reports the active document's address, or an empty address
-// while a new document loads. It discards any call in flight and stops a fill.
+// Navigated reports the active document's address. An empty address means
+// there is no active document.
 func (h *Host) Navigated(address string) {
+	h.navigated(address, false)
+}
+
+// Loading suspends reads while a navigation has yet to commit.
+func (h *Host) Loading() {
+	h.navigated("", true)
+}
+
+// Both navigation events discard any call in flight and stop a fill.
+func (h *Host) navigated(address string, loading bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.pending = nil
@@ -195,7 +205,7 @@ func (h *Host) Navigated(address string) {
 	h.relayed, h.filled = "", false
 	h.address = address
 	h.place = placeLoading
-	if address != "" {
+	if !loading {
 		h.place = h.placeOf(address)
 	}
 	h.snap = nil
@@ -209,12 +219,6 @@ func (h *Host) CanCall(seq uint64, address string) bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	return h.pending != nil && h.pending.seq == seq && h.address == address && h.place == placePage
-}
-
-// Loaded reports that the page finished loading. On the guide's pages the
-// host reads the page.
-func (h *Host) Loaded() Effect {
-	return h.Tick()
 }
 
 // Tick reads the page again when nothing is in flight, so that a field the
