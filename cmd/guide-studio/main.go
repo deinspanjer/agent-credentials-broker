@@ -38,9 +38,7 @@ func main() {
 	if err != nil {
 		panic(err)
 	}
-	handlers, err := studioHandlers(dir, store, selfCheck, ui, func(g webkit.Guide, p webkit.Panel) studio.Window {
-		return webkit.OpenGuideWithPanel(g, p)
-	})
+	handlers, err := studioHandlers(dir, store, selfCheck, webkit.OpenGuideInStudio)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "guide-studio:", err)
 		os.Exit(1)
@@ -48,28 +46,16 @@ func main() {
 	if selfCheck {
 		startSelfCheck(handlers, dir)
 	}
-	webkit.Run(webkit.Config{Title: "Guide studio", Files: ui, Handle: app.NewRouter(handlers).Handle})
+	webkit.RunStudio(webkit.Studio{Title: "Guide studio", Page: "index.html", Files: ui, Handle: app.NewRouter(handlers).Handle})
 }
 
-func studioHandlers(dir, store string, selfCheck bool, ui fs.FS, open func(webkit.Guide, webkit.Panel) studio.Window) (map[string]app.Handler, error) {
-	var panelRouter *app.Router
-	home, panel, err := studio.Handlers(dir, store, selfCheck, func(work studio.Work, closed func()) studio.Window {
+func studioHandlers[W studio.Window](dir, store string, selfCheck bool, open func(webkit.Guide) W) (map[string]app.Handler, error) {
+	return studio.Handlers(dir, store, selfCheck, func(work studio.Work, closed func()) studio.Window {
 		g := app.GuideWindow(work.Recipe, work.Values, func(outcome guide.Outcome) {
 			outcome.Token.Clear()
 			closed()
 		})
 		g.NoRelay = true
-		return open(g, webkit.Panel{
-			Page:  "panel.html",
-			Files: ui,
-			Handle: func(message []byte) []byte {
-				return panelRouter.Handle(message)
-			},
-		})
+		return open(g)
 	})
-	if err != nil {
-		return nil, err
-	}
-	panelRouter = app.NewRouter(panel)
-	return home, nil
 }

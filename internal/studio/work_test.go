@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -13,15 +14,81 @@ import (
 	"github.com/deinspanjer/agent-credentials-broker/internal/guide"
 )
 
-type fakeWindow struct{ address string }
+type fakeWindow struct {
+	address string
+	closed  atomic.Bool
+}
 
 func (w *fakeWindow) Address() string { return w.address }
+func (w *fakeWindow) Closed() bool    { return w.closed.Load() }
+func (w *fakeWindow) Close()          { w.closed.Store(true) }
 
 type workRecorder struct {
 	work   Work
 	window *fakeWindow
 	closed func()
 	count  int
+}
+
+type delayedWindow struct {
+	fakeWindow
+	requested chan struct{}
+}
+
+func (w *delayedWindow) Close() { close(w.requested) }
+
+func TestClosingWaitsForThePage(t *testing.T) {
+	for _, timeout := range []bool{false, true} {
+		t.Run(map[bool]string{false: "closed", true: "timeout"}[timeout], func(t *testing.T) {
+			opening, release := make(chan struct{}), make(chan struct{})
+			waiting, deadline := make(chan time.Duration, 1), make(chan time.Time, 1)
+			page := &delayedWindow{requested: make(chan struct{})}
+			w := workWindows{
+				open: func(Work, func()) Window {
+					close(opening)
+					<-release
+					return page
+				},
+				after: func(d time.Duration) <-chan time.Time { waiting <- d; return deadline },
+			}
+			go w.show(Work{}, nil)
+			<-opening
+			if err := w.show(Work{}, nil); err != errWorkOpen {
+				t.Fatalf("second open before first returns: %v", err)
+			}
+			done := make(chan error, 2)
+			for range 2 {
+				go func() { _, err := w.closeSite(nil); done <- err }()
+				if d := <-waiting; d != 10*time.Second {
+					t.Fatalf("close deadline: %s", d)
+				}
+			}
+			close(release)
+			<-page.requested
+			select {
+			case <-done:
+				t.Fatal("returned before native teardown")
+			default:
+			}
+			var want error
+			if timeout {
+				close(deadline)
+				want = errCloseTimeout
+			} else {
+				page.closed.Store(true)
+			}
+			for range 2 {
+				if err := <-done; err != want {
+					t.Fatalf("close returned %v, want %v", err, want)
+				}
+			}
+			if !timeout {
+				if result, err := w.closeSite(nil); result != nil || err != nil {
+					t.Fatalf("close when empty: %v %v", result, err)
+				}
+			}
+		})
+	}
 }
 
 func (r *workRecorder) open(work Work, closed func()) Window {
@@ -60,7 +127,7 @@ func assertOpened(t *testing.T, reply studioReply) {
 
 func TestADraftOpensOnTheRootOfItsSite(t *testing.T) {
 	rec := new(workRecorder)
-	home, _ := studioRouters(t, makeClone(t), filepath.Join(t.TempDir(), "store"), rec.open)
+	home := routerWithOpener(t, makeClone(t), filepath.Join(t.TempDir(), "store"), rec.open)
 	result[state](t, startAt(t, home, "https://example.com/private?value=fixture", "example-token"))
 	openTestDraft(t, home)
 	want := Work{Kind: "draft", Site: "example.com", Name: "example-token", Recipe: &guide.Recipe{
@@ -79,7 +146,7 @@ func TestAGuideOpensOnItsOpeningAddress(t *testing.T) {
 	}
 	writeFixture(t, filepath.Join(clone, "guides", "test-form.json"), string(data))
 	rec := new(workRecorder)
-	home, _ := studioRouters(t, clone, filepath.Join(t.TempDir(), "store"), rec.open)
+	home := routerWithOpener(t, clone, filepath.Join(t.TempDir(), "store"), rec.open)
 	before := time.Now().Format(time.DateOnly)
 	openTestGuide(t, home)
 	after := time.Now().Format(time.DateOnly)
@@ -113,7 +180,7 @@ func TestAGuideOpensOnItsOpeningAddress(t *testing.T) {
 
 func TestExploringOpensTheAddressAndProposesAName(t *testing.T) {
 	rec := new(workRecorder)
-	home, _ := studioRouters(t, makeClone(t), filepath.Join(t.TempDir(), "store"), rec.open)
+	home := routerWithOpener(t, makeClone(t), filepath.Join(t.TempDir(), "store"), rec.open)
 	assertRefusal(t, callStudio(t, home, "studio.explore", map[string]string{"address": "http://example.com/tokens"}), "The address must be an HTTPS address.")
 	if rec.count != 0 {
 		t.Fatal("an HTTP address opened a work window")
@@ -136,7 +203,7 @@ func TestExplicitDefaultPortDraftsUseOneSite(t *testing.T) {
 	const legacyRecipe = `{"name":"legacy-token","origin":"https://example.com:443","steps":[]}`
 	writeFixture(t, legacy, legacyRecipe)
 	rec := new(workRecorder)
-	home, _ := studioRouters(t, clone, store, rec.open)
+	home := routerWithOpener(t, clone, store, rec.open)
 
 	assertRefusal(t, startAt(t, home, "https://example.com/", "legacy-token"), "A guide or a draft already has this name.")
 	got := result[state](t, startAt(t, home, "https://Example.com:443/settings", "example-token"))
@@ -160,11 +227,11 @@ func TestExplicitDefaultPortDraftsUseOneSite(t *testing.T) {
 	}
 }
 
-func TestOneWorkWindowAtATime(t *testing.T) {
+func TestOneOpenAtATime(t *testing.T) {
 	clone := makeClone(t)
 	writeFixture(t, filepath.Join(clone, "guides", "test-form.json"), guideFixture(t))
 	rec := new(workRecorder)
-	home, panel := studioRouters(t, clone, filepath.Join(t.TempDir(), "store"), rec.open)
+	home := routerWithOpener(t, clone, filepath.Join(t.TempDir(), "store"), rec.open)
 	result[state](t, startAt(t, home, "https://example.com", "example-token"))
 	exploreTestSite(t, home, "https://example.net/settings")
 	for action, body := range map[string]map[string]string{
@@ -172,27 +239,60 @@ func TestOneWorkWindowAtATime(t *testing.T) {
 		"studio.guide.open": {"name": "test-form"},
 		"studio.explore":    {"address": "https://other.test/"},
 	} {
-		assertRefusal(t, callStudio(t, home, action, body), "A work window is open. Close it before you open another.")
+		assertRefusal(t, callStudio(t, home, action, body), "A site is open. Go back to Home before you open another.")
 	}
-	if got := result[workReply](t, callStudio(t, panel, "studio.work", nil)); rec.count != 1 || got.Kind != "site" || got.Site != "example.net" {
+	if got := result[workReply](t, callStudio(t, home, "studio.work", nil)); rec.count != 1 || got.Kind != "site" || got.Site != "example.net" {
 		t.Fatalf("%d opens, panel: %+v", rec.count, got)
 	}
-	rec.closed()
+	lateCallback := rec.closed
+	rec.window.Close()
 	openTestDraft(t, home)
+	lateCallback()
+	if got := result[workReply](t, callStudio(t, home, "studio.work", nil)); got.Kind != "draft" {
+		t.Fatalf("old close callback cleared new draft: %+v", got)
+	}
 	if rec.count != 2 || rec.work.Kind != "draft" {
 		t.Fatalf("the next open did not open the draft: %d opens, %+v", rec.count, rec.work)
 	}
 }
 
-func TestThePanelAnswersWhatIsOpen(t *testing.T) {
+func TestEarlyCloseCallbackDoesNotFreeAPendingOpen(t *testing.T) {
+	called, release := make(chan struct{}), make(chan struct{})
+	page := &fakeWindow{}
+	w := workWindows{open: func(work Work, closed func()) Window {
+		if work.Name == "second" {
+			return &fakeWindow{}
+		}
+		page.Close()
+		closed()
+		close(called)
+		<-release
+		return page
+	}}
+	done := make(chan error, 1)
+	go func() { done <- w.show(Work{}, nil) }()
+	<-called
+	second := w.show(Work{Name: "second"}, nil)
+	close(release)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if second != errWorkOpen {
+		t.Fatalf("second open while the first opener was still running: %v", second)
+	}
+	if view, err := w.describe(nil); view != nil || err != nil {
+		t.Fatalf("already closed site: %v (%v)", view, err)
+	}
+}
+
+func TestTheLeftColumnAsksWhatIsOpen(t *testing.T) {
 	clone, store := makeClone(t), filepath.Join(t.TempDir(), "store")
 	writeFixture(t, filepath.Join(clone, "guides", "test-form.json"), guideFixture(t))
 	writeFixture(t, filepath.Join(store, "drafts", "example.com", "example-token", "recipe.json"),
 		`{"name":"example-token","origin":"https://example.com","steps":[{"label":"A saved label"}]}`)
 	rec := new(workRecorder)
-	home, panel := studioRouters(t, clone, store, rec.open)
-	assertRefusal(t, callStudio(t, panel, "studio.work", nil), "No work window is open.")
-	assertRefusal(t, callStudio(t, home, "studio.work", nil), "The app asked for an action that it does not have.")
+	home := routerWithOpener(t, clone, store, rec.open)
+	assertOpened(t, callStudio(t, home, "studio.work", nil))
 	for _, tc := range []struct {
 		open func()
 		want workReply
@@ -207,10 +307,11 @@ func TestThePanelAnswersWhatIsOpen(t *testing.T) {
 		tc.open()
 		tc.want.Address = "https://" + tc.want.Site + "/current?fixture=one"
 		rec.window.address = tc.want.Address
-		if got := result[workReply](t, callStudio(t, panel, "studio.work", nil)); !reflect.DeepEqual(got, tc.want) {
+		if got := result[workReply](t, callStudio(t, home, "studio.work", nil)); !reflect.DeepEqual(got, tc.want) {
 			t.Errorf("panel: %+v, want %+v", got, tc.want)
 		}
+		rec.window.Close()
+		assertOpened(t, callStudio(t, home, "studio.work", nil))
 		rec.closed()
-		assertRefusal(t, callStudio(t, panel, "studio.work", nil), "No work window is open.")
 	}
 }

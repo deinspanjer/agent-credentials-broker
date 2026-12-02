@@ -73,8 +73,8 @@ func TestTaggedStudio(t *testing.T) {
 			fmt.Sprintf("| `%d` | The window showed the clone's directory", status))
 	})
 
-	t.Run("documents work windows", func(t *testing.T) {
-		checkReference(t, "A work window is open. Close it before you open another.", "guide-studio test")
+	t.Run("documents the studio window", func(t *testing.T) {
+		checkReference(t, "A site is open. Go back to Home before you open another.", "Broker checkout", "guide-studio test")
 	})
 }
 

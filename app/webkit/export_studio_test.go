@@ -4,15 +4,29 @@ package webkit
 
 type Recorder = recorder
 
-func OpenPanelForTest(g Guide, p Panel, t testingT, r *recorder) *GuideWindow {
+type TestStudio struct {
+	id      uintptr
+	network *testNetwork
+}
+
+func OpenStudioForTest(s Studio, t testingT) *TestStudio {
 	n := newTestNetwork(t)
+	w := &TestStudio{openTestStudio(s, n.proxyPort), n}
+	t.Cleanup(func() { <-testStudioAction(w.id, "dispose") })
+	return w
+}
+
+func (w *TestStudio) Open(g Guide, r *recorder) *GuideWindow {
+	n := w.network
 	g.hidden, g.anchor, g.proxy, g.observe = true, n.certificate, n.proxyPort, r.observe
-	return OpenGuideWithPanel(g, p)
+	return openTestStudioGuide(w.id, g)
 }
 
 func EvalStrip(w *GuideWindow, js string) string { return <-evalStrip(w, js) }
 
-func EvalPanel(w *GuideWindow, js string) string { return <-evalPanel(w, js) }
+func (w *TestStudio) Left(js string) string { return <-evalStudioLeft(w.id, js) }
+func (w *TestStudio) Right() string         { return <-testStudioAction(w.id, "right") }
+func (w *TestStudio) Focus() string         { return <-testStudioAction(w.id, "focus") }
 
 func PressStripForTest(w *GuideWindow) { w.apply(w.host.Press()) }
 

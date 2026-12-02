@@ -69,8 +69,7 @@ WKWebsiteDataStore *guide_data_store(int proxyPort) {
     pageConfiguration.websiteDataStore = guide_data_store(proxyPort);
     pageConfiguration.preferences.javaScriptCanOpenWindowsAutomatically = NO;
 
-    NSRect frame = (NSRect){NSZeroPoint, self.initialContentSize};
-    NSView *content = [[NSView alloc] initWithFrame:frame];
+    NSView *content = [NSView new];
     self.strip = [[WKWebView alloc] initWithFrame:NSZeroRect configuration:stripConfiguration];
     self.strip.navigationDelegate = self;
     self.page = [[WKWebView alloc] initWithFrame:NSZeroRect configuration:pageConfiguration];
@@ -93,13 +92,13 @@ WKWebsiteDataStore *guide_data_store(int proxyPort) {
 }
 
 - (void)presentContent:(NSView *)content visible:(BOOL)visible {
-    self.window = [[NSWindow alloc] initWithContentRect:content.frame
+    self.window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 1100, 820)
                                               styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable
                                                 backing:NSBackingStoreBuffered
                                                   defer:NO];
     self.window.releasedWhenClosed = NO;
     self.window.delegate = self;
-    self.window.contentMinSize = self.minimumContentSize;
+    self.window.contentMinSize = NSMakeSize(640, 480);
     self.window.title = self.title;
     self.window.contentView = content;
     [self layoutViewsInRect:content.bounds];
@@ -107,14 +106,6 @@ WKWebsiteDataStore *guide_data_store(int proxyPort) {
         [self.window center];
         [self.window makeKeyAndOrderFront:nil];
     }
-}
-
-- (NSSize)initialContentSize {
-    return NSMakeSize(1100, 820);
-}
-
-- (NSSize)minimumContentSize {
-    return NSMakeSize(640, 480);
 }
 
 - (void)layoutViewsInRect:(NSRect)rect {

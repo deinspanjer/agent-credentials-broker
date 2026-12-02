@@ -33,5 +33,4 @@ void studio_test_resize(uintptr_t handle, uint64_t token, int width);
 @end
 
 void studio_open_guide(guide_open_options options, StudioWindow *(^destination)(void));
-void test_view_navigation(WKWebView *view, NSURL *address, uint64_t token);
 #endif

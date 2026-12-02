@@ -70,7 +70,7 @@ model {
     plugin = container 'OpenCode plugin' 'Applies checkout routing to agent shells.' 'JavaScript'
     configApp = container 'Configuration app' 'Runs the first run, unlocks and locks isles, and lists and saves store items, in one window.' 'Go, Objective-C, HTML and JavaScript'
     studio = container 'Guide studio' 'Runs from a checkout with the studio build tag, outside the signed app.' 'Go, Objective-C and WebKit' {
-      window = component 'Studio window' 'Hosts the trusted left column and an optional guide. The stage 3 entry point still opens separate home and work windows.'
+      window = component 'Studio window' 'Hosts Home and the work panel in the trusted left column, and a fresh guide on the right for each open.'
       column = component 'Studio column' 'Serves embedded interface files and answers broker messages from its own main frame.'
       guide = component 'Hosted guide' 'Runs the configuration app’s guide views in a fresh session. The strip has the guide handler. The provider page has none.'
     }

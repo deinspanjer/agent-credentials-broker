@@ -84,7 +84,7 @@ Stages 1 and 2 have no demo. **Demos**, from stage 3 on, use a provider's real s
 ### Stage 3: Open the site
 
 - **Demo.** Open the draft of stage 2: one window shows the provider's page, the strip above it, and the studio's panel beside it. Sign in on the page. Go to another page: the panel shows the new address. Resize the window: the panel keeps its width. Show the test: a script of the page finds no handler of the studio. The demo creates no token. When opening a written guide separately, check the provider's permissions and repository access before creating a token by hand: literal presets can apply on page load.
-- **Adds.** The panel in the guide window, compiled only into the studio's build; the work window for a draft and for a site without a guide; the strip as the guide's user sees it.
+- **Adds.** One studio window, compiled only into the studio's build. Home and the work panel share the fixed left column. Each open creates a fresh page and strip on the right. **Back to Home** and ⌘W leave the site. The window’s close button and ⌘Q quit.
 - **Leaves stubbed.** The panel shows the address and the guide's outline and has no tools for the page.
 - **Carries.** D2, and D10 for the panel. R5 and R9, the place where results and the next action will show. From requirements.md, stage 3.
 - **Depends on.** Stages 1 and 2.

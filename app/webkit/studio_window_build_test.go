@@ -17,8 +17,6 @@ func TestTheStudioWindowIsOnlyInTheStudioBuild(t *testing.T) {
 			}
 			files := strings.Fields(string(out))
 			for _, name := range []string{
-				"guide_panel_darwin.go", "guide_panel_darwin.m", "guide_panel_darwin.h",
-				"guide_panel_testing_darwin.go", "guide_panel_testing_darwin.m",
 				"studio_window_darwin.go", "studio_window_darwin.h", "studio_window_darwin.m",
 				"studio_window_testing_darwin.go", "studio_window_testing_darwin.m",
 			} {

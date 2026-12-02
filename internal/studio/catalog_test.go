@@ -66,13 +66,13 @@ func TestDraftOpensAfterRestart(t *testing.T) {
 	router := studioRouter(t, clone, store)
 	result[state](t, startAt(t, router, "https://example.com/x", "example-token"))
 
-	router, panel := studioRouters(t, clone, store, new(workRecorder).open)
+	router = routerWithOpener(t, clone, store, new(workRecorder).open)
 	got := result[state](t, callStudio(t, router, "studio.state", nil))
 	if want := []entry{{Name: "example-token", Site: "example.com"}}; !reflect.DeepEqual(got.Drafts, want) {
 		t.Errorf("drafts after restart: %+v, want %+v", got.Drafts, want)
 	}
 	openTestDraft(t, router)
-	opened := result[workReply](t, callStudio(t, panel, "studio.work", nil))
+	opened := result[workReply](t, callStudio(t, router, "studio.work", nil))
 	if want := (workReply{Kind: "draft", Site: "example.com", outline: outline{Name: "example-token", Steps: []string{}}}); !reflect.DeepEqual(opened, want) {
 		t.Errorf("draft after restart: %+v, want %+v", opened, want)
 	}
@@ -83,9 +83,9 @@ func TestAFailingGuideOpensNoWindow(t *testing.T) {
 	writeFixture(t, filepath.Join(clone, "guides", "broken.json"), "{}")
 	writeFixture(t, filepath.Join(clone, "guides", "test-form.json"), guideFixture(t))
 	rec := new(workRecorder)
-	home, panel := studioRouters(t, clone, store, rec.open)
+	home := routerWithOpener(t, clone, store, rec.open)
 	assertRefusal(t, callStudio(t, home, "studio.guide.open", map[string]string{"name": "broken"}), "This guide does not pass the recipe check.")
-	assertRefusal(t, callStudio(t, panel, "studio.work", nil), "No work window is open.")
+	assertOpened(t, callStudio(t, home, "studio.work", nil))
 	if rec.count != 0 {
 		t.Fatal("the invalid guide opened a window")
 	}
@@ -153,17 +153,17 @@ type studioReply struct {
 
 func studioRouter(t *testing.T, clone, store string) *app.Router {
 	t.Helper()
-	home, _ := studioRouters(t, clone, store, new(workRecorder).open)
+	home := routerWithOpener(t, clone, store, new(workRecorder).open)
 	return home
 }
 
-func studioRouters(t *testing.T, clone, store string, open Opener) (*app.Router, *app.Router) {
+func routerWithOpener(t *testing.T, clone, store string, open Opener) *app.Router {
 	t.Helper()
-	home, panel, err := Handlers(clone, store, false, open)
+	home, err := Handlers(clone, store, false, open)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return app.NewRouter(home), app.NewRouter(panel)
+	return app.NewRouter(home)
 }
 
 func callStudio(t *testing.T, router *app.Router, action string, body map[string]string) studioReply {

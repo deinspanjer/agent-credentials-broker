@@ -236,13 +236,13 @@ Stage 4's **Capture this page**, its flow list, and **Mark a personal value** go
 
 1. In a clean checkout, run `git status --porcelain` and confirm that it prints nothing. Run `go run -tags studio ./cmd/guide-studio`.
 2. One window opens. The left column shows **Broker checkout** with the path and its help line. The right side says "Nothing is open". Drag the window's edge narrower and wider: the column keeps its width.
-3. Under **Explore a site**, enter `https://github.com/settings` and press **Explore**. GitHub's page loads on the right side, and the left column shows "exploring · github.com", **This page**, and **Start a guide** with the proposed name. Finish the name as `github-demo`, or as another unused `github-` name if that one is taken, and press **Start draft**. The message says that the draft is saved.
+3. Under **Explore a site**, enter `https://github.com/settings` and press **Explore**. GitHub's page loads on the right side, and the left column shows "exploring · github.com", **This page**, and **Start a guide** with the proposed name. Finish the name as `github-demo`, or as another unused `github-` name if that one is taken, and press **Start draft**. The message says “Draft NAME saved. Go back to Home to open it.” with the name you chose. The form disappears.
 4. Press **Back to Home**. The right side says "Nothing is open", and the home screen lists the draft.
 5. Type `https://example.com/typed` under **Explore a site** and do not press **Explore**. Press **Open** on the draft. GitHub's root loads on the right side. The strip shows the draft's name and "This guide has no steps yet." The left column shows the name, "draft · github.com", the address, and "No steps yet", and has no **Open** or **Explore**.
 6. Sign in on the page: drag your login and password from 1Password into the fields, and enter the code. Check that **This page** follows the sign-in pages.
 7. Go to **Settings**. Check that **This page** shows the new address. Copy a word on the page and paste it into GitHub's search field.
 8. Drag the window's edge narrower, then wider. Check that the column keeps its width and the page takes the change.
-9. Press ⌘W, which the Window menu names **Back to Home**. The page closes, the studio stays open, and the address field holds `https://example.com/typed`. Paste the copied word into it, then restore the address.
+9. Press ⌘W, which the Window menu names **Back to Home**. The page closes, the studio stays open, and Home focuses the draft’s **Open** button. The address field still holds `https://example.com/typed`. Click the address field, select its contents, and paste the copied word into it, then restore the address.
 10. Press **Open** on the draft again. Check that the page is signed out. With the site still open, press the window's close button: the studio quits.
 11. Start the studio again and press ⌘Q: it quits.
 12. Run `go test -race -tags studio -run TestThePageFindsNoHandlerOfTheStudio -v ./app/webkit`. Run `git status --porcelain` and confirm that it still prints nothing.
@@ -251,7 +251,7 @@ If the window misbehaves in a visible run, such as focus that stays in the colum
 
 ### Architecture model
 
-No change. The C4 model in `docs/architecture` does not show the studio.
+The C4 model in `docs/architecture` shows the studio window, left column, and hosted guide. The second pull request removes the separate stage 3 entry point.
 
 ## Risks / Trade-offs
 
