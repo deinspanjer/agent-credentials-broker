@@ -68,7 +68,17 @@ The interface is built from small parts:
 - A refusal of an action shows where the action was taken. No text field capitalizes, corrects, or checks spelling.
 - Its looks take the tokens of `design/README.md`.
 
-Its tests have two forms: Go tests of the package, and interface tests in Playwright's WebKit with a stub router.
+Its tests have three forms: Go tests of the package; interface tests in Playwright's WebKit with a stub router; and the self-check, which is the only one that runs the real window.
+
+### The stage is proven without anyone looking at a window
+
+This stage has no demo, so each thing it claims has a check that passes or fails by itself.
+
+That the window opens and shows the clone cannot be seen from a Go test of the state or from an interface test with a stub: neither runs the real window. So the program has a self-check. Started with `GUIDE_STUDIO_SELF_CHECK=1`, it opens its window as always. When the interface has drawn the home screen, it sends one action that carries the text of the element that shows the clone; the Go side prints that text to standard output and exits with status 0. If the action has not come within 20 seconds, the program prints that the window showed nothing and exits with status 1. A test builds the program with the tag, runs the self-check in a scratch clone, and compares the output with that clone's directory. The check goes the whole way: the Go side's state, the window, the interface's files, what the interface drew, and back. It needs nothing of `app/webkit` that is not there, because the Go side ends the program itself.
+
+The self-check is an environment variable and not an option, so that the rule that the studio takes no option stays simple.
+
+That the old studio is on its branch is checked by commands when the change is applied, not by a test of the suite: the branch is temporary, and a test that needs it would fail on the day it is deleted.
 
 ### Architecture model
 
@@ -79,6 +89,7 @@ No change. The studio is a developer tool that the C4 model in `docs/architectur
 - **No tool authors a recipe from this stage to stage 14.** → No recipe exists yet, the configuration app starts no guide without one, and the stages in between are small. The branch keeps the old studio's code readable; checking the branch out gives the old studio back if it is ever needed.
 - **The branch outlives its use.** → The roadmap names the stage that deletes it, and that stage's change has the task.
 - **A developer runs the old command and gets status 2.** → The message is the new command, and `docs/reference.md`, `AGENTS.md`, and the project action name it.
+- **The self-check shows a window for a moment when the tests run.** → The program's window layer has no hidden mode, and adding one would change `app/webkit`, which this stage does not touch. The window closes with the program within the check's time limit.
 - **The second test run with the tag is forgotten.** → `AGENTS.md` names both, and a studio-only test cannot run without the tag, so its absence shows as a test that never ran, not as a pass.
 
 ## Migration Plan

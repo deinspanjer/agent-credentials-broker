@@ -24,6 +24,14 @@ Started with its tag, the studio SHALL open one window that names the studio and
 - **WHEN** a developer runs `go run -tags studio ./cmd/guide-studio` in a clone
 - **THEN** a window opens that names the studio and that clone's directory
 
+#### Scenario: The self-check
+- **WHEN** the program is started with its tag and `GUIDE_STUDIO_SELF_CHECK=1` in a clone
+- **THEN** it opens its window, prints the clone's directory as the window shows it, and exits with status 0, without anyone closing the window
+
+#### Scenario: A self-check whose window shows nothing
+- **WHEN** the self-check's window has not shown the clone within 20 seconds
+- **THEN** the program says so and exits with status 1
+
 #### Scenario: Outside a clone
 - **WHEN** the program is started in a directory whose `go.mod` names another module
 - **THEN** it opens no window and says that it runs only in a clone of this project

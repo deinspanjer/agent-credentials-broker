@@ -9,7 +9,7 @@ The guide studio of `add-guide-studio` is one long form over the recipe file, an
 - **BREAKING for authors: the new studio replaces the old one.** The old studio's interface, its Go package, its tests, and its documentation are deleted from the tree. Until the roadmap's stage 14 the studio cannot author a guide. No recipe has been written with the old studio, so no guide loses its tool.
 - **The old studio's code is kept on a branch for reference.** `archive/guide-studio-classic` points at the last commit of `main` before this change. Later stages read it there. The roadmap's stage 14 deletes the branch.
 - **The studio has its own build tag.** The program is built with `-tags studio`. Built without the tag, it prints how to run the studio and exits with status 2, so that building and testing the whole repository works either way.
-- **The new studio's window.** Started with its tag, the program opens one window that names the studio and the clone it runs in. It lists and edits nothing yet.
+- **The new studio's window.** Started with its tag, the program opens one window that names the studio and the clone it runs in. It lists and edits nothing yet. A self-check, `GUIDE_STUDIO_SELF_CHECK=1`, opens the window, prints what it shows, and exits, so that a test can prove the window without anyone looking at it.
 - **The configuration app's build chooses its own tags.** Its build sets an empty list of build tags, so that a build environment which sets the studio's tag brings nothing of the studio into the app.
 
 Not in this change:
@@ -43,5 +43,5 @@ None.
 - **Git:** one branch, `archive/guide-studio-classic`, is created when this change is applied and deleted by a later one.
 - **Credentials:** none. The new window opens no provider page.
 - **Who can trigger it:** a developer who runs the studio from a clone.
-- **Failure:** the program refuses to start outside a clone of this project, as before, and exits with status 2 when it is given an option.
+- **Failure:** the program refuses to start outside a clone of this project, as before, and exits with status 2 when it is given an option. A self-check whose window does not show the clone exits with status 1.
 - **Documentation:** `docs/reference.md`, `cmd/guide-studio`, is rewritten for what the studio now does. `docs/design.md` keeps the decisions that still hold and says that the studio is being rebuilt by the roadmap.

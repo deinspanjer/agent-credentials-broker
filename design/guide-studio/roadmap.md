@@ -1,24 +1,24 @@
 # Guide studio: a roadmap in stages
 
-The guide studio is rebuilt in small stages. Each stage is one OpenSpec change and one pull request that a reviewer reads in one sitting, and each ends with something that can be shown in two minutes. An early stage shows little of the final tool; that is intended.
+The guide studio is rebuilt in small stages. Each stage is one OpenSpec change and one pull request that a reviewer reads in one sitting, and each ends with a pass that needs no explaining: automatic checks for the first two stages, which have nothing worth showing yet, and from stage 3 on something that can be shown in two minutes. An early stage delivers little of the final tool; that is intended.
 
 This roadmap names the stages, their order, and what each carries. It is not a spec. Three files work together:
 
-- **This file.** Per stage: what can be shown at its end, what it adds, what it leaves as a stub, which requirements and decisions it carries, and what it depends on.
+- **This file.** Per stage: the checks or the demo that end it, what it adds, what it leaves as a stub, which requirements and decisions it carries, and what it depends on.
 - **[requirements.md](requirements.md).** The wording of every requirement that the planning settled, grouped by stage. Nothing that was agreed is dropped: each requirement sits under exactly one stage.
 - **[design-notes.md](design-notes.md).** The jobs (J1 to J13), the outcomes (R1 to R19), sketches of the screens, and the mechanisms that were thought through. Notes, to be settled per stage.
 
 ## How a stage is built
 
 1. Just before a stage is built, it is proposed as its own OpenSpec change, against the code as it then is. Its requirements come from requirements.md; its design settles only that stage's mechanisms, using the notes.
-2. The stage is built, tested, and shown with its demo.
+2. The stage is built and tested, and ends with its automatic pass or its demo.
 3. Its change is archived, and this roadmap is corrected where building it taught something.
 
 Only stage 1 is a change yet: `add-studio-scaffold`.
 
 **The new studio replaces the old one in stage 1.** There is no time with two studios. From stage 1 until stage 14 the studio cannot author a guide; each stage's entry says what it can do by then. Stage 1 removes each requirement of `add-guide-studio` that the new studio does not meet yet, and requirements.md lists where each returns or what replaces it.
 
-**Demos** use a provider's real site with the presenter's own account, or the hand-made pages of `testdata/guide-pages/` where a stage's test set-up serves them. No demo creates a token before stage 16.
+Stages 1 and 2 have no demo. **Demos**, from stage 3 on, use a provider's real site with the presenter's own account, or the hand-made pages of `testdata/guide-pages/` where a stage's test set-up serves them. No demo creates a token before stage 16.
 
 ## The decisions that the stages carry
 
@@ -57,7 +57,11 @@ Only stage 1 is a change yet: `add-studio-scaffold`.
 
 ### Stage 1: Scaffold
 
-- **Demo.** Run `go run -tags studio ./cmd/guide-studio`: the new studio's window opens and names the clone it runs in. Quit. Run `go run ./cmd/guide-studio`: it prints how to run the studio and exits with status 2. Show that the old studio is gone from the tree and that the branch `archive/guide-studio-classic` holds it. Show the build test: the configuration app's executable holds nothing of the studio, also when the build environment sets the tag.
+- **Automatic pass.** No demo. The stage passes when its tests and its build test show, without anyone looking at a window:
+  - Built without the tag, the program prints how to run the studio and exits with status 2.
+  - Built with the tag, the program opens its window, and the window names the clone it runs in. The program's self-check proves it: it opens the window, reports what the window shows, and exits.
+  - The old studio is gone from the tree, and the branch `archive/guide-studio-classic` holds it.
+  - The configuration app's executable holds nothing of the studio, also when the build environment sets the tag.
 - **Adds.** The studio's own build tag, a program that explains itself without it, the new studio's shell (its window, one state call, the layout of its interface and tests), and a build of the configuration app that chooses its own tags.
 - **Removes.** The old studio from the tree: its interface, its Go package, its tests, and its documentation, and with them every requirement of `add-guide-studio` that the new studio does not meet yet. Nothing of it stays runnable or reachable. Its code is kept for reference on a branch; see "Where the old studio's code goes". The guide's engine and window, which the configuration app uses, are not touched.
 - **Leaves stubbed.** Everything else. The window lists nothing, and the studio cannot author a guide until stage 14.
@@ -66,7 +70,12 @@ Only stage 1 is a change yet: `add-studio-scaffold`.
 
 ### Stage 2: Open or start a guide
 
-- **Demo.** Start the studio: the home screen lists the guides in `guides/` and the drafts. Enter `https://example.com/settings` under **Explore a site**; the studio proposes the name `example-` for a guide, finish it, and a draft appears in the list. Open it: its name, its site, and "no steps yet". Quit and start again: the draft is still listed. Show that the clone has no new file and that the draft is in the store for the user.
+- **Automatic pass.** No demo. The stage passes when its tests show:
+  - The home screen lists the guides in `guides/` and the drafts in the store.
+  - An HTTPS address under **Explore a site** starts a draft with a proposed name; an address that is not HTTPS, and a name in use or outside the name's rule, are refused.
+  - A draft that was made is listed and opens after the studio starts again, with its name, its site, and no steps; a written guide opens with its outline, read only.
+  - Making a draft changes no file of the clone; the draft is in the store for the user.
+  - At most two screenshots, of the home screen with the draft listed and of the opened draft, are taken from the interface tests and attached to the stage's pull request. They are temporary and are not committed.
 - **Adds.** The home screen with guides and sites; the store for the user and its place; a draft that is made, listed, and opened; the outline of a written guide, read only.
 - **Leaves stubbed.** No page opens. A draft cannot be changed. Nothing is captured.
 - **Carries.** D3 and D11, the draft and the store. R10. From requirements.md, stage 2.
