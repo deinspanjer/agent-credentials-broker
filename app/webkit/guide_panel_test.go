@@ -86,14 +86,14 @@ func TestThePanelsFilesReachOnlyThePanel(t *testing.T) {
 	if got := panelResult(t, evalPanel(s.win, `return document.title`)); got != "Test panel" {
 		t.Fatalf("the panel did not load its first file: %s", got)
 	}
-	if got := panelResult(t, panelSchemeRegistrations(s.win)); got != "none|none|panel" {
-		t.Fatalf("panel scheme handlers in page, strip, panel: %s", got)
-	}
 	if got := panelResult(t, evalStrip(s.win, `try {
-		await fetch("broker-panel://panel/panel.html");
+		await fetch("broker-panel://panel/panel.html", {mode: "no-cors"});
 		return "loaded";
 	} catch { return "unavailable"; }`)); got != "unavailable" {
 		t.Fatalf("the strip's fetch result: %s", got)
+	}
+	if got := panelResult(t, panelSchemeRegistrations(s.win)); got != "none|none|panel" {
+		t.Fatalf("panel scheme handlers in page, strip, panel: %s", got)
 	}
 	pageURL := s.eval(`return location.href`)
 	if got := panelResult(t, testNavigation(s.win, panelURL, false)); got != "cancelled|"+pageURL {
