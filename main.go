@@ -116,8 +116,11 @@ func serve(ctx context.Context, dir string, b *broker) error {
 func call(dir string, r request) reply {
 	var result reply
 	limit := int64(4096)
-	if r.Action == "gh-upstream" || r.Action == "status" || r.Action == "lock" {
+	switch r.Action {
+	case "status", "lock":
 		limit = 2 << 20
+	case "gh-upstream":
+		limit = 8 << 20 // a 1 MiB job log can grow sixfold as JSON
 	}
 	switch err := daemon.Command(dir, r, limit, &result); err {
 	case nil:
@@ -161,6 +164,9 @@ func runGHAgent(dir string, args []string, out, errOut io.Writer) int {
 	if _, err := fmt.Fprint(out, result.Output); err != nil {
 		return 74
 	}
+	if result.Notice != "" {
+		fmt.Fprintln(errOut, result.Notice)
+	}
 	return 0
 }
 
@@ -199,8 +205,7 @@ func dispatchGHAgent(args []string, publicBaseURL string, currentUser func() (*u
 		return runGitHubPublic(args[1:], publicBaseURL, out, errOut)
 	}
 	if len(args) < 2 || args[0] != "upstream" {
-		fmt.Fprintln(errOut, "usage: gh-agent upstream issue|pr create --repo OWNER/REPO --title TEXT --body TEXT [--head LOGIN:BRANCH --base BRANCH] [--route NAME] | gh-agent upstream issue|pr comment NUMBER --repo OWNER/REPO --body TEXT [--route NAME]")
-		fmt.Fprintln(errOut, "       gh-agent upstream issue|pr edit NUMBER --repo OWNER/REPO --body TEXT [--route NAME]")
+		fmt.Fprintln(errOut, githubUpstreamUsage)
 		fmt.Fprintln(errOut, githubPublicUsage)
 		return 64
 	}

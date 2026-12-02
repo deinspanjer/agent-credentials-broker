@@ -384,35 +384,45 @@ Before the real CLI starts, a wrapper exits `64` for an ambiguous target or a re
 
 ### gh-agent upstream
 
-`gh-agent upstream` writes to a public repository with a route's classic personal access token, its [`upstreamCredential`](#githubidentities).
+`gh-agent upstream` writes to another owner's public repository with a route's classic personal access token, its [`upstreamCredential`](#githubidentities). `run log` instead reads with the route's daily `credential`.
 
 ```text
 gh-agent upstream issue create --repo OWNER/REPO --title TEXT --body TEXT [--route NAME]
-gh-agent upstream pr create --repo OWNER/REPO --title TEXT --body TEXT --base BRANCH --head LOGIN:BRANCH [--route NAME]
-gh-agent upstream issue comment NUMBER --repo OWNER/REPO --body TEXT [--route NAME]
-gh-agent upstream pr comment NUMBER --repo OWNER/REPO --body TEXT [--route NAME]
-gh-agent upstream issue edit NUMBER --repo OWNER/REPO --body TEXT [--route NAME]
-gh-agent upstream pr edit NUMBER --repo OWNER/REPO --body TEXT [--route NAME]
+gh-agent upstream pr create --repo OWNER/REPO --title TEXT --body TEXT --base BRANCH --head LOGIN:BRANCH [--draft] [--route NAME]
+gh-agent upstream issue|pr comment NUMBER --repo OWNER/REPO --body TEXT [--route NAME]
+gh-agent upstream issue|pr edit NUMBER --repo OWNER/REPO [--title TEXT] [--body TEXT] [--route NAME]
+gh-agent upstream issue|pr close NUMBER --repo OWNER/REPO [--route NAME]
+gh-agent upstream issue|pr reopen NUMBER --repo OWNER/REPO [--route NAME]
+gh-agent upstream pr draft NUMBER --repo OWNER/REPO [--route NAME]
+gh-agent upstream pr ready NUMBER --repo OWNER/REPO [--route NAME]
+gh-agent upstream pr reply NUMBER --comment-id ID --repo OWNER/REPO --body TEXT [--route NAME]
+gh-agent upstream comment edit ID --repo OWNER/REPO --body TEXT [--route NAME]
+gh-agent upstream comment delete ID --repo OWNER/REPO [--route NAME]
+gh-agent upstream run log JOB_ID --repo OWNER/REPO [--route NAME]
 ```
 
-- Every flag other than `--route` is required. Each flag takes its value as the next argument and can appear once, anywhere among the flags. Create commands accept `-R` for `--repo`.
+- Each form takes exactly the flags shown. An edit needs `--title`, `--body`, or both; the other bracketed flags are optional. Each flag takes its value as the next argument, except `--draft`, and can appear once, anywhere among the flags. Create commands accept `-R` for `--repo`.
 - `--route NAME` selects `githubIdentities.NAME`. It is required when `githubIdentities` has more than one route. With one route, the command uses it.
-- `NUMBER` is a positive issue or pull request number.
-- The body is inline. It cannot be empty or come from a file. A title cannot be blank.
+- `NUMBER` is a positive issue or pull request number. `ID` is a comment ID: the number after `issuecomment-` in a conversation comment's URL, or a review comment's `id` from [`gh-agent public pr reviews`](#gh-agent-public). `JOB_ID` is a check run's `id` from `gh-agent public pr checks`.
+- Text is inline. A body cannot be empty or come from a file. A title cannot be blank.
 - `--head` names a branch of the route's `login`.
-- The repository must be public, not granted by the route's `gitCredentialRepositories`, and allowed by the route's `upstreamRepositories`. Work in a granted repository goes through the routed `gh` with the route's `credential`.
-- The route's classic token must belong to the route's `login`.
-- An edit replaces the entire body and takes no other fields. Before writing, the broker confirms the item type, number, repository, and author. The author must match the route's `login`.
+- The repository must be public and not granted by the route's `gitCredentialRepositories`. Work in a granted repository goes through the routed `gh` with the route's `credential`.
+- Every form except `run log` needs the route's `upstreamCredential`, a repository that the route's `upstreamRepositories` allow, and a classic token that belongs to the route's `login`.
+- `edit`, `close`, `reopen`, `pr draft`, and `pr ready` act only on an item that the route's `login` authored. Before writing, the broker confirms the item type, number, repository, and author. An edit replaces each named field in full and leaves the others. `pr draft` and `pr ready` need an open pull request; one already in the asked state gets no write.
+- `comment edit` and `comment delete` act only on a conversation comment that the route's `login` wrote in `OWNER/REPO`.
+- `run log` prints the end of an Actions job's log. GitHub serves job logs only to signed-in callers, so the daemon reads the log with the route's `credential` and never returns the token. The route needs no `upstreamCredential`, and `upstreamRepositories` does not apply. Output stops at the last 1 MiB, starting at a whole line, and standard error says when it is cut.
 
-The broker sends one write request: POST for creation and comments, PATCH for edits. It follows no redirect and never retries. It prints the URL only after it confirms the result:
+The broker sends one write request: POST for creation, comments, and review replies, PATCH for edits, closes, reopens, and comment edits, DELETE for comment deletes, and one GraphQL mutation for `pr draft` and `pr ready`. It follows no redirect and never retries. It prints a URL only after it confirms the result:
 
-- For a create, it checks the URL and the author.
-- For a comment, it checks the repository, the number, the comment ID, and the author.
-- For an edit, it checks HTTP `200`, the item number, the URL, the author, and the exact replacement body.
+- For a create, it checks the URL and the author, and with `--draft`, that the pull request is a draft.
+- For a comment or a review reply, it checks the repository, the number, the comment ID, and the author.
+- For an edit, close, or reopen, it checks HTTP `200`, the item number, the URL, the author, and each field or state exactly as sent.
+- For `pr draft` and `pr ready`, it checks that GitHub reports no error and the same number, repository, author, and the asked draft state.
+- For a comment edit, it checks the ID, the URL, the author, and the exact body. For a delete, it checks HTTP `204` and prints the URL of the issue or pull request.
 
 If the broker cannot confirm the result, the error says to check the target before you try again.
 
-`gh-agent upstream` exits `64` when its arguments are missing or when several routes exist and `--route` is missing, `77` for an unsupported command form, an unknown route, a route without `upstreamCredential`, or a disallowed repository, and `75` while the isle of the route's `upstreamCredential` is locked. A refusal sends no request. It exits `69` if the daemon is unreachable, a GitHub check fails, or the broker cannot confirm the write.
+`gh-agent upstream` exits `64` when its arguments are missing or when several routes exist and `--route` is missing, `77` for an unsupported command form, an unknown route, a route without `upstreamCredential`, or a disallowed repository, and `75` while the isle of the credential that the form uses is locked. A refusal sends no request. It exits `69` if the daemon is unreachable, a GitHub check fails, or the broker cannot confirm the write or read the log.
 
 ### gh-agent public
 
@@ -425,6 +435,7 @@ gh-agent public pr view NUMBER --repo OWNER/REPO [--comments]
 gh-agent public pr list --repo OWNER/REPO
 gh-agent public pr diff NUMBER --repo OWNER/REPO
 gh-agent public pr checks NUMBER --repo OWNER/REPO [--watch]
+gh-agent public pr reviews NUMBER --repo OWNER/REPO
 gh-agent public search issues QUERY --repo OWNER/REPO
 ```
 
@@ -439,10 +450,13 @@ gh-agent public search issues QUERY --repo OWNER/REPO
 | Either `list` | A JSON array of up to 30 open items, newest first. Each has `number`, `title`, `state`, `author`, `updatedAt`, and `url`. `issue list` omits pull requests. |
 | `search issues` | One JSON object with `totalCount`, `incompleteResults`, and up to 30 `items`. Each item has the list fields plus `isPullRequest`. |
 | `pr diff` | Diff text, up to 1 MiB. A longer diff prints a notice on standard error. |
-| `pr checks` | One JSON object with the pull request's `number`, `state`, `url`, and `headSha`, a `conclusion`, and the head commit's `checkRuns`, `statuses`, and `actionsRuns`. Each listing has GitHub's `totalCount` and up to 100 `items`. A check run has `name`, `status`, `conclusion`, and `url`. A status has `context`, `state`, and `url`. An Actions run has `id`, `name`, `event`, `status`, `conclusion`, `url`, and `jobsUrl`, plus `superseded` when it was cancelled and a later run of the same workflow and event, not a skipped one, replaced it. |
+| `pr checks` | One JSON object with the pull request's `number`, `state`, `url`, and `headSha`, a `conclusion`, and the head commit's `checkRuns`, `statuses`, and `actionsRuns`. Each listing has GitHub's `totalCount` and up to 100 `items`. A check run has `id`, `name`, `status`, `conclusion`, and `url`. A status has `context`, `state`, and `url`. An Actions run has `id`, `name`, `event`, `status`, `conclusion`, `url`, and `jobsUrl`, plus `superseded` when it was cancelled and a later run of the same workflow and event, not a skipped one, replaced it. |
+| `pr reviews` | One JSON object with `reviews`, `reviewsTruncated`, `reviewComments`, and `reviewCommentsTruncated`. Up to 100 reviews, oldest first, each with `id`, `author`, `state`, `submittedAt`, `body`, and `url`. Up to 100 of the newest review comments, oldest first, each with `id`, `reviewId`, `inReplyToId`, `author`, `createdAt`, `path`, `line`, `body`, and `url`. A truncation field is `true` only when GitHub reports a further page. |
 | `pr checks --watch` | JSON Lines: the same object for the first round, for each round that changed, and for the last round. Each line adds `round`; the last adds `watchEnded`. |
 
 An `author` is the GitHub login or `null` for a deleted account. `labels` contains label names. `base` and `head` are GitHub's branch labels.
+
+`pr reviews` sends two requests: the reviews and the review comments.
 
 `pr checks` sends four requests: the pull request, then its head commit's check runs, combined status, and Actions runs. The `conclusion` is the first of these that applies:
 

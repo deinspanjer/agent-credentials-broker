@@ -92,8 +92,8 @@ func TestGitHubPublicChecksSnapshot(t *testing.T) {
 		return checksRound{
 			sha: checksHead,
 			checkRuns: `{"total_count":2,"check_runs":[
-				{"name":"label","status":"completed","conclusion":"success","html_url":"https://github.com/other-owner/repo/actions/runs/10/job/1","app":{"slug":"github-actions"}},
-				{"name":"cla","status":"completed","conclusion":"success","html_url":"cla link"}]}`,
+				{"id":1,"name":"label","status":"completed","conclusion":"success","html_url":"https://github.com/other-owner/repo/actions/runs/10/job/1","app":{"slug":"github-actions"}},
+				{"id":4242,"name":"cla","status":"completed","conclusion":"success","html_url":"cla link"}]}`,
 			statuses: `{"state":"pending","total_count":0,"statuses":[]}`,
 			runs:     `{"total_count":6,"workflow_runs":[` + strings.Join(runs, ",") + `]}`,
 		}
@@ -110,8 +110,8 @@ func TestGitHubPublicChecksSnapshot(t *testing.T) {
 		"number":7,"state":"open","url":"https://github.com/other-owner/repo/pull/7","headSha":"`+checksHead+`",
 		"conclusion":"action_required",
 		"checkRuns":{"totalCount":2,"items":[
-			{"name":"label","status":"completed","conclusion":"success","url":"https://github.com/other-owner/repo/actions/runs/10/job/1"},
-			{"name":"cla","status":"completed","conclusion":"success","url":"cla link"}]},
+			{"id":1,"name":"label","status":"completed","conclusion":"success","url":"https://github.com/other-owner/repo/actions/runs/10/job/1"},
+			{"id":4242,"name":"cla","status":"completed","conclusion":"success","url":"cla link"}]},
 		"statuses":{"totalCount":0,"items":[]},
 		"actionsRuns":{"totalCount":6,"items":[
 			{"id":10,"name":"Label","event":"pull_request_target","status":"completed","conclusion":"success",

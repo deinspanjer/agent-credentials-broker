@@ -105,7 +105,7 @@ model {
   broker.daemon -> onePassword 'Resolves mapped references' '1Password SDK'
   broker.daemon -> keychain 'Reads an isle’s items' 'Security framework'
   broker.daemon -> sshAgent 'Starts a private agent and adds the key with a lifetime' 'OpenSSH'
-  broker.daemon -> github 'Checks identities, manages App tokens, and sends upstream writes' 'HTTPS REST'
+  broker.daemon -> github 'Checks identities, manages App tokens, sends upstream writes, and reads job logs' 'HTTPS REST and GraphQL'
   broker.daemon -> bitbucket 'Runs the read check' 'HTTPS REST'
 
   broker.configApp -> broker.keeperHelper 'Starts the helper with a request and the secret to save' 'Process and private pipes'

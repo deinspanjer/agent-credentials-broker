@@ -23,6 +23,7 @@ const githubPublicUsage = `usage:
   gh-agent public pr list --repo OWNER/REPO
   gh-agent public pr diff NUMBER --repo OWNER/REPO
   gh-agent public pr checks NUMBER --repo OWNER/REPO [--watch]
+  gh-agent public pr reviews NUMBER --repo OWNER/REPO
   gh-agent public search issues QUERY --repo OWNER/REPO`
 
 type githubPublicForm string
@@ -34,6 +35,7 @@ const (
 	publicPRList    githubPublicForm = "pr list"
 	publicPRDiff    githubPublicForm = "pr diff"
 	publicPRChecks  githubPublicForm = "pr checks"
+	publicPRReviews githubPublicForm = "pr reviews"
 	publicSearch    githubPublicForm = "search issues"
 )
 
@@ -53,7 +55,7 @@ func parseGitHubPublic(args []string) (githubPublicRead, bool) {
 	read.form = githubPublicForm(args[0] + " " + args[1])
 	args = args[2:]
 	switch read.form {
-	case publicIssueView, publicPRView, publicPRDiff, publicPRChecks:
+	case publicIssueView, publicPRView, publicPRDiff, publicPRChecks, publicPRReviews:
 		if len(args) == 0 || !issueNumber.MatchString(args[0]) {
 			return read, false
 		}
@@ -140,8 +142,8 @@ func (r githubPublicRead) path() string {
 type githubPublicClient struct {
 	baseURL   string
 	transport http.Transport
-	// The rate-limit headers of the last successful response.
-	rateRemaining, rateReset string
+	// The rate-limit and Link headers of the last successful response.
+	rateRemaining, rateReset, link string
 }
 
 func newGitHubPublicClient(baseURL string) *githubPublicClient {
@@ -199,6 +201,7 @@ func (c *githubPublicClient) get(path, accept string, limit int64) ([]byte, erro
 		return nil, publicStatusError(res.StatusCode, res.Header, strings.HasPrefix(path, publicSearchPath))
 	}
 	c.rateRemaining, c.rateReset = res.Header.Get("X-RateLimit-Remaining"), res.Header.Get("X-RateLimit-Reset")
+	c.link = res.Header.Get("Link")
 	data, err := io.ReadAll(io.LimitReader(res.Body, limit+1))
 	if err != nil || accept == publicJSONMedia && int64(len(data)) > limit {
 		return nil, errPublicResponse
@@ -446,7 +449,9 @@ func runGitHubPublic(args []string, baseURL string, out, errOut io.Writer) int {
 	}
 	var data []byte
 	var err error
-	if read.form == publicPRDiff {
+	if read.form == publicPRReviews {
+		data, err = read.reviews(client)
+	} else if read.form == publicPRDiff {
 		data, err = client.get(read.path(), publicDiffMedia, publicDiffLimit)
 	} else {
 		data, err = read.fetchJSON(client)
@@ -466,4 +471,108 @@ func runGitHubPublic(args []string, baseURL string, out, errOut io.Writer) int {
 		fmt.Fprintln(errOut, publicDiffTruncated)
 	}
 	return 0
+}
+
+type publicReview struct {
+	ID          uint64  `json:"id"`
+	Author      *string `json:"author"`
+	State       string  `json:"state"`
+	SubmittedAt *string `json:"submittedAt"`
+	Body        string  `json:"body"`
+	URL         string  `json:"url"`
+}
+
+type publicReviewComment struct {
+	ID          uint64  `json:"id"`
+	ReviewID    *uint64 `json:"reviewId"`
+	InReplyToID *uint64 `json:"inReplyToId"`
+	Author      *string `json:"author"`
+	CreatedAt   string  `json:"createdAt"`
+	Path        string  `json:"path"`
+	Line        *int    `json:"line"`
+	Body        string  `json:"body"`
+	URL         string  `json:"url"`
+}
+
+type publicReviews struct {
+	Reviews                 []publicReview        `json:"reviews"`
+	ReviewsTruncated        bool                  `json:"reviewsTruncated"`
+	ReviewComments          []publicReviewComment `json:"reviewComments"`
+	ReviewCommentsTruncated bool                  `json:"reviewCommentsTruncated"`
+}
+
+// hasNextPage reports whether the last response's Link header names a
+// further page, the only evidence that a list was cut.
+func (c *githubPublicClient) hasNextPage() bool {
+	for part := range strings.SplitSeq(c.link, ",") {
+		if strings.Contains(part, `rel="next"`) {
+			return true
+		}
+	}
+	return false
+}
+
+// reviews reads a pull request's reviews, oldest first, and its newest review
+// comments, printed oldest first: two requests.
+func (r githubPublicRead) reviews(c *githubPublicClient) ([]byte, error) {
+	base := fmt.Sprintf("/repos/%s/pulls/%d/", r.repo, r.number)
+	page := "per_page=" + strconv.Itoa(publicCommentPageSize)
+	data, err := c.get(base+"reviews?"+page, publicJSONMedia, publicJSONLimit)
+	if err != nil {
+		return nil, err
+	}
+	type reviewResponse struct {
+		ID          uint64        `json:"id"`
+		User        *publicAuthor `json:"user"`
+		State       string        `json:"state"`
+		SubmittedAt *string       `json:"submitted_at"`
+		Body        string        `json:"body"`
+		URL         string        `json:"html_url"`
+	}
+	reviews, err := decodePublicJSON[[]reviewResponse](data)
+	if err != nil {
+		return nil, err
+	}
+	out := publicReviews{Reviews: make([]publicReview, 0, len(reviews)), ReviewsTruncated: c.hasNextPage()}
+	for _, review := range reviews[:min(len(reviews), publicCommentPageSize)] {
+		if review.ID == 0 || review.State == "" {
+			return nil, errPublicResponse
+		}
+		out.Reviews = append(out.Reviews, publicReview{review.ID, review.User.login(), review.State, review.SubmittedAt, review.Body, review.URL})
+	}
+	data, err = c.get(base+"comments?sort=created&direction=desc&"+page, publicJSONMedia, publicJSONLimit)
+	if err != nil {
+		return nil, err
+	}
+	type commentResponse struct {
+		ID          uint64        `json:"id"`
+		ReviewID    *uint64       `json:"pull_request_review_id"`
+		InReplyToID *uint64       `json:"in_reply_to_id"`
+		User        *publicAuthor `json:"user"`
+		CreatedAt   string        `json:"created_at"`
+		Path        string        `json:"path"`
+		Line        *int          `json:"line"`
+		Body        string        `json:"body"`
+		URL         string        `json:"html_url"`
+	}
+	comments, err := decodePublicJSON[[]commentResponse](data)
+	if err != nil {
+		return nil, err
+	}
+	comments = comments[:min(len(comments), publicCommentPageSize)]
+	out.ReviewComments, out.ReviewCommentsTruncated = make([]publicReviewComment, 0, len(comments)), c.hasNextPage()
+	// GitHub returned the newest first; print them oldest first.
+	for i := len(comments) - 1; i >= 0; i-- {
+		comment := comments[i]
+		if comment.ID == 0 {
+			return nil, errPublicResponse
+		}
+		out.ReviewComments = append(out.ReviewComments, publicReviewComment{comment.ID, comment.ReviewID, comment.InReplyToID,
+			comment.User.login(), comment.CreatedAt, comment.Path, comment.Line, comment.Body, comment.URL})
+	}
+	encoded, err := json.Marshal(out)
+	if err != nil {
+		return nil, errPublicResponse
+	}
+	return append(encoded, '\n'), nil
 }

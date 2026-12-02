@@ -37,6 +37,7 @@ var publicReadForms = []struct {
 	{[]string{"pr", "diff", "7", "--repo", publicFixtureRepo}, githubPublicRead{form: publicPRDiff, repo: publicFixtureRepo, number: 7}},
 	{[]string{"pr", "checks", "7", "--repo", publicFixtureRepo}, githubPublicRead{form: publicPRChecks, repo: publicFixtureRepo, number: 7}},
 	{[]string{"pr", "checks", "7", "--watch", "--repo", publicFixtureRepo}, githubPublicRead{form: publicPRChecks, repo: publicFixtureRepo, number: 7, watch: true}},
+	{[]string{"pr", "reviews", "7", "--repo", publicFixtureRepo}, githubPublicRead{form: publicPRReviews, repo: publicFixtureRepo, number: 7}},
 	{[]string{"search", "issues", "timeout is:open", "--repo", publicFixtureRepo}, githubPublicRead{form: publicSearch, repo: publicFixtureRepo, query: "timeout is:open"}},
 	{[]string{"search", "issues", strings.Repeat("é", 256), "--repo", publicFixtureRepo}, githubPublicRead{form: publicSearch, repo: publicFixtureRepo, query: strings.Repeat("é", 256)}},
 }
@@ -78,6 +79,8 @@ func TestGitHubPublicArguments(t *testing.T) {
 		{"pr", "view", "7", "--repo", publicFixtureRepo, "--watch"},
 		{"pr", "checks", "7", "--repo", publicFixtureRepo, "--watch", "--watch"},
 		{"pr", "checks", "7", "--repo", publicFixtureRepo, "--comments"},
+		{"pr", "reviews", "7", "--repo", publicFixtureRepo, "--comments"},
+		{"pr", "reviews", "--repo", publicFixtureRepo},
 		{"pr", "checks", "--repo", publicFixtureRepo},
 		{"pr", "diff", "0", "--repo", publicFixtureRepo},
 		{"pr", "diff", "-1", "--repo", publicFixtureRepo},
@@ -116,7 +119,7 @@ func publicFixtureResponse(w http.ResponseWriter, r *http.Request, comments int)
 		fmt.Fprint(w, "fixture diff")
 	case r.URL.Path == "/search/issues":
 		fmt.Fprint(w, `{"total_count":0,"incomplete_results":false,"items":[]}`)
-	case strings.HasSuffix(r.URL.Path, "/comments"), r.URL.Query().Has("state"):
+	case strings.HasSuffix(r.URL.Path, "/comments"), strings.HasSuffix(r.URL.Path, "/reviews"), r.URL.Query().Has("state"):
 		fmt.Fprint(w, `[]`)
 	case strings.HasSuffix(r.URL.Path, "/pulls/7"):
 		fmt.Fprintf(w, `{"number":7,"title":"Title","state":"open","comments":%d,"base":{"label":"base:main"},"head":{"label":"fork:patch","sha":"%s"}}`, comments, checksHead)
@@ -623,5 +626,52 @@ func TestGitHubPublicReportsOutputWriteFailure(t *testing.T) {
 	code := dispatchGHAgent(args, server.URL, forbidAccountLookup(t), publicFailedWriter{}, &stderr)
 	if code != 74 || stderr.Len() != 0 {
 		t.Fatalf("exit %d, stderr %q", code, stderr.String())
+	}
+}
+
+func TestGitHubPublicReviewsListsNewestCommentsOldestFirst(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		next      bool
+		truncated bool
+	}{
+		{"one page", false, false},
+		{"a further page", true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var paths []string
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Header.Get("Authorization") != "" {
+					t.Error("a public read sent a credential")
+				}
+				paths = append(paths, r.URL.RequestURI())
+				switch r.URL.Path {
+				case "/repos/OTHER-OWNER/REPO/pulls/7/reviews":
+					fmt.Fprint(w, `[{"id":1,"user":{"login":"maintainer"},"state":"CHANGES_REQUESTED","submitted_at":"2026-01-01T00:00:00Z","body":"See notes","html_url":"r1"}]`)
+				case "/repos/OTHER-OWNER/REPO/pulls/7/comments":
+					if tc.next {
+						w.Header().Set("Link", `<https://api.github.com/x?page=2>; rel="next", <https://api.github.com/x?page=2>; rel="last"`)
+					}
+					fmt.Fprint(w, `[{"id":30,"pull_request_review_id":1,"in_reply_to_id":20,"user":{"login":"owner"},"created_at":"2026-01-03T00:00:00Z","path":"a.go","line":4,"body":"Fixed","html_url":"c30"},
+						{"id":20,"pull_request_review_id":1,"user":{"login":"maintainer"},"created_at":"2026-01-02T00:00:00Z","path":"a.go","line":4,"body":"Rename this","html_url":"c20"}]`)
+				default:
+					t.Errorf("unexpected request %s", r.URL.Path)
+				}
+			}))
+			defer server.Close()
+			code, out, errOut := runPublicFixture(t, server.URL, "pr", "reviews", "7", "--repo", publicFixtureRepo)
+			var got publicReviews
+			if code != 0 || errOut != "" || json.Unmarshal([]byte(out), &got) != nil {
+				t.Fatalf("exit %d, stdout %q, stderr %q", code, out, errOut)
+			}
+			if len(paths) != 2 || !strings.Contains(paths[1], "direction=desc") {
+				t.Fatalf("requests %q", paths)
+			}
+			if len(got.Reviews) != 1 || got.ReviewsTruncated || len(got.ReviewComments) != 2 ||
+				got.ReviewComments[0].ID != 20 || got.ReviewComments[1].ID != 30 || *got.ReviewComments[1].InReplyToID != 20 ||
+				got.ReviewCommentsTruncated != tc.truncated {
+				t.Fatalf("wrong reviews: %+v", got)
+			}
+		})
 	}
 }

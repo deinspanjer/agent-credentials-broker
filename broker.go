@@ -55,6 +55,7 @@ type reply struct {
 	SigningSocket string                  `json:"signingSocket,omitempty"`
 	Signers       *[]signerStatus         `json:"signers,omitempty"`
 	Output        string                  `json:"output,omitempty"`
+	Notice        string                  `json:"notice,omitempty"` // gh-upstream: a note for standard error
 }
 
 func failure(code int, msg string) reply { return reply{Code: code, Error: msg} }
@@ -71,7 +72,7 @@ type broker struct {
 	check         func(context.Context, string, string) (string, error) // identity: the token's expiry
 	remoteHead    func(context.Context, string, string) (string, error)
 	bitbucketRead func(context.Context, brokerconfig.BitbucketRead, string) error
-	upstream      upstreamRequest
+	upstream      upstreamClient
 	startSigner   func(context.Context, string, string, time.Time) (*signingAgent, error)
 	input         *inputOpener
 	loadStores    func() (storeConfig, error)
@@ -513,7 +514,7 @@ func (b *broker) handle(ctx context.Context, r request) reply {
 		case "gh-upstream":
 			c, routeName, ok := parseUpstreamWrite(r.GHArgs)
 			if !ok {
-				return failure(77, "expected issue/pr create, comment, or edit with explicit repo, inline arguments, and an optional --route NAME")
+				return failure(77, "expected one gh-agent upstream form with explicit repo, inline arguments, and an optional --route NAME")
 			}
 			var refused reply
 			if route, refused = cfg.githubRouteFor(routeName); route == nil {
@@ -521,6 +522,15 @@ func (b *broker) handle(ctx context.Context, r request) reply {
 					refused.Error = "config.json has several GitHub routes; name one with --route NAME"
 				}
 				return refused
+			}
+			if c.kind == "run" {
+				// A job log is a read: the route's daily token serves it,
+				// and the classic token stays write-only.
+				if route.Grants(c.repo, brokerconfig.GitCredential) {
+					return failure(77, "this route grants the repository; use gh in a routed checkout")
+				}
+				name, login, write = route.Credential, route.Login, &c
+				break
 			}
 			if route.UpstreamCredential == "" {
 				return failure(77, "this GitHub route has no upstreamCredential")
@@ -542,7 +552,13 @@ func (b *broker) handle(ctx context.Context, r request) reply {
 		b.mu.Unlock()
 		var result reply
 		var err error
-		if write != nil {
+		if write != nil && write.kind == "run" {
+			var truncated bool
+			result.Output, truncated, err = b.upstream.jobLog(callCtx, token, write.repo, write.number)
+			if truncated {
+				result.Notice = jobLogTruncated
+			}
+		} else if write != nil {
 			result.Output, err = b.upstream.write(callCtx, token, login, *write, route.GistGitCredential)
 		} else if r.Action == "bitbucket-read" {
 			err = b.bitbucketRead(callCtx, *bb, token)
@@ -558,7 +574,7 @@ func (b *broker) handle(ctx context.Context, r request) reply {
 		b.mu.Lock()
 		b.expire()
 		if l.ctx.Err() != nil {
-			if write != nil {
+			if write != nil && write.kind != "run" {
 				return cfg.locked(name, r.Action, writeUncertainMessage)
 			}
 			return cfg.locked(name, r.Action, "lease ended during provider operation")

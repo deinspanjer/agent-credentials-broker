@@ -128,12 +128,24 @@ A fine-grained token cannot contribute to a public repository of which you are n
 	gh-agent upstream issue comment 12 --repo OWNER/REPO --body 'Comment text'
 	gh-agent upstream pr comment 7 --repo OWNER/REPO --body 'Comment text'
 	gh-agent upstream issue edit 12 --repo OWNER/REPO --body 'Full replacement body'
-	gh-agent upstream pr edit 7 --repo OWNER/REPO --body 'Full replacement body'
+	gh-agent upstream pr edit 7 --repo OWNER/REPO --title 'New title'
+	```
+
+	Other forms manage your own items. Add `--draft` to `pr create` to open a draft.
+
+	```sh
+	gh-agent upstream pr draft 7 --repo OWNER/REPO
+	gh-agent upstream pr ready 7 --repo OWNER/REPO
+	gh-agent upstream pr close 7 --repo OWNER/REPO
+	gh-agent upstream issue reopen 12 --repo OWNER/REPO
+	gh-agent upstream pr reply 7 --comment-id 99 --repo OWNER/REPO --body 'Fixed in the next push.'
+	gh-agent upstream comment edit 555 --repo OWNER/REPO --body 'Corrected text'
+	gh-agent upstream comment delete 555 --repo OWNER/REPO
 	```
 
 	With several GitHub routes, add `--route NAME` to choose the account that posts. A repository that the route grants is not an upstream target: use `gh` in a routed checkout.
 
-3. In the permission prompt, read the full command. For an edit, check that the item is yours and that the text is the entire replacement body, not just the lines you want to add.
+3. In the permission prompt, read the full command. For an edit, check that the item is yours and that each text is the entire replacement, not just the lines you want to add. A comment delete cannot be undone.
 4. Select **Allow once**, or deny. A denial ends the agent's turn before the command runs.
 
 Do not approve a command that uses a shell substitution, a path alias, or a file in place of text, and do not save the approval.
@@ -151,12 +163,13 @@ gh-agent public pr view 7 --repo OTHER-OWNER/REPO
 gh-agent public pr list --repo OTHER-OWNER/REPO
 gh-agent public pr diff 7 --repo OTHER-OWNER/REPO
 gh-agent public pr checks 7 --repo OTHER-OWNER/REPO
+gh-agent public pr reviews 7 --repo OTHER-OWNER/REPO
 gh-agent public search issues 'timeout is:open' --repo OTHER-OWNER/REPO
 ```
 
-A view prints a JSON object. Add `--comments` to either view for up to 200 conversation comments, oldest first. Lists print an array of up to 30 open items. Search prints a JSON object with up to 30 matches. A diff prints text and stops at 1 MiB. See the [output fields](reference.md#gh-agent-public).
+A view prints a JSON object. Add `--comments` to either view for up to 200 conversation comments, oldest first. Lists print an array of up to 30 open items. Search prints a JSON object with up to 30 matches. A diff prints text and stops at 1 MiB. `pr reviews` prints the reviews and up to 100 of the newest review comments; a reply to one takes its `id` as `--comment-id`. See the [output fields](reference.md#gh-agent-public).
 
-GitHub allows 60 anonymous REST requests per hour per IP address, with a separate limit of 10 searches per minute. Each command uses one request, plus up to two for comments. `pr checks` uses four. If GitHub reports a spent limit, wait for the reset. The command does not retry.
+GitHub allows 60 anonymous REST requests per hour per IP address, with a separate limit of 10 searches per minute. Each command uses one request, plus up to two for comments. `pr reviews` uses two, and `pr checks` four. If GitHub reports a spent limit, wait for the reset. The command does not retry.
 
 The `gh` wrapper refuses `gh api repos/OTHER-OWNER/REPO/...` for an ungranted repository. Do not reach one with `gh api graphql` or another endpoint either: the wrapper cannot read a repository from a GraphQL query, so the request carries this checkout's token.
 
@@ -177,6 +190,12 @@ Report the `conclusion`, not one listing. Only `success` means that every report
 See all [conclusion values](reference.md#gh-agent-public).
 
 Right after a push, GitHub can still report the previous head commit. Check that `headSha` is the commit you pushed, and run the command again if it is not.
+
+To read why a job failed, pass the check run's `id` to `gh-agent upstream run log`. GitHub serves job logs only to signed-in callers, so this command uses the route's daily token inside the daemon and asks for approval like an upstream write. It prints the last 1 MiB of the log:
+
+```sh
+gh-agent upstream run log 4242 --repo OTHER-OWNER/REPO
+```
 
 To follow CI until it settles, add `--watch`. It takes a snapshot every 3 minutes for up to 10 rounds and follows a push to the pull request. It stops early when the anonymous rate limit cannot pay for another round. A watch can take about 27 minutes, so run it as a background command. A snapshot uses 4 of the 60 anonymous requests per hour, and a full watch uses 40.
 

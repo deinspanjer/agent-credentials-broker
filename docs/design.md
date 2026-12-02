@@ -15,8 +15,8 @@ The daemon listens on a Unix socket that is private to your macOS user. It does 
 | Credential | What a caller can get |
 | --- | --- |
 | **Public reads (`gh-agent public`)** | Nothing; the command uses no credential. |
-| Daily GitHub token of a route (`credential`) | The token, for a repository in that route's `gitCredentialRepositories`. The result of an identity check or a remote `HEAD` read. |
-| Classic GitHub token of a route (`upstreamCredential`) | Create one issue, pull request, or comment, or replace the body of one issue or pull request authored by the route's login. Only in an allowed public repository that the route does not grant. If the route sets `gistGitCredential`, Git can also get the token for an HTTPS request to `gist.github.com`. |
+| Daily GitHub token of a route (`credential`) | The token, for a repository in that route's `gitCredentialRepositories`. The result of an identity check or a remote `HEAD` read. The end of an Actions job log in a public repository that the route does not grant, read by the daemon. |
+| Classic GitHub token of a route (`upstreamCredential`) | Create one issue, pull request, comment, or review reply. Edit, close, reopen, or change the draft state of one issue or pull request authored by the route's login, or edit or delete one comment that the login wrote. Only in an allowed public repository that the route does not grant. If the route sets `gistGitCredential`, Git can also get the token for an HTTPS request to `gist.github.com`. |
 | GitHub App private key | Nothing. The daemon signs its JWTs and returns neither the key nor a JWT. |
 | GitHub App installation token | A scoped token for a granted repository, from the App's `default` set or, for one command, an elevated set. |
 | Bitbucket API token of `bitbucketGit` | The token, for a repository in `bitbucketGit.repositories`. |
@@ -188,7 +188,7 @@ Every GitHub route is one entry of `githubIdentities`, with the same keys and ru
 
 This rule gives each route's two GitHub tokens distinct jobs:
 
-- The **fine-grained token**, `credential`, does daily work in the route's granted repositories: Git over HTTPS and `gh`, including gist REST requests through `gh`.
+- The **fine-grained token**, `credential`, does daily work in the route's granted repositories: Git over HTTPS and `gh`, including gist REST requests through `gh`. Outside the grants, the daemon uses it for one read, [an Actions job log](#job-logs-use-the-daily-token), and never releases it there.
 - The optional **classic token**, `upstreamCredential`, does work that the fine-grained token cannot. GitHub does not let a fine-grained token [contribute to a public repository](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens#fine-grained-personal-access-tokens-limitations) where its user is not a member, so any login may need one. The classic token posts as the route's login. It requires `public_repo`, accepts `notifications`, and accepts `gist` only when the route has the gist grant. A repository that the route itself grants always goes through the daily token, so the classic token never stands in for it.
 
 A route holds at most one classic token, which serves both its upstream writes and, with the gist grant, gist Git. A user never needs two classic tokens for one route. Any route's classic token could write to a public repository, so the target cannot choose the account that posts: with several routes, `gh-agent upstream` needs `--route NAME`, and `identity` needs a route name.
@@ -256,6 +256,10 @@ The separate command keeps [anonymous reads and approved writes](setup.md#allow-
 
 `--watch` repeats the snapshot on a fixed schedule: 180 seconds, at most 10 rounds of four requests. That is 40 of the 60 anonymous requests per hour per IP address, which leaves room for other reads. The interval and rounds are fixed, like every other part of the form, so a permission rule can allow the command as a pattern and a caller cannot spend the limit faster. The watch stops before a round that the remaining limit cannot pay for, so every snapshot it prints is complete. A repeated round is polling, not a retry: a refused request ends the command.
 
+## Job logs use the daily token
+
+GitHub refuses an anonymous request for an Actions job log, even in a public repository, so `gh-agent upstream run log` needs a credential. A fine-grained token reads any public repository but cannot write where its user is not a member, so the route's daily token serves this read, and the classic token stays limited to writes. The daemon checks anonymously that the repository is public, sends the token only to `api.github.com`, and follows GitHub's redirect to the signed download address without a credential. It returns only the end of the log, never the token. The command sits under `gh-agent upstream` so that the host's approval covers every use of a credential against another owner's repository. The owner approved this use of the daily token on 2026-12-01.
+
 ## An unlock is not an approval
 
 An unlock makes credentials available for a period. It says nothing about any single action. Routine work in your own granted repositories needs no further click.
@@ -266,9 +270,11 @@ That approval belongs to the host, not to the daemon, which cannot tell an appro
 
 ## A write happens once
 
-An upstream create or comment sends one POST request. An edit sends one PATCH after the broker reads the target and confirms that the route's login authored it. GitHub may allow other edits, so provider permission alone does not prove authorship.
+An upstream create, comment, or review reply sends one POST request. An edit, a close, or a reopen sends one PATCH, and a comment change one PATCH or DELETE, after the broker reads the target and confirms that the route's login authored it and, for a comment, that it belongs to the named repository. GitHub may allow other edits, so provider permission alone does not prove authorship.
 
-The broker follows no redirect and never retries a write. It confirms the actor before the write and the URL and author after it. For an edit, it also requires the response to contain the intended item number and the exact body it sent. If the broker cannot confirm the outcome, it tells the caller to check the target before another attempt. A retry could post twice or overwrite an intervening edit.
+GitHub's REST API cannot change a pull request's draft state, so `pr draft` and `pr ready` send one GraphQL mutation after the same REST read. GraphQL answers HTTP 200 even when a mutation fails, so the broker requires an empty error list and the asked state in the response. A pull request already in the asked state gets no write.
+
+The broker follows no redirect and never retries a write. It confirms the actor before the write and the URL and author after it. For an edit, it also requires the response to contain the intended item number and each field exactly as sent. If the broker cannot confirm the outcome, it tells the caller to check the target before another attempt. A retry could post twice or overwrite an intervening edit.
 
 For `gh` and `bkt`, the broker starts the real CLI at most once. The CLI owns its provider requests, its result, and its exit code.
 

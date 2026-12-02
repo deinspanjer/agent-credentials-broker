@@ -30,6 +30,7 @@ var (
 )
 
 type publicCheckRun struct {
+	ID         uint64  `json:"id"`
 	Name       string  `json:"name"`
 	Status     string  `json:"status"`
 	Conclusion *string `json:"conclusion"`
@@ -189,6 +190,7 @@ func (r githubPublicRead) checks(c *githubPublicClient) (publicChecks, bool, err
 	var checkRuns struct {
 		TotalCount *int `json:"total_count"`
 		Items      []struct {
+			ID         uint64  `json:"id"`
 			Name       string  `json:"name"`
 			Status     string  `json:"status"`
 			Conclusion *string `json:"conclusion"`
