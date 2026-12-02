@@ -25,18 +25,18 @@ The broker SHALL route every granted remote of a checkout together. A route SHAL
 - **AND** `git push` without a remote pushes to the same remote as in the checkout's own configuration
 
 ### Requirement: A checkout has exactly one signer
-The broker SHALL resolve the signer of each granted remote from the route that grants it: `gitSigningCredential` with `gitSigningKey` for `githubIdentity` when `gitSigningCredential` is set, the route's `signingCredential` with `signingKey` for a named identity or `bitbucketGit` when `signingCredential` is set, and no signer otherwise. A checkout whose granted remotes resolve to more than one signer, counting no signer as one, SHALL be refused.
+The broker SHALL resolve the signer of each granted remote from the route that grants it: the route's `signingCredential` with `signingKey` for a `githubIdentities` entry or `bitbucketGit` when `signingCredential` is set, and no signer otherwise. A checkout whose granted remotes resolve to more than one signer, counting no signer as one, SHALL be refused.
 
 #### Scenario: Two work remotes with the same signer
 - **WHEN** a checkout has `origin` granted by `bitbucketGit` and `github` granted by `githubIdentities.work`, and both name `signingCredential` `work.signing` and the same `signingKey`
-- **THEN** a commit in a new OpenCode shell there is signed with the work key
+- **THEN** a commit in a new OpenCode shell there is signed with that key
 
 #### Scenario: A personal and a work remote
-- **WHEN** `gitSigningCredential` is set, and a checkout has `origin` granted by `githubIdentity` and `work` granted by `bitbucketGit` with `signingCredential` `work.signing`
+- **WHEN** a checkout has `origin` granted by `githubIdentities.LOGIN` with `signingCredential` `git.signing` and `work` granted by `bitbucketGit` with `signingCredential` `work.signing`
 - **THEN** the checkout is refused
 
 #### Scenario: A signing and a non-signing work remote
-- **WHEN** a checkout has `origin` granted by `bitbucketGit` with a `signingCredential` and `github` granted by a named identity without one
+- **WHEN** a checkout has `origin` granted by `bitbucketGit` with a `signingCredential` and `github` granted by a `githubIdentities` entry without one
 - **THEN** the checkout is refused
 
 ### Requirement: Agent shells route granted remotes by default
@@ -124,7 +124,7 @@ The installed `node PREFIX/current/bin/checkout-route.mjs show CHECKOUT` SHALL p
 In an agent shell in a refused checkout, the broker SHALL make fetch and push of every granted remote, and every signed commit, fail with a message that names the remotes that need different signers and the `exclude` command. Git SHALL NOT reach the owner's own credentials or signer for those operations. An excluded checkout SHALL NOT be refused.
 
 #### Scenario: A push in a refused checkout
-- **WHEN** a checkout has `origin` granted by `githubIdentity` with the personal signer and `work` granted by `bitbucketGit` with a work signer, and an agent runs `git push origin` in a new OpenCode shell there
+- **WHEN** a checkout has `origin` granted by `githubIdentities.LOGIN` with one signer and `work` granted by `bitbucketGit` with another, and an agent runs `git push origin` in a new OpenCode shell there
 - **THEN** the push fails with a message that names `origin`, `work`, and `exclude`
 - **AND** no SSH connection is made, and no credential helper of the owner is asked
 
@@ -236,16 +236,20 @@ In a routed or refused agent shell that runs `sh`, `bash`, `zsh`, `dash`, or `ks
 - **THEN** the shell does not start, and the hook reports **could not build the checkout route.**
 
 ### Requirement: A routed shell can authenticate a temporary gist clone without netrc
-A shell routed to the identity that grants gist Git access SHALL make HTTPS Git ask for credentials before connecting to `gist.github.com`, even when `git -C` selects an unrouted clone. When `githubUpstream` grants gist Git access, the setting SHALL apply to shells routed to `githubIdentity`. The setting SHALL apply only to the gist host and SHALL NOT select a helper or edit Git configuration on disk.
+A shell routed to the `githubIdentities` entry that sets `gistGitCredential` SHALL make HTTPS Git ask for credentials before connecting to `gist.github.com`, even when `git -C` selects an unrouted clone. The setting SHALL apply only to the gist host and SHALL NOT select a helper or edit Git configuration on disk.
 
 #### Scenario: The temporary clone selects the broker helper
-- **WHEN** a shell routed to the gist identity pushes from an unrouted gist clone with `credential.helper` reset to `!gh auth git-credential`
+- **WHEN** `githubIdentities.LOGIN.gistGitCredential` is `true` and a shell routed to `githubIdentities.LOGIN` pushes from an unrouted gist clone with `credential.helper` reset to `!gh auth git-credential`
 - **THEN** Git asks the broker helper before connecting and does not send a netrc credential
 
 #### Scenario: The upstream route has the gist grant
-- **WHEN** `githubUpstream.gistGitCredential` is `true` and a shell routed to the personal identity pushes from a temporary HTTPS gist clone with the broker helper selected
+- **WHEN** `githubIdentities.LOGIN` has `upstreamCredential` and `gistGitCredential` `true`, and a shell routed to `githubIdentities.LOGIN` pushes from a temporary HTTPS gist clone with the broker helper selected
 - **THEN** Git asks the broker helper before connecting and does not send a netrc credential
 
+#### Scenario: A shell routed to another route
+- **WHEN** `githubIdentities.LOGIN.gistGitCredential` is `true` and an agent shell starts in a checkout routed to `githubIdentities.work`
+- **THEN** the shell does not change how Git authenticates to `gist.github.com`
+
 #### Scenario: No identity opts in
-- **WHEN** an agent shell starts in a routed checkout and no route has `gistGitCredential` set to `true`
+- **WHEN** an agent shell starts in a routed checkout and no route sets `gistGitCredential` to `true`
 - **THEN** the shell does not change how Git authenticates to `gist.github.com`

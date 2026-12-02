@@ -56,15 +56,15 @@ Each isle SHALL hold a `fields` object with at least one entry. Each key is a cr
 A route in `config.json` SHALL name its credential by credential name. The broker SHALL reject a `config.json` in which a route names a credential that no isle maps. An operation SHALL behave the same whichever store supplied its credential. An operation whose credential is in a locked isle SHALL exit with code 75.
 
 #### Scenario: A route uses a credential from an unlocked isle
-- **WHEN** `githubIdentity.credential` is `github.daily`, the isle that maps it is unlocked, and a user runs `agent-credentials-broker identity`
+- **WHEN** `githubIdentities.LOGIN.credential` is `github.daily`, it is the only route, the isle that maps it is unlocked, and a user runs `agent-credentials-broker identity`
 - **THEN** the broker uses the value that the isle supplied for `github.daily`
 
 #### Scenario: The credential's isle is locked
-- **WHEN** `githubIdentity.credential` is `github.daily`, the isle `keeper/personal` that maps it is locked, another isle is unlocked, and a user runs `agent-credentials-broker identity`
+- **WHEN** `githubIdentities.LOGIN.credential` is `github.daily`, it is the only route, the isle `keeper/personal` that maps it is locked, another isle is unlocked, and a user runs `agent-credentials-broker identity`
 - **THEN** the command exits with code 75
 
 #### Scenario: A route names a credential that no isle maps
-- **WHEN** `gitSigningCredential` is `git.signing` and no isle maps `git.signing`
+- **WHEN** `githubIdentities.LOGIN.signingCredential` is `git.signing` and no isle maps `git.signing`
 - **THEN** the broker rejects `config.json` and offers no unlock method
 
 ### Requirement: Each isle unlocks on its own
@@ -210,7 +210,7 @@ When an operation stops because the isle that maps its credential is locked or e
 - **THEN** `git commit` fails, creates no commit, and its output includes a line that names `keeper/work`
 
 #### Scenario: Routed gh while the personal isle is locked
-- **WHEN** `keeper/personal` maps `githubIdentity.credential`, `keeper/personal` is locked, and an agent runs `gh api user` in a checkout that `githubIdentity.gitCredentialRepositories` grants
+- **WHEN** `keeper/personal` maps `githubIdentities.LOGIN.credential`, `keeper/personal` is locked, and an agent runs `gh api user` in a checkout that `githubIdentities.LOGIN.gitCredentialRepositories` grants
 - **THEN** the command exits with code 75
 - **AND** standard error names `keeper/personal`
 

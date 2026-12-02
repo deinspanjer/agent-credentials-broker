@@ -38,4 +38,4 @@ Run `bun install --frozen-lockfile` once before the first test. Each task ends w
 
 ## 7. Live check
 
-- [ ] 7.1 With the owner's agreement, and batched with the next daemon restart: rewrite the owner's `config.json` to the new shape, unlock, and check `identity`, a routed `git fetch`, one `gh-agent upstream` comment on a test issue the owner chooses, and a signed commit in a routed checkout.
+- [x] 7.1 With the owner's agreement, and batched with the next daemon restart: rewrite the owner's `config.json` to the new shape, unlock, and check `identity`, a routed `git fetch`, one `gh-agent upstream` comment on a test issue the owner chooses, and a signed commit in a routed checkout.

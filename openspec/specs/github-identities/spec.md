@@ -5,57 +5,6 @@ Defines named GitHub identities beside `githubIdentity`: the repositories that e
 
 ## Requirements
 
-### Requirement: A named identity grants repositories of one owner
-`githubIdentities` SHALL be an optional object whose keys are identity names. Each entry SHALL accept `credential`, `login`, `owner`, `gitRepositories`, `gitCredentialRepositories`, `signingCredential`, and `signingKey`. `owner` SHALL default to `login`. Each list entry SHALL be `OWNER/REPO` or `OWNER/*`, with `OWNER` equal to `owner` in any letter case. `OWNER/*` SHALL grant every repository of `OWNER`. The broker SHALL reject a `config.json` that breaks a rule of this requirement.
-
-#### Scenario: An organization's repository
-- **WHEN** `githubIdentities.work` has `login` `YOUR_WORK_LOGIN`, `owner` `EXAMPLE-ORG`, and `gitCredentialRepositories` `["EXAMPLE-ORG/REPO"]`
-- **THEN** the broker accepts `config.json`
-
-#### Scenario: Every repository of an organization
-- **WHEN** `githubIdentities.work` has `owner` `EXAMPLE-ORG` and `gitCredentialRepositories` `["EXAMPLE-ORG/*"]`, and Git asks the broker's helper for `EXAMPLE-ORG/ANY_REPO` during a lease
-- **THEN** the helper returns the value of `githubIdentities.work.credential`
-
-#### Scenario: A repository of another owner
-- **WHEN** `githubIdentities.work` has `owner` `EXAMPLE-ORG` and `gitCredentialRepositories` lists `OTHER-ORG/REPO` or `OTHER-ORG/*`
-- **THEN** the broker rejects `config.json` and offers no unlock method
-
-#### Scenario: A broader pattern
-- **WHEN** `githubIdentities.work.gitRepositories` lists `*/*` or `EXAMPLE-ORG/api-*`
-- **THEN** the broker rejects `config.json` and offers no unlock method
-
-#### Scenario: An identity without a mapped credential
-- **WHEN** `githubIdentities.work.credential` names a credential that no isle maps
-- **THEN** the broker rejects `config.json` and offers no unlock method
-
-### Requirement: A repository selects one identity
-Across `githubIdentity`, `githubIdentities`, and their wildcards, at most one identity SHALL grant a repository in `gitCredentialRepositories`, and at most one in `gitRepositories`. A repository in `githubApps.NAME.repositories` SHALL be granted by no other App route and no exact identity entry; only a named identity's `OWNER/*` SHALL overlap it, and the App route then selects it. `githubIdentity` SHALL accept no wildcard. The broker SHALL reject a `config.json` that breaks these rules.
-
-#### Scenario: Two identities grant one repository
-- **WHEN** `githubIdentity.gitCredentialRepositories` and `githubIdentities.work.gitCredentialRepositories` both list `EXAMPLE-ORG/REPO`
-- **THEN** the broker rejects `config.json` and offers no unlock method
-
-#### Scenario: A wildcard overlaps an exact entry
-- **WHEN** `githubIdentities.work.gitCredentialRepositories` lists `EXAMPLE-ORG/*` and `githubIdentities.other.gitCredentialRepositories` lists `EXAMPLE-ORG/REPO`
-- **THEN** the broker rejects `config.json` and offers no unlock method
-
-#### Scenario: A wildcard in githubIdentity
-- **WHEN** `githubIdentity.gitCredentialRepositories` lists `YOUR_LOGIN/*`
-- **THEN** the broker rejects `config.json` and offers no unlock method
-
-#### Scenario: An App repository under a work wildcard
-- **WHEN** `githubIdentities.work.gitCredentialRepositories` lists `EXAMPLE-ORG/*` and `githubApps.bot.repositories` lists `EXAMPLE-ORG/REPO`
-- **THEN** the broker accepts `config.json`
-- **AND** Git through the broker's helper receives the App's token for `EXAMPLE-ORG/REPO` and the work token for `EXAMPLE-ORG/OTHER`
-
-#### Scenario: An App repository that an exact entry also grants
-- **WHEN** `githubIdentities.work.gitCredentialRepositories` lists `EXAMPLE-ORG/REPO` and `githubApps.bot.repositories` lists `EXAMPLE-ORG/REPO`
-- **THEN** the broker rejects `config.json` and offers no unlock method
-
-#### Scenario: Two App routes grant one repository
-- **WHEN** `githubApps.bot` and `githubApps.other` both list `EXAMPLE-ORG/REPO`
-- **THEN** the broker rejects `config.json` and offers no unlock method
-
 ### Requirement: Git receives the token of the identity that grants the repository
 During a lease, the credential helper SHALL return, for an HTTPS `github.com` repository, the unchanged value of the credential of the identity whose `gitCredentialRepositories` grants it, with the username `x-access-token`. It SHALL return that username whatever username the request names. It SHALL print `quit=true` and return no token when no identity grants the repository or that identity's isle is locked. It SHALL NOT try another identity's token.
 
@@ -88,7 +37,7 @@ During a lease, the credential helper SHALL return, for an HTTPS `github.com` re
 - **THEN** the command exits with code 77
 
 ### Requirement: The identity check names the identity
-`agent-credentials-broker identity NAME` SHALL ask GitHub for the account of the token of `githubIdentities.NAME` and SHALL print `login` when the account equals that entry's `login`. It SHALL exit with code 69 when the account differs, and with code 77 when no entry is named `NAME`. `identity` without a name SHALL check `githubIdentity` as before.
+`agent-credentials-broker identity [NAME]` SHALL ask GitHub for the account of the token of the selected route and SHALL print `login` when the account equals that route's `login`. The route SHALL be `githubIdentities.NAME`, or the only route when `NAME` is omitted and `githubIdentities` has one entry. It SHALL exit with code 69 when the account differs, with code 77 when no route is named `NAME`, and with code 64 when `NAME` is omitted and `githubIdentities` has more than one entry.
 
 #### Scenario: The work token belongs to the work login
 - **WHEN** `githubIdentities.work.login` is `YOUR_WORK_LOGIN`, its token belongs to `YOUR_WORK_LOGIN`, and a user runs `agent-credentials-broker identity work` during a lease
@@ -102,43 +51,16 @@ During a lease, the credential helper SHALL return, for an HTTPS `github.com` re
 - **WHEN** `config.json` has no `githubIdentities.example` and a user runs `agent-credentials-broker identity example` during a lease
 - **THEN** the command exits with code 77
 
-### Requirement: The personal identity grants only its own repositories
-Each `githubIdentity.gitRepositories` or `githubIdentity.gitCredentialRepositories` entry SHALL be an exact `OWNER/REPO` with `OWNER` equal to `githubIdentity.login` in any letter case. The broker SHALL reject a configuration that breaks this rule.
+#### Scenario: One route and no name
+- **WHEN** `githubIdentities` has the one entry `LOGIN`, its token belongs to `LOGIN`, and a user runs `agent-credentials-broker identity` during a lease
+- **THEN** the command prints `"login":"LOGIN"`
 
-#### Scenario: A grant for a different login
-- **WHEN** either list contains `OTHER_OWNER/REPO`, where `OTHER_OWNER` is not `githubIdentity.login`
-- **THEN** validation reports the personal grant rule and the broker offers no unlock method
-
-### Requirement: One GitHub identity can grant Git access to the gist host
-`githubIdentity`, each `githubIdentities` entry, and `githubUpstream` SHALL accept the optional boolean `gistGitCredential`. At most one route SHALL set it to `true`. The Git helper SHALL answer HTTPS requests to `gist.github.com`, even without a path, with only the selected token and its configured login as username. Without a grant or an active lease for that credential, the helper SHALL return `quit=true` with no token.
-
-#### Scenario: The gist clone supplies only the host
-- **WHEN** `githubIdentity.gistGitCredential` is `true`, its isle is unlocked, and Git requests credentials for `https://gist.github.com` without a path
-- **THEN** Git receives the `githubIdentity` token and `githubIdentity.login`
-
-#### Scenario: The upstream route grants gist access
-- **WHEN** `githubUpstream.gistGitCredential` is `true`, its credential is leased, and GitHub confirms the classic token's actor and scopes
-- **THEN** Git receives the `githubUpstream` token and `githubIdentity.login` for an HTTPS request to `gist.github.com`
-- **AND** repository credentials and ordinary `gh` commands still select their own routes
-
-#### Scenario: The grant is not configured
-- **WHEN** no route has opted in and Git requests a gist credential
-- **THEN** the helper returns `quit=true` without a token
-
-#### Scenario: Another isle stays unlocked
-- **WHEN** the gist credential's isle is locked and a different isle is unlocked
-- **THEN** the helper returns `quit=true` without a token and names the locked isle on standard error
-
-#### Scenario: Two identities opt in
-- **WHEN** two identities set `gistGitCredential` to `true`
-- **THEN** the broker rejects the config without choosing either identity
-
-#### Scenario: An identity and the upstream route opt in
-- **WHEN** an identity and `githubUpstream` both set `gistGitCredential` to `true`
-- **THEN** the broker rejects the config without choosing either route
+#### Scenario: Several routes and no name
+- **WHEN** `githubIdentities` has the entries `LOGIN` and `work` and a user runs `agent-credentials-broker identity`
+- **THEN** the command exits with code 64 and asks for a route name
 
 ### Requirement: The upstream gist grant checks the token before release
-For each upstream gist credential request, the broker SHALL require classic PAT format and confirm the configured login and scopes with one authenticated `GET /user`. The token SHALL have `public_repo` and `gist`, optionally `notifications`, and no other scope. If the check fails, the helper SHALL return `quit=true` and a fixed diagnostic, without releasing a token or trying another credential.
+For each gist credential request, the broker SHALL require classic PAT format and confirm the route's `login` and the token's scopes with one authenticated `GET /user`. The token SHALL have `public_repo` and `gist`, optionally `notifications`, and no other scope. If the check fails, the helper SHALL return `quit=true` and a fixed diagnostic, without releasing a token or trying another credential.
 
 #### Scenario: The upstream token lacks gist scope
 - **WHEN** GitHub reports `public_repo` but not `gist` for the classic token
@@ -155,3 +77,147 @@ For each upstream gist credential request, the broker SHALL require classic PAT 
 #### Scenario: The lease ends during the check
 - **WHEN** the upstream token's lease ends before the broker can return the result
 - **THEN** the helper refuses the request without returning a token
+
+#### Scenario: The token belongs to another account
+- **WHEN** GitHub reports an account other than the route's `login` for the classic token
+- **THEN** the helper refuses the request without returning a token
+
+### Requirement: A GitHub route grants repositories of any owner
+`githubIdentities` SHALL be the only GitHub route object, keyed by route name. Each entry SHALL require `login` and `credential`. Each grant in `gitRepositories` and `gitCredentialRepositories` SHALL be `OWNER/REPO` or `OWNER/*` for any `OWNER`, and `OWNER/*` SHALL grant every repository of `OWNER`. A top-level `githubIdentity` or `githubUpstream`, and an entry's `owner`, SHALL be unknown settings. The broker SHALL reject a `config.json` that breaks a rule of this requirement.
+
+#### Scenario: A route that grants its login and an organization
+- **WHEN** `githubIdentities.LOGIN` has `login` `LOGIN` and `gitCredentialRepositories` `["LOGIN/*", "EXAMPLE-ORG/REPO"]`
+- **THEN** the broker accepts `config.json`
+
+#### Scenario: Every repository of an organization
+- **WHEN** `githubIdentities.work` has `gitCredentialRepositories` `["EXAMPLE-ORG/*"]`, and Git asks the broker's helper for `EXAMPLE-ORG/ANY_REPO` during a lease
+- **THEN** the helper returns the value of `githubIdentities.work.credential`
+
+#### Scenario: The removed unnamed route
+- **WHEN** `config.json` holds a top-level `githubIdentity` or `githubUpstream`
+- **THEN** the broker rejects `config.json` with the unknown-setting diagnostic and offers no unlock method
+
+#### Scenario: The removed owner key
+- **WHEN** `githubIdentities.work` has `owner` `EXAMPLE-ORG`
+- **THEN** the broker rejects `config.json` with the unknown-setting diagnostic and offers no unlock method
+
+#### Scenario: A broader pattern
+- **WHEN** `githubIdentities.work.gitRepositories` lists `*/*` or `EXAMPLE-ORG/api-*`
+- **THEN** the broker rejects `config.json` and offers no unlock method
+
+#### Scenario: A route without a mapped credential
+- **WHEN** `githubIdentities.work.credential` names a credential that no isle maps
+- **THEN** the broker rejects `config.json` and offers no unlock method
+
+### Requirement: A repository selects one route
+Across `githubIdentities` and its wildcards, at most one route SHALL grant a repository in `gitCredentialRepositories`, and at most one in `gitRepositories`. A repository in `githubApps.NAME.repositories` SHALL be granted by no other App route and no exact route entry; only a route's `OWNER/*` SHALL overlap it, and the App route then selects it. The broker SHALL reject a `config.json` that breaks these rules.
+
+#### Scenario: Two routes grant one repository
+- **WHEN** `githubIdentities.LOGIN.gitCredentialRepositories` and `githubIdentities.work.gitCredentialRepositories` both list `EXAMPLE-ORG/REPO`
+- **THEN** the broker rejects `config.json` and offers no unlock method
+
+#### Scenario: A wildcard overlaps an exact entry
+- **WHEN** `githubIdentities.work.gitCredentialRepositories` lists `EXAMPLE-ORG/*` and `githubIdentities.other.gitCredentialRepositories` lists `EXAMPLE-ORG/REPO`
+- **THEN** the broker rejects `config.json` and offers no unlock method
+
+#### Scenario: A wildcard for the route's own login
+- **WHEN** `githubIdentities.LOGIN.gitCredentialRepositories` lists `LOGIN/*` and no other route grants a repository of `LOGIN`
+- **THEN** the broker accepts `config.json`
+
+#### Scenario: An App repository under a work wildcard
+- **WHEN** `githubIdentities.work.gitCredentialRepositories` lists `EXAMPLE-ORG/*` and `githubApps.bot.repositories` lists `EXAMPLE-ORG/REPO`
+- **THEN** the broker accepts `config.json`
+- **AND** Git through the broker's helper receives the App's token for `EXAMPLE-ORG/REPO` and the work token for `EXAMPLE-ORG/OTHER`
+
+#### Scenario: An App repository that an exact entry also grants
+- **WHEN** `githubIdentities.work.gitCredentialRepositories` lists `EXAMPLE-ORG/REPO` and `githubApps.bot.repositories` lists `EXAMPLE-ORG/REPO`
+- **THEN** the broker rejects `config.json` and offers no unlock method
+
+#### Scenario: Two App routes grant one repository
+- **WHEN** `githubApps.bot` and `githubApps.other` both list `EXAMPLE-ORG/REPO`
+- **THEN** the broker rejects `config.json` and offers no unlock method
+
+### Requirement: One GitHub route can grant its classic token for the gist host
+A `githubIdentities` entry SHALL accept the optional boolean `gistGitCredential`. A route that sets it to `true` SHALL have `upstreamCredential`, and at most one route SHALL set it to `true`. For HTTPS requests to `gist.github.com`, even without a path, the Git helper SHALL release only that route's `upstreamCredential`, after the classic token's checks, with the route's `login` as username, and otherwise `quit=true` with no token. It SHALL NOT release a route's `credential` for the gist host.
+
+#### Scenario: The gist clone supplies only the host
+- **WHEN** `githubIdentities.LOGIN` sets `gistGitCredential` to `true`, its `upstreamCredential` is leased, GitHub confirms the classic token's actor and scopes, and Git requests credentials for `https://gist.github.com` without a path
+- **THEN** Git receives the `upstreamCredential` token and `LOGIN`
+- **AND** repository credentials and ordinary `gh` commands still select their own routes
+
+#### Scenario: The daily token is never released for gists
+- **WHEN** `githubIdentities.LOGIN`'s `credential` is leased and Git requests credentials for `https://gist.github.com`
+- **THEN** the helper does not return the `credential` token, whatever the route sets
+- **AND** `gh gist create` in a checkout routed to `githubIdentities.LOGIN` still runs with the `credential` token through the routed `gh`
+
+#### Scenario: A gist grant without a classic token
+- **WHEN** `githubIdentities.LOGIN` sets `gistGitCredential` to `true` and has no `upstreamCredential`
+- **THEN** the broker rejects `config.json` and offers no unlock method
+
+#### Scenario: The grant is not configured
+- **WHEN** no route has opted in and Git requests a gist credential
+- **THEN** the helper returns `quit=true` without a token
+
+#### Scenario: Another isle stays unlocked
+- **WHEN** the gist credential's isle is locked and a different isle is unlocked
+- **THEN** the helper returns `quit=true` without a token and names the locked isle on standard error
+
+#### Scenario: Two routes opt in
+- **WHEN** two routes set `gistGitCredential` to `true`
+- **THEN** the broker rejects the config without choosing either route
+
+### Requirement: One classic token per route serves upstream writes and gist Git
+A route's `upstreamCredential` SHALL be its only classic token. It SHALL serve the route's `gh-agent upstream` writes and, when the route sets `gistGitCredential` to `true`, its gist Git requests. With that grant, the one token SHALL hold `public_repo` and `gist`, optionally `notifications`. No setting SHALL name a second classic token for gists.
+
+#### Scenario: One token for both jobs
+- **WHEN** `githubIdentities.LOGIN` has `upstreamCredential` `github-LOGIN-classic`, whose token has `public_repo` and `gist`, and `gistGitCredential` `true`, and an agent posts an upstream comment and then pushes to an owned gist
+- **THEN** both use the value of `github-LOGIN-classic`
+- **AND** `config.json` names no other classic token for `LOGIN`
+
+### Requirement: A route can hold one classic token
+A `githubIdentities` entry SHALL accept `upstreamCredential`, a mapped credential that holds a classic personal access token, and `upstreamRepositories`, a list of public `OWNER/REPO` targets. `upstreamRepositories` and `gistGitCredential` SHALL be accepted only with `upstreamCredential`. Without `upstreamRepositories`, a route SHALL allow any public repository that its `gitCredentialRepositories` do not grant. An empty list SHALL allow none.
+
+#### Scenario: Upstream repositories without a classic token
+- **WHEN** `githubIdentities.LOGIN` has `upstreamRepositories` and no `upstreamCredential`
+- **THEN** the broker rejects `config.json` and offers no unlock method
+
+#### Scenario: Two routes with classic tokens
+- **WHEN** `githubIdentities.LOGIN` and `githubIdentities.work` each have their own `upstreamCredential`
+- **THEN** the broker accepts `config.json`
+
+### Requirement: A route's own grants never use its classic token
+A repository that a route's `gitCredentialRepositories` grant SHALL be served by the route's `credential` and never by its `upstreamCredential`. The broker SHALL reject a `config.json` in which an `upstreamRepositories` entry is granted by the same route's `gitCredentialRepositories`. `gh-agent upstream` SHALL refuse such a target with code 77 before any provider call.
+
+#### Scenario: An upstream target that the route also grants
+- **WHEN** `githubIdentities.LOGIN` has `gitCredentialRepositories` `["LOGIN/*"]` and `upstreamRepositories` `["LOGIN/REPO"]`
+- **THEN** the broker rejects `config.json` and offers no unlock method
+
+#### Scenario: An upstream write to a granted repository
+- **WHEN** `githubIdentities.LOGIN` has `gitCredentialRepositories` `["LOGIN/*"]` and no `upstreamRepositories`, and an agent runs `gh-agent upstream issue comment 3 --repo LOGIN/REPO --body 'Text'`
+- **THEN** the command exits with code 77 and sends no request
+
+### Requirement: A route's classic token differs from its daily token
+At unlock, a route's `upstreamCredential` value SHALL NOT equal the same route's `credential` value. An equal value SHALL fail the unlock, and every isle SHALL keep its earlier values and deadline.
+
+#### Scenario: The same token in both places
+- **WHEN** `githubIdentities.LOGIN.credential` and `githubIdentities.LOGIN.upstreamCredential` hold the same value in the store and a user unlocks
+- **THEN** the unlock fails and no isle changes
+
+### Requirement: A command selects a GitHub route by name only when several exist
+`identity` and `gh-agent upstream` SHALL use the only `githubIdentities` entry when there is one, and SHALL accept its name. With more than one entry, they SHALL require a route name, `identity NAME` or `gh-agent upstream ... --route NAME`, and SHALL exit with code 64 before any provider call when it is missing. An unknown name SHALL exit with code 77. `gh-agent upstream` SHALL refuse a route without `upstreamCredential` with code 77.
+
+#### Scenario: One route
+- **WHEN** `githubIdentities` has the one entry `LOGIN` with an `upstreamCredential`, and an agent runs `gh-agent upstream issue create --repo OTHER_OWNER/REPO --title 'Title' --body 'Body'`
+- **THEN** the command uses the classic token of `githubIdentities.LOGIN`
+
+#### Scenario: Several routes without a name
+- **WHEN** `githubIdentities` has the entries `LOGIN` and `work`, and an agent runs `gh-agent upstream issue create --repo OTHER_OWNER/REPO --title 'Title' --body 'Body'`
+- **THEN** the command exits with code 64 and sends no request
+
+#### Scenario: Several routes with a name
+- **WHEN** `githubIdentities` has the entries `LOGIN` and `work`, `work` has an `upstreamCredential`, and an agent runs `gh-agent upstream issue comment 3 --repo OTHER_OWNER/REPO --body 'Text' --route work`
+- **THEN** the command posts with the classic token of `githubIdentities.work` as `githubIdentities.work.login`
+
+#### Scenario: A route without a classic token
+- **WHEN** `githubIdentities.work` has no `upstreamCredential` and an agent runs `gh-agent upstream issue comment 3 --repo OTHER_OWNER/REPO --body 'Text' --route work`
+- **THEN** the command exits with code 77 and sends no request

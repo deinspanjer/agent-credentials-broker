@@ -184,7 +184,7 @@ Each failure names its rule and the path of keys to the setting. A path may hold
 
 Each operation selects its credential before the call, from configuration. A denial ends the operation. The broker never tries a second, broader token to make a failed call succeed, because the fallback would make every grant as wide as the widest token.
 
-Every GitHub route is one entry of `githubIdentities`, with the same keys and rules. One shape means one grant rule and one set of checks for the broker, its documentation, and any program that writes `config.json`. A grant names its owner, `OWNER/REPO` or `OWNER/*`, so one route can serve its login's repositories and an organization's when its token can reach both. The token's own resource owner and permissions still decide what GitHub allows.
+Every GitHub route is one entry of `githubIdentities`, with the same keys and rules ([ADR 5](architecture/0005-use-one-github-route-shape-with-a-per-route-classic-token.md)). One shape means one grant rule and one set of checks for the broker, its documentation, and any program that writes `config.json`. A grant names its owner, `OWNER/REPO` or `OWNER/*`, so one route can serve its login's repositories and an organization's when its token can reach both. The token's own resource owner and permissions still decide what GitHub allows.
 
 This rule gives each route's two GitHub tokens distinct jobs:
 

@@ -6,7 +6,7 @@ Defines how the GitHub CLI and the Bitbucket CLI run in a routed agent shell wit
 ## Requirements
 
 ### Requirement: gh and bkt use the identity that grants the target repository
-In a routed agent shell, `gh` and `bkt` SHALL run the real GitHub CLI or Bitbucket CLI with the credential that the credential helper would return to Git for the target repository: the `githubApps` route whose `repositories` lists it, else the GitHub identity whose `gitCredentialRepositories` grants it, or `bitbucketGit`. The CLI SHALL receive no other credential. Every subcommand SHALL be available except those in "gh and bkt leave the owner's own setup unchanged".
+In a routed agent shell, `gh` and `bkt` SHALL run the real GitHub CLI or Bitbucket CLI with the credential that the credential helper would return to Git for the target repository: the `githubApps` route whose `repositories` lists it, else the `githubIdentities` entry whose `gitCredentialRepositories` grants it, or `bitbucketGit`. The CLI SHALL receive no other credential. Every subcommand SHALL be available except those in "gh and bkt leave the owner's own setup unchanged".
 
 #### Scenario: A pull request in an organization's repository
 - **WHEN** `githubIdentities.work.gitCredentialRepositories` lists `EXAMPLE-ORG/*`, its isle is unlocked, and an agent runs `gh pr create --title 'Title' --body 'Body'` on a pushed branch in a routed checkout whose `origin` is `EXAMPLE-ORG/REPO`
@@ -14,8 +14,8 @@ In a routed agent shell, `gh` and `bkt` SHALL run the real GitHub CLI or Bitbuck
 - **AND** no desktop approval or 1Password prompt appears
 
 #### Scenario: Reading and commenting in a personal repository
-- **WHEN** `githubIdentity.gitCredentialRepositories` lists `YOUR_LOGIN/REPO`, its isle is unlocked, and an agent in a routed checkout of that repository runs `gh pr view 7` and then `gh pr comment 7 --body 'Text'`
-- **THEN** both commands succeed with the token of `githubIdentity`
+- **WHEN** `githubIdentities.YOUR_LOGIN.gitCredentialRepositories` lists `YOUR_LOGIN/REPO`, its isle is unlocked, and an agent in a routed checkout of that repository runs `gh pr view 7` and then `gh pr comment 7 --body 'Text'`
+- **THEN** both commands succeed with the token of `githubIdentities.YOUR_LOGIN`
 
 #### Scenario: A Bitbucket pull request
 - **WHEN** `bitbucketGit.repositories` is `["WORKSPACE/*"]`, its isle is unlocked, and an agent runs `bkt pr list` and then `bkt pr create --title 'Title' --target main` in a routed checkout whose `origin` is `WORKSPACE/REPO`
@@ -50,7 +50,7 @@ The target SHALL be each repository that the command names, as "Every repository
 - **THEN** the command exits with code 64, and standard error says to add `--repo`
 
 ### Requirement: A target that no grant covers is refused
-When no route grants the target repository, `gh` and `bkt` SHALL exit with code 77 before the real CLI starts. For `gh` and a repository whose owner is not the `githubIdentity` login, the message SHALL name `gh-agent upstream` for posts, `gh-agent public` for reads, and `gh-agent public pr checks` for a pull request's CI. The same SHALL hold when the working directory is a checkout that is not routed, or when no target can be found.
+When no route grants the target repository, `gh` and `bkt` SHALL exit with code 77 before the real CLI starts. For `gh`, the message SHALL name `gh-agent upstream` for posts, `gh-agent public` for reads, and `gh-agent public pr checks` for a pull request's CI. The same SHALL hold when the working directory is a checkout that is not routed, or when no target can be found.
 
 #### Scenario: Another owner's public repository
 - **WHEN** an agent in a routed checkout runs `gh pr create --repo OTHER-OWNER/REPO --title 'Title' --body 'Body'`
@@ -175,8 +175,8 @@ When invoked by their installed command names, `gh` and `bkt` SHALL let their Gi
 The wrapped `gh auth git-credential` SHALL use the same protocol, grants, lease checks, and exit codes as the broker's Git helper, rather than the provider CLI rules. It SHALL ignore the working directory and the CLI's repository selection. Its `get` action SHALL return `quit=true`, no token, and the Git helper diagnostic on denial, lock, or an unavailable daemon. It SHALL NOT start the real `gh` or persist credentials.
 
 #### Scenario: Git calls gh from an unrouted gist clone
-- **WHEN** a routed agent shell runs `git -C CLONE -c credential.helper= -c 'credential.helper=!gh auth git-credential' push` and the unlocked identity grants HTTPS Git access to `gist.github.com`
-- **THEN** Git receives that identity's credential through the broker's helper
+- **WHEN** a routed agent shell runs `git -C CLONE -c credential.helper= -c 'credential.helper=!gh auth git-credential' push` and an unlocked route's `gistGitCredential` grants HTTPS Git access to `gist.github.com`
+- **THEN** Git receives that route's `upstreamCredential` through the broker's helper
 
 #### Scenario: GitHub does not supply a granted repository path
 - **WHEN** Git calls the wrapped `gh auth git-credential get` for `github.com` without a path or with an ungranted `OWNER/REPO` path
@@ -229,8 +229,8 @@ When a command names a repository that no route grants, or one that cannot be re
 When a command uses more than one repository, such as `gh issue transfer 3 OTHER-REPO`, `gh repo sync --source OTHER-REPO`, or a URL argument beside the base repository, every repository SHALL be granted and SHALL select the same credential. Otherwise the command SHALL exit with code 77 before the real CLI starts, and no credential SHALL reach the CLI.
 
 #### Scenario: Two repositories of one identity
-- **WHEN** `githubIdentity.gitCredentialRepositories` lists `YOUR_LOGIN/*` and an agent in a routed checkout of `YOUR_LOGIN/REPO` runs `gh issue transfer 3 YOUR_LOGIN/OTHER`
-- **THEN** the command runs once with the token of `githubIdentity`
+- **WHEN** `githubIdentities.YOUR_LOGIN.gitCredentialRepositories` lists `YOUR_LOGIN/*` and an agent in a routed checkout of `YOUR_LOGIN/REPO` runs `gh issue transfer 3 YOUR_LOGIN/OTHER`
+- **THEN** the command runs once with the token of `githubIdentities.YOUR_LOGIN`
 
 #### Scenario: Repositories of two identities
 - **WHEN** `githubIdentities.work` grants `EXAMPLE-ORG/OTHER` and an agent in a routed checkout of `YOUR_LOGIN/REPO` runs `gh issue transfer 3 EXAMPLE-ORG/OTHER`

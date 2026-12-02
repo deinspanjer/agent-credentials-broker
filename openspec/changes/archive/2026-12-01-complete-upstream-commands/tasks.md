@@ -20,7 +20,7 @@
 ## 4. Checks
 
 - [x] 4.1 Run `go test -race ./...`, `go vet ./...`, `bun run test`, `bun run build`, `bun run openchamber-guest-check .`, and `openspec validate complete-upstream-commands --strict`. Verify that each passes.
-- [ ] 4.2 With the owner's agreement, on an installed build: convert an open upstream pull request that the route's login authored to a draft with `gh-agent upstream pr draft NUMBER --repo OWNER/REPO`, and check with `gh-agent public pr view NUMBER --repo OWNER/REPO` that `draft` is `true`.
+- [x] 4.2 With the owner's agreement, on an installed build: convert an open upstream pull request that the route's login authored to a draft with `gh-agent upstream pr draft NUMBER --repo OWNER/REPO`, and check with `gh-agent public pr view NUMBER --repo OWNER/REPO` that `draft` is `true`.
 
 ## Workflow follow-up
 
