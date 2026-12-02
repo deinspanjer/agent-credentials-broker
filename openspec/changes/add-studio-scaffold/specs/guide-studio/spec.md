@@ -40,9 +40,7 @@ Started with its tag, the studio SHALL open one window that names the studio and
 - **WHEN** the program is started with an option
 - **THEN** it prints that it takes none and exits with status 2
 
-## MODIFIED Requirements
-
-### Requirement: The studio submits nothing on the provider
+### Requirement: The scaffold submits nothing on the provider
 The studio SHALL NOT press any page button, submit a form, or relay a next action. Only a click that the developer makes on a provider's page SHALL move that page on.
 
 #### Scenario: The studio's window
@@ -50,6 +48,10 @@ The studio SHALL NOT press any page button, submit a form, or relay a next actio
 - **THEN** it has loaded no provider's page and has sent nothing to one
 
 ## REMOVED Requirements
+
+### Requirement: The studio submits nothing on the provider
+**Reason**: The new studio replaces the old one and has no provider page or next-action outline yet.
+**Migration**: The scaffold's no-submission requirement replaces the safety constraint. Stage 8 of `design/guide-studio/roadmap.md` restores the next-action outline.
 
 ### Requirement: The studio runs the same guide as the configuration app
 **Reason**: The new studio replaces the old one and does not do this yet.

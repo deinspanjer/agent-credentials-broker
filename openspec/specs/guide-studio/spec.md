@@ -1,8 +1,10 @@
+# guide-studio Specification
+
 ## Purpose
 
 Defines how a developer authors and repairs a guide's recipe on the provider's live page, and saves a scrubbed fixture for each step.
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: The studio is a developer program outside the signed app
 The project SHALL provide the guide studio as a program that a developer builds and runs from a clone. The build that signs and installs the configuration app SHALL NOT build or install the studio, and the configuration app SHALL NOT contain the studio's code or its pick script.

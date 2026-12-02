@@ -27,7 +27,7 @@ The owner's snapshots of GitHub's pages on 2026-12-01 showed custom menus, a dat
 
 ## 4. The GitHub recipes
 
-- [ ] 4.1 Complete the change that the last stage of the studio's roadmap, the GitHub guides, proposes, which authors `guides/github-new-token.json` and `guides/github-review-token.json` with the guide studio and writes their fixtures in `testdata/guides/` and GitHub's profile in `guides/sites/`. Verify with the studio's fixture test, which runs the recipe check on each file in `guides/` with its site's profile.
+- [ ] 4.1 Complete the change that stage 23 of the studio's roadmap, the GitHub guides, proposes, which authors `guides/github-new-token.json` and `guides/github-review-token.json` with the guide studio and writes their fixtures in `testdata/guides/` and GitHub's profile in `guides/sites/`. Verify with the studio's fixture test, which runs the recipe check on each file in `guides/` with its site's profile.
 
 ## 5. The GitHub guides
 

@@ -38,7 +38,7 @@ The earlier draft's second rule, a provider sign-in kept at rest by the user's c
 
 - `add-config-app`: the app hosts the guide window and the step list.
 - `add-store-item-access`: saving the held token into the store.
-- `add-guide-studio` and the stages of the studio's roadmap, `design/guide-studio/roadmap.md`: the guide studio, and the GitHub recipes and fixtures that its last stage authors with it. The studio in turn links this change's recipe package, page script, host checks, and guide window, so this change's task groups 1 to 3 come first.
+- `add-guide-studio` and the stages of the studio's roadmap, `design/guide-studio/roadmap.md`: the guide studio, and the GitHub recipes and fixtures that stage 23 authors with it. The studio in turn links this change's recipe package, page script, host checks, and guide window, so this change's task groups 1 to 3 come first.
 
 ## Capabilities
 
