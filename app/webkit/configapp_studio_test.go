@@ -135,6 +135,22 @@ func TestTheStudioOpensAGuideWithAnExplicitDefaultPort(t *testing.T) {
 	if got := window.Address(); !strings.HasPrefix(got, "https://guide.test/tokens/new?") {
 		t.Fatalf("the guide opened %q", got)
 	}
+	done := make(chan string, 1)
+	window.Run(`return location.pathname`, nil, func(output []byte, ok bool) {
+		if !ok {
+			done <- ""
+			return
+		}
+		done <- string(output)
+	})
+	select {
+	case got := <-done:
+		if got != "/tokens/new" {
+			t.Fatalf("Studio evaluation at the default-port origin returned %q", got)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("Studio evaluation did not return")
+	}
 }
 
 func TestTheWorkWindowRelaysNoClick(t *testing.T) {

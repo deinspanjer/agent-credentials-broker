@@ -151,7 +151,9 @@ func (w *GuideWindow) Run(body string, input []byte, done func(output []byte, ok
 	closed, address, origin, page := w.closed, w.url, w.origin, w.page
 	w.mu.Unlock()
 	u, err := url.Parse(address)
-	if closed || page == 0 || err != nil || u.Scheme != "https" || u.User != nil || u.Scheme+"://"+u.Host != origin {
+	recipeOrigin, originErr := url.Parse(origin)
+	if pageOrigin := guide.HTTPSOrigin(u); closed || page == 0 || err != nil || originErr != nil ||
+		pageOrigin == "" || pageOrigin != guide.HTTPSOrigin(recipeOrigin) {
 		done(nil, false)
 		return
 	}
