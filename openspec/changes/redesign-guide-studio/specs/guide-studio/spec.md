@@ -128,15 +128,15 @@ A guide in progress SHALL be a draft in the studio's store for the user, outside
 - **THEN** the change is in the draft, and the file in `guides/` is as it was
 
 ### Requirement: A draft outlives its checkout
-A draft SHALL belong to its site and its guide's name, not to a checkout, and the studio SHALL find it from any clone or worktree of the project. Only the studio SHALL write the draft. A verified step whose capture the checkout does not hold SHALL need to be seen again before the write.
+A draft and the captures of its site SHALL belong to the site and the guide's name, not to a checkout, and the studio SHALL find them from any clone or worktree of the project. Only the studio SHALL write them. A step that was verified SHALL still be verified in another checkout.
 
 #### Scenario: A removed worktree
-- **WHEN** the author starts a draft in one worktree, removes that worktree, and starts the studio in another
-- **THEN** the home screen lists the draft, and it opens with its steps
+- **WHEN** the author verifies two steps of a draft in one worktree, removes that worktree, and starts the studio in another
+- **THEN** the home screen lists the draft, and it opens with both steps verified and their captures to show
 
-#### Scenario: Captures left behind
-- **WHEN** a draft's step was verified in a worktree that is gone, and its capture with it
-- **THEN** the step is listed as to be seen again, and a run in the new checkout verifies it
+#### Scenario: A site explored in a worktree that is gone
+- **WHEN** the author captured five pages of a site in a worktree that was removed
+- **THEN** the site's flow lists the five captures in the next checkout
 
 ### Requirement: Two checkouts do not write over each other's work
 One studio at a time SHALL change the drafts and the profile of a site: a second studio SHALL say in which checkout that site is open and SHALL change nothing of it. Where the checkout's written guide or profile is not the one that the draft started from, the studio SHALL say so, and **Write guide** SHALL wait until the author chooses to write over that checkout's files.
@@ -347,25 +347,40 @@ For each capture, the studio SHALL show what the scrub replaced, SHALL show the 
 - **THEN** the studio names each capture that holds it and how often, or says that none does
 
 ### Requirement: A personal value learned later is looked for in earlier captures
-When the session gains a personal value, the studio SHALL look for it in every capture and fixture of the site and in the site's drafts, profile, and copies for another program. A capture that holds the value SHALL be scrubbed of it and marked; a fixture in `testdata/guides/`, a draft, or a profile that holds it SHALL be named as a privacy finding.
+When the session gains a personal value, the studio SHALL look for it in every capture and fixture of the site and in the site's drafts, profile, and copies for another program. A capture that holds the value SHALL be scrubbed of it and marked, its copies with it; a fixture in `testdata/guides/`, a draft, or a profile that holds it SHALL be named as a privacy finding.
 
 #### Scenario: A rule added after the first captures
 - **WHEN** the author captured three pages and then marks their login on a fourth
-- **THEN** the three captures hold a placeholder where they held the login, and the panel says so
+- **THEN** the three captures and their copies hold a placeholder where they held the login, and the panel says so
 
 #### Scenario: A draft that holds the value
 - **WHEN** a draft's by-hand sentence holds a name that the session learns afterwards
 - **THEN** the panel names the draft and the line as a privacy finding, and **Write guide** is not available
 
+### Requirement: Another program reads captures only as checked copies
+The studio SHALL put a copy of a capture into the checkout's work area only after the capture passed the check with the personal values of the running session; a capture of an earlier session SHALL wait until a page of the site has loaded and its values were looked for. When a later look changes a capture or finds in it what it cannot remove, the studio SHALL replace or remove its copy in every checkout that holds one.
+
+#### Scenario: A new session
+- **WHEN** the studio starts in a checkout for a site with ten captures of an earlier session, and no page of the site has loaded
+- **THEN** the work area holds no copy of them, and the panel says that ten captures wait for a page of the site
+
+#### Scenario: After the first page
+- **WHEN** a page of the site loads, the site's rules collect the login, and none of the ten captures holds it
+- **THEN** the work area holds the ten copies
+
+#### Scenario: A copy in another checkout
+- **WHEN** a second look scrubs a login out of a capture whose copy a second checkout also holds
+- **THEN** both copies hold the placeholder
+
 ### Requirement: A capture put in by hand is checked before it is used
-A capture that was put into the work area by hand, such as one made by another person's studio, SHALL be looked through for the session's personal values before the studio uses it, and SHALL be refused when it is not a page as the studio saves one.
+A capture that another person's studio made SHALL come in through a place in the work area for incoming captures. The studio SHALL look through it for the session's personal values before it uses it, SHALL keep it as a capture from elsewhere, and SHALL refuse a file that is not a page as the studio saves one.
 
 #### Scenario: A capture from a colleague
-- **WHEN** a capture file that another studio made is put into the site's captures
+- **WHEN** a capture file that another studio made is put into the incoming place of the site
 - **THEN** the studio lists it as from elsewhere and looks through it before any check uses it
 
 #### Scenario: A page saved by a browser
-- **WHEN** a page with script elements is put into the site's captures by hand
+- **WHEN** a page with script elements is put into the incoming place by hand
 - **THEN** the studio refuses it and uses none of it
 
 ### Requirement: A site's guides share one site profile
@@ -409,11 +424,15 @@ Where a field needs a value that the app does not provide, the author SHALL be a
 - **THEN** the step fills the field with the stand-in, the gap is listed with its name and kind, and **Write guide** is not available
 
 ### Requirement: The work area stays out of the repository
-The studio SHALL keep captures and the copies for another program only in its work area in the clone, which Git ignores by the project's rule and by the directory's own, and drafts, working copies of site profiles, and the reminders of test tokens only in its store for the user, outside the clone. It SHALL run no Git command.
+The studio SHALL keep drafts, captures, working copies of site profiles, and the reminders of test tokens only in its store for the user, outside the clone. In the clone it SHALL keep only the copies for another program, in a work area that Git ignores by the project's rule and by the directory's own. It SHALL run no Git command.
 
 #### Scenario: A clone without the project's rule
 - **WHEN** the studio saves a draft and a capture in a clone whose `.gitignore` lacks the rule
-- **THEN** `git status` shows no file of the work area or of the draft
+- **THEN** `git status` shows no file of the work area, of the draft, or of the capture
+
+#### Scenario: What the clone holds
+- **WHEN** the author captured pages and verified steps, and has written no guide
+- **THEN** the clone holds, of the studio's, only the copies in its work area
 
 ### Requirement: The studio proposes a step's words
 For a new step, the studio SHALL propose its label and its by-hand sentence from the page, for the author to change.

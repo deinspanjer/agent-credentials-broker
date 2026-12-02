@@ -72,7 +72,7 @@ Where each outcome lands:
 | R9 | The panel names the next action and what is left; The panel asks what an unknown page is | 2, 8 |
 | R10 | A draft is kept outside the recipe directory as it is made; A draft outlives its checkout; Two checkouts do not write over each other's work; The work area stays out of the repository; The studio keeps what the developer typed | 2 |
 | R11 | The values the app fills in apply to the open page; A missing app value is recorded as a gap | 8 |
-| R12 | A draft that another program writes is run and reported; A change of the author's and one of another program are both kept; A change from another program is checked before it becomes the draft; The studio runs recipes from the clone's files and reloads them live | 2 |
+| R12 | A draft that another program writes is run and reported; A change of the author's and one of another program are both kept; A change from another program is checked before it becomes the draft; Another program reads captures only as checked copies; The studio runs recipes from the clone's files and reloads them live | 2 |
 | R13 | A capture records its situation and what the guide should do there | 9 |
 | R14 | A guide is checked against saved pages without a sign-in | 9 |
 | R15 | A guide is written once, when every step is verified; A site's guides share one site profile; One write writes the recipe, the profile, the fixtures, and the manifest; The write shows what each fixture holds before it writes; A write that fails part-way is put back; No write replaces a file unseen | 7, 9 |
@@ -390,38 +390,48 @@ The guide runs only on its routes, so a route is added when a page gains a step,
 
 Alternative: a panel control for every construct, as the first studio had. Lost: every pick asked eight questions so that a few guides could answer two of them, and the author still needed the format's rules to answer.
 
-### Captures stay in the clone; drafts live in a store for the user
+### The store holds the work; the clone holds checked copies
 
-Two places, for two kinds of file.
+Drafts and captures are the author's work and must survive a removed worktree, so both live in the studio's store for the user. A program that works in a checkout sees neither: it sees copies that the studio puts into that checkout after its checks.
 
-**Captures** are saved pages of a provider. They stay in the clone, in the work area `.studio/`, which Git ignores by the project's `.gitignore` and by a `.gitignore` of `*` that the studio writes into it. A program that works in the checkout reads them there, and they go when the checkout goes.
-
-| Path in the clone | What it is |
-| --- | --- |
-| `.studio/sites/SITE/captures.json` | The site's flow: per capture, its file, its scrubbed address, its place in the order, its situation and expected outcome, and its scrub report as kinds, placeholders, and counts. |
-| `.studio/sites/SITE/NNN-NAME.html` | A capture. |
-| `.studio/handoff/SITE/NAME/recipe.json` | The copy of the open draft for another program to read and change. |
-| `.studio/handoff/SITE/NAME/status.json` | Written by the studio only: per step, verified or not, with the date and the capture's name; each failing part with what was looked for; what is left; each gap. |
-| `.studio/handoff/SITE/profile.json` | The copy of the site's profile, likewise. |
-
-**Drafts** are the author's work and must survive a removed worktree. They live in the studio's store for the user, `STUDIO`, which is `~/.local/state/agent-credentials-broker-studio`: the project's place for a user's state, beside the broker's own state directory and apart from it, so that the studio never touches what the daemon keeps. `GUIDE_STUDIO_STATE`, an absolute path, names another directory; the tests always set it. Only the studio writes the store.
+**The store** is `STUDIO`, which is `~/.local/state/agent-credentials-broker-studio`: the project's place for a user's state, beside the broker's own state directory and apart from it, so that the studio never touches what the daemon keeps. `GUIDE_STUDIO_STATE`, an absolute path, names another directory; the tests always set it. Only the studio writes the store, and it makes its directories readable by the user alone.
 
 | Path in the store | What it is |
 | --- | --- |
+| `STUDIO/sites/SITE/captures.json` | The site's flow: per capture, its file, its scrubbed address, its place in the order, its situation and expected outcome, where it came from, and its scrub report as kinds, placeholders, and counts. |
+| `STUDIO/sites/SITE/NNN-NAME.html` | A capture: a page scrubbed in the page and checked before it was written. |
+| `STUDIO/sites/SITE/profile.json` | The working copy of the site's profile, when it differs from `guides/sites/SITE.json`. |
+| `STUDIO/sites/SITE/open` | Which studio has the site open: its process and its checkout's path. |
+| `STUDIO/sites/SITE/checkouts.json` | The checkouts that hold copies of this site's files. |
 | `STUDIO/drafts/SITE/NAME/recipe.json` | The draft: a recipe file as `guides/NAME.json` would hold it, which may be incomplete, plus `gaps`. |
 | `STUDIO/drafts/SITE/NAME/verified.json` | Per step: the date it was verified, the digest of what was verified, and its captures by name and digest. |
 | `STUDIO/drafts/SITE/NAME/base.json` | What the draft started from: the version and a digest of the written recipe and of the profile, or that it started from nothing. |
-| `STUDIO/drafts/SITE/profile.json` | The working copy of the site's profile, when it differs from `guides/sites/SITE.json`. |
-| `STUDIO/drafts/SITE/open` | Which studio has the site open: its process and its checkout's path. |
 | `STUDIO/test-tokens.json` | Each test token that a full run may have created and that the author has not yet settled: its name, its guide, its site, and its date. |
 
-**How a draft finds its checkout again.** It does not need to. A draft is keyed by its site and its guide's name, and the studio, which starts only in a clone of this project, reads the store from whichever clone or worktree it runs in. Removing a worktree removes its captures and copies and leaves the store.
+**The clone** keeps one directory of the studio's, the work area `.studio/`, which Git ignores by the project's `.gitignore` and by a `.gitignore` of `*` that the studio writes into it. It holds only what another program needs, all of it under `.studio/handoff/`, and it goes when the checkout goes:
 
-**Two clones.** They share the store, so three things keep them apart:
+| Path in the clone | What it is |
+| --- | --- |
+| `.studio/handoff/SITE/NAME/recipe.json` | The copy of the open draft for another program to read and change. |
+| `.studio/handoff/SITE/NAME/status.json` | Written by the studio only: per step, verified or not, with the date and the capture's name; each failing part with what was looked for; what is left; each gap. |
+| `.studio/handoff/SITE/profile.json` | The copy of the site's profile, likewise to read and change. |
+| `.studio/handoff/SITE/captures/` | Copies of the site's captures and of `captures.json`, to read. |
+| `.studio/handoff/SITE/incoming/` | Where a person puts a capture that another studio made. |
 
-- **One studio per site.** A studio that opens a site, or a guide of it, writes `open`. A second studio that finds it, with its process still running, says in which checkout the site is open and shows its drafts without changing them or the profile. A file of a process that is gone is taken over. The marker is per site because the guides of a site share its profile.
+Beside these, the clone holds what **Write guide** writes: `guides/` and `testdata/guides/`.
+
+**A capture's copy comes after the check.** A capture reaches the store only scrubbed and checked. Its copy reaches a checkout only after a check with the personal values of the session that copies it:
+
+- A capture made in this session is copied when it is written: it was just checked with what the session knows.
+- A capture from an earlier session is copied only after this session's first second look (see "Privacy evidence"), which runs when the profile's rules have run on a loaded page of the site. Until then the panel says how many captures wait and that a page of the site must load first.
+- When a later look scrubs a capture again, the studio replaces its copy; when a capture has a finding that the look cannot remove, the studio removes its copy. It does this in every checkout that `checkouts.json` lists and that still exists, so a copy in another worktree does not keep a value that the store no longer holds.
+
+**How a draft finds its checkout again.** It does not need to. Drafts and captures are keyed by their site and the guide's name, and the studio, which starts only in a clone of this project, reads the store from whichever clone or worktree it runs in. Removing a worktree removes its copies and leaves the store: the draft opens in the next checkout with its steps still verified, because their captures are in the store.
+
+**Two clones.** They share the store, so two things keep them apart:
+
+- **One studio per site.** A studio that opens a site, or a guide of it, writes `open`. A second studio that finds it, with its process still running, says in which checkout the site is open and shows its drafts and captures without changing them or the profile. A file of a process that is gone is taken over. The marker is per site because the guides of a site share its profile and its captures.
 - **The draft's base.** A draft of a written guide records the version and a digest of the recipe and the profile it was copied from. In a checkout whose written files are others, on another branch or at an older commit, the panel says which version each has, and **Write guide** waits until the author chooses to write over that checkout's files. Which steps the draft changes is always worked out against the checkout at hand.
-- **Captures do not travel.** A step's verification names its captures by file and digest. In a checkout whose work area lacks them, the step is listed as to be seen again; a run there verifies it and saves new captures. So a removed worktree costs a walk of the guide, not the draft.
 
 **One writer, and a checked way in.** The store has one writer, the studio that has the site open, so a change of the author's is a read, a change, the check for token forms, email addresses, and personal values, and a rename, with nothing to race. Another program never writes the store. It changes the copy in the work area, and the studio takes that change in:
 
@@ -438,15 +448,16 @@ A draft may fail the recipe check. The studio parses a draft with a lenient pars
 Alternatives:
 
 - **A draft under `guides/`**, with a loosened check. Lost: a build would embed an unfinished guide.
-- **A draft in the clone's work area**, beside the captures. Lost: a worktree is removed when its branch is done, and unfinished work went with it.
+- **A draft in the clone's work area.** Lost: a worktree is removed when its branch is done, and unfinished work went with it.
 - **A link from the work area into the store**, so that another program edits the draft itself. Lost: its write would reach the store before any check for personal values, outside the clone, and it would race the studio's own writes with nothing to settle the race.
-- **Captures in the store too**, so that verified steps survive with the draft. Lost: saved pages of a provider are the one kind of file here that could hold something personal, and they stay where the checkout's own rules and its removal govern them.
+- **Captures in the clone's work area**, with only drafts in the store. Lost: a draft would outlive its worktree and its verified steps would not, so a removed worktree would cost a walk of every guide in progress.
+- **Captures in the store, read from there by other programs.** Lost: a program would read a saved page that no check of the running session has seen. The copies cost disk space and a list of checkouts to keep in step.
 - **A store per clone**, keyed by the clone's path. Lost: a new worktree has a new path, which is the case the store is for.
 - **A draft that Git tracks**, in a directory the build ignores. Lost: it would tie a draft to a branch, and a draft is finished by being written, not by being merged.
 
 ### Verification, runs, and the one write
 
-**Verified** is a fact about one step's content on a live page, defined in the spec, with captures in this checkout to show for it. The studio judges each part by what it is, with the rules that decide today whether a step may be saved: a count and a list reading may find any number, and a part that an earlier fill of the step brings up may be absent before that fill. A step that only names what to do by hand is verified when the guide shows it.
+**Verified** is a fact about one step's content on a live page, defined in the spec, with captures in the store to show for it. The studio judges each part by what it is, with the rules that decide today whether a step may be saved: a count and a list reading may find any number, and a part that an earlier fill of the step brings up may be absent before that fill. A step that only names what to do by hand is verified when the guide shows it.
 
 A fill is proven only from a page that needs it. Where the page already shows what the guide wants, as a form whose expiry opens at the test value, the guide offers no fill, and the panel says how to give it work: change the test value, or set the field to something else on the page.
 
@@ -499,15 +510,15 @@ Alternatives:
 
 ### Privacy evidence
 
-The scrub's report says what was replaced. A personal value shows in a report only in the session that knows it: the files of the work area hold the report as kinds, placeholders, and counts. Three things say what was not:
+The scrub's report says what was replaced. A personal value shows in a report only in the session that knows it: the files of the store and of the work area hold the report as kinds, placeholders, and counts. Three things say what was not:
 
 - **The saved page, shown.** The panel shows a capture in a sandboxed frame from the saved text, with scripts off and every request blocked by the frame's content security policy. It shows the page's text as a reader would meet it. It lacks the provider's stylesheets, which is fine for this purpose.
 - **A search.** The author types any value; the studio searches every capture and fixture of the site in the forms that its check knows (HTML, URL, and JSON escapes) and answers with a count per file. The value joins the session's personal values, in memory.
-- **A second look.** Whenever the session gains a personal value, by a mark, a rule, or a search, the studio looks for it in every capture of the site, in the site's fixtures, and in the site's drafts, profile, and copies for another program. A capture that holds it is scrubbed again, in Go, with the patterns of the check, and marked as changed. A fixture in `testdata/guides/`, a draft, or a profile that holds it is a privacy finding: the studio names the file and line, and **Write guide** waits until it is gone. The studio rewrites no history.
+- **A second look.** Whenever the session gains a personal value, by a mark, a rule, or a search, the studio looks for it in every capture of the site in the store, in the site's fixtures, in the site's drafts and profile, and in the copies in the work area. A capture that holds it is scrubbed again, in Go, with the patterns of the check, and marked as changed, and its copies follow in every checkout that has one. A fixture in `testdata/guides/`, a draft, or a profile that holds it is a privacy finding: the studio names the file and line, and **Write guide** waits until it is gone. The studio rewrites no history.
 
 Personal values stay in memory. They come back in a later session when the profile's rules find them on the first signed-in page, and the second look runs then.
 
-A capture that a person copies into the work area, such as one that a colleague's studio made on an account under another policy, is listed as from elsewhere and gets the second look before the studio uses it. The studio takes only a page as it saves one: a file with a script element, an inline handler, or a frame, which the serializer always removes, is refused. A page saved by a browser is not a capture.
+A capture that another person's studio made, such as one from an account under another policy, comes in through `.studio/handoff/SITE/incoming/`. The studio takes only a page as it saves one: a file with a script element, an inline handler, or a frame, which the serializer always removes, is refused, and so is one that fails the check with the session's values. A page saved by a browser is not a capture. What it takes, it writes to the store as a capture from elsewhere and removes from `incoming/`; what it refuses stays there with the reason in the panel.
 
 ### Situations and offline checks
 
@@ -531,7 +542,7 @@ The test values in the panel are the values that the open guide names, with the 
 
 ### The hand-off with another program
 
-An agent cannot sign in or see the live page. It can read `.studio/sites/SITE/` and read and change the copy `.studio/handoff/SITE/NAME/recipe.json`. The loop:
+An agent cannot sign in or see the live page. It can read the copies of the captures in `.studio/handoff/SITE/captures/` and read and change the copy `.studio/handoff/SITE/NAME/recipe.json`. It never reads or writes the store. The loop:
 
 1. The author explores the site and captures its pages.
 2. The agent reads the captures and writes or changes the copy, including the constructs that the panel does not edit.
@@ -556,9 +567,10 @@ No change. The studio is a developer tool that the C4 model in `docs/architectur
 
 ## Risks / Trade-offs
 
-- **Captures go with their checkout.** A removed worktree takes them along, and a draft's verified steps must be seen again in the next checkout. → The draft itself, with every answer the author gave, is in the store; a test run walks the steps again.
+- **The store holds saved pages of a provider, outside any repository.** → A page reaches it only scrubbed in the page and checked in Go; every later look scrubs or flags what a new value shows; the directories are readable by the user alone; and `GUIDE_STUDIO_STATE` moves the store for anyone who wants it elsewhere. Deleting a site's directory in the store deletes its captures.
+- **Copies in several checkouts fall out of step.** → The store lists the checkouts that hold copies, and a look that changes or flags a capture replaces or removes its copies in each that still exists. A checkout that was moved keeps stale copies until a studio runs there or it is removed.
 - **Two checkouts share one store.** → One studio at a time changes a draft, and a draft whose base is not the checkout's written guide waits for the author's choice before it writes.
-- **The store is outside every repository's rules.** → It holds drafts, status, and token names, each checked for token forms, email addresses, and personal values before it is written; no saved page is kept there.
+- **Earlier captures are not copied until a page of the site has loaded.** → An agent that starts before the author has opened the site reads no capture of an earlier session; the panel says what is waiting and why.
 - **Two builds of two packages.** A studio-only part could be added without the tag, or a shared test could pass only with it. → The untagged test of what the window and the host may have, the signed-build search for each part's names, and the shared tests running in both builds.
 - **The studio relays one click.** → Only from **Submit for real**, which the panel offers only after it held a click of the author's on that same button, and with the guide's own relay.
 - **A profile change reaches every guide of a site.** → A profile holds only page states and scrub rules. The fixture tests of each guide run with the profile, and an interruption's fixture is checked when it changes.
@@ -567,7 +579,7 @@ No change. The studio is a developer tool that the C4 model in `docs/architectur
 - **The test run's guard knows only the buttons the draft names.** → The panel says so before a draft's first run. A provider button that the draft does not name is as live as on any page. A token made that way still carries the test name, and the studio cannot know of it; the author tells the studio.
 - **Mapping an example address loads the provider's page once per parameter.** → The loads are of the form's own address in the author's session, their number is the example's parameters plus one, and the panel says how many before it starts.
 - **Another program writes the copy at the moment the studio replaces it.** → The exchange hands the studio whatever the file held, so a finished write is checked, taken in, and kept. A program that writes through a descriptor it opened before the exchange and finishes after the studio looked can still lose that write; an editor or an agent that saves a file whole does not work that way.
-- **Another program writes something personal into the copy.** → The copy is in the clone's work area, which Git ignores, and the studio takes nothing of it into the store or the repository until it passes the check. The studio cannot keep another program from writing a file in the clone.
+- **Another program writes something personal into a copy.** → The copy is in the clone's work area, which Git ignores, and the studio takes nothing of it into the store or the repository until it passes the check. The studio cannot keep another program from writing a file in the clone.
 - **The second scrub in Go differs from the scrub in the page.** → It replaces exactly what the Go check finds, and the check runs again afterwards. The Go check already decides what may be written.
 - **A panel in a visible window behaves differently from a hidden one**: focus between three views, the edit menu, a small screen. → The first task group opens it visibly; the fallback is two windows side by side.
 
@@ -582,6 +594,6 @@ No guide has been written with the first studio, so no recipe or fixture moves. 
 
 ## Candidate ADRs
 
-- **A guide is drafted in a store for the user, outside the repository, and written whole when every step is verified on its live page.** A save per step into `guides/`, a loosened check, and a draft in the clone all lost, and every later authoring feature builds on the draft, its base, and its status.
+- **A guide is drafted in a store for the user, outside the repository, with its saved pages, and written whole when every step is verified on its live page; another program works only on checked copies in the clone.** A save per step into `guides/`, a loosened check, a draft in the clone, and a store that other programs read all lost, and every later authoring feature builds on the store, the copies, and the draft's base.
 - **A site's shared page states and scrub rules live in one profile file that the build embeds with the recipes.** Copies per recipe lost, and the choice changes what a guide is for every later provider.
 - **Code that only a developer tool uses, in a package that the signed app links, is compiled only with a build tag, and the app's tests run without it.** Unset options in the app's build lost, and the rule binds every later tool that reuses the guide window or the host.
