@@ -3,7 +3,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: One recipe file drives every part of a guide
-Each guide SHALL be defined once, as a recipe file in the repository: an ordered list of steps for one provider and one kind of credential. A step SHALL state how it is recognized, what is read, what a fill sets and from which app value, when it is done, the page's next action, and the by-hand sentence. A one-page form and a wizard SHALL use the same recipe format, and the page script, the host's checks, the strip, the step list, and the fixtures SHALL follow the recipe. The page states that every guide of a site shares, such as its sign-in page, and the site's scrub rules SHALL be defined once, in the site's profile file in the repository, and a guide SHALL use the profile of its origin together with its recipe.
+Each guide SHALL be defined once, as a recipe file in the repository: an ordered list of steps for one provider and one kind of credential. A step SHALL state how it is recognized, what is read, what a fill sets and from which app value, when it is done, the page's next action, and the by-hand sentence. A one-page form and a wizard SHALL use the same recipe format, and the page script, the host's checks, the strip, the step list, and the fixtures SHALL follow the recipe. The page states that every guide of a site shares, such as its sign-in page, the routes of those pages, and the site's scrub rules SHALL be defined once, in the site's profile file in the repository, and a guide SHALL use the profile of its origin together with its recipe: it SHALL recognize the profile's page states on the profile's routes as on its own.
 
 #### Scenario: A step is renamed
 - **WHEN** a step's label changes in the guide's recipe file and the app is rebuilt
@@ -14,7 +14,7 @@ Each guide SHALL be defined once, as a recipe file in the repository: an ordered
 - **THEN** the host discards the reply and the strip treats the page as not matching
 
 #### Scenario: A sign-in page from the site's profile
-- **WHEN** two guides of one site run, the site's profile has a sign-in page state, and neither recipe file has one
+- **WHEN** two guides of one site run, the site's profile has a sign-in page state on a route of its own, and neither recipe file has that state or that route
 - **THEN** each guide's strip shows the profile's sign-in label and by-hand sentence on the sign-in page
 
 ### Requirement: Recipes are checked at build and embedded in the app

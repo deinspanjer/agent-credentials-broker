@@ -62,20 +62,20 @@ Where each outcome lands:
 | No. | Requirements of `guide-studio` | Tasks |
 | --- | --- | --- |
 | R1 | The panel reports the current page in the page's words; A step on another page is told apart from a broken step | 5 |
-| R2 | A step is verified on its live page; A step with preset fields is verified both ways; Verification follows what each part is; A test run stops before any click that submits; A held click is explained and can be sent for real; A full run ends with the test token's deletion; The studio submits nothing on the provider | 7 |
+| R2 | A step is verified on its live page; A step with preset fields is verified both ways; Verification follows what each part is; A verified step's saved pages show it before and after its fill; A test run stops before any click that submits; A held click is explained; Submit for real sends the held click once; A full run ends with the test token's deletion; The studio reminds of a test token until it is deleted; The studio submits nothing on the provider | 7 |
 | R3 | A failure says what is missing and offers candidates | 5 |
 | R4 | A draft that fails the recipe check still opens | 2 |
 | R5 | A repair re-points one part and keeps what it means; The provider's page and the studio's panel share one window; The studio is a developer program outside the signed app | 1, 6 |
-| R6 | The author types no recipe syntax; The author reorders and removes steps and parts; The panel shows and verifies what it does not edit; Pick mode keeps the click from the page and proposes a matcher; Pick mode asks what the element is | 6, 8 |
+| R6 | The author types no recipe syntax; The author reorders and removes steps and parts; The panel shows and verifies what it does not edit; Pick mode keeps the click from the page and proposes a matcher; Pick mode asks what the element is; The developer marks personal values on the page; The studio builds the opening address | 3, 6, 8, 10 |
 | R7 | The studio captures a site's pages without a recipe; The home screen lists recipes and starts new ones | 3 |
-| R8 | A capture shows what it holds; A personal value learned later is looked for in earlier captures | 4 |
+| R8 | A capture shows what it holds; A personal value learned later is looked for in earlier captures; A capture put in by hand is checked before it is used | 4 |
 | R9 | The panel names the next action and what is left; The panel asks what an unknown page is | 2, 8 |
 | R10 | A draft is kept outside the recipe directory as it is made; A draft outlives its checkout; Two checkouts do not write over each other's work; The work area stays out of the repository; The studio keeps what the developer typed | 2 |
 | R11 | The values the app fills in apply to the open page; A missing app value is recorded as a gap | 8 |
-| R12 | A draft that another program writes is run and reported; The studio runs recipes from the clone's files and reloads them live | 2 |
+| R12 | A draft that another program writes is run and reported; A change of the author's and one of another program are both kept; A change from another program is checked before it becomes the draft; The studio runs recipes from the clone's files and reloads them live | 2 |
 | R13 | A capture records its situation and what the guide should do there | 9 |
 | R14 | A guide is checked against saved pages without a sign-in | 9 |
-| R15 | A guide is written once, when every step is verified; One write writes the recipe, the profile, the fixtures, and the manifest; The write shows what each fixture holds before it writes; A write that fails part-way is put back; No write replaces a file unseen | 7 |
+| R15 | A guide is written once, when every step is verified; A site's guides share one site profile; One write writes the recipe, the profile, the fixtures, and the manifest; The write shows what each fixture holds before it writes; A write that fails part-way is put back; No write replaces a file unseen | 7, 9 |
 | R16 | A site's guides share one site profile; The developer marks personal values on the page | 3, 9 |
 | R17 | The studio builds the opening address | 10 |
 | R18 | The studio proposes a step's words | 8 |
@@ -147,14 +147,15 @@ All of it is compiled only with the build tag `studio`:
 - Each studio-only part lives in files that carry `//go:build studio`. Go applies a build constraint to every source file of a package, Objective-C files included ([go command, build constraints](https://pkg.go.dev/cmd/go#hdr-Build_constraints)), so the panel's view, handler, and layout are absent from an untagged build, not merely unused.
 - The untagged window and host keep small extension points, such as which window class to make and a step that lays out its views. A tagged file fills them. They name no studio feature.
 - `cmd/guide-studio` and the studio's page tests carry the tag. Built without it, `cmd/guide-studio` is a program that says how to run it, `go run -tags studio ./cmd/guide-studio`, and exits with status 2, so `go build ./...` and `go vet ./...` work in both builds.
-- `tools/build.mjs` builds the configuration app without the tag, as now.
+- `tools/build.mjs` builds the configuration app with an explicit, empty list of build tags. A flag on the command line takes precedence over `GOFLAGS` ([go command, environment variables](https://pkg.go.dev/cmd/go#hdr-Environment_variables)), so a build environment that sets the tag cannot bring a studio part into the app.
 
 What ships is what is tested:
 
 - `go test -race ./...`, without the tag, runs every test of the engine, the host, the page script, and the guide window on the build that the app ships. No test of the guide that the app runs needs the tag.
 - `go test -race -tags studio ./...` runs those tests again and the studio's own. A test that needs a studio part carries the tag.
-- An untagged test fails when the window's options or the host gain a studio part without the tag: it lists the fields and methods that the untagged build may have.
-- The signed-build test searches the app's executable for the names of each studio-only part, such as the panel's handler and its exported functions, and finds none. It searches a studio build for the same names and finds each, so the search can fail.
+- A test asks the Go tool which Go, cgo, and Objective-C files the app's build selects from the two packages, and fails when one of them is a studio file. It asks the same of a studio build and finds each studio file, so the question can fail.
+- The signed-build test searches the app's executable for the names of each studio-only part, such as the panel's handler, the lenient parse, and their exported functions, and finds none, also when the build ran with the tag in `GOFLAGS`. It searches a studio build for the same names and finds each.
+- The test that the configuration app links none of the studio's packages keeps its control, that the studio does link them, by asking for the studio's dependencies with the tag.
 
 Alternative: leave studio-only options in the app's build, unset, as `Run` and the start scripts were. Lost: the signed app would carry a view with a message handler, and a way to show saved text as a provider's page, with only the absence of a caller between them and a user's session. A build tag costs a second test run and a second build of two packages; the shared tests run in both.
 
@@ -291,11 +292,11 @@ Pointing at an entry under "Could be" outlines that element on the page. **Use**
    filled 2 fields, both as      |         click that submits. Nothing  |
    wanted                        |         was sent to example.com.     |
  2 Repository access  verified   |                                      |
- 3 Permissions        verified   |         Submitting creates a real    |
-   also without presets          |         token named "guide-studio    |
- 4 Generate token     found      |         test 2026-12-01".            |
-   The run ends here: the next   |                                      |
-   click creates a real token.   |         [ Submit for real ]          |
+ 3 Permissions        verified   |         This button submits the      |
+   also without presets          |         form. From here a real token |
+ 4 Generate token     found      |         named "guide-studio test     |
+   The run stops here: the next  |         2026-12-01" may be created.  |
+   click submits the form.       |         [ Submit for real ]          |
    A click on that button is     |         [ Stay in the test run ]     |
    held back and explained here. |                                      |
  5 Confirm            not reached|      4 Generate token     found      |
@@ -399,52 +400,67 @@ Two places, for two kinds of file.
 | --- | --- |
 | `.studio/sites/SITE/captures.json` | The site's flow: per capture, its file, its scrubbed address, its place in the order, its situation and expected outcome, and its scrub report as kinds, placeholders, and counts. |
 | `.studio/sites/SITE/NNN-NAME.html` | A capture. |
-| `.studio/drafts` | A symbolic link to the store's `drafts/`, which the studio makes when it starts. |
+| `.studio/handoff/SITE/NAME/recipe.json` | The copy of the open draft for another program to read and change. |
+| `.studio/handoff/SITE/NAME/status.json` | Written by the studio only: per step, verified or not, with the date and the capture's name; each failing part with what was looked for; what is left; each gap. |
+| `.studio/handoff/SITE/profile.json` | The copy of the site's profile, likewise. |
 
-**Drafts** are the author's work and must survive a removed worktree. They live in the studio's store for the user, `STUDIO`, which is `~/.local/state/agent-credentials-broker-studio`: the project's place for a user's state, beside the broker's own state directory and apart from it, so that the studio never touches what the daemon keeps. `GUIDE_STUDIO_STATE`, an absolute path, names another directory; the tests always set it.
+**Drafts** are the author's work and must survive a removed worktree. They live in the studio's store for the user, `STUDIO`, which is `~/.local/state/agent-credentials-broker-studio`: the project's place for a user's state, beside the broker's own state directory and apart from it, so that the studio never touches what the daemon keeps. `GUIDE_STUDIO_STATE`, an absolute path, names another directory; the tests always set it. Only the studio writes the store.
 
 | Path in the store | What it is |
 | --- | --- |
 | `STUDIO/drafts/SITE/NAME/recipe.json` | The draft: a recipe file as `guides/NAME.json` would hold it, which may be incomplete, plus `gaps`. |
-| `STUDIO/drafts/SITE/NAME/status.json` | Written by the studio only: per step, verified or not, with the date and the capture's name and digest; each failing part with what was looked for; what is left. |
+| `STUDIO/drafts/SITE/NAME/verified.json` | Per step: the date it was verified, the digest of what was verified, and its captures by name and digest. |
 | `STUDIO/drafts/SITE/NAME/base.json` | What the draft started from: the version and a digest of the written recipe and of the profile, or that it started from nothing. |
-| `STUDIO/drafts/SITE/NAME/open` | Which studio has the draft open: its process and its checkout's path. |
 | `STUDIO/drafts/SITE/profile.json` | The working copy of the site's profile, when it differs from `guides/sites/SITE.json`. |
-| `STUDIO/test-tokens.json` | Each test token that a full run created and that the author has not yet said is deleted: its name, its guide, its site, and its date. |
+| `STUDIO/drafts/SITE/open` | Which studio has the site open: its process and its checkout's path. |
+| `STUDIO/test-tokens.json` | Each test token that a full run may have created and that the author has not yet settled: its name, its guide, its site, and its date. |
 
-**How a draft finds its checkout again.** It does not need to. A draft is keyed by its site and its guide's name, and the studio, which starts only in a clone of this project, reads the store from whichever clone or worktree it runs in. The link `.studio/drafts` makes the same files reachable from inside the checkout, so an agent that works there reads and writes `.studio/drafts/SITE/NAME/recipe.json`. Removing a worktree removes the link and leaves the store.
+**How a draft finds its checkout again.** It does not need to. A draft is keyed by its site and its guide's name, and the studio, which starts only in a clone of this project, reads the store from whichever clone or worktree it runs in. Removing a worktree removes its captures and copies and leaves the store.
 
 **Two clones.** They share the store, so three things keep them apart:
 
-- **One studio per draft.** A studio that opens a draft writes `open`. A second studio that finds it, with its process still running, says in which checkout the draft is open and shows it without changing it. A file of a process that is gone is taken over.
+- **One studio per site.** A studio that opens a site, or a guide of it, writes `open`. A second studio that finds it, with its process still running, says in which checkout the site is open and shows its drafts without changing them or the profile. A file of a process that is gone is taken over. The marker is per site because the guides of a site share its profile.
 - **The draft's base.** A draft of a written guide records the version and a digest of the recipe and the profile it was copied from. In a checkout whose written files are others, on another branch or at an older commit, the panel says which version each has, and **Write guide** waits until the author chooses to write over that checkout's files. Which steps the draft changes is always worked out against the checkout at hand.
-- **Captures do not travel.** A step's verification names its capture by file and digest. In a checkout whose work area lacks that capture, the step is listed as to be seen again; a run there verifies it and saves a new capture. So a removed worktree costs a walk of the guide, not the draft.
+- **Captures do not travel.** A step's verification names its captures by file and digest. In a checkout whose work area lacks them, the step is listed as to be seen again; a run there verifies it and saves new captures. So a removed worktree costs a walk of the guide, not the draft.
 
-The draft's file is the studio's state. Each action reads the file, applies its one change, and checks the result for token forms, email addresses, and personal values. It then exchanges the staged result with the file in one step, and looks at what it took out. macOS swaps two files atomically on a file system that supports it (`renamex_np` with `RENAME_SWAP`, in the macOS manual page `rename(2)`). If that is not what the action read, another program wrote in between: the action applies again to that content and exchanges again. So a write that another program finished is never lost, whenever it landed. The studio's own actions and its file watcher share one lock. There is no working copy in memory, no Apply, and no choice between the file and unsaved work. On a file system without the exchange, the studio compares and then renames, and says in its status file that it does. An action that no longer fits, such as a change to a step that the file no longer has, is refused with fixed text.
+**One writer, and a checked way in.** The store has one writer, the studio that has the site open, so a change of the author's is a read, a change, the check for token forms, email addresses, and personal values, and a rename, with nothing to race. Another program never writes the store. It changes the copy in the work area, and the studio takes that change in:
 
-Opening a written guide makes no draft. The first change copies `guides/NAME.json` into a draft; a run's verdicts make only a status file. After **Write guide**, the draft's directory is removed, because the repository then holds all of it.
+1. The watcher sees that the copy is not what the studio last put there.
+2. The studio decodes it and checks it as it checks its own writes. Text that is not a recipe, or that holds a token form, an email address, or a personal value, is not taken in: the draft stays, and the panel names the failure or each kind and line. The copy stays as the other program left it, in the clone, for that program to fix.
+3. Otherwise the copy's content becomes the draft, and the steps it changed become unverified.
 
-A draft may fail the recipe check. The studio parses a draft with a lenient parse of `internal/guide`, compiled only with the tag: it decodes strictly, so an unknown key or a wrong type is still a failure at its path, and then sorts the check's failures by step. The engine runs the steps without a failure; the others are listed as incomplete. The configuration app has only the strict parse.
+A change of the author's must not undo this. Before the studio puts a new copy in place, it exchanges the staged copy with the file in one step and looks at what it took out; macOS swaps two files atomically on a file system that supports it (`renamex_np` with `RENAME_SWAP`, in the macOS manual page `rename(2)`). If what it took out is what it last put there, it is done. If not, another program finished a write in between, and that content is in the studio's hands: it goes through steps 2 and 3, the author's action applies again on top of it, and the copy is exchanged again. If the action no longer fits, such as a new label for a step that the other program removed, the other program's content becomes the draft and the copy, and the action is refused with fixed text. So a finished write of another program is never lost and never passes unchecked. On a file system without the exchange, the studio compares and then renames, and says in the status file that a write of another program in that instant can be lost.
+
+Opening a written guide makes no draft. The first change copies `guides/NAME.json` into a draft; a run's verdicts make only the status file. **Write guide** removes the draft's directory only when the draft is still the one that it wrote; a change taken in during the write stays a draft.
+
+A draft may fail the recipe check. The studio parses a draft with a lenient parse of `internal/guide`, compiled only with the tag: it rejects text that is not a recipe, an unknown key, and a wrong type, each as a failure at its path, as the strict parse does. Where the strict decoder gives up on a step that lacks a required field, such as its by-hand sentence, the lenient one keeps the step and records the failure. It then sorts the check's failures by step. The engine runs the steps without a failure; the others are listed as incomplete. A copy that is not a recipe at all leaves the draft as it was. The configuration app has only the strict parse.
 
 Alternatives:
 
 - **A draft under `guides/`**, with a loosened check. Lost: a build would embed an unfinished guide.
 - **A draft in the clone's work area**, beside the captures. Lost: a worktree is removed when its branch is done, and unfinished work went with it.
+- **A link from the work area into the store**, so that another program edits the draft itself. Lost: its write would reach the store before any check for personal values, outside the clone, and it would race the studio's own writes with nothing to settle the race.
 - **Captures in the store too**, so that verified steps survive with the draft. Lost: saved pages of a provider are the one kind of file here that could hold something personal, and they stay where the checkout's own rules and its removal govern them.
 - **A store per clone**, keyed by the clone's path. Lost: a new worktree has a new path, which is the case the store is for.
 - **A draft that Git tracks**, in a directory the build ignores. Lost: it would tie a draft to a branch, and a draft is finished by being written, not by being merged.
 
 ### Verification, runs, and the one write
 
-**Verified** is a fact about one step's content on a live page, defined in the spec, with a capture in this checkout to show for it. The studio judges each part by what it is, with the rules that decide today whether a step may be saved: a count and a list reading may find any number, and a part that an earlier fill of the step brings up may be absent before that fill. A step that only names what to do by hand is verified when the guide shows it. The studio records the fact in the status file with a hash of what decides whether and how the step runs: the step, the recipe's origin, the route of its page, and, for a step with preset fields, the opening address. A change of any of these, by the panel or by another program, makes exactly that step unverified. A step of a written guide that the draft does not change is verified by its fixture, with the manifest's date.
+**Verified** is a fact about one step's content on a live page, defined in the spec, with captures in this checkout to show for it. The studio judges each part by what it is, with the rules that decide today whether a step may be saved: a count and a list reading may find any number, and a part that an earlier fill of the step brings up may be absent before that fill. A step that only names what to do by hand is verified when the guide shows it.
+
+A fill is proven only from a page that needs it. Where the page already shows what the guide wants, as a form whose expiry opens at the test value, the guide offers no fill, and the panel says how to give it work: change the test value, or set the field to something else on the page.
+
+The studio captures a fill step twice: as the fill finds the page, which is the step's fixture and what a test runs the fill on, and when the step is done. For a preset step the page as the opening address shows it is the fixture, and the plain page before the fill is its situation `unprefilled`.
+
+The studio records the fact with a digest of what decides whether and how the step runs: the step, its place among the steps that a page shows together, the recipe's origin, the route of its page, and, for a step with preset fields, the opening address. The guide offers the first step that is not done, so moving a step changes what the guide offers on a page that shows several: the moved step and each step it passed become unverified. A change of any of these, by the panel or by another program, makes exactly those steps unverified. A step of a written guide that the draft does not change is verified by its fixture, with the manifest's date.
 
 A **run** is the guide's own walk, driven for the author: on each page the studio reads the page, presses **Fill this step** itself where the step has fields to set, which presses nothing on the page that submits, and records the verdict. The author makes each click that moves the page on, when the panel says so. A guide with preset fields is walked twice, once from the opening address and once from the same page without its parameters, which the studio loads as it loads **Open with presets** today.
 
-A **test run** ends at the first step whose next action the recipe marks as submitting. While it is open, the pick script's capture-phase listeners keep a click on that one element from reaching the page, as they do for every element in pick mode, and report the held click to the studio. The panel says at once that the click was held back, why, and that nothing was sent, so a click never just disappears. The guard covers only buttons that the draft names; the panel says so before a draft's first run.
+A **test run** stops at the first step whose next action the recipe marks as submitting, and stays open there. While it is open, the pick script's capture-phase listeners keep a click on that one element from reaching the page, as they do for every element in pick mode, keep a reference to the element in the guide's content world, and report the held click to the studio. The panel says at once that the click was held back, why, and that nothing was sent, so a click never just disappears. It says what the recipe knows about the button, that it submits; whether this click or a later one creates the token depends on the provider. The guard covers only buttons that the draft names; the panel says so before a draft's first run.
 
-**Submit for real** is offered with that message. It says that it creates a real token, and on the author's one click the studio relays that click to the held button with the guide's own relay, which acts only on exactly one match, and goes on as a full run. This is the one click that the studio relays. It is the author's click, on a button whose name says what it does, of a click that the author already made on the page.
+**Submit for real** is offered with that message, and only then. It says that a real token may be created from here. On the author's one click, the studio first writes the test token's reminder, and the pick script then clicks the element that it kept, once, and forgets it. If that element is no longer in the document, because the page drew itself again or moved on, the script clicks nothing, and the panel says to click the button on the page. The host stays in the mode that relays nothing, so the strip gains no way to submit. This is the one click that the studio sends: the author's click, on a button whose name says what it does, of a click that the author already made on that very element.
 
-A **full run** goes on past that step, by **Submit for real** or, when the author asked for a full run by name, by the author's own click on the page with no click held back. Every run fills a test token name, `guide-studio test` with the date, through the token name's test value, so a token that a run creates is always named as a test. The studio reads no token. Afterwards it names the token and keeps the reminder in `STUDIO/test-tokens.json`, on the home screen and at the top of the panel, until the author says that it is deleted. The reminder does not hold **Write guide**: a guide whose steps are verified is no less correct while a test token exists.
+A **full run** goes on past that step, by **Submit for real** or, when the author asked for a full run by name, by the author's own click on the page with no click held back. The reminder is written when the full run starts, so a quit right after the click does not lose it; the author settles it by saying that the token is deleted or that none was made. Every run fills a test token name, `guide-studio test` with the date, through the token name's test value, so a token that a run creates is always named as a test. The studio reads no token. Afterwards it names the token and keeps the reminder in `STUDIO/test-tokens.json`, on the home screen and at the top of the panel, until the author says that it is deleted. The reminder does not hold **Write guide**: a guide whose steps are verified is no less correct while a test token exists.
 
 **Write guide** is the only write into `guides/` and `testdata/guides/`. Its conditions are in the spec. Before it writes, its summary shows each fixture's scrub report, as kinds and counts, and offers the saved page; this is where a fixture is reviewed before it reaches the repository. The writer refuses before touching anything and stages every file beside its place. It then replaces, in this order, the guide's fixture directory, the site's fixture directory, the profile, and the recipe, and keeps what each replaced until the last one succeeded. When a replacement fails, it puts the kept files back in reverse order. If putting back fails too, it names each file that was written and each that was not, and the fixture test fails on the mismatch until a write succeeds. It writes:
 
@@ -470,7 +486,7 @@ Alternatives:
 
 A capture is what a fixture and a snapshot were: the page serialized and scrubbed in the page, checked again in Go, with a report. It no longer needs a recipe. It belongs to a site, takes its name from the page's heading and its scrubbed path, and takes the next number in the site's flow. A second capture of the same page is a new file.
 
-A **site profile** is `guides/sites/SITE.json`: the site's name, its origin, its page states, and its `scrub.collect` rules. A recipe uses the profile whose origin is its own; it names no profile. `internal/guide` parses a recipe together with its profile: the profile's page states come first, then the recipe's own, with ids unique across both, and the scrub rules are joined. The host, the page script, and the strip take the result as they take a recipe now. The `guides` package embeds the profiles with the recipes.
+A **site profile** is `guides/sites/SITE.json`: the site's name, its origin, its page states, the routes of the pages that show them, and its `scrub.collect` rules. A recipe uses the profile whose origin is its own; it names no profile. `internal/guide` parses a recipe together with its profile: the profile's page states come first, then the recipe's own, with ids unique across both, the profile's routes are added to the recipe's, and the scrub rules are joined. A guide runs only on its routes, so without the profile's routes a guide that is sent to the site's sign-in page would run nothing there. The profile's routes are routes as a recipe lists them, as a recipe lists its own sign-in page today: the guide reads the page there, and a step acts only where its marker is found. When the author answers that a page interrupts, the profile gains that page's route with the interruption. The host, the page script, and the strip take the result as they take a recipe now. The `guides` package embeds the profiles with the recipes.
 
 The studio's own rules for GitHub move into GitHub's profile. A site without a profile gets an empty working copy when it is first explored, which fills as the author answers that a page interrupts and marks personal values.
 
@@ -487,11 +503,11 @@ The scrub's report says what was replaced. A personal value shows in a report on
 
 - **The saved page, shown.** The panel shows a capture in a sandboxed frame from the saved text, with scripts off and every request blocked by the frame's content security policy. It shows the page's text as a reader would meet it. It lacks the provider's stylesheets, which is fine for this purpose.
 - **A search.** The author types any value; the studio searches every capture and fixture of the site in the forms that its check knows (HTML, URL, and JSON escapes) and answers with a count per file. The value joins the session's personal values, in memory.
-- **A second look.** Whenever the session gains a personal value, by a mark, a rule, or a search, the studio looks for it in every capture of the site and in the site's fixtures. A capture that holds it is scrubbed again, in Go, with the patterns of the check, and marked as changed. A fixture in `testdata/guides/` that holds it is a privacy finding: the studio names the file and line, and **Write guide** waits until the fixture is replaced. The studio rewrites no history.
+- **A second look.** Whenever the session gains a personal value, by a mark, a rule, or a search, the studio looks for it in every capture of the site, in the site's fixtures, and in the site's drafts, profile, and copies for another program. A capture that holds it is scrubbed again, in Go, with the patterns of the check, and marked as changed. A fixture in `testdata/guides/`, a draft, or a profile that holds it is a privacy finding: the studio names the file and line, and **Write guide** waits until it is gone. The studio rewrites no history.
 
 Personal values stay in memory. They come back in a later session when the profile's rules find them on the first signed-in page, and the second look runs then.
 
-A capture that a person copies into the work area, such as one that a colleague made on an account under another policy, is listed as from elsewhere and gets the second look before the studio uses it.
+A capture that a person copies into the work area, such as one that a colleague's studio made on an account under another policy, is listed as from elsewhere and gets the second look before the studio uses it. The studio takes only a page as it saves one: a file with a script element, an inline handler, or a frame, which the serializer always removes, is refused. A page saved by a browser is not a capture.
 
 ### Situations and offline checks
 
@@ -515,12 +531,12 @@ The test values in the panel are the values that the open guide names, with the 
 
 ### The hand-off with another program
 
-An agent cannot sign in or see the live page. It can read `.studio/sites/SITE/` and, through the link, write `.studio/drafts/SITE/NAME/recipe.json`. The loop:
+An agent cannot sign in or see the live page. It can read `.studio/sites/SITE/` and read and change the copy `.studio/handoff/SITE/NAME/recipe.json`. The loop:
 
 1. The author explores the site and captures its pages.
-2. The agent reads the captures and writes or changes the draft, including the constructs that the panel does not edit.
-3. The studio runs the draft at once. Each step is unverified; the panel lists them, and a test run walks them.
-4. The status file says, per step, what passed and what was looked for and not found, with the names of the captures. The agent reads it and changes the draft; only the changed steps become unverified again.
+2. The agent reads the captures and writes or changes the copy, including the constructs that the panel does not edit.
+3. The studio checks the copy, takes it in as the draft, and runs it at once. Each step is unverified; the panel lists them, and a test run walks them.
+4. The status file says, per step, what passed and what was looked for and not found, with the names of the captures. The agent reads it and changes the copy; only the changed steps become unverified again.
 
 The status file names recipe parts and capture files. The check that guards every write keeps personal values out of it.
 
@@ -528,7 +544,7 @@ The status file names recipe parts and capture files. The check that guards ever
 
 A draft opens on the address the author explored, and its opening address stays plain until its steps pass. Then the author gives one example address with the provider's parameters, from the provider's documentation.
 
-A reading returns a state, never a field's text. A text field's reading says only whether it equals the app's value, so it is the same for an empty field and for the example's `name=demo`; and a provider may show a parameter in another form: GitHub shows a date for `expires_in=30`. So the studio compares neither values nor readings. The pick script computes, in the page, a digest of what each fill's control shows, salted with a random value that the studio makes for this mapping and forgets after it. The studio loads the page once without parameters and once with each parameter alone, and maps a parameter to the field whose digest differs from the plain page's. Only digests leave the page. Loading each parameter alone also keeps two parameters with the same value, such as two permissions set to `write`, apart. For each mapped parameter the studio proposes what it carries: an app value whose text, with the current test values, is the example's value, or else the example's text as fixed text. The author confirms or chooses another app value, such as the expiry in days for `expires_in`. The proof is the verification that a preset step needs anyway: the built address, with the test values, must bring the step to done without a fill.
+A reading returns a state, never a field's text. A text field's reading says only whether it equals the app's value, so it is the same for an empty field and for the example's `name=demo`; and a provider may show a parameter in another form: GitHub shows a date for `expires_in=30`. So the studio compares neither values nor readings. The pick script computes, in the page, a digest of what each fill's control shows: its text, and the live value and state of each control inside it, such as the date field in an expiry's element, with a state of its own for a control that is absent. The digest is salted with a random value that the studio makes for this mapping and forgets after it. The studio loads the page once without parameters and once with each parameter alone, and maps a parameter to the one field whose digest differs from the plain page's. A parameter that changes no field is not mapped: it sets nothing, or it sets what the page shows anyway, as `expires_in=30` does on a form that opens with 30 days, and the panel says to try another value. A parameter that changes several fields is not mapped either. What the studio cannot map, the draft's file can still state. Only digests leave the page. Loading each parameter alone also keeps two parameters with the same value, such as two permissions set to `write`, apart. For each mapped parameter the studio proposes what it carries: an app value whose text, with the current test values, is the example's value, or else the example's text as fixed text. The author confirms or chooses another app value, such as the expiry in days for `expires_in`. The proof is the verification that a preset step needs anyway: the built address, with the test values, must bring the step to done without a fill.
 
 The mapped fields become preset fields, and their steps are verified from both the prefilled and the plain page.
 
@@ -550,7 +566,8 @@ No change. The studio is a developer tool that the C4 model in `docs/architectur
 - **An offline check passes where the live page would fail.** → Every offline verdict is marked as from a saved page, and none verifies a step.
 - **The test run's guard knows only the buttons the draft names.** → The panel says so before a draft's first run. A provider button that the draft does not name is as live as on any page. A token made that way still carries the test name, and the studio cannot know of it; the author tells the studio.
 - **Mapping an example address loads the provider's page once per parameter.** → The loads are of the form's own address in the author's session, their number is the example's parameters plus one, and the panel says how many before it starts.
-- **Another program writes the draft at the moment the studio replaces it.** → The exchange hands the studio whatever the file held, so a finished write is applied to again and kept. A program that writes through a descriptor it opened before the exchange and finishes after the studio looked can still lose that write; an editor or an agent that saves a file whole does not work that way.
+- **Another program writes the copy at the moment the studio replaces it.** → The exchange hands the studio whatever the file held, so a finished write is checked, taken in, and kept. A program that writes through a descriptor it opened before the exchange and finishes after the studio looked can still lose that write; an editor or an agent that saves a file whole does not work that way.
+- **Another program writes something personal into the copy.** → The copy is in the clone's work area, which Git ignores, and the studio takes nothing of it into the store or the repository until it passes the check. The studio cannot keep another program from writing a file in the clone.
 - **The second scrub in Go differs from the scrub in the page.** → It replaces exactly what the Go check finds, and the check runs again afterwards. The Go check already decides what may be written.
 - **A panel in a visible window behaves differently from a hidden one**: focus between three views, the edit menu, a small screen. → The first task group opens it visibly; the fallback is two windows side by side.
 
