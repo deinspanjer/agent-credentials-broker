@@ -39,7 +39,7 @@ This change also modifies four requirements that the roadmap's stage 3 reaches a
 - **The signed app links no studio code.** Unchanged. The panel lives in `app/webkit`, which the configuration app links, so every panel file carries the `studio` build tag, as ADR 4 requires for behavior that only a developer should reach. The signed-build test searches the app's executable for the panel's names.
 - **The provider's page can call nothing of the app.** Unchanged. The page view still has no message handler, and the panel's handler exists only in the panel's view.
 - **No secret at rest** (`AGENTS.md`). Unchanged. The studio writes no file when it opens or closes a work window. The page's address is held in memory only, and the draft still keeps only its origin.
-- **The studio submits nothing on the provider.** Unchanged. The work window runs the host in the studio's mode, which relays no next action and reads no token. **Fill this step** sets fields as the configuration app's guide does.
+- **The studio submits nothing on the provider.** The work window relays no next action, presses no submitting control, and reads no token. **Fill this step** may press the non-submitting controls it needs to set fields, as the configuration app's guide does.
 
 ## Depends on
 

@@ -69,7 +69,11 @@ func addressSite(address string) (string, error) {
 	if !sitePattern.MatchString(site) {
 		return "", errSite
 	}
-	return site, nil
+	return canonicalSite(site), nil
+}
+
+func canonicalSite(site string) string {
+	return strings.TrimPrefix(guide.HTTPSOrigin(&url.URL{Scheme: "https", Host: site}), "https://")
 }
 
 func (s library) startDraft(body json.RawMessage) (any, error) {

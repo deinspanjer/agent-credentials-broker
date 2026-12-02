@@ -146,6 +146,7 @@ test('the build output holds no guide studio', () => {
   const markers = [
     studioHTML, 'internal/studio', 'cmd/guide-studio',
     'broker-panel', 'GuidePanelWindow', 'OpenGuideWithPanel',
+    'This guide has no steps yet.', 'No guide yet.',
   ];
   for (const marker of markers) {
     const label = typeof marker === 'string' ? marker : 'studio HTML';

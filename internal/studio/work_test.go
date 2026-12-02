@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -117,7 +118,7 @@ func TestExploringOpensTheAddressAndProposesAName(t *testing.T) {
 	if rec.count != 0 {
 		t.Fatal("an HTTP address opened a work window")
 	}
-	const address = "https://example.com/settings?filter={tokenName}"
+	const address = "https://example.com:443/settings"
 	if got := exploreTestSite(t, home, address); got != (proposal{Site: "example.com", Name: "example-"}) {
 		t.Fatalf("proposal: %+v", got)
 	}
@@ -127,10 +128,35 @@ func TestExploringOpensTheAddressAndProposesAName(t *testing.T) {
 	if !reflect.DeepEqual(rec.work, want) {
 		t.Fatalf("site work: %+v, recipe %+v", rec.work, rec.work.Recipe)
 	}
-	host := guide.NewHost(rec.work.Recipe, rec.work.Values)
-	host.NoRelay()
-	if got := host.OpenAddress(); got != address {
-		t.Fatalf("exploring opened %q, want the typed address %q", got, address)
+}
+
+func TestExplicitDefaultPortDraftsUseOneSite(t *testing.T) {
+	clone, store := makeClone(t), filepath.Join(t.TempDir(), "store")
+	legacy := filepath.Join(store, "drafts", "example.com:443", "legacy-token", "recipe.json")
+	const legacyRecipe = `{"name":"legacy-token","origin":"https://example.com:443","steps":[]}`
+	writeFixture(t, legacy, legacyRecipe)
+	rec := new(workRecorder)
+	home, _ := studioRouters(t, clone, store, rec.open)
+
+	assertRefusal(t, startAt(t, home, "https://example.com/", "legacy-token"), "A guide or a draft already has this name.")
+	got := result[state](t, startAt(t, home, "https://Example.com:443/settings", "example-token"))
+	wantDrafts := []entry{{Name: "example-token", Site: "example.com"}, {Name: "legacy-token", Site: "example.com"}}
+	if !reflect.DeepEqual(got.Drafts, wantDrafts) || !reflect.DeepEqual(got.Sites, []string{"example.com"}) {
+		t.Fatalf("drafts = %+v, sites = %v", got.Drafts, got.Sites)
+	}
+	created := filepath.Join(store, "drafts", "example.com", "example-token", "recipe.json")
+	if data, err := os.ReadFile(created); err != nil || !strings.Contains(string(data), `"origin": "https://example.com"`) {
+		t.Fatalf("new draft: %s (%v)", data, err)
+	}
+	for _, row := range got.Drafts {
+		assertOpened(t, callStudio(t, home, "studio.draft.open", map[string]string{"site": row.Site, "name": row.Name}))
+		if rec.work.Recipe.Open != "https://example.com/" || rec.work.Recipe.Origin != "https://example.com" || rec.work.Name != row.Name {
+			t.Fatalf("opening %s: %+v", row.Name, rec.work.Recipe)
+		}
+		rec.closed()
+	}
+	if data, err := os.ReadFile(legacy); err != nil || string(data) != legacyRecipe {
+		t.Fatalf("legacy draft changed: %s (%v)", data, err)
 	}
 }
 

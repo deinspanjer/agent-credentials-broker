@@ -145,7 +145,7 @@ func isHex(b byte) bool {
 
 func checkOrigin(origin string) (*url.URL, bool) {
 	u, err := url.Parse(origin)
-	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.Opaque != "" ||
+	if err != nil || HTTPSOrigin(u) == "" || u.Opaque != "" ||
 		u.Path != "" || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || u.Scheme+"://"+u.Host != origin ||
 		strings.ToLower(u.Host) != u.Host {
 		return nil, false
@@ -211,7 +211,7 @@ func checkOpen(r *Recipe, origin *url.URL, originOK bool, f *failures) (*url.URL
 	}
 	u, err := url.Parse(stand)
 	if err != nil || strings.ContainsAny(stand, "{}") || !originOK || u.Scheme != "https" || u.User != nil ||
-		u.Scheme+"://"+u.Host != origin.String() || u.Fragment != "" || !routeMatches(r.Routes, u.Path) {
+		HTTPSOrigin(u) != HTTPSOrigin(origin) || u.Fragment != "" || !routeMatches(r.Routes, u.Path) {
 		f.add(at, textOpen)
 		return nil, false
 	}

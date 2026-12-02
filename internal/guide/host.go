@@ -50,6 +50,7 @@ type Effect struct {
 type Host struct {
 	mu     sync.Mutex
 	recipe *Recipe
+	origin string
 	values Values
 	tables json.RawMessage
 
@@ -105,6 +106,8 @@ func NewHost(recipe *Recipe, values Values) *Host {
 
 func (h *Host) setRecipe(recipe *Recipe) {
 	h.recipe = recipe
+	origin, _ := url.Parse(recipe.Origin)
+	h.origin = HTTPSOrigin(origin)
 	h.tables = h.buildTables()
 	h.steps = make([]StepView, len(recipe.Steps))
 	for i, step := range recipe.Steps {
@@ -159,8 +162,8 @@ func (h *Host) NextAction() int {
 func (h *Host) OpenAddress() string {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if h.noRelay && len(h.recipe.Routes) == 0 {
-		return h.recipe.Open
+	if address, literal := h.studioOpenAddress(); literal {
+		return address
 	}
 	return placeholder.ReplaceAllStringFunc(h.recipe.Open, func(match string) string {
 		value, _ := h.values.text(match[1 : len(match)-1])
@@ -178,7 +181,7 @@ func (h *Host) Allowed(address string) bool {
 
 func (h *Host) placeOf(address string) string {
 	u, err := url.Parse(address)
-	if err != nil || u.Scheme != "https" || u.User != nil || u.Scheme+"://"+u.Host != h.recipe.Origin {
+	if origin := HTTPSOrigin(u); err != nil || origin == "" || origin != h.origin {
 		return placeOutside
 	}
 	if !routeMatches(h.recipe.Routes, u.EscapedPath()) {
@@ -632,8 +635,6 @@ const (
 	textRelayed      = "Waiting for the page…"
 	textNoRelay      = "The studio relays no click."
 	textNoToken      = "The studio reads no token. Delete the token at the provider when the recipe is saved."
-	textNoStepYet    = "This guide has no steps yet."
-	textNoGuideYet   = "No guide yet."
 )
 
 // Strip returns what the strip shows now.
@@ -651,14 +652,10 @@ const (
 )
 
 func (h *Host) strip() Strip {
-	s, offer := h.guideStrip()
-	if h.noRelay && len(h.recipe.Steps) == 0 && (h.place == placeElsewhere || h.place == placePage) {
-		status := textNoStepYet
-		if h.recipe.Name == "" {
-			status = textNoGuideYet
-		}
-		return Strip{Title: h.recipe.Title, Status: status}
+	if s, ok := h.studioEmptyStrip(); ok {
+		return s
 	}
+	s, offer := h.guideStrip()
 	if h.noRelay && offer != offerNone {
 		// The studio leaves the click, or the copy, to the developer.
 		if offer == offerNext {
@@ -683,7 +680,7 @@ func (h *Host) guideStrip() (Strip, int) {
 		s.Status = textLoading
 		return s, offerNone
 	case placeOutside:
-		s.Status = textOutside + strings.TrimPrefix(h.recipe.Origin, "https://") + "."
+		s.Status = textOutside + strings.TrimPrefix(h.origin, "https://") + "."
 		return s, offerNone
 	case placeElsewhere:
 		s.Status = textElsewhere
@@ -835,7 +832,7 @@ func (h *Host) buildTables() json.RawMessage {
 		Routes []string     `json:"routes"`
 		States []tableState `json:"states"`
 		Steps  []tableStep  `json:"steps"`
-	}{Origin: h.recipe.Origin, Routes: append([]string{}, h.recipe.Routes...), States: []tableState{}, Steps: []tableStep{}}
+	}{Origin: h.origin, Routes: append([]string{}, h.recipe.Routes...), States: []tableState{}, Steps: []tableStep{}}
 	for _, state := range h.recipe.States {
 		t.States = append(t.States, tableState{state.ID, state.Recognize})
 	}

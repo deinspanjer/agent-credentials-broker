@@ -27,7 +27,7 @@ Names, texts, and paths below are those of design.md. Groups 1 and 2 are the fir
 ## 3. The strip in the studio's mode
 
 - [x] 3.1 In `internal/guide/host.go`, remove the texts and overrides of the old studio, and show for a recipe without steps "This guide has no steps yet." or, without a name, "No guide yet." on its origin, as design.md says. Keep the replaced offers of a next action and a token. Replace `TestABlankRecipeReadsThePageAndTheStudioNamesItsNextAction` with `TestTheStudiosStripShowsTheGuidesTexts`, which compares the strip of a host with and without `NoRelay` for the hand-made replies of `form.json`, `wizard.json`, and `menus.json` and finds them equal except for the two offers, and `TestARecipeWithoutStepsSaysSo`, which checks both texts on the origin, the outside text off it, and that no call of the page script is made. Keep `TestANoRelayHostRelaysNoClickAndReadsNoToken` passing.
-  - Proof: `go test -race ./internal/guide`. The strip comparison and the no-step status tests both fail against the old strip.
+  - Proof: `go test -race -tags studio ./internal/guide`. The strip comparison and the no-step status tests both fail against the old strip.
 
 ## 4. Work windows
 
@@ -40,6 +40,7 @@ Names, texts, and paths below are those of design.md. Groups 1 and 2 are the fir
   - `TestAFailingGuideOpensNoWindow`.
   - `TestWorkWindowsWriteNothing`: opening a draft and an explored address, changing the fake window's address to one with a path and a query, and closing leave every path, mode, and content digest of the store and of a scratch clone as they were, and no file holds the address.
   - Proof: `go test -race ./internal/studio`. The scratch clone and store snapshots include every path and file digest after the work windows close.
+  - `TestExplicitDefaultPortDraftsUseOneSite` checks that new drafts omit `:443` from the key and origin and old drafts with that key still open without a rewrite.
 - [x] 4.2 In `cmd/guide-studio`, open a work window as `app.GuideWindow` with `NoRelay` set through `webkit.OpenGuideWithPanel`, with `panel.html` and the panel's router; clear the outcome's token and call `closed` when it closes. Build the guide and the panel first and hand both to an open function, `webkit.OpenGuideWithPanel` in the program, as design.md describes. Verify with `TestTheWorkWindowIsTheConfigurationAppsGuideWindow`, tagged, which gives the program's opener a recording open function that returns a fake window, opens a draft through `studio.draft.open`, and checks what the open function received:
   - the guide: the page script alone, the work's recipe and values, and `NoRelay`;
   - the panel: `Panel.Page` is `panel.html`, and `fs.ReadFile(Panel.Files, Panel.Page)` returns the embedded `ui/panel.html`;
@@ -48,6 +49,7 @@ Names, texts, and paths below are those of design.md. Groups 1 and 2 are the fir
   Verify with tagged page tests in `app/webkit`'s external test package:
   - `TestTheStudioShowsTheSameStepAsTheApp`: `form.json` through `app.GuideWindow`, once as the configuration app opens it and once with `NoRelay` and a panel, on the same page: both strips show the same step, and **Fill this step** sets the same fields.
   - `TestTheWorkWindowRelaysNoClick`: on the token form with its fields done, the strip offers no button for **Generate token** and says to press it on the page; a press of the strip adds nothing to the page's `window.clicks`.
+  - `TestTheStudioFillUsesOnlyNonSubmittingMenus`: the literal `write` presets apply on load, and a fill sets the test values through menu clicks and records no submission.
   - Proof: `go test -race -tags studio ./cmd/guide-studio ./app/webkit`. The wiring test calls the real `Panel.Handle` and reads its embedded entry page. `TestTheWorkPanelLoadsItsInterface` uses the real panel router with a native window on `guide.test` and compares **This page** with `GuideWindow.Address()` before and after navigation.
 
 ## 5. The interface
@@ -62,6 +64,7 @@ Names, texts, and paths below are those of design.md. Groups 1 and 2 are the fir
   - Proof: `node --test test/studio-shell.test.js` exercises both guide opens, a draft open, and the field and row refusals with stub replies.
 - [x] 5.3 Add `broker-panel`, `GuidePanelWindow`, and `OpenGuideWithPanel` to the markers of `test/signed-build.bun.js`, which the app's executable must not hold and the studio build must. Verify with `bun run test`, and that the test fails when one marker is misspelled.
   - Proof: `bun run test` checks the studio executable and configuration app signed with fixture tools. Substituting `OpenGuideWithPnael` makes `bun test ./test/signed-build.bun.js` fail at the studio marker assertion.
+  - The same test checks both new strip texts. Before the host logic moves behind the build tag, the signed app contains `This guide has no steps yet.` and the test fails.
 
 ## 6. Documentation and demo
 
