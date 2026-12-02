@@ -36,7 +36,7 @@ func TestTheConfigurationAppsWindowInjectsOnlyThePageScript(t *testing.T) {
 			t.Fatal("a call ran a script other than the page script")
 		}
 	}
-	if got := webkit.PageConfiguration(window); !strings.HasPrefix(got, "persistent=0 userScripts=0 ") {
+	if got := webkit.PageConfiguration(window); !strings.HasPrefix(got, "persistent=0 userScripts=0 views=2 ") {
 		t.Fatalf("page view: %s", got)
 	}
 	// The page's own world sees neither the page script nor a handler.
