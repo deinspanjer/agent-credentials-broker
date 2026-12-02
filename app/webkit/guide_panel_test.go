@@ -43,8 +43,8 @@ func openPanel(t *testing.T, handle func([]byte) []byte) *session {
 	})
 	t.Cleanup(func() {
 		s.win.Close()
-		if refused := s.net.refusedHosts(); len(refused) > 0 {
-			t.Errorf("the page asked for other hosts: %v", refused)
+		if refused := s.net.refusedRequests(); len(refused) > 0 {
+			t.Errorf("the fixture proxy refused requests: %v", refused)
 		}
 	})
 	s.waitStep(2, guide.ButtonFill)

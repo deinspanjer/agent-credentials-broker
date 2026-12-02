@@ -48,7 +48,7 @@ type session struct {
 
 func open(t *testing.T, recipe *guide.Recipe, scripts ...string) *session {
 	t.Helper()
-	return openOnNetwork(t, newTestNetwork(t, nil), recipe, scripts...)
+	return openOnNetwork(t, newTestNetwork(t), recipe, scripts...)
 }
 
 func openOnNetwork(t *testing.T, network *testNetwork, recipe *guide.Recipe, scripts ...string) *session {
@@ -129,7 +129,7 @@ func TestGuideReadsTheInitialDocumentAfterATickDuringNavigation(t *testing.T) {
 	requested, release := make(chan struct{}), make(chan struct{})
 	var requests atomic.Int32
 	releaseResponse := sync.OnceFunc(func() { close(release) })
-	network := newTestNetwork(t, func(r *http.Request) {
+	network := newTestNetworkWithRequestHook(t, func(r *http.Request) {
 		if r.URL.Path == "/tokens/new" {
 			if requests.Add(1) == 1 {
 				close(requested)

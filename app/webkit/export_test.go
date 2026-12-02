@@ -8,7 +8,7 @@ func OpenForTest(g Guide, n *testNetwork, r *recorder) *GuideWindow {
 	return OpenGuide(g)
 }
 
-func NewTestNetwork(t testingT) *testNetwork { return newTestNetwork(t, nil) }
+func NewTestNetwork(t testingT) *testNetwork { return newTestNetwork(t) }
 
 func NewRecorder() *recorder { return &recorder{} }
 

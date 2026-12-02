@@ -48,7 +48,12 @@ type testNetwork struct {
 
 var servedHosts = []string{"guide.test", "idp.test"}
 
-func newTestNetwork(t testingT, beforeServe func(*http.Request)) *testNetwork {
+func newTestNetwork(t testingT) *testNetwork {
+	t.Helper()
+	return newTestNetworkWithRequestHook(t, nil)
+}
+
+func newTestNetworkWithRequestHook(t testingT, beforeServe func(*http.Request)) *testNetwork {
 	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
