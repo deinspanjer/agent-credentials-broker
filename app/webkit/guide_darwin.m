@@ -1,6 +1,4 @@
-#import <AppKit/AppKit.h>
 #import <Network/Network.h>
-#import <WebKit/WebKit.h>
 #include "guide_darwin.h"
 #include "_cgo_export.h"
 
@@ -17,27 +15,26 @@ static BOOL isStripURL(NSURL *url) {
     return [url.scheme isEqualToString:stripScheme] && [url.host isEqualToString:stripHost];
 }
 
-@interface GuideWindow : NSObject <NSWindowDelegate, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler, WKURLSchemeHandler>
-@property uint64_t ident;
-@property(copy) NSString *title;
-@property(strong) NSWindow *window;
-@property(strong) WKWebView *strip;
-@property(strong) WKWebView *page;
-@property(strong) WKContentWorld *world;
-@property(strong) NSTimer *timer;
-@property(strong) NSData *anchor;
-@property BOOL closed;
-@end
-
 static NSMutableDictionary<NSNumber *, GuideWindow *> *guides;
 
-static GuideWindow *guideFor(uint64_t ident) {
+GuideWindow *guideFor(uint64_t ident) {
     return guides[@(ident)];
 }
 
 static void sendString(void (*send)(uint64_t, void *, size_t), uint64_t ident, NSString *text) {
     NSData *data = [text dataUsingEncoding:NSUTF8StringEncoding];
     send(ident, (void *)data.bytes, data.length);
+}
+
+WKWebsiteDataStore *guide_data_store(int proxyPort) {
+    WKWebsiteDataStore *store = WKWebsiteDataStore.nonPersistentDataStore;
+    if (proxyPort > 0) {
+        if (@available(macOS 14, *)) {
+            nw_endpoint_t endpoint = nw_endpoint_create_host("127.0.0.1", [NSString stringWithFormat:@"%d", proxyPort].UTF8String);
+            store.proxyConfigurations = @[ nw_proxy_config_create_http_connect(endpoint, NULL) ];
+        }
+    }
+    return store;
 }
 
 @implementation GuideWindow
@@ -59,31 +56,23 @@ static void sendString(void (*send)(uint64_t, void *, size_t), uint64_t ident, N
                                                                                     forMainFrameOnly:YES
                                                                                       inContentWorld:self.world]];
     }
-    pageConfiguration.websiteDataStore = WKWebsiteDataStore.nonPersistentDataStore;
+    pageConfiguration.websiteDataStore = guide_data_store(proxyPort);
     pageConfiguration.preferences.javaScriptCanOpenWindowsAutomatically = NO;
-    if (proxyPort > 0) {
-        if (@available(macOS 14, *)) {
-            nw_endpoint_t endpoint = nw_endpoint_create_host("127.0.0.1", [NSString stringWithFormat:@"%d", proxyPort].UTF8String);
-            pageConfiguration.websiteDataStore.proxyConfigurations = @[ nw_proxy_config_create_http_connect(endpoint, NULL) ];
-        }
-    }
 
-    NSRect frame = NSMakeRect(0, 0, 1100, 820);
+    NSRect frame = (NSRect){NSZeroPoint, self.initialContentSize};
     self.window = [[NSWindow alloc] initWithContentRect:frame
                                               styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable
                                                 backing:NSBackingStoreBuffered
                                                   defer:NO];
     self.window.releasedWhenClosed = NO;
     self.window.delegate = self;
-    self.window.contentMinSize = NSMakeSize(640, 480);
+    self.window.contentMinSize = self.minimumContentSize;
     self.window.title = self.title;
 
     NSView *content = [[NSView alloc] initWithFrame:frame];
-    self.strip = [[WKWebView alloc] initWithFrame:NSMakeRect(0, frame.size.height - stripHeight, frame.size.width, stripHeight) configuration:stripConfiguration];
-    self.strip.autoresizingMask = NSViewWidthSizable | NSViewMinYMargin;
+    self.strip = [[WKWebView alloc] initWithFrame:NSZeroRect configuration:stripConfiguration];
     self.strip.navigationDelegate = self;
-    self.page = [[WKWebView alloc] initWithFrame:NSMakeRect(0, 0, frame.size.width, frame.size.height - stripHeight) configuration:pageConfiguration];
-    self.page.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+    self.page = [[WKWebView alloc] initWithFrame:NSZeroRect configuration:pageConfiguration];
     self.page.navigationDelegate = self;
     self.page.UIDelegate = self;
     self.page.allowsLinkPreview = NO;
@@ -91,6 +80,7 @@ static void sendString(void (*send)(uint64_t, void *, size_t), uint64_t ident, N
     [content addSubview:self.page];
     [content addSubview:self.strip];
     self.window.contentView = content;
+    [self layoutViewsInRect:content.bounds];
 
     [self.strip loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:[NSString stringWithFormat:@"%@://%@/index.html", stripScheme, stripHost]]]];
     [self.page loadRequest:[NSURLRequest requestWithURL:url]];
@@ -106,11 +96,33 @@ static void sendString(void (*send)(uint64_t, void *, size_t), uint64_t ident, N
     }
 }
 
+- (NSSize)initialContentSize {
+    return NSMakeSize(1100, 820);
+}
+
+- (NSSize)minimumContentSize {
+    return NSMakeSize(640, 480);
+}
+
+- (void)layoutViewsInRect:(NSRect)rect {
+    NSRect strip, page;
+    NSDivideRect(rect, &strip, &page, stripHeight, NSMaxYEdge);
+    self.strip.frame = strip;
+    self.page.frame = page;
+}
+
+- (void)windowDidResize:(NSNotification *)notification {
+    [self layoutViewsInRect:self.window.contentView.bounds];
+}
+
 - (void)observeValueForKeyPath:(NSString *)keyPath ofObject:(id)object change:(NSDictionary *)change context:(void *)context {
     if (object != self.page || self.closed) {
         return;
     }
-    NSURL *url = self.page.URL;
+    [self pageAddressDidChange:self.page.URL];
+}
+
+- (void)pageAddressDidChange:(NSURL *)url {
     self.window.title = url.host.length ? [NSString stringWithFormat:@"%@ · %@", self.title, url.host] : self.title;
     sendString(goGuideNavigated, self.ident, url.absoluteString ?: @"");
     if (!self.page.isLoading) {
@@ -175,12 +187,68 @@ static void sendString(void (*send)(uint64_t, void *, size_t), uint64_t ident, N
 }
 
 - (void)webView:(WKWebView *)webView startURLSchemeTask:(id<WKURLSchemeTask>)task {
+    guide_serve_asset(task, ^BOOL(char *name, void **bytes, size_t *length, char **mime) {
+        return isStripURL(task.request.URL) && goGuideAsset(name, bytes, length, mime);
+    });
+}
+
+- (void)webView:(WKWebView *)webView stopURLSchemeTask:(id<WKURLSchemeTask>)task {
+}
+
+- (void)windowWillClose:(NSNotification *)notification {
+    if (self.closed) {
+        return;
+    }
+    self.closed = YES;
+    [self closeViews];
+    [guides removeObjectForKey:@(self.ident)];
+    goGuideClosed(self.ident);
+}
+
+- (void)closeViews {
+    [self.timer invalidate];
+    [self.page removeObserver:self forKeyPath:@"URL"];
+    [self.page stopLoading];
+    [self.strip.configuration.userContentController removeAllScriptMessageHandlers];
+}
+
+@end
+
+void guide_open(guide_open_options options) {
+    guide_open_window(GuideWindow.class, options, nil);
+}
+
+void guide_open_window(Class windowClass, guide_open_options options, void (^configure)(GuideWindow *)) {
+    NSString *windowTitle = @(options.title);
+    NSURL *address = [NSURL URLWithString:@(options.url)];
+    NSString *startScript = options.start ? @(options.start) : nil;
+    NSData *trusted = options.anchor ? [NSData dataWithBytes:options.anchor length:options.anchorLength] : nil;
+    uint64_t ident = options.id;
+    BOOL visible = options.visible;
+    int proxyPort = options.proxyPort;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (guides == nil) {
+            guides = [NSMutableDictionary new];
+        }
+        GuideWindow *guide = [windowClass new];
+        guide.ident = ident;
+        guide.title = windowTitle;
+        guide.anchor = trusted;
+        guides[@(ident)] = guide;
+        if (configure != nil) {
+            configure(guide);
+        }
+        [guide openURL:address start:startScript visible:visible proxyPort:proxyPort];
+    });
+}
+
+void guide_serve_asset(id<WKURLSchemeTask> task, BOOL (^read)(char *, void **, size_t *, char **)) {
     NSURL *url = task.request.URL;
     void *bytes = NULL;
     size_t length = 0;
     char *mime = NULL;
-    if (!isStripURL(url) || url.path.length < 2 ||
-        !goGuideAsset((char *)[url.path substringFromIndex:1].UTF8String, &bytes, &length, &mime)) {
+    if (url.path.length < 2 ||
+        !read((char *)[url.path substringFromIndex:1].UTF8String, &bytes, &length, &mime)) {
         [task didFailWithError:[NSError errorWithDomain:NSURLErrorDomain code:NSURLErrorFileDoesNotExist userInfo:nil]];
         return;
     }
@@ -193,42 +261,6 @@ static void sendString(void (*send)(uint64_t, void *, size_t), uint64_t ident, N
     [task didReceiveResponse:[[NSHTTPURLResponse alloc] initWithURL:url statusCode:200 HTTPVersion:@"HTTP/1.1" headerFields:headers]];
     [task didReceiveData:data];
     [task didFinish];
-}
-
-- (void)webView:(WKWebView *)webView stopURLSchemeTask:(id<WKURLSchemeTask>)task {
-}
-
-- (void)windowWillClose:(NSNotification *)notification {
-    if (self.closed) {
-        return;
-    }
-    self.closed = YES;
-    [self.timer invalidate];
-    [self.page removeObserver:self forKeyPath:@"URL"];
-    [self.page stopLoading];
-    [self.strip.configuration.userContentController removeAllScriptMessageHandlers];
-    [guides removeObjectForKey:@(self.ident)];
-    goGuideClosed(self.ident);
-}
-
-@end
-
-void guide_open(uint64_t ident, const char *title, const char *url, const char *start, int visible, const void *anchor, size_t anchorLength, int proxyPort) {
-    NSString *windowTitle = @(title);
-    NSURL *address = [NSURL URLWithString:@(url)];
-    NSString *startScript = start ? @(start) : nil;
-    NSData *trusted = anchor ? [NSData dataWithBytes:anchor length:anchorLength] : nil;
-    dispatch_async(dispatch_get_main_queue(), ^{
-        if (guides == nil) {
-            guides = [NSMutableDictionary new];
-        }
-        GuideWindow *guide = [GuideWindow new];
-        guide.ident = ident;
-        guide.title = windowTitle;
-        guide.anchor = trusted;
-        guides[@(ident)] = guide;
-        [guide openURL:address start:startScript visible:visible proxyPort:proxyPort];
-    });
 }
 
 void guide_call(uint64_t ident, uint64_t seq, const char *body, const char *input) {
@@ -306,15 +338,19 @@ void guide_test_eval(uint64_t ident, uint64_t token, const char *js, int strip) 
     NSString *script = @(js);
     dispatch_async(dispatch_get_main_queue(), ^{
         GuideWindow *guide = guideFor(ident);
-        if (guide == nil) {
-            sendString(goGuideEval, token, @"<no window>");
-            return;
-        }
         WKWebView *view = strip ? guide.strip : guide.page;
-        [view callAsyncJavaScript:script arguments:@{} inFrame:nil inContentWorld:WKContentWorld.pageWorld completionHandler:^(id result, NSError *error) {
-            sendString(goGuideEval, token, error ? @"<error>" : [NSString stringWithFormat:@"%@", result]);
-        }];
+        guide_test_eval_view(view, token, script);
     });
+}
+
+void guide_test_eval_view(WKWebView *view, uint64_t token, NSString *script) {
+    if (view == nil) {
+        sendString(goGuideEval, token, @"<no window>");
+        return;
+    }
+    [view callAsyncJavaScript:script arguments:@{} inFrame:nil inContentWorld:WKContentWorld.pageWorld completionHandler:^(id result, NSError *error) {
+        sendString(goGuideEval, token, error ? @"<error>" : [NSString stringWithFormat:@"%@", result]);
+    }];
 }
 
 long guide_test_pasteboard(void) {
@@ -325,9 +361,10 @@ void guide_test_page(uint64_t ident, uint64_t token) {
     dispatch_async(dispatch_get_main_queue(), ^{
         GuideWindow *guide = guideFor(ident);
         WKWebViewConfiguration *configuration = guide.page.configuration;
-        sendString(goGuideEval, token, [NSString stringWithFormat:@"persistent=%d userScripts=%lu title=%@",
-                                                                  configuration.websiteDataStore.isPersistent,
-                                                                  (unsigned long)configuration.userContentController.userScripts.count,
-                                                                  guide.window.title]);
+        sendString(goGuideEval, token, [NSString stringWithFormat:@"persistent=%d userScripts=%lu views=%lu title=%@",
+                                                                   configuration.websiteDataStore.isPersistent,
+                                                                   (unsigned long)configuration.userContentController.userScripts.count,
+                                                                   (unsigned long)guide.window.contentView.subviews.count,
+                                                                   guide.window.title]);
     });
 }

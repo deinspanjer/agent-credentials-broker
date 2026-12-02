@@ -76,6 +76,10 @@ var (
 // OpenGuide opens a guide window on the recipe's opening address. The app's
 // event loop must be running.
 func OpenGuide(g Guide) *GuideWindow {
+	return openGuide(g, func(options C.guide_open_options) { C.guide_open(options) })
+}
+
+func openGuide(g Guide, open func(C.guide_open_options)) *GuideWindow {
 	guidesMu.Lock()
 	lastID++
 	w := &GuideWindow{id: lastID, guide: g, host: guide.NewHost(g.Recipe, g.Values), body: guide.CallBody(g.Scripts), origin: g.Recipe.Origin}
@@ -103,7 +107,10 @@ func OpenGuide(g Guide) *GuideWindow {
 		start = C.CString(strings.Join(g.StartScripts, "\n;\n"))
 		defer C.free(unsafe.Pointer(start))
 	}
-	C.guide_open(C.uint64_t(w.id), title, address, start, visible, anchor, C.size_t(len(g.anchor)), C.int(g.proxy))
+	open(C.guide_open_options{
+		id: C.uint64_t(w.id), title: title, url: address, start: start, visible: visible,
+		anchor: anchor, anchorLength: C.size_t(len(g.anchor)), proxyPort: C.int(g.proxy),
+	})
 	return w
 }
 
@@ -331,7 +338,11 @@ func goGuideAsset(name *C.char, bytes *unsafe.Pointer, length *C.size_t, mimeTyp
 	if !fs.ValidPath(file) {
 		return 0
 	}
-	data, err := fs.ReadFile(stripFiles, path.Join("strip", file))
+	return readGuideAsset(stripFiles, path.Join("strip", file), bytes, length, mimeType)
+}
+
+func readGuideAsset(files fs.FS, file string, bytes *unsafe.Pointer, length *C.size_t, mimeType **C.char) C.int {
+	data, err := fs.ReadFile(files, file)
 	if err != nil {
 		return 0
 	}
