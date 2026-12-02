@@ -98,4 +98,4 @@ The command to run the studio changes from `go run ./cmd/guide-studio` to `go ru
 
 ## Candidate ADRs
 
-- **Code that only a developer tool uses, in a package that the signed app links, is compiled only with a build tag, and the app's build names its own tags.** This stage starts it and the roadmap's stage 5 completes it; the record is written when stage 5's change is archived.
+- The `studio` tag follows [ADR 4](../../../../docs/architecture/0004-compile-development-isolation-in-with-a-build-tag-not-a-runtime-switch.md): the shipped build excludes developer-only code at compile time. The scaffold needs no separate decision record.
