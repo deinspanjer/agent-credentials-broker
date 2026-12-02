@@ -171,14 +171,6 @@ func (h *Host) OpenAddress() string {
 	})
 }
 
-// Allowed reports whether the guide may run its page script on an address:
-// HTTPS, the recipe's exact origin, and one of its routes.
-func (h *Host) Allowed(address string) bool {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	return h.placeOf(address) == placePage
-}
-
 func (h *Host) placeOf(address string) string {
 	u, err := url.Parse(address)
 	if origin := HTTPSOrigin(u); err != nil || origin == "" || origin != h.origin {
@@ -190,8 +182,8 @@ func (h *Host) placeOf(address string) string {
 	return placePage
 }
 
-// Navigated reports that the page's address changed. It cancels any call in
-// flight: its result is discarded and a fill stops.
+// Navigated reports the active document's address, or an empty address
+// while a new document loads. It discards any call in flight and stops a fill.
 func (h *Host) Navigated(address string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -202,10 +194,21 @@ func (h *Host) Navigated(address string) {
 	}
 	h.relayed, h.filled = "", false
 	h.address = address
-	h.place = h.placeOf(address)
+	h.place = placeLoading
+	if address != "" {
+		h.place = h.placeOf(address)
+	}
 	h.snap = nil
 	h.mismatch = false
 	h.tokenFailed = false
+}
+
+// CanCall reports whether a call queued by the window is still pending on
+// the active document when the window is ready to run it.
+func (h *Host) CanCall(seq uint64, address string) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.pending != nil && h.pending.seq == seq && h.address == address && h.place == placePage
 }
 
 // Loaded reports that the page finished loading. On the guide's pages the

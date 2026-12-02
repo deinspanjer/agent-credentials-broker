@@ -15,6 +15,14 @@ static BOOL isStripURL(NSURL *url) {
     return [url.scheme isEqualToString:stripScheme] && [url.host isEqualToString:stripHost];
 }
 
+@interface GuideWindow ()
+// WebKit's URL can refer to a provisional load. Keep the last finished
+// document separately, and identify its navigation even on a same-URL reload.
+@property(strong) NSURL *documentURL;
+@property(strong) WKNavigation *pageNavigation;
+@property uint64_t pageRevision;
+@end
+
 static NSMutableDictionary<NSNumber *, GuideWindow *> *guides;
 
 GuideWindow *guideFor(uint64_t ident) {
@@ -83,7 +91,7 @@ WKWebsiteDataStore *guide_data_store(int proxyPort) {
     [self layoutViewsInRect:content.bounds];
 
     [self.strip loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:[NSString stringWithFormat:@"%@://%@/index.html", stripScheme, stripHost]]]];
-    [self.page loadRequest:[NSURLRequest requestWithURL:url]];
+    self.pageNavigation = [self.page loadRequest:[NSURLRequest requestWithURL:url]];
 
     // Read the page again each second, so a field the user sets counts.
     uint64_t ident = self.ident;
@@ -124,10 +132,45 @@ WKWebsiteDataStore *guide_data_store(int proxyPort) {
 
 - (void)pageAddressDidChange:(NSURL *)url {
     self.window.title = url.host.length ? [NSString stringWithFormat:@"%@ · %@", self.title, url.host] : self.title;
-    sendString(goGuideNavigated, self.ident, url.absoluteString ?: @"");
-    if (!self.page.isLoading) {
-        goGuideLoaded(self.ident); // A same-document navigation finishes at once.
+    if (![self.documentURL isEqual:url]) {
+        sendString(goGuideNavigated, self.ident, url.absoluteString ?: @"");
+        if (self.documentURL != nil && self.pageNavigation == nil && !self.page.isLoading) {
+            [self pageLoaded]; // A same-document navigation finishes at once.
+        }
     }
+}
+
+- (void)pageLoaded {
+    self.documentURL = self.page.URL;
+    self.pageRevision++;
+    goGuideLoaded(self.ident, self.pageRevision, (char *)(self.documentURL.absoluteString ?: @"").UTF8String);
+}
+
+- (BOOL)canEvaluatePage {
+    return !self.closed && self.pageNavigation == nil && !self.page.isLoading &&
+           self.documentURL != nil && [self.documentURL isEqual:self.page.URL];
+}
+
+// All page calls share the same check at dispatch and at completion. WebKit
+// can announce a new URL while still evaluating against the old document.
+- (void)evaluatePage:(NSString *)body input:(NSString *)input completion:(void (^)(NSString *))completion {
+    if (![self canEvaluatePage]) {
+        completion(nil);
+        return;
+    }
+    uint64_t revision = self.pageRevision;
+    NSString *function = [@"if (location.href !== new URL(documentURL).href) return null;\n" stringByAppendingString:body];
+    [self.page callAsyncJavaScript:function
+                        arguments:@{@"input": input, @"documentURL": self.documentURL.absoluteString}
+                           inFrame:nil
+                    inContentWorld:self.world
+                  completionHandler:^(id result, NSError *error) {
+        if (error != nil || ![result isKindOfClass:NSString.class] || revision != self.pageRevision || ![self canEvaluatePage]) {
+            completion(nil);
+            return;
+        }
+        completion(result);
+    }];
 }
 
 // The page loads only HTTPS addresses, and about: documents in subframes.
@@ -147,9 +190,47 @@ WKWebsiteDataStore *guide_data_store(int proxyPort) {
     decisionHandler(response.canShowMIMEType ? WKNavigationResponsePolicyAllow : WKNavigationResponsePolicyCancel);
 }
 
-- (void)webView:(WKWebView *)webView didFinishNavigation:(WKNavigation *)navigation {
+- (void)webView:(WKWebView *)webView didStartProvisionalNavigation:(WKNavigation *)navigation {
     if (webView == self.page && !self.closed) {
-        goGuideLoaded(self.ident);
+        self.pageNavigation = navigation;
+        goGuideLoading(self.ident);
+    }
+}
+
+- (void)webView:(WKWebView *)webView didCommitNavigation:(WKNavigation *)navigation {
+    if (webView == self.page && !self.closed && self.pageNavigation == navigation) {
+        self.documentURL = nil;
+    }
+}
+
+- (void)webView:(WKWebView *)webView didFinishNavigation:(WKNavigation *)navigation {
+    if (webView == self.page && !self.closed && self.pageNavigation == navigation) {
+        self.pageNavigation = nil;
+        [self pageLoaded];
+    }
+}
+
+- (void)webView:(WKWebView *)webView didFailProvisionalNavigation:(WKNavigation *)navigation withError:(NSError *)error {
+    if (webView == self.page && !self.closed && self.pageNavigation == navigation) {
+        self.pageNavigation = nil;
+        // A provisional failure can leave the previous document in place.
+        if ([self.documentURL isEqual:webView.URL]) {
+            [self pageLoaded];
+        }
+    }
+}
+
+- (void)webView:(WKWebView *)webView didFailNavigation:(WKNavigation *)navigation withError:(NSError *)error {
+    if (webView == self.page && !self.closed && self.pageNavigation == navigation) {
+        self.pageNavigation = nil;
+    }
+}
+
+- (void)webViewWebContentProcessDidTerminate:(WKWebView *)webView {
+    if (webView == self.page && !self.closed) {
+        self.pageNavigation = nil;
+        self.documentURL = nil;
+        goGuideLoading(self.ident);
     }
 }
 
@@ -271,36 +352,30 @@ void guide_call(uint64_t ident, uint64_t seq, const char *body, const char *inpu
         if (guide == nil || guide.closed) {
             return;
         }
-        [guide.page callAsyncJavaScript:function arguments:@{@"input" : argument} inFrame:nil inContentWorld:guide.world completionHandler:^(id result, NSError *error) {
-            if (guide.closed) {
-                return;
-            }
-            if (error != nil || ![result isKindOfClass:NSString.class]) {
-                goGuideResult(ident, seq, NULL, 0, 0);
-                return;
-            }
-            NSData *data = [(NSString *)result dataUsingEncoding:NSUTF8StringEncoding];
-            goGuideResult(ident, seq, (void *)data.bytes, data.length, 1);
+        if (![guide canEvaluatePage] ||
+            !goGuideCanCall(ident, seq, (char *)guide.documentURL.absoluteString.UTF8String, (char *)argument.UTF8String)) {
+            goGuideResult(ident, seq, NULL, 0, 0);
+            return;
+        }
+        [guide evaluatePage:function input:argument completion:^(NSString *result) {
+            NSData *data = [result dataUsingEncoding:NSUTF8StringEncoding];
+            goGuideResult(ident, seq, (void *)data.bytes, data.length, result != nil);
         }];
     });
 }
 
-void guide_run(uint64_t ident, uint64_t token, const char *body, const char *input) {
+void guide_run(uint64_t ident, uint64_t token, uint64_t page, const char *body, const char *input) {
     NSString *function = @(body);
     NSString *argument = @(input);
     dispatch_async(dispatch_get_main_queue(), ^{
         GuideWindow *guide = guideFor(ident);
-        if (guide == nil || guide.closed) {
+        if (guide == nil || guide.pageRevision != page) {
             goGuideRun(token, NULL, 0, 0);
             return;
         }
-        [guide.page callAsyncJavaScript:function arguments:@{@"input" : argument} inFrame:nil inContentWorld:guide.world completionHandler:^(id result, NSError *error) {
-            if (error != nil || ![result isKindOfClass:NSString.class]) {
-                goGuideRun(token, NULL, 0, 0);
-                return;
-            }
-            NSData *data = [(NSString *)result dataUsingEncoding:NSUTF8StringEncoding];
-            goGuideRun(token, (void *)data.bytes, data.length, 1);
+        [guide evaluatePage:function input:argument completion:^(NSString *result) {
+            NSData *data = [result dataUsingEncoding:NSUTF8StringEncoding];
+            goGuideRun(token, (void *)data.bytes, data.length, result != nil);
         }];
     });
 }

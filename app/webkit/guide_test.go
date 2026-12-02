@@ -2,11 +2,14 @@ package webkit
 
 import (
 	"encoding/json"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -45,10 +48,15 @@ type session struct {
 
 func open(t *testing.T, recipe *guide.Recipe, scripts ...string) *session {
 	t.Helper()
+	return openOnNetwork(t, newTestNetwork(t, nil), recipe, scripts...)
+}
+
+func openOnNetwork(t *testing.T, network *testNetwork, recipe *guide.Recipe, scripts ...string) *session {
+	t.Helper()
 	if len(scripts) == 0 {
 		scripts = []string{guide.PageScript()}
 	}
-	s := &session{t: t, net: newTestNetwork(t), rec: &recorder{}, outcomes: make(chan guide.Outcome, 1)}
+	s := &session{t: t, net: network, rec: &recorder{}, outcomes: make(chan guide.Outcome, 1)}
 	s.win = OpenGuide(Guide{
 		Recipe: recipe, Values: testValues(), Scripts: scripts,
 		OnClose: func(o guide.Outcome) { s.outcomes <- o },
@@ -56,8 +64,8 @@ func open(t *testing.T, recipe *guide.Recipe, scripts ...string) *session {
 	})
 	t.Cleanup(func() {
 		s.win.Close()
-		if refused := s.net.refusedHosts(); len(refused) > 0 && !t.Failed() {
-			t.Errorf("the page asked for other hosts: %v", refused)
+		if refused := s.net.refusedRequests(); len(refused) > 0 {
+			t.Errorf("the fixture proxy refused requests: %v", refused)
 		}
 	})
 	return s
@@ -116,6 +124,44 @@ func quote(s string) string {
 }
 
 const prefilled = "/tokens/new?name=agent-credentials-broker%202026-12-01&expires_in=90&contents=write&issues=write&pull_requests=write"
+
+func TestGuideReadsTheInitialDocumentAfterATickDuringNavigation(t *testing.T) {
+	requested, release := make(chan struct{}), make(chan struct{})
+	var requests atomic.Int32
+	releaseResponse := sync.OnceFunc(func() { close(release) })
+	network := newTestNetwork(t, func(r *http.Request) {
+		if r.URL.Path == "/tokens/new" {
+			if requests.Add(1) == 1 {
+				close(requested)
+			}
+			<-release
+		}
+	})
+	defer releaseResponse()
+	s := openOnNetwork(t, network, testRecipe(t, "form.json"))
+	waitFor(t, "the initial request and its announced address", func() bool {
+		select {
+		case <-requested:
+			return s.win.Address() == "https://guide.test"+prefilled
+		default:
+			return false
+		}
+	})
+	ticks := len(s.rec.all("tick"))
+	// A second tick gives the first tick's asynchronous page call time to
+	// return while the response is still held.
+	waitFor(t, "two ticks before the document arrives", func() bool {
+		return len(s.rec.all("tick")) >= ticks+2
+	})
+	if strip := s.strip(); strip.Status != "Reading the page…" || strip.Button != "" {
+		t.Errorf("the guide reported a page before its document arrived: %+v", strip)
+	}
+	releaseResponse()
+	s.waitStep(2, guide.ButtonFill)
+	if got := requests.Load(); got != 1 {
+		t.Errorf("initial document requests: got %d, want 1", got)
+	}
+}
 
 func TestFormOpensPrefilledWithVerifyStepsDone(t *testing.T) {
 	s := open(t, testRecipe(t, "form.json"))

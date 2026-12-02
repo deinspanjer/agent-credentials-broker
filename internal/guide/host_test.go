@@ -61,7 +61,8 @@ func TestAllowedOnlyOnTheRecipesOriginAndRoutes(t *testing.T) {
 		"https://user@guide.test/tokens/new":      false,
 		"https://guide.test.evil.test/tokens/new": false,
 	} {
-		if got := h.Allowed(address); got != want {
+		h.Navigated(address)
+		if got := h.Loaded().Call != nil; got != want {
 			t.Errorf("%s: got %v", address, got)
 		}
 	}
