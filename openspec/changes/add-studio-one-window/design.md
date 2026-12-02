@@ -100,6 +100,8 @@ Alternatives:
 
 ### Window sizes and the empty right side
 
+The owner fixed the left column at 400 points on 2026-12-02.
+
 | | Width | Height |
 | --- | --- | --- |
 | Left column | 400 points, fixed | the window's |
@@ -195,6 +197,8 @@ A page test proves the first point. Go tests prove that the page's and the strip
 
 ### The checkout's label
 
+The owner approved this label and help line on 2026-12-02.
+
 The home screen's first section changes from **Clone** to:
 
 > **Broker checkout**
@@ -256,7 +260,7 @@ No change. The C4 model in `docs/architecture` does not show the studio.
 - **A mistake in the untagged extension points changes the configuration app's guide window.** → The untagged page tests run unchanged, and one counts the window's views. The base class's `presentContent:visible:` and `dismiss` hold today's code.
 - **The window's close button quits the studio with a site open**, which ends the sign-in and loses typed input. → The owner chose this. **Back to Home** and ⌘W leave only the site.
 - **A page released late keeps running.** → `finishClosing` breaks the retain cycle, and an untagged test proves the page view is released.
-- **400 points is narrow for the home screen.** → Paths wrap, and rows stack their details. The interface tests load the home screen at 400 by 600 points. Stage 4 can widen the column if its tools need it.
+- **400 points is narrow for the home screen.** → Paths wrap, and rows stack their details. The interface tests load the home screen at 400 by 600 points. The owner chose 400 points. A stage whose tools need more width proposes the change to the owner.
 
 ## Migration Plan
 
@@ -264,10 +268,11 @@ None. The store and the drafts are as stage 3 left them.
 
 ## Open Questions
 
-For the owner:
+None. The owner decided each question on 2026-12-02:
 
-1. Is **Broker checkout** with its help line the label you want, or do you prefer another, such as **Guides checkout**?
-2. Is a fixed 400-point column right, or should it be wider now that it holds the home screen?
+- **Quitting and leaving a site.** The window's close button and ⌘Q quit the studio. **Back to Home** and ⌘W leave the open site. See "Leaving a site, and quitting".
+- **The checkout's label.** **Broker checkout**, with the help line of "The checkout's label".
+- **The left column's width.** A fixed 400 points, as in "Window sizes and the empty right side".
 
 ## Candidate ADRs
 
