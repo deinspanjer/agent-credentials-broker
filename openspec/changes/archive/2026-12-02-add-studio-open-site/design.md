@@ -221,3 +221,4 @@ None for this stage.
 ## Candidate ADRs
 
 - **The provider's page and the authoring tool share one window: the guide window hosts a caller-supplied panel, compiled only into the studio's build.** Every later authoring stage puts its interface in the panel, two windows lost, and reversing it later means moving every stage's interface.
+  - Settled at archive, 2026-12-02: no ADR yet. On the day of the archive the owner decided that the studio becomes one window, with the home screen and the work in a left column. `add-studio-one-window` reshapes which window hosts which view. The decision passes the ADR bar only once that shape is built, so that change carries this candidate.

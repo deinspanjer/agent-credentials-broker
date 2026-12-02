@@ -43,7 +43,7 @@ The studio SHALL show a recipe in the same guide window as the configuration app
 ## MODIFIED Requirements
 
 ### Requirement: The home screen lists recipes and starts new ones
-The studio SHALL open on a home screen that lists each guide in the clone's `guides/` with its service, version, and step count, and each draft in the studio's store with its site and step count. It SHALL list each site that a guide or a draft is on. **Explore a site** SHALL ask for an HTTPS address, open it in a work window for the author to sign in, and propose a guide name from the address's site for the author to finish. The studio SHALL start a draft of that name for that site when the author confirms.
+The studio SHALL open on a home screen that lists each guide in the clone's `guides/` with its service, version, and step count, each draft in the studio's store with its site and step count, and each site that a guide or a draft is on. **Explore a site** SHALL ask for an HTTPS address, open it in a work window for the author to sign in, and propose a guide name from the address's site. The studio SHALL start a draft of that name for that site when the author confirms.
 
 #### Scenario: Exploring a site
 - **WHEN** the author explores `https://example.com/settings`
@@ -78,7 +78,7 @@ A guide in progress SHALL be a draft in the studio's store for the user, outside
 - **THEN** the draft's file is byte for byte as it was, no file of the store or of the clone holds an address that the page showed, and the home screen still lists the draft
 
 ### Requirement: The author opens a draft or a guide
-The studio SHALL open a draft or a guide in `guides/` that passes the recipe check in a work window. A draft SHALL open on the root of its site, and a guide on its opening address with the studio's test values. The panel SHALL show, for a draft, its name, its site, and the labels of its steps, or that it has no steps yet; for a guide, its title, service, version, site, interruptions, and the labels of its steps in order. The panel SHALL offer no action that changes the draft or the guide. The studio SHALL keep at most one work window open, and SHALL refuse to open another while one is open.
+The studio SHALL open a draft, or a guide in `guides/` that passes the recipe check, in a work window: a draft on the root of its site, and a guide on its opening address with the studio's test values. The panel SHALL show a draft's name, site, and step labels, or that it has no steps; and a guide's title, service, version, site, interruptions, and step labels in order. It SHALL offer no action that changes either. The studio SHALL keep at most one work window open and refuse to open another.
 
 #### Scenario: Opening a new draft
 - **WHEN** the author opens the draft `example-new-token` of the site `example.com`
