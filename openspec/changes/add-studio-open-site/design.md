@@ -97,7 +97,7 @@ type Opener func(work Work, closed func()) Window
 
 `cmd/guide-studio` opens a work window as `app.GuideWindow(recipe, values, onClose)` with `NoRelay` set, through `webkit.OpenGuideWithPanel`. So the page view, its data store, the page script, the host, and its checks are those of the configuration app's guide window. `onClose` clears the outcome's token, which the studio's mode never holds, and calls `closed`. The panel is the interface's `panel.html`, served from the embedded `ui` files, with a router of its own.
 
-The program's opener builds the `webkit.Guide` and the `webkit.Panel` first and then hands both to an open function, which is `webkit.OpenGuideWithPanel` in the program and a recorder in tests. The window that the open function returns is the `Window` that `studio.work` reads. So a test can check the real description and the real panel, and that the panel's router answers with that window's address, without opening a window.
+The program's opener builds the `webkit.Guide` and the `webkit.Panel` first and then hands both to an open function, which is `webkit.OpenGuideWithPanel` in the program and a recorder in the wiring test. The window that the open function returns is the `Window` that `studio.work` reads. If the panel asks before the opener returns, the handler waits for that window before reading its address.
 
 **The panel's router serves one action**, and the home screen's router does not serve it:
 
@@ -129,7 +129,9 @@ Alternatives:
 
 A recipe with no routes never places the page on a route, so the host makes no call of the page script, and the page view runs no script of the guide. The explored address lives only in the in-memory recipe and the page view, and no file holds it.
 
-**The test values** are fixed in `internal/studio` until stage 11 shows them: the token name `guide-studio test YYYY-MM-DD` with the local date, an expiry of 7 days, read for each permission level, and selected repositories with none listed. They are the least that a guide can ask for, and a token that the author creates by hand from such a page is named as a test.
+The studio uses a lowercase host and omits the default HTTPS port from site keys and origins. A non-default port still identifies a different site. Stage 2 kept an explicit `:443` in the draft directory and saved origin. Such drafts appear under the same site as new drafts and open on the canonical root. Opening a draft checks its saved origin against its stored key and does not rewrite the store.
+
+**The test values** are fixed in `internal/studio` until stage 11 shows them: the token name `guide-studio test YYYY-MM-DD` with the local date, an expiry of 7 days, read for each permission level, and selected repositories with none listed. The guide uses those values where the recipe refers to them. Literal presets in the recipe's opening address apply as written on page load, before any fill. The test values do not cap permissions. Check the actual permissions and repository access on the provider's page before creating a token by hand.
 
 **Explore a site** checks the address as stage 2 does, then refuses when a work window is open, then opens the window and answers with the proposed name. A refused explore proposes nothing.
 
@@ -140,7 +142,7 @@ In the studio's mode, `guide.Host.Strip` shows what the configuration app's stri
 - Where the guide would offer its next action or read the token, the strip offers no button and says to press it on the page, or that the studio reads no token, as today.
 - For a recipe without steps, on a page of its origin, the status is "This guide has no steps yet." for a draft, and "No guide yet." for a recipe without a name, which is an explored site. The title is the draft's name or the site. Off the origin the strip shows the guide's own text for a page outside the origin.
 
-The texts and overrides that named actions of the old studio's window (`textNoStepYet`, `textStudioNoStep`, `textStudioDone`, and the override of a step that has only its marker) are removed. The configuration app's strip does not change.
+The texts and overrides that named actions of the old studio's window are removed. The new empty-outline texts and literal opening addresses for route-free work compile only with `-tags studio`. The untagged host uses inert implementations for both. The configuration app's strip does not change.
 
 Alternative: leave the strip as the host shows a recipe without routes. Lost: it would say "Go back to the token page" on every page of a draft's site.
 
@@ -176,21 +178,22 @@ The home window stays as it is while a work window is open. Whether it should hi
 | The panel keeps its width. | A tagged page test resizes the hidden window and reads the views' frames. |
 | A new session per window. | A tagged page test sets a cookie on `guide.test` in one panel window, closes it, and opens another: the cookie is gone. |
 | The app's build has no panel. | A Go test asks `go list` for the files of `app/webkit` without and with the tag: the panel's files are selected only with it. An untagged page test finds two views in the configuration app's window. The signed-build test searches the app's executable and a studio build for the markers. |
-| The same guide as the configuration app. | A tagged page test opens `form.json` through `app.GuideWindow` with and without `NoRelay` and a panel: both strips show the same step on the same page, and **Fill this step** sets the same fields. A tagged Go test of `cmd/guide-studio` checks that its work window is `app.GuideWindow` with `NoRelay` set, and that its panel loads `panel.html` from files that serve it and answers `studio.work` with the address of the window that the open function returned. |
-| No click from the studio. | A tagged page test on `form.json`'s token form, with the page's `window.clicks` recorder: the strip offers no button for **Generate token**, and a press of the strip records no click. A Go test of the host in the studio's mode. |
+| The same guide as the configuration app. | A tagged page test opens `form.json` through `app.GuideWindow` with and without `NoRelay` and a panel: both strips show the same step on the same page, and **Fill this step** sets the same fields. A tagged Go test of `cmd/guide-studio` checks the guide description and the panel's entry page, embedded files, and handler. A tagged page test runs the panel's interface and router with a native work window and checks that the panel reports that window's address before and after navigation. |
+| No next action or submission from the studio. | A tagged page test on `form.json`'s token form checks that the strip offers no **Generate token** button and a press records no click. The `menus.json` page tests record the menu clicks needed to fill a field and verify that they submit nothing. |
 | The strip's texts. | Go tests of the host: in the studio's mode each strip of the hand-made replies equals the app's but for the two replaced offers; a recipe without steps shows its text on the origin and the outside text off it. |
 | One window, where each opens, nothing written. | Go tests of `internal/studio` with a recording opener: each work's kind, recipe, values, and address; a second open refused; a free place after `closed`; `studio.work` answers and refusals; a failing guide refused; the store and the clone byte for byte unchanged after opening, navigating, and closing. |
 | The panel's interface and the home screen. | Interface tests in Playwright's WebKit with stub routers. |
 
-**The demo**, for the owner, takes about two minutes on a provider's real site with the owner's own account, and creates no token:
+**The owner demo** runs after the second pull request's checks pass. It uses GitHub and the owner's account and creates no token. Outside this demo, check the provider's permissions and repository access before creating a token by hand. A written guide can apply literal presets as soon as the page opens.
 
-1. In a clone, run `go run -tags studio ./cmd/guide-studio`. If the home screen lists no draft, type `https://github.com/settings/tokens` under **Explore a site** and press **Explore**: a work window opens that page, and its panel says "exploring". Close that window. Finish the proposed name as `github-demo` and press **Start draft**: the draft is listed.
-2. Press **Open** on the draft. One window opens: GitHub's page at `https://github.com/`, the strip above it with `github-demo` and "This guide has no steps yet.", and the panel at the right with `github-demo`, "draft", `github.com`, the page's address, and "No steps yet."
-3. Sign in on the page with your login, password, and code. The panel's **This page** follows each page of the sign-in.
-4. Go to another page, such as **Settings**: the panel shows the new address. Copy a word on the page and paste it into GitHub's search field: copy and paste work in the page.
-5. Drag the window's edge narrower, then wider: the panel keeps its width, and the page takes the change.
-6. Close the work window and press **Open** again: the page is signed out, and the home screen still lists the draft.
-7. In a terminal, run `go test -race -tags studio -run TestThePageFindsNoHandlerOfTheStudio -v ./app/webkit`: it passes and shows that a script of the page finds no handler of the studio.
+1. In a clean clone, run `git status --porcelain` and confirm it prints nothing. Run `go run -tags studio ./cmd/guide-studio`.
+2. Under **Explore a site**, enter `https://github.com/settings` and press **Explore**. A work window requests that address. The panel says "exploring", and **This page** reports the current address if GitHub redirects to sign-in. Close the work window. If the home screen has no draft named `github-demo` on `github.com`, finish the proposed name as `github-demo` and press **Start draft**. If that name is taken on another site or by a written guide, use another unused `github-` name for the rest of the demo.
+3. Press **Open** on the draft. The work window opens GitHub's page at `https://github.com/`. The strip shows the draft's name and "This guide has no steps yet." The panel shows the name, "draft", `github.com`, the current address, and "No steps yet."
+4. Sign in on the page with your login, password, and code. Check that **This page** follows the sign-in pages.
+5. Go to another page, such as **Settings**. Check that **This page** shows the new address. Copy a word on the page and paste it into GitHub's search field.
+6. Drag the window's edge narrower, then wider. Check that the panel keeps its width and the page takes the change.
+7. Close the work window and press **Open** on the draft again. Check that the page is signed out and the draft is still listed on the home screen. Close the studio.
+8. Run `go test -race -tags studio -run TestThePageFindsNoHandlerOfTheStudio -v ./app/webkit`. The fixture page finds no studio handler. Run `git status --porcelain` again and confirm it still prints nothing.
 
 If the window misbehaves in a visible run, such as a page that takes no typing or a panel that covers the page, the owner chooses between a repair and the fallback of two windows before stage 4.
 
@@ -205,7 +208,7 @@ No change. The studio is a developer tool that the C4 model in `docs/architectur
 - **A mistake in the untagged extension points changes the configuration app's guide window.** → The untagged page tests of the guide window run unchanged, and a test counts its views.
 - **The panel's handler could be reached from the page.** → The handler exists only on the panel's configuration, the panel accepts only its main frame on its own origin, and page tests probe each view.
 - **The studio builds a recipe in memory that the recipe check would refuse.** → It runs only with no routes, so the host never calls the page script; and it never reaches a file.
-- **The test values could fill a real form.** → Only on the author's press of **Fill this step**, which presses nothing that submits. They name a test token and ask for the least access.
+- **A written guide can prefill a real form.** → Its opening address can carry both test values and literal presets. **Fill this step** can set fields and press non-submitting controls. Neither operation submits the form. The author checks the actual permissions and repository access before creating a token by hand.
 
 ## Migration Plan
 

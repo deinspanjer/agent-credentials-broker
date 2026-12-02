@@ -59,7 +59,7 @@ function exploreForm(proposal, { explore, startDraft }) {
   address.field.inputMode = 'url';
   address.field.placeholder = 'https://example.com/settings';
   const addressForm = element('form');
-  addressForm.append(address.caption, address.field, submitButton('Start a guide'));
+  addressForm.append(address.caption, address.field, submitButton('Explore'));
   addressForm.addEventListener('submit', event => {
     event.preventDefault();
     explore(addressForm, address.field.value);

@@ -66,31 +66,30 @@ func TestDraftOpensAfterRestart(t *testing.T) {
 	router := studioRouter(t, clone, store)
 	result[state](t, startAt(t, router, "https://example.com/x", "example-token"))
 
-	router = studioRouter(t, clone, store)
+	router, panel := studioRouters(t, clone, store, new(workRecorder).open)
 	got := result[state](t, callStudio(t, router, "studio.state", nil))
 	if want := []entry{{Name: "example-token", Site: "example.com"}}; !reflect.DeepEqual(got.Drafts, want) {
 		t.Errorf("drafts after restart: %+v, want %+v", got.Drafts, want)
 	}
-	opened := result[outline](t, callStudio(t, router, "studio.draft.open", map[string]string{
-		"site": "example.com", "name": "example-token",
-	}))
-	if want := (outline{Name: "example-token", Site: "example.com", Steps: []string{}}); !reflect.DeepEqual(opened, want) {
+	openTestDraft(t, router)
+	opened := result[workReply](t, callStudio(t, panel, "studio.work", nil))
+	if want := (workReply{Kind: "draft", Site: "example.com", outline: outline{Name: "example-token", Steps: []string{}}}); !reflect.DeepEqual(opened, want) {
 		t.Errorf("draft after restart: %+v, want %+v", opened, want)
 	}
 }
 
-func TestWrittenGuideOpensItsOutlineInOrder(t *testing.T) {
-	clone := makeClone(t)
+func TestAFailingGuideOpensNoWindow(t *testing.T) {
+	clone, store := makeClone(t), filepath.Join(t.TempDir(), "store")
+	writeFixture(t, filepath.Join(clone, "guides", "broken.json"), "{}")
 	writeFixture(t, filepath.Join(clone, "guides", "test-form.json"), guideFixture(t))
-	router := studioRouter(t, clone, filepath.Join(t.TempDir(), "store"))
-	got := result[outline](t, callStudio(t, router, "studio.guide.open", map[string]string{"name": "test-form"}))
-	want := outline{
-		Name: "test-form", Site: "guide.test", Title: "Test token guide", Service: "guide-test", Version: 1,
-		Interruptions: []string{"Sign in"}, Steps: []string{"Name and expiry", "Repository access", "Permissions"},
+	rec := new(workRecorder)
+	home, panel := studioRouters(t, clone, store, rec.open)
+	assertRefusal(t, callStudio(t, home, "studio.guide.open", map[string]string{"name": "broken"}), "This guide does not pass the recipe check.")
+	assertRefusal(t, callStudio(t, panel, "studio.work", nil), "No work window is open.")
+	if rec.count != 0 {
+		t.Fatal("the invalid guide opened a window")
 	}
-	if !reflect.DeepEqual(got, want) {
-		t.Errorf("outline: %+v, want %+v", got, want)
-	}
+	openTestGuide(t, home)
 }
 
 func TestOpenRefusesMissingUnreadableAndInvalidPaths(t *testing.T) {
@@ -154,11 +153,17 @@ type studioReply struct {
 
 func studioRouter(t *testing.T, clone, store string) *app.Router {
 	t.Helper()
-	handlers, err := Handlers(clone, store, false)
+	home, _ := studioRouters(t, clone, store, new(workRecorder).open)
+	return home
+}
+
+func studioRouters(t *testing.T, clone, store string, open Opener) (*app.Router, *app.Router) {
+	t.Helper()
+	home, panel, err := Handlers(clone, store, false, open)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return app.NewRouter(handlers)
+	return app.NewRouter(home), app.NewRouter(panel)
 }
 
 func callStudio(t *testing.T, router *app.Router, action string, body map[string]string) studioReply {

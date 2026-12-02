@@ -41,7 +41,6 @@ type entry struct {
 
 type outline struct {
 	Name          string   `json:"name"`
-	Site          string   `json:"site"`
 	Title         string   `json:"title,omitempty"`
 	Service       string   `json:"service,omitempty"`
 	Version       int      `json:"version,omitempty"`
@@ -123,7 +122,7 @@ func (s library) listGuides() ([]entry, error) {
 			continue
 		}
 		guides = append(guides, entry{
-			Name: name, Site: strings.TrimPrefix(recipe.Origin, "https://"),
+			Name: name, Site: canonicalSite(strings.TrimPrefix(recipe.Origin, "https://")),
 			Title: recipe.Title, Service: recipe.Service, Version: recipe.Version, StepCount: len(recipe.Steps),
 		})
 	}
@@ -176,13 +175,14 @@ func listSiteDrafts(dir *os.Root, site string) ([]entry, error) {
 			continue
 		}
 		item := entry{Name: name.Name(), Site: site, Problem: errDraftRead}
-		if item.Site == strings.ToLower(item.Site) && item.Name == strings.ToLower(item.Name) {
+		if site == strings.ToLower(site) && item.Name == strings.ToLower(item.Name) {
 			dir, err := openDirectory(siteDir, item.Name)
 			if err == nil {
-				recipe, err := readDraft(dir, item.Site, item.Name)
+				recipe, err := readDraft(dir, site, item.Name)
 				dir.Close()
 				if err == nil {
 					item.Problem = ""
+					item.Site = canonicalSite(site)
 					item.StepCount = len(recipe.Steps)
 				}
 			}
@@ -210,7 +210,7 @@ func (s library) openGuide(body json.RawMessage) (any, error) {
 		return nil, err
 	}
 	result := outline{
-		Name: recipe.Name, Site: strings.TrimPrefix(recipe.Origin, "https://"),
+		Name:  recipe.Name,
 		Title: recipe.Title, Service: recipe.Service, Version: recipe.Version,
 		Steps: make([]string, 0, len(recipe.Steps)),
 	}
@@ -220,7 +220,10 @@ func (s library) openGuide(body json.RawMessage) (any, error) {
 	for _, step := range recipe.Steps {
 		result.Steps = append(result.Steps, step.Label)
 	}
-	return result, nil
+	return nil, s.windows.show(Work{
+		Kind: "guide", Site: canonicalSite(strings.TrimPrefix(recipe.Origin, "https://")),
+		Name: recipe.Name, Recipe: recipe, Values: testValues(),
+	}, &result)
 }
 
 func (s library) openDraft(body json.RawMessage) (any, error) {
@@ -239,31 +242,63 @@ func (s library) openDraft(body json.RawMessage) (any, error) {
 		return nil, errDrafts
 	}
 	defer dir.Close()
-	site, err := openDraftKey(dir, request.Site)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, errMissing
-	}
-	if err != nil {
-		return nil, errDraftRead
-	}
-	defer site.Close()
-	draftDir, err := openDraftKey(site, request.Name)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, errMissing
-	}
-	if err != nil {
-		return nil, errDraftRead
-	}
-	defer draftDir.Close()
-	recipe, err := readDraft(draftDir, request.Site, request.Name)
+	site := canonicalSite(request.Site)
+	recipe, err := findDraft(dir, site, request.Name)
 	if err != nil {
 		return nil, err
 	}
-	result := outline{Name: recipe.Name, Site: request.Site, Steps: make([]string, 0, len(recipe.Steps))}
+	origin := "https://" + site
+	result := outline{Name: recipe.Name, Steps: make([]string, 0, len(recipe.Steps))}
 	for _, step := range recipe.Steps {
 		result.Steps = append(result.Steps, step.Label)
 	}
-	return result, nil
+	return nil, s.windows.show(Work{
+		Kind: "draft", Site: site, Name: recipe.Name,
+		Recipe: &guide.Recipe{Name: recipe.Name, Title: recipe.Name, Origin: origin, Open: origin + "/"},
+	}, &result)
+}
+
+func findDraft(dir *os.Root, site, name string) (draft, error) {
+	recipe, err := readDraftAtSite(dir, site, name)
+	if err != errMissing {
+		return recipe, err
+	}
+	// Stage 2 kept an explicit default port in the directory key and saved
+	// origin. Look up those keys without rewriting the store.
+	sites, err := fs.ReadDir(dir.FS(), ".")
+	if err != nil {
+		return draft{}, errDrafts
+	}
+	for _, entry := range sites {
+		key := entry.Name()
+		if key == site || !entry.IsDir() || !sitePattern.MatchString(key) || canonicalSite(key) != site {
+			continue
+		}
+		if recipe, err := readDraftAtSite(dir, key, name); err != errMissing {
+			return recipe, err
+		}
+	}
+	return draft{}, errMissing
+}
+
+func readDraftAtSite(dir *os.Root, key, name string) (draft, error) {
+	site, err := openDraftKey(dir, key)
+	if errors.Is(err, os.ErrNotExist) {
+		return draft{}, errMissing
+	}
+	if err != nil {
+		return draft{}, errDraftRead
+	}
+	defer site.Close()
+	draftDir, err := openDraftKey(site, name)
+	if errors.Is(err, os.ErrNotExist) {
+		return draft{}, errMissing
+	}
+	if err != nil {
+		return draft{}, errDraftRead
+	}
+	defer draftDir.Close()
+	return readDraft(draftDir, key, name)
 }
 
 func openCatalog(parent, name string) (*os.Root, error) {

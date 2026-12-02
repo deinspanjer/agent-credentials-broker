@@ -109,7 +109,7 @@ The studio SHALL keep the text, choices, and rows that the author entered into a
 - **THEN** after each, the address field still holds the typed address, and no draft was started from it
 
 ### Requirement: The scaffold submits nothing on the provider
-The studio SHALL NOT press any page button, submit a form, or relay a next action. Only a click that the developer makes on a provider's page SHALL move that page on.
+The studio SHALL NOT relay a next action, press a submitting control, or submit a form. **Fill this step** MAY press menu buttons, choices, and other non-submitting controls needed to fill the step, as the configuration app's guide does. The developer takes the next action on the provider's page.
 
 #### Scenario: The studio's window
 - **WHEN** the studio is started and its window is open
@@ -119,6 +119,10 @@ The studio SHALL NOT press any page button, submit a form, or relay a next actio
 - **WHEN** a work window shows a step of a guide whose next action the configuration app's guide would offer to press
 - **THEN** the strip offers no button for it and says to press it on the page
 - **AND** the page receives no click from the studio
+
+#### Scenario: A fill uses a custom menu
+- **WHEN** the developer presses **Fill this step** on a step that sets a value through a custom menu
+- **THEN** the guide can open the menu and select its choice without pressing a submitting control or submitting the form
 
 ### Requirement: The studio is a developer program outside the signed app
 The project SHALL provide the guide studio as a program that a developer builds and runs from a clone. The build that signs and installs the configuration app SHALL NOT build or install the studio, and the configuration app SHALL NOT contain the studio's code, its pick script, or the panel that the studio's work window adds to the guide window.

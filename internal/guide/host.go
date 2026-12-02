@@ -50,6 +50,7 @@ type Effect struct {
 type Host struct {
 	mu     sync.Mutex
 	recipe *Recipe
+	origin string
 	values Values
 	tables json.RawMessage
 
@@ -105,6 +106,8 @@ func NewHost(recipe *Recipe, values Values) *Host {
 
 func (h *Host) setRecipe(recipe *Recipe) {
 	h.recipe = recipe
+	origin, _ := url.Parse(recipe.Origin)
+	h.origin = HTTPSOrigin(origin)
 	h.tables = h.buildTables()
 	h.steps = make([]StepView, len(recipe.Steps))
 	for i, step := range recipe.Steps {
@@ -154,10 +157,14 @@ func (h *Host) NextAction() int {
 }
 
 // OpenAddress returns the recipe's opening address with each app value
-// in place, query-encoded with %20 for a space.
+// in place, query-encoded with %20 for a space. A route-free studio recipe
+// carries a literal address.
 func (h *Host) OpenAddress() string {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if address, literal := h.studioOpenAddress(); literal {
+		return address
+	}
 	return placeholder.ReplaceAllStringFunc(h.recipe.Open, func(match string) string {
 		value, _ := h.values.text(match[1 : len(match)-1])
 		return strings.ReplaceAll(url.QueryEscape(value), "+", "%20")
@@ -174,7 +181,7 @@ func (h *Host) Allowed(address string) bool {
 
 func (h *Host) placeOf(address string) string {
 	u, err := url.Parse(address)
-	if err != nil || u.Scheme != "https" || u.User != nil || u.Scheme+"://"+u.Host != h.recipe.Origin {
+	if origin := HTTPSOrigin(u); err != nil || origin == "" || origin != h.origin {
 		return placeOutside
 	}
 	if !routeMatches(h.recipe.Routes, u.EscapedPath()) {
@@ -628,9 +635,6 @@ const (
 	textRelayed      = "Waiting for the page…"
 	textNoRelay      = "The studio relays no click."
 	textNoToken      = "The studio reads no token. Delete the token at the provider when the recipe is saved."
-	textNoStepYet    = "The recipe has no step yet. In the Guide studio window, press Add the first step, then Pick on the step to mark this page's heading as its Recognize marker."
-	textStudioNoStep = "No step of the recipe matches this page. In the Guide studio window, add a step or press Pick on a step to mark this page's heading as its Recognize marker."
-	textStudioDone   = "The page shows this step. In the Guide studio window, pick what the step fills, reads, or presses on this page."
 )
 
 // Strip returns what the strip shows now.
@@ -648,26 +652,10 @@ const (
 )
 
 func (h *Host) strip() Strip {
+	if s, ok := h.studioEmptyStrip(); ok {
+		return s
+	}
 	s, offer := h.guideStrip()
-	if h.noRelay && s.Status == textNoStep {
-		// The studio names its next action, in its own window.
-		s.Status = textStudioNoStep
-		if len(h.recipe.Steps) == 0 {
-			s.Status = textNoStepYet
-		}
-		for i, step := range h.recipe.Steps {
-			if _, recognized := h.snap.steps[step.ID]; recognized {
-				s.Number, s.Title, s.Status = i+1, step.Label, textStudioDone
-				break
-			}
-		}
-	}
-	if current := h.current(); h.noRelay && current >= 0 && s.Status == textByHand {
-		// A step that has only its Recognize marker yet says what to add.
-		if step := h.recipe.Steps[current]; len(step.Fill) == 0 && step.Next == nil && step.Token == nil && step.ByHand == "" {
-			s.Status = textStudioDone
-		}
-	}
 	if h.noRelay && offer != offerNone {
 		// The studio leaves the click, or the copy, to the developer.
 		if offer == offerNext {
@@ -692,7 +680,7 @@ func (h *Host) guideStrip() (Strip, int) {
 		s.Status = textLoading
 		return s, offerNone
 	case placeOutside:
-		s.Status = textOutside + strings.TrimPrefix(h.recipe.Origin, "https://") + "."
+		s.Status = textOutside + strings.TrimPrefix(h.origin, "https://") + "."
 		return s, offerNone
 	case placeElsewhere:
 		s.Status = textElsewhere
@@ -844,7 +832,7 @@ func (h *Host) buildTables() json.RawMessage {
 		Routes []string     `json:"routes"`
 		States []tableState `json:"states"`
 		Steps  []tableStep  `json:"steps"`
-	}{Origin: h.recipe.Origin, Routes: append([]string{}, h.recipe.Routes...), States: []tableState{}, Steps: []tableStep{}}
+	}{Origin: h.origin, Routes: append([]string{}, h.recipe.Routes...), States: []tableState{}, Steps: []tableStep{}}
 	for _, state := range h.recipe.States {
 		t.States = append(t.States, tableState{state.ID, state.Recognize})
 	}

@@ -43,7 +43,7 @@ func TestStudioRefusesSharedStoreWithoutChanges(t *testing.T) {
 			if err := os.Chmod(store, tc.mode); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := Handlers(clone, store, false); !errors.Is(err, errStoreAccess) {
+			if _, _, err := Handlers(clone, store, false, new(workRecorder).open); !errors.Is(err, errStoreAccess) {
 				t.Fatalf("shared store: %v", err)
 			}
 			info, err := os.Stat(store)
@@ -69,7 +69,7 @@ func TestStudioRefusesAStoreInsideTheClone(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, path := range []string{clone, filepath.Join(clone, "new", "store"), filepath.Join(alias, "new", "store")} {
-		if _, err := Handlers(clone, path, false); !errors.Is(err, errStoreInside) {
+		if _, _, err := Handlers(clone, path, false, new(workRecorder).open); !errors.Is(err, errStoreInside) {
 			t.Errorf("store %q: %v", path, err)
 		}
 	}
