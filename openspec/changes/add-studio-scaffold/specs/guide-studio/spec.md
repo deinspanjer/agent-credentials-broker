@@ -6,7 +6,7 @@
 The studio's program SHALL be built only with a build tag that the configuration app's build does not set. Built without the tag, the program SHALL print how to run the studio and exit with status 2. The build of the configuration app SHALL choose its own build tags, whatever the environment that it runs in sets.
 
 #### Scenario: Run without the tag
-- **WHEN** a developer runs `go run ./cmd/guide-studio`
+- **WHEN** a developer runs the executable built with `go build ./cmd/guide-studio` without the `studio` tag
 - **THEN** it prints that the studio is run with `go run -tags studio ./cmd/guide-studio`, opens no window, and exits with status 2
 
 #### Scenario: Building the whole repository

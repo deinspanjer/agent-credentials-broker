@@ -141,7 +141,7 @@ export async function build(output, { prefix = defaultPrefix, tools = systemTool
 
       const config = join(stage, configApp);
       await mkdir(join(config, 'Contents/MacOS'), { recursive: true });
-      run('go', ['build', '-o', join(config, 'Contents/MacOS', configExecutable), './cmd/config-app']);
+      run('go', ['build', '-tags=', '-o', join(config, 'Contents/MacOS', configExecutable), './cmd/config-app']);
       await writeTemplate('config-app-Info.plist', join(config, 'Contents/Info.plist'), {
         BUNDLE_ID: profiles.config.bundleID, VERSION: version, PREFIX: resolve(prefix), ACCESS_GROUP: profiles.group,
       });

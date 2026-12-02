@@ -13,7 +13,7 @@
     {
       "id": "guide-studio",
       "name": "Guide studio",
-      "command": "go run ./cmd/guide-studio",
+      "command": "go run -tags studio ./cmd/guide-studio",
       "platforms": [
         "macos"
       ]
