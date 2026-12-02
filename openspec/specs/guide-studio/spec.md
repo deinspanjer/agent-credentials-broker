@@ -7,7 +7,7 @@ Defines how a developer authors and repairs a guide's recipe on the provider's l
 ## Requirements
 
 ### Requirement: The studio is a developer program outside the signed app
-The project SHALL provide the guide studio as a program that a developer builds and runs from a clone. The build that signs and installs the configuration app SHALL NOT build or install the studio, and the configuration app SHALL NOT contain the studio's code, its pick script, or the panel that the studio's work window adds to the guide window.
+The project SHALL provide the guide studio as a program that a developer builds and runs from a clone. The build that signs and installs the configuration app SHALL NOT build or install the studio, and the configuration app SHALL NOT contain the studio's code, its pick script, or the studio's window, which hosts the guide's views beside the studio's own.
 
 #### Scenario: A signed build
 - **WHEN** the configuration app is built and signed
@@ -15,7 +15,7 @@ The project SHALL provide the guide studio as a program that a developer builds 
 - **AND** the configuration app contains none of the studio's packages
 
 #### Scenario: The panel's code
-- **WHEN** the configuration app's executable is searched for the names of the panel's code, and a studio build is searched for the same names
+- **WHEN** the configuration app's executable is searched for the names of the code of the studio's window, its left column, and the guide's views that it hosts, and a studio build is searched for the same names
 - **THEN** the app's executable holds none of them, and the studio build holds each
 
 ### Requirement: The studio is built only with its own build tag
@@ -34,11 +34,12 @@ The studio's program SHALL be built only with a build tag that the configuration
 - **THEN** the app's executable holds none of the studio's packages and nothing of its interface
 
 ### Requirement: The studio opens its window
-Started with its tag, the studio SHALL open one window that names the studio and the clone that it runs in. It SHALL refuse to start outside a clone of this project, and SHALL exit with status 2 for an option that it does not have.
+Started with its tag, the studio SHALL open one window with a left column and a right side. The left column SHALL show the home screen, which names the studio and the clone that it runs in and says what the studio does with the clone. With nothing open, the right side SHALL say so and load no page. The studio SHALL refuse to start outside a clone of this project, and SHALL exit with status 2 for an option that it does not have.
 
 #### Scenario: Starting the studio
 - **WHEN** a developer runs `go run -tags studio ./cmd/guide-studio` in a clone
-- **THEN** a window opens that names the studio and that clone's directory
+- **THEN** one window opens, and its left column names the studio and that clone's directory as the broker checkout from whose `guides/` the studio reads written guides
+- **AND** its right side says that nothing is open and has loaded no page
 
 #### Scenario: The self-check
 - **WHEN** the program is started with its tag and `GUIDE_STUDIO_SELF_CHECK=1` in a clone
@@ -60,11 +61,11 @@ Started with its tag, the studio SHALL open one window that names the studio and
 The studio SHALL NOT relay a next action, press a submitting control, or submit a form. **Fill this step** MAY press menu buttons, choices, and other non-submitting controls needed to fill the step, as the configuration app's guide does. The developer takes the next action on the provider's page.
 
 #### Scenario: The studio's window
-- **WHEN** the studio is started and its window is open
+- **WHEN** the studio is started and nothing is open
 - **THEN** it has loaded no provider's page and has sent nothing to one
 
 #### Scenario: A next action in a work window
-- **WHEN** a work window shows a step of a guide whose next action the configuration app's guide would offer to press
+- **WHEN** the right side shows a step of a guide whose next action the configuration app's guide would offer to press
 - **THEN** the strip offers no button for it and says to press it on the page
 - **AND** the page receives no click from the studio
 
@@ -73,20 +74,20 @@ The studio SHALL NOT relay a next action, press a submitting control, or submit 
 - **THEN** the guide can open the menu and select its choice without pressing a submitting control or submitting the form
 
 ### Requirement: The home screen lists recipes and starts new ones
-The studio SHALL open on a home screen that lists each guide in the clone's `guides/` with its service, version, and step count, each draft in the studio's store with its site and step count, and each site that a guide or a draft is on. **Explore a site** SHALL ask for an HTTPS address, open it in a work window for the author to sign in, and propose a guide name from the address's site. The studio SHALL start a draft of that name for that site when the author confirms.
+The studio SHALL show, when nothing is open, a home screen that lists each guide in the clone's `guides/` with its service, version, and step count, each draft in the studio's store with its site and step count, and each site that a guide or a draft is on. **Explore a site** SHALL ask for an HTTPS address, load it on the right side for the author to sign in, and propose a guide name from the address's site. The studio SHALL start a draft of that name for that site when the author confirms.
 
 #### Scenario: Exploring a site
 - **WHEN** the author explores `https://example.com/settings`
-- **THEN** a work window opens that address with the panel beside it
-- **AND** the studio proposes the name `example-` for the author to finish
+- **THEN** the right side loads that address, and the left column shows that `example.com` is being explored
+- **AND** the left column proposes the name `example-` for the author to finish
 
 #### Scenario: Starting a draft
-- **WHEN** the author finishes the proposed name as `example-new-token` and confirms
-- **THEN** the home screen lists the draft `example-new-token` with the site `example.com` and no steps, and lists the site `example.com`
+- **WHEN** the author, while exploring `example.com`, finishes the proposed name as `example-new-token` and confirms, and then goes back to Home
+- **THEN** the site stayed open until the author went back to Home, and the home screen lists the draft `example-new-token` with the site `example.com` and no steps, and lists the site `example.com`
 
 #### Scenario: An address that is not HTTPS
 - **WHEN** the author enters `http://example.com/tokens`
-- **THEN** the studio says that the address must be HTTPS, opens nothing, proposes no name, and starts no draft
+- **THEN** the studio says that the address must be HTTPS, loads nothing, proposes no name, and starts no draft
 
 #### Scenario: A guide in the clone
 - **WHEN** the clone's `guides/` holds a guide at version 7 with six steps
@@ -112,15 +113,15 @@ The studio SHALL start a draft only under a name of lowercase letters and digits
 - **THEN** the studio says that the name is in use and starts no draft
 
 ### Requirement: A draft is kept outside the recipe directory as it is made
-A guide in progress SHALL be a draft in the studio's store for the user, outside the clone. Each change SHALL be saved to the draft as the author makes it, with no separate save, and the draft SHALL be there after the studio quits, its window closes, or the provider's session ends. A draft MAY be incomplete. The studio SHALL NOT write a draft into `guides/` or `testdata/guides/`.
+A guide in progress SHALL be a draft in the studio's store for the user, outside the clone. Each change SHALL be saved to the draft as the author makes it, with no separate save, and the draft SHALL be there after the studio quits, the author goes back to Home, or the provider's session ends. A draft MAY be incomplete. The studio SHALL NOT write a draft into `guides/` or `testdata/guides/`.
 
 #### Scenario: Starting again
 - **WHEN** the author starts a draft, quits the studio, and starts it again
 - **THEN** the home screen lists the draft, it opens with its name, its site, and no steps, and `guides/` holds no file of it
 
 #### Scenario: The provider's session ends
-- **WHEN** the author opens a draft, signs in on the page, goes to another page, and closes the work window
-- **THEN** the draft's file is byte for byte as it was, no file of the store or of the clone holds an address that the page showed, and the home screen still lists the draft
+- **WHEN** the author opens a draft, signs in on the page, goes to another page, and goes back to Home
+- **THEN** the draft's file is byte for byte as it was, no file of the store or of the clone holds an address that the page showed, and the home screen lists the draft
 
 ### Requirement: The studio's store is readable by the user alone
 The studio SHALL keep its store in `~/.local/state/agent-credentials-broker-studio`, or in the directory that `GUIDE_STUDIO_STATE` names, which SHALL be an absolute path. Each directory and each file that the studio makes in the store SHALL be readable by the user alone. The studio SHALL refuse to start, and SHALL refuse to write, when the store's directory belongs to another user or gives any permission to other users.
@@ -145,26 +146,27 @@ The studio SHALL keep drafts only in its store for the user, outside the clone. 
 - **THEN** no file or directory of the clone is added, changed, or removed, and `git status --porcelain --ignored` shows what it showed before
 
 ### Requirement: The author opens a draft or a guide
-The studio SHALL open a draft, or a guide in `guides/` that passes the recipe check, in a work window: a draft on the root of its site, and a guide on its opening address with the studio's test values. The panel SHALL show a draft's name, site, and step labels, or that it has no steps; and a guide's title, service, version, site, interruptions, and step labels in order. It SHALL offer no action that changes either. The studio SHALL keep at most one work window open and refuse to open another.
+The studio SHALL load a draft, or a guide in `guides/` that passes the recipe check, on the right side: a draft on the root of its site, and a guide on its opening address with the studio's test values. The left column SHALL show a draft's name, site, and step labels, or that it has none; or a guide's title, service, version, site, interruptions, and step labels in order; and offer no action that changes either. At most one draft, guide, or site SHALL be open.
 
 #### Scenario: Opening a new draft
 - **WHEN** the author opens the draft `example-new-token` of the site `example.com`
-- **THEN** a work window opens `https://example.com/`, and its panel shows `example-new-token`, the site `example.com`, and that the draft has no steps yet
+- **THEN** the right side loads `https://example.com/`, and the left column shows `example-new-token`, the site `example.com`, and that the draft has no steps yet
 
 #### Scenario: Opening a written guide
 - **WHEN** the author opens a guide in `guides/` with a sign-in page state and three steps
-- **THEN** a work window opens the guide's opening address, and its panel shows the guide's title, service, version, and site, the sign-in as an interruption, and the three steps' labels in order, and offers no action that changes the guide
+- **THEN** the right side loads the guide's opening address, and the left column shows the guide's title, service, version, and site, the sign-in as an interruption, and the three steps' labels in order, and offers no action that changes the guide
 
 #### Scenario: A second work window
-- **WHEN** a work window is open and the author opens another draft
-- **THEN** the studio says that a work window is open, beside that draft, and opens no other window
+- **WHEN** a draft is open
+- **THEN** the left column offers no **Open** and no **Explore**
+- **AND** an open of another draft that reaches the studio is refused and leaves the right side as it was
 
 #### Scenario: A guide that fails the check
 - **WHEN** the author opens a guide in `guides/` that does not pass the recipe check
-- **THEN** the studio says that the guide does not pass the recipe check and opens no window
+- **THEN** the studio says beside the guide that it does not pass the recipe check, and loads nothing
 
 ### Requirement: The studio keeps what the developer typed
-The studio SHALL keep the text, choices, and rows that the author entered into a field of the studio's interface and that no action has taken yet, across every redraw of its screen: after another action, after a refused action, and after a change of the studio's state. It SHALL forget such input once the action that takes it succeeds, and SHALL keep it in the interface's memory only. This input is apart from the guide's draft, which the studio saves to its store.
+The studio SHALL keep the text, choices, and rows that the author entered into a field of the studio's interface and that no action has taken yet, across every redraw of its screen: after another action, after a refused action, after a change of the studio's state, and after something is opened and closed. It SHALL forget such input once the action that takes it succeeds, and SHALL keep it in the interface's memory only, apart from the draft in the store.
 
 #### Scenario: A name that fails the rule
 - **WHEN** the author starts a guide from a site, leaves the name as proposed, and confirms
@@ -172,8 +174,16 @@ The studio SHALL keep the text, choices, and rows that the author entered into a
 - **AND** the name field still holds what the author entered
 
 #### Scenario: An address typed before opening a guide
-- **WHEN** the author types an address under **Explore a site** without confirming it, and presses **Open** on a guide, once when the guide's work window opens and once when the studio refuses because a work window is open
-- **THEN** after each, the address field still holds the typed address, and no draft was started from it
+- **WHEN** the author types an address under **Explore a site** without confirming it, opens a guide, and goes back to Home
+- **THEN** the home screen's address field holds the typed address, and no draft was started from it
+
+#### Scenario: A refused open
+- **WHEN** the author types an address under **Explore a site** without confirming it, and the studio refuses an **Open**
+- **THEN** the refusal shows beside that row, and the address field still holds the typed address
+
+#### Scenario: A proposed name after closing the site
+- **WHEN** the author explores a site, changes the proposed name without confirming it, and goes back to Home
+- **THEN** the home screen's **Explore a site** shows the proposal, and the name field holds the changed name
 
 ### Requirement: The studio's text fields take text as typed
 No text field of the studio's interface SHALL capitalize, correct, or check the spelling of what the developer types.
@@ -183,39 +193,51 @@ No text field of the studio's interface SHALL capitalize, correct, or check the 
 - **THEN** the field holds `token name`
 
 ### Requirement: The provider's page and the studio's panel share one window
-The studio SHALL show the provider's page, the guide's strip as the guide's user sees it, and the studio's panel beside the page in one window. Each result, question, and refusal of an action of the work window SHALL show in the panel while the page stays in view. An action of the home screen, such as **Open**, **Explore**, or **Start draft**, SHALL show its refusal on the home screen, beside the action. The provider's page SHALL NOT be able to call any action of the studio.
+The studio SHALL show its controls in a fixed-width left column and, while something is open, the provider's page with the guide's strip on the right, in one window. Each result, question, and refusal SHALL show in the left column, beside its action, while the page stays in view. Going back to Home SHALL clear the right side and show the home screen. The provider's page SHALL NOT be able to call any action of the studio.
 
 #### Scenario: A refused action
-- **WHEN** an action of the panel is refused while the panel shows a guide's outline that is taller than the panel
-- **THEN** the refusal shows at the top of the panel, beside the page, without scrolling
+- **WHEN** an action of the work panel is refused while the left column shows a guide's outline that is taller than the column
+- **THEN** the refusal shows at the top of the column, beside the page, without scrolling
 
 #### Scenario: A refused action of the home screen
-- **WHEN** a work window is open and the author presses **Open** on another draft
-- **THEN** the refusal shows on the home screen beside that draft, and the panel of the open work window does not change
+- **WHEN** nothing is open and the studio refuses **Open** on a guide
+- **THEN** the refusal shows on the home screen beside that guide, and the right side still says that nothing is open
 
 #### Scenario: The provider's page
 - **WHEN** a script of the provider's page looks for the studio's message handler
 - **THEN** it finds none
 
 #### Scenario: Another page
-- **WHEN** the page in a work window goes to another address
-- **THEN** the panel shows that address
+- **WHEN** the page on the right side goes to another address
+- **THEN** the left column shows that address
 
 #### Scenario: A resized window
-- **WHEN** the author makes a work window wider or narrower
-- **THEN** the panel keeps its width, and the page takes the change
+- **WHEN** the author makes the window wider or narrower, with something open or nothing open
+- **THEN** the left column keeps its width, and the right side takes the change
 
 #### Scenario: A draft without steps
-- **WHEN** the author opens a draft that has no steps, and its window shows a page of the draft's site
+- **WHEN** the author opens a draft that has no steps, and the right side shows a page of the draft's site
 - **THEN** the strip says that the guide has no steps yet and names no action of the studio
 
+#### Scenario: Going back to Home
+- **WHEN** a draft is open and the author presses **Back to Home** in the left column, or ⌘W
+- **THEN** the right side shows no page and says that nothing is open, the left column shows the home screen, and the studio stays open
+
+#### Scenario: Quitting
+- **WHEN** the author presses the window's close button or ⌘Q, with a draft open or nothing open
+- **THEN** the studio quits
+
+#### Scenario: The page closes itself
+- **WHEN** the open guide closes itself, as it does when its strip says that the token was copied by hand
+- **THEN** the right side says that nothing is open, and the left column shows the home screen
+
 ### Requirement: The studio runs the same guide as the configuration app
-The studio SHALL show a recipe in the same guide window as the configuration app, with the same non-persistent data store, page script, step engine, and host checks. Opening a recipe SHALL show the current step that the user's guide would show on the same page, and **Fill this step** SHALL set the same fields.
+The studio SHALL show a recipe with the configuration app's guide: the same page view, page script, step engine, and host checks, and a non-persistent data store of its own for each open. Opening a recipe SHALL show the current step that the user's guide would show on the same page, and **Fill this step** SHALL set the same fields.
 
 #### Scenario: Opening a recipe on its first page
-- **WHEN** the developer opens a guide in a work window on a page that shows one of the guide's steps
+- **WHEN** the developer opens a guide on a page that shows one of the guide's steps
 - **THEN** the strip shows the step that the configuration app's guide shows for that page
 
 #### Scenario: A new session
-- **WHEN** the developer signs in on the page, closes the work window or the studio, and opens the guide again
+- **WHEN** the developer signs in on the page, goes back to Home or quits the studio, and opens the guide again
 - **THEN** the page asks for a sign-in

@@ -25,7 +25,7 @@ Stages 1 and 2 have no demo. **Demos**, from stage 3 on, use a provider's real s
 | No. | Decision | Stages |
 | --- | --- | --- |
 | D1 | Pair authoring: a person captures and verifies, an agent or the studio drafts, the recipe file is the hand-off, rare constructs stay in the file. | 7, 8, 17, 18 |
-| D2 | One window: the provider's page with the studio's panel beside it. | 3 |
+| D2 | One window: the studio's left column beside the provider's page, which each open builds afresh ([ADR 7](../../docs/architecture/0007-host-the-guide-studio-and-a-fresh-guide-for-each-open-in-one-window.md)). | 3 |
 | D3 | Saving is apart from verifying: a draft outside `guides/`, each step verified on its live page, the guide written only when all are. | 2, 7, 12, 14 |
 | D4 | Offline checks against saved pages as a quick check and for variants; live stays the authority. | 19 |
 | D5 | Variants are captures with expected outcomes; no alternatives in the recipe format until two real variants need them. | 20 |

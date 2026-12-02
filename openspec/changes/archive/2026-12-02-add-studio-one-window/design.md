@@ -277,3 +277,4 @@ None. The owner decided each question on 2026-12-02:
 ## Candidate ADRs
 
 - **The studio shows its controls and the provider's page in one window, and hosts the guide's own views, built for each open, compiled only into the studio's build.** This is carried from `add-studio-open-site`. Two windows lost twice, and every later stage puts its tools in the left column. The alternative of re-creating the page's checks in the studio lost too. Settle it at this change's archive, by what was built.
+  - Settled at archive, 2026-12-02: [ADR 7](../../../../docs/architecture/0007-host-the-guide-studio-and-a-fresh-guide-for-each-open-in-one-window.md). As built, all four conditions hold. Reversing it means moving the native host and every later stage's interface. Two windows were built and lost, and the iframe and the copied checks lost. Stage 4 and every later stage put their tools in the left column. ADRs 4 and 6 record the build tag and the store, not the window.
