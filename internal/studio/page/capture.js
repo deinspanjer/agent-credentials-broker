@@ -149,35 +149,38 @@ async function guideStudioPage(input) {
   const parameter = /(?:^|[?#&;"'>\s])([^?#&;="'<>\s]+)=/g;
   // Match a CSS url() before looking for whitespace-delimited links in
   // prose. The CSS quotes or closing parenthesis belong to the rule.
-  const embeddedURL = /\burl\(\s*(?:"((?:\\.|[^"\\])*)"|'((?:\\.|[^'\\])*)'|((?:\\.|[^)\s\\])+))\s*\)|(?:^|\s)((?:https?:\/\/|[/?#])[^\s<>]+)/gid;
+  const embeddedURL = /\burl\(\s*(?:"((?:\\.|[^"\\])*)"|'((?:\\.|[^'\\])*)'|((?:\\.|[^)\s\\])+))\s*\)|@import\s+(?:"((?:\\.|[^"\\])*)"|'((?:\\.|[^'\\])*)')|(?:^|\s)((?:https?:\/\/|[/?#])[^\s<>]+)/gid;
   function credentialParameters(view, found, address) {
     for (const m of view.matchAll(/\bBearer[ \t]+([A-Za-z0-9._~+/-]+=*)/gi)) {
       if (!masked(m[1])) found(m.index + m[0].length - m[1].length, m.index + m[0].length);
     }
-    let cursor = 0;
-    if (!address) {
-      for (const m of view.matchAll(embeddedURL)) {
-        const [start, end] = m.indices.slice(1).find(Boolean);
-        credentialTokens(view.slice(cursor, m.index), (a, b) => found(cursor + a, cursor + b), false);
-        credentialTokens(view.slice(start, end), (a, b) => found(start + a, start + b), true);
-        cursor = m.index + m[0].length;
-      }
+    // A typed URL supplies a boundary only for matches starting inside it.
+    // A CSS url() appearing *inside* a password cannot truncate that password.
+    const urls = address ? [] : [...view.matchAll(embeddedURL)].map(m => m.indices.slice(1).find(Boolean));
+    function valueAt(start, path) {
+      const url = urls.find(([a, b]) => a <= start && start <= b);
+      const rest = view.slice(start, url?.[1]);
+      if (address || url) return (path ? /^[^/?#]*/ : /^[^&#]*/).exec(rest)[0];
+      if (path) return /^[^/?#\s]*/.exec(rest)[0];
+      return assignmentValue.exec(rest)[0];
     }
-    credentialTokens(view.slice(cursor), (a, b) => found(cursor + a, cursor + b), address);
-  }
-  function credentialTokens(view, found, address) {
     for (const m of view.matchAll(parameter)) {
       if (!isCredentialKey(m[1])) continue;
       const start = m.index + m[0].length;
-      // An apostrophe or semicolon in an address is part of its value.
-      const value = (address ? /^[^&#]*/ : /^(?:'[^']*'|"[^"]*"|[^\s&#"'()<>]*)/).exec(view.slice(start))[0];
+      const value = valueAt(start, false);
+      const quoted = value.length >= 2 && (value[0] === '"' || value[0] === "'") && value.at(-1) === value[0];
+      const payload = quoted ? value.slice(1, -1) : value;
+      if (payload !== placeholder.session && payload !== placeholder.token) found(start, start + value.length);
+    }
+    for (const m of view.matchAll(/\/(?:password[_-]reset|reset[_-]password)\//gi)) {
+      const start = m.index + m[0].length;
+      const value = valueAt(start, true);
       if (!masked(value)) found(start, start + value.length);
     }
-    const path = address ? /\/(?:password[_-]reset|reset[_-]password)\/([^/?#]+)/gi : /\/(?:password[_-]reset|reset[_-]password)\/([^/?#\s"'()<>]+)/gi;
-    for (const m of view.matchAll(path)) {
-      if (!masked(m[1])) found(m.index + m[0].length - m[1].length, m.index + m[0].length);
-    }
   }
+  // Only the opening character can quote a value. Adjacent non-whitespace
+  // after the close quote still belongs to the assignment. EOF closes none.
+  const assignmentValue = /^(?:"(?:\\.|[^"\\])*(?:"\S*|\\?$)|'(?:\\.|[^'\\])*(?:'\S*|\\?$)|\S*)/s;
   function conceal(value, tally) {
     if (masked(value)) return value;
     tally.session = (tally.session ?? 0) + 1;
@@ -219,9 +222,11 @@ async function guideStudioPage(input) {
   const jsonMember = /("(?:[^"\\]|\\.)*")\s*:\s*/g;
   // Walk the literals, including duplicate members. Editing the original
   // spans keeps unrelated whitespace and integers beyond Number precision.
-  function jsonValue(view, personal, tally, depth) {
-    if (!/^\s*[\[{]/.test(view)) return null;
-    try { JSON.parse(view); } catch { return null; }
+  function isJSON(view) {
+    if (!/^\s*[\[{]/.test(view)) return false;
+    try { JSON.parse(view); return true; } catch { return false; }
+  }
+  function inspectJSON(view, personal, depth, replace) {
     const literal = /"(?:[^"\\]|\\.)*"|[-\d][\d.eE+-]*|null|true|false|[{}\[\]]/g;
     const tokens = [...view.matchAll(literal)];
     const protectedAt = new Set();
@@ -250,52 +255,105 @@ async function guideStudioPage(input) {
         }
       }
     }
-    const parts = [];
-    let cursor = 0;
     for (const m of tokens) {
-      if (m.index < cursor) continue;
       const raw = m[0];
-      if (protectedAt.has(m.index) && ends.has(m.index)) {
-        parts.push(view.slice(cursor, m.index), JSON.stringify(conceal(raw, tally)));
-        cursor = ends.get(m.index);
-        continue;
-      }
-      if ('{}[]'.includes(raw)) continue;
-      const value = raw[0] === '"' ? JSON.parse(raw) : raw;
-      const clean = protectedAt.has(m.index) ? conceal(value, tally) : scrub(value, personal, tally, depth + 1);
-      if (clean !== value) {
-        parts.push(view.slice(cursor, m.index), JSON.stringify(clean));
-        cursor = m.index + raw.length;
-      }
-    }
-    return cursor ? parts.join('') + view.slice(cursor) : view;
-  }
-  function scrub(text, personal, tally, depth = 0, address = false) {
-    if (depth > 8) throw new Error('Nested encoding');
-    const json = jsonValue(text, personal, tally, depth);
-    if (json !== null) return json;
-    const result = guideStudioRedact(text, (view, replace) => {
-      const hide = (start, end) => replace(start, end, placeholder.session, 'session');
-      if (view !== text && /^\s*[\[{]/.test(view)) {
-        const nested = {};
-        const clean = jsonValue(view, personal, nested, depth + 1);
-        if (clean !== null) {
-          if (clean !== view) hide(0, view.length);
-          return;
+      if (protectedAt.has(m.index)) {
+        if (raw[0] === '"') {
+          if (!masked(JSON.parse(raw))) replace(m.index + 1, m.index + raw.length - 1, placeholder.session, 'session');
+        } else {
+          replace(m.index, ends.get(m.index) ?? m.index + raw.length, JSON.stringify(placeholder.session), 'session');
         }
       }
-      // Source diffs can end mid-tag. Only interpret an unfinished start
-      // tag if it actually has attribute syntax; "<command [args]" is text.
-      const partial = /<[a-z][\w:-]*(?:\s+[^\s"'<>/=]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'<>]+))+\s*$/i.test(view);
-      if (partial || /<[a-z][\w:-]*(?:\s(?:[^<>"']|"[^"]*"|'[^']*')*)?\/?>/i.test(view)) {
+      if (raw[0] !== '"') continue;
+      // Keep offsets in the original JSON. A child can only contribute
+      // additional edits; it cannot rewrite a parent or discard plain hits.
+      for (const edit of redactions(raw.slice(1, -1), personal, depth + 1).edits) {
+        replace(m.index + 1 + edit.start, m.index + 1 + edit.end, edit.replacement, edit.kind);
+      }
+    }
+  }
+  // Walk HTML start tags to EOF. Quotes start a quoted attribute only
+  // after '='; an apostrophe inside an unquoted value is literal. The
+  // closing characters exist only in the parser's inspection copy.
+  function completeForInspection(view) {
+    const start = /<[a-z][^\s/>]*/gi;
+    const attr = /\s+|\/|[^\s/>=]+(?:\s*=\s*(?:"[^"]*("|$)|'[^']*('|$)|[^\s>]*))?|=/gy;
+    while (start.exec(view)) {
+      attr.lastIndex = start.lastIndex;
+      while (attr.lastIndex < view.length && view[attr.lastIndex] !== '>') {
+        const m = attr.exec(view);
+        if (!m) break;
+        if (m[1] === '') return view + '">';
+        if (m[2] === '') return view + "'>";
+      }
+      if (attr.lastIndex === view.length) return view + '>';
+      start.lastIndex = Math.max(start.lastIndex, attr.lastIndex + 1);
+    }
+    return view;
+  }
+  function scrub(text, personal, tally, depth = 0, address = false) {
+    const result = redactions(text, personal, depth, address);
+    for (const edit of result.edits) tally[edit.kind] = (tally[edit.kind] ?? 0) + 1;
+    return result.text;
+  }
+  function plainEditsCoverMarkup(view, edits, scrubbed) {
+    // A template's content is a separate document fragment: isEqualNode
+    // on its enclosing tree does not establish equality inside it.
+    if (!edits.length || scrubbed.querySelector('template')) return false;
+    const candidate = document.createElement('template');
+    candidate.innerHTML = completeForInspection(guideStudioApplyEdits(view, edits).text);
+    return candidate.content.isEqualNode(scrubbed);
+  }
+  function plainDetections(view, personal, address, json, replace) {
+    const hide = (a, b) => replace(a, b, placeholder.session, 'session');
+    function matches(pattern, replacement, kind) {
+      for (const m of view.matchAll(pattern)) {
+        const end = m.index + m[0].length;
+        // A personal value in example syntax may be the key itself.
+        // Do not turn class= into a new credential key tokenname-placeholder=.
+        const safe = view[end] === '=' && isCredentialKey(replacement) ? placeholder.session : replacement;
+        replace(m.index, end, safe, kind);
+      }
+    }
+    matches(tokenPattern(), placeholder.token, 'token');
+    matches(emailPattern(), placeholder.email, 'email');
+    for (const p of personal) matches(personalPatterns.get(p), p.placeholder, p.placeholder);
+    matches(IPV4, placeholder.ip, 'ip');
+    if (json) {
+      // Punctuation outside a JSON string cannot belong to its assignment.
+      for (const m of view.matchAll(/"((?:[^"\\]|\\.)*)"/g)) {
+        const start = m.index + 1;
+        credentialParameters(m[1], (a, b) => hide(start + a, start + b), false);
+      }
+    } else {
+      credentialParameters(view, hide, address);
+    }
+  }
+  function redactions(text, personal, depth, address = false) {
+    if (depth > 8) throw new Error('Nested encoding');
+    return guideStudioRedact(text, (view, replace) => {
+      const hide = (start, end) => replace(start, end, placeholder.session, 'session');
+      const json = isJSON(view);
+      const markup = /<[a-z][\w:-]*(?:[\s/>]|$)/i.test(view);
+      const plainEdits = [];
+      plainDetections(view, personal, address, json, markup ? (a, b, replacement, kind) => {
+        plainEdits.push({start: a, end: b, replacement});
+        replace(a, b, replacement, kind);
+      } : replace);
+      // Structured interpretations only add edits to the same source spans.
+      if (json) inspectJSON(view, personal, depth, replace);
+      if (markup) {
         const template = document.createElement('template');
-        template.innerHTML = partial ? view + '>' : view;
+        template.innerHTML = completeForInspection(view);
         const nested = {};
         scrubTree(template.content, personal, nested, depth + 1);
-        if (Object.keys(nested).length) hide(0, view.length);
-        return;
+        if (Object.keys(nested).length) {
+          // Keep surrounding prose when the plain edits alone produce the
+          // fully scrubbed tree. Calculate carriers on the original tree.
+          if (!plainEditsCoverMarkup(view, plainEdits, template.content)) hide(0, view.length);
+        }
       }
-      credentialParameters(view, hide, address);
+      if (json) return; // Its members were inspected without consuming adjacent JSON.
       for (const m of view.matchAll(jsonMember)) {
         let key;
         try { key = JSON.parse(m[1]); } catch { continue; }
@@ -311,16 +369,7 @@ async function guideStudioPage(input) {
           break;
         }
       }
-      function matches(pattern, replacement, kind) {
-        for (const m of view.matchAll(pattern)) replace(m.index, m.index + m[0].length, replacement, kind);
-      }
-      matches(tokenPattern(), placeholder.token, 'token');
-      matches(emailPattern(), placeholder.email, 'email');
-      for (const p of personal) matches(personalPatterns.get(p), p.placeholder, p.placeholder);
-      matches(IPV4, placeholder.ip, 'ip');
     });
-    for (const edit of result.edits) tally[edit.kind] = (tally[edit.kind] ?? 0) + 1;
-    return result.text;
   }
 
   // collectRules returns the values that the recipe's scrub rules name on

@@ -46,13 +46,17 @@ function guideStudioRedact(text, visit) {
     view = parts.join('');
     origins = offsets;
   }
+  return guideStudioApplyEdits(text, edits);
+}
+
+function guideStudioApplyEdits(text, edits) {
   // Merge overlapping matches across views. Even a partial overlap must
   // not leave the tail of either sensitive value behind.
   edits.sort((a, b) => a.start - b.start || b.end - a.end);
   const merged = [];
   for (const edit of edits) {
     const last = merged.at(-1);
-    if (last && edit.start < last.end) last.end = Math.max(last.end, edit.end);
+    if (last && (edit.start < last.end || edit.start === last.start)) last.end = Math.max(last.end, edit.end);
     else merged.push(edit);
   }
   let cursor = 0;

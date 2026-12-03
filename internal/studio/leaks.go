@@ -208,13 +208,14 @@ func (p personalPattern) check(text string, hit func(int, string)) {
 // Leaks checks the actual text and successively decoded views. It needs no
 // catalogue of spellings that a particular page-side scrubber can produce.
 func Leaks(where, text string, personal []Personal) []Finding {
-	return inspectText(where, text, personal, contentField)
+	return inspectText(where, text, personal, documentField)
 }
 
 type fieldMode int
 
 const (
-	contentField fieldMode = iota
+	documentField fieldMode = iota
+	contentField
 	addressField
 	filenameField
 )
@@ -246,7 +247,7 @@ func inspectText(where, text string, personal []Personal, mode fieldMode) []Find
 		}
 	}
 	c := contentCheck{personal: patterns, fields: mode != filenameField, address: mode == addressField, hit: hit}
-	if mode == contentField && markupStart.MatchString(text) {
+	if mode == documentField && markupStart.MatchString(text) {
 		c.markup(text, 0, 0)
 	} else {
 		c.value(text, 0, 0)

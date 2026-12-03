@@ -184,7 +184,7 @@ func TestWriterDistinguishesExamplesAndMarkup(t *testing.T) {
 		{`<section title="class">notes</section>`, true},
 		{`<div>section</div>`, true},
 		{`<pre>Compare &lt;b with section</pre>`, true},
-		{`<span data-part="&lt;section class=&quot;guide-panel&quot;&gt;ok&lt;/section&gt;"></span>`, false},
+		{`<span data-part="&lt;section class=&quot;guide-panel&quot;&gt;ok&lt;/section&gt;"></span>`, true},
 	} {
 		if hits := Leaks("capture", tc.html, p); (len(hits) > 0) != tc.want {
 			t.Errorf("findings %v for %s", hits, tc.html)

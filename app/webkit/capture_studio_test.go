@@ -5,6 +5,7 @@ package webkit_test
 import (
 	"encoding/json"
 	"fmt"
+	"html"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -30,15 +31,40 @@ type source struct {
 func TestWebKitCaptureCorpus(t *testing.T) {
 	w := pageWindow(t, "/cases/credential-contexts")
 	captureprobes.Run(t, func(t *testing.T, r captureprobes.Row) {
-		data, _ := json.Marshal(r)
-		if webkit.EvalPage(w, `const r=`+string(data)+`;document.head.replaceChildren();document.title=r.Title;document.body.innerHTML=r.HTML;history.replaceState(null,'',r.Address);return 'ready'`) != "ready" {
-			t.Fatal("fixture load")
+		window := w
+		if r.Fixture != "" {
+			window = pageWindow(t, r.Address)
+		} else {
+			data, _ := json.Marshal(r)
+			if webkit.EvalPage(w, `const r=`+string(data)+`;
+				document.head.replaceChildren();
+				document.title=r.Title;
+				document.body.innerHTML=r.HTML;
+				if(location.href!==location.origin+r.Address) history.replaceState(null,'',r.Address);
+				return 'ready'`) != "ready" {
+				t.Fatal("fixture load")
+			}
 		}
 		var known []studio.Personal
+		webkit.WaitFor(t, "probe document revision", func() bool {
+			return window.DocumentRevision() != 0 && window.Address() == "https://guide.test"+r.Address
+		})
 		for i, s := range r.Known {
 			known = append(known, studio.Personal{Kind: "other", Value: s, Placeholder: fmt.Sprintf("other-placeholder-%d", i+1)})
 		}
-		p, _ := pageResult(t, runPage(t, w, "capture", map[string]any{"personal": known}))
+		reply := runPage(t, window, "capture", map[string]any{"personal": known})
+		if r.DenyPage {
+			select {
+			case out := <-reply:
+				if len(out) != 0 {
+					t.Error("page returned uninspected content")
+				}
+			case <-time.After(10 * time.Second):
+				t.Fatal("capture did not finish")
+			}
+			return
+		}
+		p, _ := pageResult(t, reply)
 		values := p.HTML + "\n" + p.Address + "\n" + p.Title
 		for _, s := range r.Absent {
 			if strings.Contains(values, s) {
@@ -50,10 +76,17 @@ func TestWebKitCaptureCorpus(t *testing.T) {
 				t.Errorf("page lost %q", s)
 			}
 		}
-		for _, field := range []string{p.HTML, p.Address, p.Title} {
-			if hits := studio.Leaks("capture", field, known); len(hits) > 0 {
-				t.Errorf("writer refused page output: %v", hits)
+		hits := studio.Leaks("capture", p.HTML, known)
+		if r.DenyWriter {
+			if len(hits) != 1 || hits[0].Kind != "nested encoding" {
+				t.Errorf("expected field budget refusal: %v", hits)
 			}
+		} else if len(hits) > 0 {
+			t.Errorf("writer refused page output: %v", hits)
+		}
+		meta := `<a href="` + html.EscapeString(p.Address) + `">` + html.EscapeString(p.Title) + `</a>`
+		if hits := studio.Leaks("entry", meta, known); len(hits) > 0 {
+			t.Errorf("writer refused metadata: %v", hits)
 		}
 	})
 }

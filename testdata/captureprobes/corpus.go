@@ -4,6 +4,8 @@ package captureprobes
 import (
 	_ "embed"
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -14,6 +16,10 @@ var table string
 type Row struct {
 	Name, Kind, HTML, Address, Title string
 	Absent, Keep, Known              []string
+	Sample                           string
+	Copies                           int
+	DenyPage, DenyWriter             bool
+	Fixture                          string
 }
 
 func Run(t *testing.T, check func(*testing.T, Row)) {
@@ -28,6 +34,22 @@ func Run(t *testing.T, check func(*testing.T, Row)) {
 			t.Fatalf("invalid probe %q", r.Name)
 		}
 		names[r.Name] = true
+		if r.Fixture != "" {
+			data, err := os.ReadFile(filepath.Join("../../testdata/guide-pages/sites/guide.test/cases", r.Fixture+".html"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			r.HTML = string(data)
+			if r.Address == "" {
+				r.Address = "/cases/" + r.Fixture
+			}
+		}
+		if r.Copies > 0 {
+			if r.Sample == "" || !strings.Contains(r.HTML, "{sample}") {
+				t.Fatalf("invalid repeated sample in %s", r.Name)
+			}
+			r.HTML = strings.Replace(r.HTML, "{sample}", strings.Repeat(r.Sample, r.Copies), 1)
+		}
 		if r.Address == "" {
 			r.Address = "/cases/corpus"
 		}

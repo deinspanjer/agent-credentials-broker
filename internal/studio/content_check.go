@@ -14,20 +14,26 @@ import (
 var credentialKey = regexp.MustCompile("(?i)" + strings.TrimSpace(credentialKeySource))
 var encodedUnit = regexp.MustCompile("(?i)" + strings.TrimSpace(encodedUnitSource))
 var parameter = regexp.MustCompile(`(?:^|[?#&;"'>\s])([^?#&;="'<>\s]+)=`)
-var textParameterValue = regexp.MustCompile(`^(?:'[^']*'|"[^"]*"|[^\s&#"'()<>]*)`)
+var textParameterValue = regexp.MustCompile(`(?s)^(?:"(?:\\.|[^"\\])*(?:"\S*|\\?$)|'(?:\\.|[^'\\])*(?:'\S*|\\?$)|\S*)`)
 var jsonMember = regexp.MustCompile(`("(?:[^"\\]|\\.)*")\s*:\s*`)
 var jsonToken = regexp.MustCompile(`"(?:[^"\\]|\\.)*"|[{}]`)
 var resetPath = regexp.MustCompile(`(?i)/(?:password[_-]reset|reset[_-]password)/`)
 var bearer = regexp.MustCompile(`(?i)\bBearer[ \t]+([A-Za-z0-9._~+/-]+=*)`)
-var embeddedURL = regexp.MustCompile(`(?i)\burl\(\s*(?:"((?:\\.|[^"\\])*)"|'((?:\\.|[^'\\])*)'|((?:\\.|[^)\s\\])+))\s*\)|(?:^|\s)((?:https?://|[/?#])[^\s<>]+)`)
-var markupStart = regexp.MustCompile(`(?i)<(?:[a-z][a-z0-9:-]*(?:\s(?:[^<>"']|"[^"]*"|'[^']*')*)?/?\s*>|!--)`)
-var partialStart = regexp.MustCompile(`(?i)<[a-z][\w:-]*(?:\s+[^\s"'<>/=]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'<>]+))+\s*$`)
+var embeddedURL = regexp.MustCompile(`(?i)\burl\(\s*(?:"((?:\\.|[^"\\])*)"|'((?:\\.|[^'\\])*)'|((?:\\.|[^)\s\\])+))\s*\)|@import\s+(?:"((?:\\.|[^"\\])*)"|'((?:\\.|[^'\\])*)')|(?:^|\s)((?:https?://|[/?#])[^\s<>]+)`)
+var markupStart = regexp.MustCompile(`(?i)<(?:[a-z][a-z0-9:-]*(?:[\s/>]|$)|!--)`)
 var tagName = regexp.MustCompile(`^<[^\s/>]+`)
 var attribute = regexp.MustCompile(`([^\s=/>]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?`)
 
 const maxContentDepth = 8
 
 func masked(s string) bool { return s == "" || s == "SCRUBBED" || s == "TOKEN_PLACEHOLDER" }
+
+func maskedAssignment(s string) bool {
+	if len(s) >= 2 && (s[0] == '"' || s[0] == '\'') && s[len(s)-1] == s[0] {
+		s = s[1 : len(s)-1]
+	}
+	return s != "" && masked(s)
+}
 
 func sensitiveKey(key string) bool {
 	return matchesKey(key, false)
@@ -79,7 +85,7 @@ type contentCheck struct {
 	hit      func(int, string)
 }
 
-func (c contentCheck) plain(text string, hit func(int, string)) {
+func (c contentCheck) plain(text string, jsonField bool, hit func(int, string)) {
 	for _, form := range tokenForms {
 		for _, loc := range form.pattern.FindAllStringIndex(text, -1) {
 			hit(loc[0], form.kind)
@@ -91,64 +97,76 @@ func (c contentCheck) plain(text string, hit func(int, string)) {
 	for _, p := range c.personal {
 		p.check(text, hit)
 	}
+	if !c.fields {
+		return
+	}
+	if !jsonField {
+		credentialText(text, c.address, hit)
+		return
+	}
+	// JSON quotes delimit an assignment inside a string. The token, email
+	// and personal patterns above still see the complete original view.
+	for _, m := range jsonToken.FindAllStringIndex(text, -1) {
+		if text[m[0]] == '"' {
+			start := m[0] + 1
+			credentialText(text[start:m[1]-1], false, func(i int, k string) { hit(start+i, k) })
+		}
+	}
 }
 
 func credentialText(text string, address bool, hit func(int, string)) {
-	cursor := 0
-	check := func(start, end int, url bool) {
-		credentialTokens(text[start:end], url, func(i int, kind string) { hit(start+i, kind) })
-	}
+	var urls [][2]int
 	if !address && strings.ContainsAny(text, "/?#(") {
-		for _, loc := range embeddedURL.FindAllStringSubmatchIndex(text, -1) {
-			check(cursor, loc[0], false)
-			for i := 2; i < len(loc); i += 2 {
-				if loc[i] >= 0 {
-					check(loc[i], loc[i+1], true)
+		for _, m := range embeddedURL.FindAllStringSubmatchIndex(text, -1) {
+			for i := 2; i < len(m); i += 2 {
+				if m[i] >= 0 {
+					urls = append(urls, [2]int{m[i], m[i+1]})
 					break
 				}
 			}
-			cursor = loc[1]
 		}
 	}
-	check(cursor, len(text), address)
-	for _, m := range bearer.FindAllStringSubmatchIndex(text, -1) {
-		if !masked(text[m[2]:m[3]]) {
-			hit(m[2], "bearer credential")
+	valueAt := func(start int, path bool) string {
+		end := len(text)
+		inURL := address
+		for _, span := range urls {
+			if span[0] <= start && start <= span[1] {
+				end = span[1]
+				inURL = true
+				break
+			}
 		}
-	}
-	checkJSONMembers(text, hit)
-}
-
-func credentialTokens(text string, address bool, hit func(int, string)) {
-	delimiters := "&#"
-	if !address {
-		delimiters += " \t\r\n\f\"'()<>"
-	}
-	if strings.Contains(text, "=") {
-		for _, m := range parameter.FindAllStringSubmatchIndex(text, -1) {
-			if !sensitiveKey(text[m[2]:m[3]]) {
-				continue
+		rest := text[start:end]
+		delimiters := "&#"
+		if path {
+			delimiters = "/?#"
+			if !inURL {
+				delimiters += " \t\r\n\f"
 			}
-			value := text[m[1]:]
-			if !address {
-				value = textParameterValue.FindString(value)
-			} else if end := strings.IndexAny(value, delimiters); end >= 0 {
-				value = value[:end]
-			}
-			if !masked(value) {
+		} else if !inURL {
+			return textParameterValue.FindString(rest)
+		}
+		if n := strings.IndexAny(rest, delimiters); n >= 0 {
+			return rest[:n]
+		}
+		return rest
+	}
+	for _, m := range parameter.FindAllStringSubmatchIndex(text, -1) {
+		if sensitiveKey(text[m[2]:m[3]]) {
+			value := valueAt(m[1], false)
+			if !maskedAssignment(value) {
 				hit(m[2], "credential parameter")
 			}
 		}
 	}
-	if strings.Contains(text, "/") {
-		for _, m := range resetPath.FindAllStringIndex(text, -1) {
-			value := text[m[1]:]
-			if end := strings.IndexAny(value, delimiters+"/?"); end >= 0 {
-				value = value[:end]
-			}
-			if !masked(value) {
-				hit(m[1], "credential path")
-			}
+	for _, m := range resetPath.FindAllStringIndex(text, -1) {
+		if !masked(valueAt(m[1], true)) {
+			hit(m[1], "credential path")
+		}
+	}
+	for _, m := range bearer.FindAllStringSubmatchIndex(text, -1) {
+		if !masked(text[m[2]:m[3]]) {
+			hit(m[2], "bearer credential")
 		}
 	}
 }
@@ -175,13 +193,14 @@ func (c contentCheck) value(text string, base, depth int) {
 	c.inspectValue(text, base, depth, false)
 }
 
+func isJSON(text string) bool {
+	start := strings.TrimSpace(text)
+	return start != "" && (start[0] == '{' || start[0] == '[') && json.Valid([]byte(text))
+}
+
 // Read string literals independently so a URL value ends at the JSON
 // quote. A map unmarshal would discard earlier duplicate credential keys.
-func (c contentCheck) json(text string, depth int, hit func(int, string)) bool {
-	start := strings.TrimSpace(text)
-	if start == "" || (start[0] != '{' && start[0] != '[') || !json.Valid([]byte(text)) {
-		return false
-	}
+func (c contentCheck) json(text string, depth int, hit func(int, string)) {
 	type pair struct {
 		sensitive bool
 		values    []int
@@ -232,7 +251,6 @@ func (c contentCheck) json(text string, depth int, hit func(int, string)) bool {
 		child.hit = func(i int, kind string) { hit(loc[0]+1+literal.original(i), kind) }
 		child.value(literal.text, 0, depth+1)
 	}
-	return true
 }
 
 func (c contentCheck) inspectValue(text string, base, depth int, alreadyParsed bool) {
@@ -253,24 +271,22 @@ func (c contentCheck) inspectValue(text string, base, depth int, alreadyParsed b
 		v := queue[0]
 		queue = queue[1:]
 		hit := func(i int, kind string) { c.hit(base+v.original(i), kind) }
+		jsonField := c.fields && isJSON(v.text)
+		c.plain(v.text, jsonField, hit)
+		// Parsing a decoded field can only add findings. It never replaces
+		// the plain pass or terminates traversal of the remaining views.
 		if c.fields {
-			if c.json(v.text, v.depth, hit) {
-				c.plain(v.text, hit)
-				continue
+			if jsonField {
+				c.json(v.text, v.depth, hit)
+			} else {
+				checkJSONMembers(v.text, hit)
 			}
-			if (!alreadyParsed || v.depth != depth) && strings.Contains(v.text, "<") && (markupStart.MatchString(v.text) || partialStart.MatchString(v.text)) {
+			if (!alreadyParsed || v.depth != depth) && markupStart.MatchString(v.text) {
 				nested := c
 				nested.hit = hit
-				markup := v.text
-				if partialStart.MatchString(markup) {
-					markup += ">"
-				}
-				nested.markup(markup, 0, v.depth+1)
-				continue
+				nested.markup(v.text, 0, v.depth+1)
 			}
-			credentialText(v.text, c.address, hit)
 		}
-		c.plain(v.text, hit)
 		if !strings.ContainsAny(v.text, "%&\\<") {
 			continue
 		}
@@ -384,10 +400,18 @@ func (c contentCheck) markup(text string, base, depth int) {
 		if kind == html.ErrorToken {
 			flush()
 			if pos < len(text) {
-				if partialStart.MatchString(text[pos:]) {
-					c.markup(text[pos:]+">", base+pos, depth+1)
-				} else {
-					c.inspectValue(text[pos:], base+pos, depth, true)
+				tail := text[pos:]
+				c.inspectValue(tail, base+pos, depth, true)
+				// The tokenizer exposes its incomplete final tag as raw bytes.
+				// Ask it which minimal terminator completes that actual tag.
+				for _, suffix := range []string{">", `">`, "'>"} {
+					complete := tail + suffix
+					probe := html.NewTokenizer(strings.NewReader(complete))
+					kind := probe.Next()
+					if (kind == html.StartTagToken || kind == html.SelfClosingTagToken) && len(probe.Raw()) == len(complete) {
+						c.markup(complete, base+pos, depth+1)
+						break
+					}
 				}
 			}
 			return
