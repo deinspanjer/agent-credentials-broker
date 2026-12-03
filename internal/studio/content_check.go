@@ -2,46 +2,11 @@ package studio
 
 import (
 	"encoding/json"
-	"regexp"
 	"strings"
 	"unicode/utf8"
 
 	"golang.org/x/net/html"
 )
-
-// Share the key vocabulary and the units decoded in each pass. The writer
-// interprets the surrounding carrier independently.
-var credentialKey = regexp.MustCompile("(?i)" + strings.TrimSpace(credentialKeySource))
-
-// Attribute names are schema, not prose. Keep the actual compound key
-// names and provider data markers without treating data-code-marker as code.
-const compoundAttributeSource = `^(?:(?:data-)?(?:(?:access|refresh|id|csrf|authenticity|atl)[_-]token|(?:api|private|access)[_-]key|session[_-]id|client[_-]secret|_token)|data-(?:(?:hydro|csrf|authenticity|session|visitor|octolytics|analytics)(?:[-_].*)?|.+[-_](?:token|password|secret|signature|hmac)))$`
-
-var compoundAttribute = regexp.MustCompile("(?i)" + compoundAttributeSource)
-var encodedUnit = regexp.MustCompile("(?i)" + strings.TrimSpace(encodedUnitSource))
-
-// ECMAScript WhiteSpace and LineTerminator. The page compiles the same
-// expression sources; RE2's \s alone excludes even vertical tab.
-const fieldSpace = "\t\n\v\f\r \u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff"
-
-func fieldPattern(pattern string) string { return strings.ReplaceAll(pattern, "{space}", fieldSpace) }
-
-var parameterSource = fieldPattern(`(?:^|[?#&;"'>{space}])([^?#&;="'<>{space}]+)=`)
-var textValueSource = fieldPattern(`^(?:"(?:\\.|[^"\\])*(?:"[^{space}]*|\\?$)|'(?:\\.|[^'\\])*(?:'[^{space}]*|\\?$)|[^{space}]*)`)
-
-// A bare #key=, ?key= or /key= in text is an assignment. A URL needs
-// an actual carrier, scheme, or path followed by a query or fragment.
-var embeddedURLSource = fieldPattern(`\burl\([{space}]*(?:"((?:\\.|[^"\\])*)"|'((?:\\.|[^'\\])*)'|((?:\\.|[^){space}\\])+))[{space}]*\)|@import[{space}]+(?:"((?:\\.|[^"\\])*)"|'((?:\\.|[^'\\])*)')|(?:^|[{space}])((?:https?://|/[^=?#{space}]*[?#])[^{space}]+)`)
-var parameter = regexp.MustCompile(parameterSource)
-var textParameterValue = regexp.MustCompile("(?s)" + textValueSource)
-var jsonMember = regexp.MustCompile(`("(?:[^"\\]|\\.)*")\s*:\s*`)
-var jsonToken = regexp.MustCompile(`"(?:[^"\\]|\\.)*"|[{}]`)
-var resetPath = regexp.MustCompile(`(?i)/(?:password[_-]reset|reset[_-]password)/`)
-var bearer = regexp.MustCompile(`(?i)\bBearer[ \t]+([A-Za-z0-9._~+/-]+=*)`)
-var embeddedURL = regexp.MustCompile("(?i)" + embeddedURLSource)
-var markupStart = regexp.MustCompile(`(?i)<(?:[a-z][a-z0-9:-]*(?:[\s/>]|$)|!--)`)
-var tagName = regexp.MustCompile(`^<[^\s/>]+`)
-var attribute = regexp.MustCompile(`([^\s=/>]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?`)
 
 const maxContentDepth = 8
 
@@ -58,6 +23,8 @@ func sensitiveKey(key string) bool {
 	return matchesKey(key, false)
 }
 
+func wholeKey(s string) bool { return s != "" && wholeCredentialKey.MatchString(s) }
+
 func matchesKey(key string, whole bool) bool {
 	return decodedKeyMatches(key, func(s string) bool {
 		if whole {
@@ -73,12 +40,13 @@ func credentialAttribute(name string) bool {
 			return false
 		}
 		key := strings.TrimPrefix(strings.ToLower(s), "data-")
-		return compoundAttribute.MatchString(s) || key != "" && credentialKey.FindString(key) == key
+		suffix := key[strings.LastIndexAny(key, "-_")+1:]
+		return wholeKey(s) || wholeKey(key) || wholeKey(suffix)
 	})
 }
 
 func decodedKeyMatches(key string, matches func(string) bool) bool {
-	if !strings.ContainsAny(key, "%&\\<") {
+	if !encodingStart.MatchString(key) {
 		return matches(key)
 	}
 	// Keys have no surrounding syntax after extraction. Decode their layers
@@ -138,17 +106,15 @@ func (c contentCheck) plain(text string, jsonField bool, hit func(int, string)) 
 	}
 	// JSON quotes delimit an assignment inside a string. The token, email
 	// and personal patterns above still see the complete original view.
-	for _, m := range jsonToken.FindAllStringIndex(text, -1) {
-		if text[m[0]] == '"' {
-			start := m[0] + 1
-			credentialText(text[start:m[1]-1], false, func(i int, k string) { hit(start+i, k) })
-		}
+	for _, m := range jsonString.FindAllStringIndex(text, -1) {
+		start := m[0] + 1
+		credentialText(text[start:m[1]-1], false, func(i int, k string) { hit(start+i, k) })
 	}
 }
 
 func credentialText(text string, address bool, hit func(int, string)) {
 	var urls [][2]int
-	if !address && strings.ContainsAny(text, "/?#(") {
+	if !address {
 		for _, m := range embeddedURL.FindAllStringSubmatchIndex(text, -1) {
 			for i := 2; i < len(m); i += 2 {
 				if m[i] >= 0 {
@@ -169,19 +135,16 @@ func credentialText(text string, address bool, hit func(int, string)) {
 			}
 		}
 		rest := text[start:end]
-		delimiters := "&#"
 		if path {
-			delimiters = "/?#"
-			if !inURL {
-				delimiters += fieldSpace
+			if inURL {
+				return urlPathValue.FindString(rest)
 			}
-		} else if !inURL {
-			return textParameterValue.FindString(rest)
+			return textPathValue.FindString(rest)
 		}
-		if n := strings.IndexAny(rest, delimiters); n >= 0 {
-			return rest[:n]
+		if inURL {
+			return urlParameterValue.FindString(rest)
 		}
-		return rest
+		return assignmentValue.FindString(rest)
 	}
 	for _, m := range parameter.FindAllStringSubmatchIndex(text, -1) {
 		if sensitiveKey(text[m[2]:m[3]]) {
@@ -258,6 +221,9 @@ func (c contentCheck) json(text string, depth int, hit func(int, string)) {
 			}
 			objects = objects[:len(objects)-1]
 			continue
+		case '"': // Inspect the string below.
+		default:
+			continue
 		}
 		raw := text[loc[0]+1 : loc[1]-1]
 		literal, _ := (inspection{text: raw}).decode(decodings[2])
@@ -313,13 +279,13 @@ func (c contentCheck) inspectValue(text string, base, depth int, alreadyParsed b
 			} else {
 				checkJSONMembers(v.text, hit)
 			}
-			if (!alreadyParsed || v.depth != depth) && markupStart.MatchString(v.text) {
+			if !jsonField && (!alreadyParsed || v.depth != depth) && markupStart.MatchString(v.text) {
 				nested := c
 				nested.hit = hit
 				nested.markup(v.text, 0, v.depth+1)
 			}
 		}
-		if !strings.ContainsAny(v.text, "%&\\<") {
+		if !encodingStart.MatchString(v.text) {
 			continue
 		}
 		for _, d := range decodings {
@@ -497,8 +463,7 @@ func (c contentCheck) markup(text string, base, depth int) {
 				// Interpret the field with those HTML delimiters removed.
 				field, _ := (inspection{text: v}).decode(decodings[0])
 				child := c
-				switch name {
-				case "href", "src", "action", "formaction", "poster", "cite":
+				if addressAttribute.MatchString(name) {
 					child.address = true
 				}
 				child.hit = func(i int, k string) { c.hit(base+start+at+field.original(i), k) }

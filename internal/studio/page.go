@@ -3,8 +3,6 @@ package studio
 import (
 	_ "embed"
 	"encoding/json"
-	"strconv"
-	"strings"
 
 	"github.com/deinspanjer/agent-credentials-broker/internal/guide"
 )
@@ -29,13 +27,7 @@ var credentialKeySource string
 //go:embed page/encoded-unit.txt
 var encodedUnitSource string
 
-var callBody = "const credentialKey = new RegExp(" + strconv.Quote(strings.TrimSpace(credentialKeySource)) + ", 'iu');\n" +
-	"const compoundAttribute = new RegExp(" + strconv.Quote(compoundAttributeSource) + ", 'i');\n" +
-	"const parameter = new RegExp(" + strconv.Quote(parameterSource) + ", 'g');\n" +
-	"const assignmentValue = new RegExp(" + strconv.Quote(textValueSource) + ", 's');\n" +
-	"const embeddedURL = new RegExp(" + strconv.Quote(embeddedURLSource) + ", 'gid');\n" +
-	"const encodedUnit = new RegExp(" + strconv.Quote(strings.TrimSpace(encodedUnitSource)) + ", 'gi');\n" +
-	guide.MatcherScript() + "\n;" + listenScript + "\n;" + decodedScript + "\n;" + captureScript + "\n;return JSON.stringify(await guideStudioPage(JSON.parse(input)));"
+var callBody = pagePatternScript() + guide.MatcherScript() + "\n;" + listenScript + "\n;" + decodedScript + "\n;" + captureScript + "\n;return JSON.stringify(await guideStudioPage(JSON.parse(input)));"
 
 func CallBody() string { return callBody }
 

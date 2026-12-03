@@ -23,6 +23,9 @@ async function guideStudioPage(input) {
   const AT = String.raw`(?:[@＠]|%40|&(?:amp;)?#0*64;|&(?:amp;)?#x0*40;|&(?:amp;)?commat;|\\u0040)`;
   const emailPattern = () => new RegExp(String.raw`[A-Za-z0-9._%+-]+${AT}[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.(?!(?:png|jpe?g|gif|svg|webp|avif|ico|m?js|css|map|json|html?|woff2?|ttf)\b)[A-Za-z]{2,}`, 'gi');
   const holdsToken = text => tokenPattern().test(text);
+  // An IPv4 address, not part of a longer dotted number; a sentence may
+  // end after it.
+  const IPV4 = /(?<!\w|\d\.)(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)(?!\w|\.\d)/g;
 
   const interactive = 'button, a[href], select, summary, [role=button], [role=link], [role=checkbox], [role=radio], [role=tab], [role=menuitem], [role=option], [role=switch], [role=combobox]';
 
@@ -119,7 +122,7 @@ async function guideStudioPage(input) {
   }
   function decodedKeyMatches(key, matches) {
     if (!key) return false;
-    if (!/[%&\\<]/.test(key)) return matches(key);
+    if (!encodingStart.test(key)) return matches(key);
     let sensitive = false;
     guideStudioRedact(key, view => { if (matches(view)) sensitive = true; });
     return sensitive;
@@ -127,8 +130,10 @@ async function guideStudioPage(input) {
   const isCredentialKey = key => matchesKey(key, false);
   function credentialAttribute(name) {
     return decodedKeyMatches(name, s => {
-      const key = s.toLowerCase().replace(/^data-/, '');
-      return compoundAttribute.test(s) || (!!key && credentialKey.exec(key)?.[0] === key);
+      const lower = s.toLowerCase();
+      const key = lower.startsWith('data-') ? lower.slice(5) : lower;
+      const suffix = key.slice(Math.max(key.lastIndexOf('-'), key.lastIndexOf('_')) + 1);
+      return wholeCredentialKey.test(s) || wholeCredentialKey.test(key) || wholeCredentialKey.test(suffix);
     });
   }
   function credentialCarrier(el) {
@@ -154,8 +159,8 @@ async function guideStudioPage(input) {
     if (el.localName === 'meta') return name === 'content';
     return name === 'value' && (controls.has(el.localName) || el.localName === 'clipboard-copy');
   }
-  function credentialParameters(view, found, address) {
-    for (const m of view.matchAll(/\bBearer[ \t]+([A-Za-z0-9._~+/-]+=*)/gi)) {
+  function credentialParameters(view, found, address, personalSpans, offset = 0) {
+    for (const m of view.matchAll(bearer)) {
       if (!masked(m[1])) found(m.index + m[0].length - m[1].length, m.index + m[0].length);
     }
     // A typed URL supplies a boundary only for matches starting inside it.
@@ -164,9 +169,18 @@ async function guideStudioPage(input) {
     function valueAt(start, path) {
       const url = urls.find(([a, b]) => a <= start && start <= b);
       const rest = view.slice(start, url?.[1]);
-      if (address || url) return (path ? /^[^/?#]*/ : /^[^&#]*/).exec(rest)[0];
-      if (path) return /^[^/?#\s]*/.exec(rest)[0];
-      return assignmentValue.exec(rest)[0];
+      if (address || url) return (path ? urlPathValue : urlParameterValue).exec(rest)[0];
+      if (path) return textPathValue.exec(rest)[0];
+      let end = start + assignmentValue.exec(rest)[0].length;
+      // A known name can carry the credential past its first space. Finish
+      // the last word as well, so punctuation cannot become mask residue.
+      for (const span of personalSpans) {
+        if (span.start < offset + end && span.end > offset + end && span.end <= offset + view.length) {
+          end = span.end - offset;
+          end += unquotedValue.exec(view.slice(end))[0].length;
+        }
+      }
+      return view.slice(start, end);
     }
     for (const m of view.matchAll(parameter)) {
       if (!isCredentialKey(m[1])) continue;
@@ -176,7 +190,7 @@ async function guideStudioPage(input) {
       const payload = quoted ? value.slice(1, -1) : value;
       if (payload !== placeholder.session && payload !== placeholder.token) found(start, start + value.length);
     }
-    for (const m of view.matchAll(/\/(?:password[_-]reset|reset[_-]password)\//gi)) {
+    for (const m of view.matchAll(resetPath)) {
       const start = m.index + m[0].length;
       const value = valueAt(start, true);
       if (!masked(value)) found(start, start + value.length);
@@ -199,12 +213,12 @@ async function guideStudioPage(input) {
       if (el.localName === 'template') scrubTree(el.content, personal, tally, depth + 1);
       if (carrier && ['textarea', 'option'].includes(el.localName)) el.textContent = conceal(el.textContent, tally);
       for (const name of el.getAttributeNames()) {
-        if (!depth && /^on/i.test(name)) {
+        if (!depth && name.toLowerCase().startsWith('on')) {
           el.removeAttribute(name);
           continue;
         }
         const raw = el.getAttribute(name);
-        let clean = scrub(raw, personal, tally, depth, /^(?:href|src|action|formaction|poster|cite)$/i.test(name));
+        let clean = scrub(raw, personal, tally, depth, addressAttribute.test(name));
         if (protectedAttribute(el, name, carrier)) clean = conceal(clean, tally);
         if (clean !== raw) el.setAttribute(name, clean);
       }
@@ -216,19 +230,15 @@ async function guideStudioPage(input) {
       if (clean !== node.data) node.data = clean;
     }
   }
-  // An IPv4 address, not part of a longer dotted number; a sentence may
-  // end after it.
-  const IPV4 = /(?<!\w|\d\.)(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)(?!\w|\.\d)/g;
-  const jsonMember = /("(?:[^"\\]|\\.)*")\s*:\s*/g;
   // Walk the literals, including duplicate members. Editing the original
   // spans keeps unrelated whitespace and integers beyond Number precision.
   function isJSON(view) {
-    if (!/^\s*[\[{]/.test(view)) return false;
+    const first = view.trimStart()[0];
+    if (first !== '{' && first !== '[') return false;
     try { JSON.parse(view); return true; } catch { return false; }
   }
   function inspectJSON(view, personal, depth, replace) {
-    const literal = /"(?:[^"\\]|\\.)*"|[-\d][\d.eE+-]*|null|true|false|[{}\[\]]/g;
-    const tokens = [...view.matchAll(literal)];
+    const tokens = [...view.matchAll(jsonToken)];
     const protectedAt = new Set();
     const containers = [];
     const ends = new Map();
@@ -242,7 +252,7 @@ async function guideStudioPage(input) {
         if (parent.sensitive) for (const pos of parent.values) protectedAt.add(pos);
       } else if (raw[0] === '"') {
         const end = m.index + raw.length;
-        const colon = /^\s*:\s*/.exec(view.slice(end));
+        const colon = jsonColon.exec(view.slice(end));
         if (!colon) continue;
         const pos = end + colon[0].length;
         const key = JSON.parse(raw);
@@ -250,7 +260,7 @@ async function guideStudioPage(input) {
         const parent = containers.at(-1);
         if (key === 'value') parent.values.push(pos);
         if (key === 'name') {
-          const name = /^"(?:[^"\\]|\\.)*"/.exec(view.slice(pos));
+          const name = jsonStringStart.exec(view.slice(pos));
           if (name && isCredentialKey(JSON.parse(name[0]))) parent.sensitive = true;
         }
       }
@@ -276,8 +286,8 @@ async function guideStudioPage(input) {
   // after '='; an apostrophe inside an unquoted value is literal. The
   // closing characters exist only in the parser's inspection copy.
   function completeForInspection(view, handlerValue) {
-    const start = /<[a-z][^\s/>]*/gi;
-    const attr = /\s+|\/|([^\s/>=]+)(\s*=\s*)?|=/gy;
+    const start = exampleStart, attr = exampleAttribute;
+    start.lastIndex = 0;
     while (start.exec(view)) {
       attr.lastIndex = start.lastIndex;
       while (attr.lastIndex < view.length && view[attr.lastIndex] !== '>') {
@@ -286,7 +296,7 @@ async function guideStudioPage(input) {
         if (!m[2]) continue;
         const at = attr.lastIndex;
         const quote = view[at];
-        const handler = /^on[a-z]/i.test(m[1]);
+        const handler = exampleHandler.test(m[1]);
         let from = at, end;
         if (quote === '"' || quote === "'") {
           from++;
@@ -302,7 +312,7 @@ async function guideStudioPage(input) {
             const close = view[end - 1] === '}' ? end - 1 : end;
             if (close > from) handlerValue?.(from, close);
           } else {
-            const unquoted = /[^\s>]*/y;
+            const unquoted = exampleUnquoted;
             unquoted.lastIndex = at;
             unquoted.exec(view);
             end = unquoted.lastIndex;
@@ -319,7 +329,7 @@ async function guideStudioPage(input) {
   // A JSX handler's braces include nested blocks, whitespace and arrows.
   // Skip quoted strings and comments when looking for its closing brace.
   function expressionEnd(view, start) {
-    const token = /"(?:\\[\s\S]|[^"\\])*(?:"|$)|'(?:\\[\s\S]|[^'\\])*(?:'|$)|`(?:\\[\s\S]|[^`\\])*(?:`|$)|\/\/[^\r\n]*|\/\*[\s\S]*?(?:\*\/|$)|[{}]/g;
+    const token = jsxToken;
     token.lastIndex = start;
     let depth = 0, match;
     while ((match = token.exec(view))) {
@@ -328,8 +338,15 @@ async function guideStudioPage(input) {
     }
     return view.length;
   }
-  function scrub(text, personal, tally, depth = 0, address = false) {
-    const result = redactions(text, personal, depth, address);
+  function scrub(text, personal, tally, depth = 0, address = false, limit = Infinity) {
+    let result = redactions(text, personal, depth, address);
+    if (text.length > limit) {
+      // Keep the full field's findings (even if a later JSON member supplied
+      // the credential context), and check the new end of the prefix too.
+      const prefix = text.slice(0, limit);
+      const edits = result.edits.filter(edit => edit.start < limit);
+      result = guideStudioApplyEdits(prefix, edits.concat(redactions(prefix, personal, depth, address).edits));
+    }
     // Inserting a mask at an empty assignment removed no source bytes.
     for (const edit of result.edits) if (edit.start < edit.end) tally[edit.kind] = (tally[edit.kind] ?? 0) + 1;
     return result.text;
@@ -351,24 +368,26 @@ async function guideStudioPage(input) {
   }
   function plainDetections(view, personal, address, json, replace) {
     const hide = (a, b) => replace(a, b, placeholder.session, 'session');
-    function matches(pattern, replacement, kind) {
+    const personalSpans = [];
+    function matches(pattern, replacement, kind, personal = false) {
       for (const m of view.matchAll(pattern)) {
         const end = m.index + m[0].length;
+        if (personal) personalSpans.push({start: m.index, end});
         replace(m.index, end, replacement, kind);
       }
     }
     matches(tokenPattern(), placeholder.token, 'token');
     matches(emailPattern(), placeholder.email, 'email');
-    for (const p of personal) matches(personalPatterns.get(p), p.placeholder, p.placeholder);
+    for (const p of personal) matches(personalPatterns.get(p), p.placeholder, p.placeholder, true);
     matches(IPV4, placeholder.ip, 'ip');
     if (json) {
       // Punctuation outside a JSON string cannot belong to its assignment.
-      for (const m of view.matchAll(/"((?:[^"\\]|\\.)*)"/g)) {
+      for (const m of view.matchAll(jsonString)) {
         const start = m.index + 1;
-        credentialParameters(m[1], (a, b) => hide(start + a, start + b), false);
+        credentialParameters(m[1], (a, b) => hide(start + a, start + b), false, personalSpans, start);
       }
     } else {
-      credentialParameters(view, hide, address);
+      credentialParameters(view, hide, address, personalSpans);
     }
   }
   function redactions(text, personal, depth, address = false) {
@@ -376,7 +395,9 @@ async function guideStudioPage(input) {
     return guideStudioRedact(text, (view, replace) => {
       const hide = (start, end) => replace(start, end, placeholder.session, 'session');
       const json = isJSON(view);
-      const markup = /<[a-z][\w:-]*(?:[\s/>]|$)/i.test(view);
+      // JSON string fields are inspected recursively. Markup in one string
+      // has no authority over a neighboring member or its delimiters.
+      const markup = !json && markupStart.test(view);
       const plainEdits = [];
       plainDetections(view, personal, address, json, markup ? (a, b, replacement, kind) => {
         plainEdits.push({start: a, end: b, replacement, kind});
@@ -403,7 +424,7 @@ async function guideStudioPage(input) {
         try { key = JSON.parse(m[1]); } catch { continue; }
         if (!isCredentialKey(key)) continue;
         const start = m.index + m[0].length;
-        const string = /^"((?:[^"\\]|\\.)*)"/.exec(view.slice(start));
+        const string = jsonStringStart.exec(view.slice(start));
         if (string) {
           if (!masked(string[1])) hide(start + 1, start + 1 + string[1].length);
         } else {
@@ -479,7 +500,7 @@ async function guideStudioPage(input) {
     }
   }
   function isPlaceholder(value) {
-    return /(?:[a-z]+-placeholder(?:-\d+)?|TOKEN_PLACEHOLDER|SCRUBBED|192\.0\.2\.1)/i.test(value);
+    return placeholderPattern.test(value);
   }
   const sourceAttributes = ['alt', 'title', 'aria-label', 'href', 'src', 'value', 'content', 'datetime'];
 
@@ -542,7 +563,7 @@ async function guideStudioPage(input) {
       const html = serialize(personal, tally);
       const address = scrub(location.href, personal, tally, 0, true);
       const heading = document.title || document.querySelector('h1,h2,h3,h4,h5,h6')?.textContent || '';
-      const title = scrub(heading, personal, tally).slice(0, 80);
+      const title = scrub(heading, personal, tally, 0, false, 80);
       const report = [];
       for (const [kind, replacement] of Object.entries(placeholder)) {
         if (tally[kind]) report.push({ kind, placeholder: replacement, count: tally[kind] });
