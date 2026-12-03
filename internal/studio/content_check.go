@@ -12,14 +12,33 @@ import (
 // Share the key vocabulary and the units decoded in each pass. The writer
 // interprets the surrounding carrier independently.
 var credentialKey = regexp.MustCompile("(?i)" + strings.TrimSpace(credentialKeySource))
+
+// Attribute names are schema, not prose. Keep the actual compound key
+// names and provider data markers without treating data-code-marker as code.
+const compoundAttributeSource = `^(?:(?:data-)?(?:(?:access|refresh|id|csrf|authenticity|atl)[_-]token|(?:api|private|access)[_-]key|session[_-]id|client[_-]secret|_token)|data-(?:(?:hydro|csrf|authenticity|session|visitor|octolytics|analytics)(?:[-_].*)?|.+[-_](?:token|password|secret|signature|hmac)))$`
+
+var compoundAttribute = regexp.MustCompile("(?i)" + compoundAttributeSource)
 var encodedUnit = regexp.MustCompile("(?i)" + strings.TrimSpace(encodedUnitSource))
-var parameter = regexp.MustCompile(`(?:^|[?#&;"'>\s])([^?#&;="'<>\s]+)=`)
-var textParameterValue = regexp.MustCompile(`(?s)^(?:"(?:\\.|[^"\\])*(?:"\S*|\\?$)|'(?:\\.|[^'\\])*(?:'\S*|\\?$)|\S*)`)
+
+// ECMAScript WhiteSpace and LineTerminator. The page compiles the same
+// expression sources; RE2's \s alone excludes even vertical tab.
+const fieldSpace = "\t\n\v\f\r \u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff"
+
+func fieldPattern(pattern string) string { return strings.ReplaceAll(pattern, "{space}", fieldSpace) }
+
+var parameterSource = fieldPattern(`(?:^|[?#&;"'>{space}])([^?#&;="'<>{space}]+)=`)
+var textValueSource = fieldPattern(`^(?:"(?:\\.|[^"\\])*(?:"[^{space}]*|\\?$)|'(?:\\.|[^'\\])*(?:'[^{space}]*|\\?$)|[^{space}]*)`)
+
+// A bare #key=, ?key= or /key= in text is an assignment. A URL needs
+// an actual carrier, scheme, or path followed by a query or fragment.
+var embeddedURLSource = fieldPattern(`\burl\([{space}]*(?:"((?:\\.|[^"\\])*)"|'((?:\\.|[^'\\])*)'|((?:\\.|[^){space}\\])+))[{space}]*\)|@import[{space}]+(?:"((?:\\.|[^"\\])*)"|'((?:\\.|[^'\\])*)')|(?:^|[{space}])((?:https?://|/[^=?#{space}]*[?#])[^{space}]+)`)
+var parameter = regexp.MustCompile(parameterSource)
+var textParameterValue = regexp.MustCompile("(?s)" + textValueSource)
 var jsonMember = regexp.MustCompile(`("(?:[^"\\]|\\.)*")\s*:\s*`)
 var jsonToken = regexp.MustCompile(`"(?:[^"\\]|\\.)*"|[{}]`)
 var resetPath = regexp.MustCompile(`(?i)/(?:password[_-]reset|reset[_-]password)/`)
 var bearer = regexp.MustCompile(`(?i)\bBearer[ \t]+([A-Za-z0-9._~+/-]+=*)`)
-var embeddedURL = regexp.MustCompile(`(?i)\burl\(\s*(?:"((?:\\.|[^"\\])*)"|'((?:\\.|[^'\\])*)'|((?:\\.|[^)\s\\])+))\s*\)|@import\s+(?:"((?:\\.|[^"\\])*)"|'((?:\\.|[^'\\])*)')|(?:^|\s)((?:https?://|[/?#])[^\s<>]+)`)
+var embeddedURL = regexp.MustCompile("(?i)" + embeddedURLSource)
 var markupStart = regexp.MustCompile(`(?i)<(?:[a-z][a-z0-9:-]*(?:[\s/>]|$)|!--)`)
 var tagName = regexp.MustCompile(`^<[^\s/>]+`)
 var attribute = regexp.MustCompile(`([^\s=/>]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?`)
@@ -40,12 +59,25 @@ func sensitiveKey(key string) bool {
 }
 
 func matchesKey(key string, whole bool) bool {
-	matches := func(s string) bool {
+	return decodedKeyMatches(key, func(s string) bool {
 		if whole {
 			return s != "" && credentialKey.FindString(s) == s
 		}
 		return credentialKey.MatchString(s)
-	}
+	})
+}
+
+func credentialAttribute(name string) bool {
+	return decodedKeyMatches(name, func(s string) bool {
+		if s == "" {
+			return false
+		}
+		key := strings.TrimPrefix(strings.ToLower(s), "data-")
+		return compoundAttribute.MatchString(s) || key != "" && credentialKey.FindString(key) == key
+	})
+}
+
+func decodedKeyMatches(key string, matches func(string) bool) bool {
 	if !strings.ContainsAny(key, "%&\\<") {
 		return matches(key)
 	}
@@ -141,7 +173,7 @@ func credentialText(text string, address bool, hit func(int, string)) {
 		if path {
 			delimiters = "/?#"
 			if !inURL {
-				delimiters += " \t\r\n\f"
+				delimiters += fieldSpace
 			}
 		} else if !inURL {
 			return textParameterValue.FindString(rest)
@@ -332,7 +364,7 @@ func credentialCarrier(tag html.Token, protectedSelect bool) bool {
 		case "autocomplete":
 			autocomplete = a.Val
 		default:
-			if strings.HasPrefix(a.Key, "data-") && sensitiveKey(a.Key) {
+			if strings.HasPrefix(a.Key, "data-") && credentialAttribute(a.Key) {
 				marker = true
 			}
 		}
@@ -350,7 +382,7 @@ func credentialCarrier(tag html.Token, protectedSelect bool) bool {
 }
 
 func protectedAttribute(tag, name string, carrier bool) bool {
-	if sensitiveKey(name) {
+	if credentialAttribute(name) {
 		return true
 	}
 	if !carrier {

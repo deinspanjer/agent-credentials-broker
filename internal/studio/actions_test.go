@@ -177,6 +177,18 @@ func TestAMismatchedPlaceholderIsRefused(t *testing.T) {
 		t.Fatal("partial merge")
 	}
 }
+func TestCredentialKindsShareNeutralLabels(t *testing.T) {
+	f := newTools(t)
+	f.p.Collected = []Personal{
+		{Kind: "tokenname", Value: "deploy", Placeholder: "label-placeholder"},
+		{Kind: "secretname", Value: "package", Placeholder: "label-placeholder-2"},
+		{Kind: "label", Value: "release", Placeholder: "label-placeholder-3"},
+	}
+	got := result[listed](t, f.call("page.collect", nil))
+	if len(got.Values) != len(f.p.Collected) {
+		t.Fatal("writer did not accept the page's neutral labels")
+	}
+}
 func TestAFailedCollectIsQuiet(t *testing.T) {
 	f := newTools(t)
 	before := result[listed](t, f.take("Fixture-Login", "login"))

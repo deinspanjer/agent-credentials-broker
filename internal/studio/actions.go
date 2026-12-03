@@ -161,6 +161,11 @@ func allowedValue(p Personal, site string, known []Personal) error {
 }
 
 func placeholder(kind string, next map[string]int) string {
+	// The label may appear in a control name or a JSON key. Number by
+	// the rendered stem so different credential-shaped kinds stay distinct.
+	if sensitiveKey(kind + "-placeholder") {
+		kind = "label"
+	}
 	n := max(1, next[kind])
 	next[kind] = n + 1
 	if n == 1 {

@@ -45,26 +45,10 @@ func TestWebKitCaptureCorpus(t *testing.T) {
 				t.Fatal("fixture load")
 			}
 		}
-		var known []studio.Personal
 		webkit.WaitFor(t, "probe document revision", func() bool {
 			return window.DocumentRevision() != 0 && window.Address() == "https://guide.test"+r.Address
 		})
-		for i, s := range r.Known {
-			kind, value := captureprobes.KnownValue(s)
-			if kind == "other" {
-				known = append(known, studio.Personal{Kind: kind, Value: value, Placeholder: fmt.Sprintf("other-placeholder-%d", i+1)})
-				continue
-			}
-			// Exercise the same placeholder allocator as a rule on a real page.
-			literal, _ := json.Marshal(value)
-			webkit.EvalPage(window, `const el=document.createElement('meta');el.id='probe-known';el.content=`+string(literal)+`;document.head.append(el);return 1`)
-			p, _ := pageResult(t, runPage(t, window, "collect", map[string]any{"collect": []guide.Collect{{Kind: kind, Control: &guide.Matcher{CSS: "#probe-known"}, Attribute: "content"}}}))
-			webkit.EvalPage(window, `document.getElementById('probe-known').remove();return 1`)
-			if len(p.Collected) != 1 || p.Collected[0].Value != value || p.Collected[0].Kind != kind {
-				t.Fatal("fixture value not collected")
-			}
-			known = append(known, p.Collected[0])
-		}
+		known := collectCorpusValues(t, window, r.Known)
 		reply := runPage(t, window, "capture", map[string]any{"personal": known})
 		if r.DenyPage {
 			select {
@@ -113,6 +97,33 @@ func TestWebKitCaptureCorpus(t *testing.T) {
 			t.Errorf("writer refused metadata: %v", hits)
 		}
 	})
+}
+
+// Obtain the same placeholders a guide's collect rules would use, including
+// the shared sequence when several kinds have credential-shaped names.
+func collectCorpusValues(t *testing.T, w *webkit.GuideWindow, known []string) []studio.Personal {
+	t.Helper()
+	var values []string
+	var rules []guide.Collect
+	for i, s := range known {
+		kind, value := captureprobes.KnownValue(s)
+		values = append(values, value)
+		rules = append(rules, guide.Collect{Kind: kind, Control: &guide.Matcher{CSS: fmt.Sprintf("#probe-known-%d", i)}, Attribute: "content"})
+	}
+	data, _ := json.Marshal(values)
+	webkit.EvalPage(w, `const values=`+string(data)+`;
+        values.forEach((value,i)=>{ const el=document.createElement('meta');el.id='probe-known-'+i;el.content=value;document.head.append(el); });return 1`)
+	p, _ := pageResult(t, runPage(t, w, "collect", map[string]any{"collect": rules}))
+	webkit.EvalPage(w, `document.head.querySelectorAll('meta[id^="probe-known-"]').forEach(el=>el.remove());return 1`)
+	if len(p.Collected) != len(known) {
+		t.Fatalf("collected %d of %d fixture values", len(p.Collected), len(known))
+	}
+	for i, v := range p.Collected {
+		if v.Kind != rules[i].Kind || v.Value != values[i] {
+			t.Fatalf("wrong fixture value at %d", i)
+		}
+	}
+	return p.Collected
 }
 
 type pageReply struct {
@@ -286,7 +297,7 @@ func TestCapturePreservesGuideMarkup(t *testing.T) {
 	w := pageWindow(t, "/cases/capture-fidelity")
 	for _, known := range []string{"class", "section"} {
 		t.Run(known, func(t *testing.T) {
-			p := studio.Personal{Value: known, Kind: "tokenname", Placeholder: "tokenname-placeholder"}
+			p := studio.Personal{Value: known, Kind: "tokenname", Placeholder: "label-placeholder"}
 			got, _ := pageResult(t, runPage(t, w, "capture", map[string]any{"personal": []studio.Personal{p}}))
 			for _, want := range []string{`<section class="guide-panel"`, "Visit /cb?token=SCRUBBED now", "Read /cb?token=SCRUBBED next", `url('/cb?token=SCRUBBED'); color: red;`, `src:url("/cb?token=SCRUBBED");mask:url(/cb?otp=SCRUBBED);color:blue`, `value="30" selected`, `>30 days</option>`, `value="90"`, `value="admin:public_key" checked`, `value="secrets"`} {
 				if !strings.Contains(got.HTML, want) {
@@ -307,7 +318,7 @@ func TestCapturePreservesGuideMarkup(t *testing.T) {
 		const select = page.querySelector('#token-expiration label').control;
 		return JSON.stringify([page.querySelector('[id^="access-token-"] h3 a').textContent, select.id, select.value,
 			[...select.options].map(o=>o.label), page.getElementById('scope_admin:public_key').checked, page.getElementById('scope_secrets').checked])`)
-	if state != `["tokenname-placeholder","token_expiration","30",["30 days","90 days"],true,false]` {
+	if state != `["label-placeholder","token_expiration","30",["30 days","90 days"],true,false]` {
 		t.Fatalf("saved guide controls: %s", state)
 	}
 }

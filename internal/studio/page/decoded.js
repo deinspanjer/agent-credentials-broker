@@ -56,7 +56,15 @@ function guideStudioApplyEdits(text, edits) {
   const merged = [];
   for (const edit of edits) {
     const last = merged.at(-1);
-    if (last && (edit.start < last.end || edit.start === last.start)) last.end = Math.max(last.end, edit.end);
+    if (last && (edit.start < last.end || edit.start === last.start)) {
+      // The writer requires a credential mask even when another detector
+      // identifies the very same bytes as an email or personal value.
+      if (edit.kind === 'session' && last.kind !== 'session') {
+        last.replacement = edit.replacement;
+        last.kind = edit.kind;
+      }
+      last.end = Math.max(last.end, edit.end);
+    }
     else merged.push(edit);
   }
   let cursor = 0;

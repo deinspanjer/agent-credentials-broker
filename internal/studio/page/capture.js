@@ -115,14 +115,22 @@ async function guideStudioPage(input) {
   const controls = new Set(['input', 'textarea', 'select', 'button', 'option']);
   const masked = value => value === '' || value === placeholder.session || value === placeholder.token;
   function matchesKey(key, whole) {
+    return decodedKeyMatches(key, name => whole ? credentialKey.exec(name)?.[0] === name : credentialKey.test(name));
+  }
+  function decodedKeyMatches(key, matches) {
     if (!key) return false;
-    const matches = name => whole ? credentialKey.exec(name)?.[0] === name : credentialKey.test(name);
     if (!/[%&\\<]/.test(key)) return matches(key);
     let sensitive = false;
     guideStudioRedact(key, view => { if (matches(view)) sensitive = true; });
     return sensitive;
   }
   const isCredentialKey = key => matchesKey(key, false);
+  function credentialAttribute(name) {
+    return decodedKeyMatches(name, s => {
+      const key = s.toLowerCase().replace(/^data-/, '');
+      return compoundAttribute.test(s) || (!!key && credentialKey.exec(key)?.[0] === key);
+    });
+  }
   function credentialCarrier(el) {
     if (el.localName === 'clipboard-copy' || (el.localName === 'input' && el.type === 'hidden')) return true;
     if (el.localName === 'option') {
@@ -134,22 +142,18 @@ async function guideStudioPage(input) {
       // An explicitly credential-named field (e.g. sid), or a credential
       // marker on the control, still identifies the option payload.
       return matchesKey(el.name, true) ||
-        el.getAttributeNames().some(name => name.startsWith('data-') && isCredentialKey(name));
+        el.getAttributeNames().some(name => name.startsWith('data-') && credentialAttribute(name));
     }
     return ['name', 'id', 'property', 'http-equiv'].some(name => isCredentialKey(el.getAttribute(name))) ||
-      el.getAttributeNames().some(name => name.startsWith('data-') && isCredentialKey(name)) ||
+      el.getAttributeNames().some(name => name.startsWith('data-') && credentialAttribute(name)) ||
       (el instanceof HTMLInputElement && state.isPassword(el));
   }
   function protectedAttribute(el, name, carrier) {
-    if (isCredentialKey(name)) return true;
+    if (credentialAttribute(name)) return true;
     if (!carrier) return false;
     if (el.localName === 'meta') return name === 'content';
     return name === 'value' && (controls.has(el.localName) || el.localName === 'clipboard-copy');
   }
-  const parameter = /(?:^|[?#&;"'>\s])([^?#&;="'<>\s]+)=/g;
-  // Match a CSS url() before looking for whitespace-delimited links in
-  // prose. The CSS quotes or closing parenthesis belong to the rule.
-  const embeddedURL = /\burl\(\s*(?:"((?:\\.|[^"\\])*)"|'((?:\\.|[^'\\])*)'|((?:\\.|[^)\s\\])+))\s*\)|@import\s+(?:"((?:\\.|[^"\\])*)"|'((?:\\.|[^'\\])*)')|(?:^|\s)((?:https?:\/\/|[/?#])[^\s<>]+)/gid;
   function credentialParameters(view, found, address) {
     for (const m of view.matchAll(/\bBearer[ \t]+([A-Za-z0-9._~+/-]+=*)/gi)) {
       if (!masked(m[1])) found(m.index + m[0].length - m[1].length, m.index + m[0].length);
@@ -178,9 +182,6 @@ async function guideStudioPage(input) {
       if (!masked(value)) found(start, start + value.length);
     }
   }
-  // Only the opening character can quote a value. Adjacent non-whitespace
-  // after the close quote still belongs to the assignment. EOF closes none.
-  const assignmentValue = /^(?:"(?:\\.|[^"\\])*(?:"\S*|\\?$)|'(?:\\.|[^'\\])*(?:'\S*|\\?$)|\S*)/s;
   function conceal(value, tally) {
     if (masked(value)) return value;
     tally.session = (tally.session ?? 0) + 1;
@@ -198,9 +199,8 @@ async function guideStudioPage(input) {
       if (el.localName === 'template') scrubTree(el.content, personal, tally, depth + 1);
       if (carrier && ['textarea', 'option'].includes(el.localName)) el.textContent = conceal(el.textContent, tally);
       for (const name of el.getAttributeNames()) {
-        if (/^on/i.test(name)) {
+        if (!depth && /^on/i.test(name)) {
           el.removeAttribute(name);
-          if (depth) tally.session = (tally.session ?? 0) + 1;
           continue;
         }
         const raw = el.getAttribute(name);
@@ -275,25 +275,63 @@ async function guideStudioPage(input) {
   // Walk HTML start tags to EOF. Quotes start a quoted attribute only
   // after '='; an apostrophe inside an unquoted value is literal. The
   // closing characters exist only in the parser's inspection copy.
-  function completeForInspection(view) {
+  function completeForInspection(view, handlerValue) {
     const start = /<[a-z][^\s/>]*/gi;
-    const attr = /\s+|\/|[^\s/>=]+(?:\s*=\s*(?:"[^"]*("|$)|'[^']*('|$)|[^\s>]*))?|=/gy;
+    const attr = /\s+|\/|([^\s/>=]+)(\s*=\s*)?|=/gy;
     while (start.exec(view)) {
       attr.lastIndex = start.lastIndex;
       while (attr.lastIndex < view.length && view[attr.lastIndex] !== '>') {
         const m = attr.exec(view);
         if (!m) break;
-        if (m[1] === '') return view + '">';
-        if (m[2] === '') return view + "'>";
+        if (!m[2]) continue;
+        const at = attr.lastIndex;
+        const quote = view[at];
+        const handler = /^on[a-z]/i.test(m[1]);
+        let from = at, end;
+        if (quote === '"' || quote === "'") {
+          from++;
+          const close = view.indexOf(quote, from);
+          end = close < 0 ? view.length : close;
+          attr.lastIndex = end + 1;
+          if (handler && end > from) handlerValue?.(from, end);
+          if (close < 0) return view + quote + '>';
+        } else {
+          if (handler && quote === '{') {
+            end = expressionEnd(view, at);
+            from++;
+            const close = view[end - 1] === '}' ? end - 1 : end;
+            if (close > from) handlerValue?.(from, close);
+          } else {
+            const unquoted = /[^\s>]*/y;
+            unquoted.lastIndex = at;
+            unquoted.exec(view);
+            end = unquoted.lastIndex;
+            if (handler && end > from) handlerValue?.(from, end);
+          }
+          attr.lastIndex = end;
+        }
       }
       if (attr.lastIndex === view.length) return view + '>';
       start.lastIndex = Math.max(start.lastIndex, attr.lastIndex + 1);
     }
     return view;
   }
+  // A JSX handler's braces include nested blocks, whitespace and arrows.
+  // Skip quoted strings and comments when looking for its closing brace.
+  function expressionEnd(view, start) {
+    const token = /"(?:\\[\s\S]|[^"\\])*(?:"|$)|'(?:\\[\s\S]|[^'\\])*(?:'|$)|`(?:\\[\s\S]|[^`\\])*(?:`|$)|\/\/[^\r\n]*|\/\*[\s\S]*?(?:\*\/|$)|[{}]/g;
+    token.lastIndex = start;
+    let depth = 0, match;
+    while ((match = token.exec(view))) {
+      if (match[0] === '{') depth++;
+      if (match[0] === '}' && --depth === 0) return token.lastIndex;
+    }
+    return view.length;
+  }
   function scrub(text, personal, tally, depth = 0, address = false) {
     const result = redactions(text, personal, depth, address);
-    for (const edit of result.edits) tally[edit.kind] = (tally[edit.kind] ?? 0) + 1;
+    // Inserting a mask at an empty assignment removed no source bytes.
+    for (const edit of result.edits) if (edit.start < edit.end) tally[edit.kind] = (tally[edit.kind] ?? 0) + 1;
     return result.text;
   }
   function plainEditsCoverMarkup(view, edits, scrubbed) {
@@ -301,7 +339,14 @@ async function guideStudioPage(input) {
     // on its enclosing tree does not establish equality inside it.
     if (!edits.length || scrubbed.querySelector('template')) return false;
     const candidate = document.createElement('template');
-    candidate.innerHTML = completeForInspection(guideStudioApplyEdits(view, edits).text);
+    // In the markup interpretation a text node stops at '<'. Compare
+    // the portion of the plain edit visible in that node, leaving the tag
+    // available for the structural check. The actual edit keeps its tail.
+    const textEdits = edits.map(edit => {
+      const tag = view.slice(edit.start, edit.end).indexOf('<');
+      return tag > 0 ? {...edit, end: edit.start + tag} : edit;
+    });
+    candidate.innerHTML = completeForInspection(guideStudioApplyEdits(view, textEdits).text);
     return candidate.content.isEqualNode(scrubbed);
   }
   function plainDetections(view, personal, address, json, replace) {
@@ -309,10 +354,7 @@ async function guideStudioPage(input) {
     function matches(pattern, replacement, kind) {
       for (const m of view.matchAll(pattern)) {
         const end = m.index + m[0].length;
-        // A personal value in example syntax may be the key itself.
-        // Do not turn class= into a new credential key tokenname-placeholder=.
-        const safe = view[end] === '=' && isCredentialKey(replacement) ? placeholder.session : replacement;
-        replace(m.index, end, safe, kind);
+        replace(m.index, end, replacement, kind);
       }
     }
     matches(tokenPattern(), placeholder.token, 'token');
@@ -337,14 +379,16 @@ async function guideStudioPage(input) {
       const markup = /<[a-z][\w:-]*(?:[\s/>]|$)/i.test(view);
       const plainEdits = [];
       plainDetections(view, personal, address, json, markup ? (a, b, replacement, kind) => {
-        plainEdits.push({start: a, end: b, replacement});
+        plainEdits.push({start: a, end: b, replacement, kind});
         replace(a, b, replacement, kind);
       } : replace);
       // Structured interpretations only add edits to the same source spans.
       if (json) inspectJSON(view, personal, depth, replace);
       if (markup) {
         const template = document.createElement('template');
-        template.innerHTML = completeForInspection(view);
+        template.innerHTML = completeForInspection(view, (a, b) => {
+          if (!masked(view.slice(a, b))) hide(a, b);
+        });
         const nested = {};
         scrubTree(template.content, personal, nested, depth + 1);
         if (Object.keys(nested).length) {
@@ -426,9 +470,10 @@ async function guideStudioPage(input) {
         if (ignored.has(hex)) continue;
       }
       known.add(key);
-      const n = next.get(kind) ?? 1;
-      next.set(kind, n + 1);
-      const item = { kind, value, placeholder: `${kind}-placeholder${n === 1 ? '' : '-' + n}` };
+      const label = isCredentialKey(kind + '-placeholder') ? 'label' : kind;
+      const n = next.get(label) ?? 1;
+      next.set(label, n + 1);
+      const item = { kind, value, placeholder: `${label}-placeholder${n === 1 ? '' : '-' + n}` };
       collected.push(item);
       personal.push(item);
     }

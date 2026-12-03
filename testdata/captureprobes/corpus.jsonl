@@ -175,9 +175,9 @@
 {"name": "meta-session-id", "kind": "leak", "html": "<meta name=session_id content=standin>", "absent": ["standin"]}
 {"name": "named-select", "kind": "leak", "html": "<select name=sid><option value=standin>standin</option></select>", "absent": ["standin"]}
 {"name": "marked-choice", "kind": "leak", "html": "<input data-csrf type=checkbox value=standin checked>", "absent": ["standin"], "keep": ["checked"]}
-{"name": "title-value", "kind": "leak", "html": "<p title=\"class\">OK</p>", "known": ["class"], "keep": ["other-placeholder-1"]}
-{"name": "class-value", "kind": "leak", "html": "<p class=\"class\">OK</p>", "known": ["class"], "keep": ["other-placeholder-1"]}
-{"name": "section-text", "kind": "leak", "html": "<p>section</p>", "known": ["section"], "keep": ["other-placeholder-1"]}
+{"name": "title-value", "kind": "leak", "html": "<p title=\"class\">OK</p>", "known": ["class"], "keep": ["other-placeholder"]}
+{"name": "class-value", "kind": "leak", "html": "<p class=\"class\">OK</p>", "known": ["class"], "keep": ["other-placeholder"]}
+{"name": "section-text", "kind": "leak", "html": "<p>section</p>", "known": ["section"], "keep": ["other-placeholder"]}
 {"name": "choice-preserve-access_token", "kind": "clean", "html": "<select name=\"access_token\"><option value=\"30\">30 days</option></select>", "keep": ["value=\"30\""]}
 {"name": "choice-preserve-csrf_token", "kind": "clean", "html": "<select name=\"csrf_token\"><option value=\"30\">30 days</option></select>", "keep": ["value=\"30\""]}
 {"name": "quoted-mask", "kind": "clean", "html": "<p>DB_PASSWORD='SCRUBBED' now</p>", "keep": ["DB_PASSWORD='SCRUBBED' now"]}
@@ -221,11 +221,16 @@
 {"name": "nbsp-before-url", "kind": "leak", "html": "<p>go&nbsp;/cb?token=abc&amp;tab=yes&nbsp;now</p>", "absent": ["abc"], "keep": ["SCRUBBED&amp;tab=yes&nbsp;now"]}
 {"name": "nbsp-reset", "kind": "leak", "html": "<p>/password_reset/abc&nbsp;next</p>", "absent": ["abc"], "keep": ["SCRUBBED&nbsp;next"]}
 {"name": "diff-marker", "kind": "clean", "html": "<span data-code-marker=\"+\">new</span><span data-code-marker=\"-\">old</span>", "keep": ["data-code-marker=\"+\"", "data-code-marker=\"-\""]}
-{"name": "example-handler-html", "kind": "clean", "html": "<pre>before &lt;button onclick=\"doThing()\" title=\"kept\"&gt;OK&lt;/button&gt; after</pre>", "absent": ["doThing"], "keep": ["before &lt;button onclick=", " title=\"kept\"&gt;OK&lt;/button&gt; after"]}
-{"name": "example-handler-jsx", "kind": "clean", "html": "<pre>before &lt;button onChange={e =&gt; update(e)} title=\"kept\"&gt;OK&lt;/button&gt; after</pre>", "absent": ["update(e)"], "keep": ["before &lt;button onChange=", " title=\"kept\"&gt;OK&lt;/button&gt; after"]}
+{"name": "example-handler-html", "kind": "clean", "html": "<pre>before &lt;button onclick=\"doThing()\" title=\"kept\"&gt;OK&lt;/button&gt; after</pre>", "absent": ["doThing"], "keep": ["before &lt;button onclick=\"SCRUBBED\"", " title=\"kept\"&gt;OK&lt;/button&gt; after"]}
+{"name": "example-handler-jsx", "kind": "clean", "html": "<pre>before &lt;button onChange={e =&gt; update(e)} title=\"kept\"&gt;OK&lt;/button&gt; after</pre>", "absent": ["update(e)"], "keep": ["before &lt;button onChange={SCRUBBED}", " title=\"kept\"&gt;OK&lt;/button&gt; after"]}
 {"name": "split-highlight-limit", "kind": "leak", "html": "<pre>NOTES_TOKEN=<span>\"real value\"</span></pre>", "sessionCount": 0, "keep": ["NOTES_TOKEN=SCRUBBED<span>\"real value\"</span>"]}
 {"name": "split-already-masked", "kind": "clean", "html": "<pre>NOTES_TOKEN=SCRUBBED<span>\"real value\"</span></pre>", "sessionCount": 0, "keep": ["SCRUBBED<span>\"real value\"</span>"]}
 {"name": "json-escape-before-login", "kind": "leak", "html": "<p>{\"owner\":\"\\u003efixturelogin\"}</p>", "absent": ["fixturelogin"]}
 {"name": "query-author-and-next", "kind": "leak", "html": "", "address": "/pulls?q=author%3Afixturelogin&next=%2Ffixturelogin", "absent": ["fixturelogin"], "keep": ["author%3A", "next=%2F"]}
 {"name": "plain-ghsat", "kind": "leak", "html": "<p>GHSATFixtureRawValue</p>", "absent": ["GHSATFixtureRawValue"], "keep": ["TOKEN_PLACEHOLDER"]}
 {"name": "plain-short-ghs", "kind": "leak", "html": "<p>ghs_ab</p>", "absent": ["ghs_ab"], "keep": ["TOKEN_PLACEHOLDER"]}
+{"name":"typed-label-sequence","kind":"leak","html":"<p>deploy package release</p>","known":["tokenname::deploy","secretname::package","label::release"],"absent":["deploy","package","release"],"keep":["label-placeholder label-placeholder-2 label-placeholder-3"]}
+{"name":"hash-led-title","kind":"leak","title":"example #DB_PASSWORD=ab#cdTAIL done","absent":["TAIL"],"keep":["example #DB_PASSWORD=SCRUBBED done"]}
+{"name":"hash-led-json-string","kind":"leak","html":"<pre>{\"line\":\"#DB_PASSWORD=ab#cdTAIL\",\"other\":\"kept\"}</pre>","absent":["TAIL"],"keep":["#DB_PASSWORD=SCRUBBED\",\"other\":\"kept\""]}
+{"name":"noncredential-attribute-names","kind":"clean","html":"<input code-marker=\"added\" data-code-marker=\"+\" value=\"visible\"><p access-token-label=\"guide\">ok</p>","keep":["code-marker=\"added\"","data-code-marker=\"+\"","value=\"visible\"","access-token-label=\"guide\""]}
+{"name":"exact-credential-attributes","kind":"leak","html":"<p access_token=\"standin\" data-api-key=\"standin\" data-csrf-value=\"standin\">guide</p>","absent":["standin"],"keep":["access_token=\"SCRUBBED\"","data-api-key=\"SCRUBBED\"","data-csrf-value=\"SCRUBBED\""]}
