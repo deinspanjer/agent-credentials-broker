@@ -190,6 +190,27 @@ func TestPageCapturesCodeReview(t *testing.T) {
 	}
 }
 
+func TestCapturePreservesGuideMarkup(t *testing.T) {
+	w := pageWindow(t, "/cases/capture-fidelity")
+	for _, known := range []string{"class", "section"} {
+		t.Run(known, func(t *testing.T) {
+			p := studio.Personal{Value: known, Kind: "tokenname", Placeholder: "tokenname-placeholder"}
+			got, _ := pageResult(t, runPage(t, w, "capture", map[string]any{"personal": []studio.Personal{p}}))
+			for _, want := range []string{`<section class="guide-panel"`, "Visit /cb?token=SCRUBBED now", `url('/cb?token=SCRUBBED'); color: red;`, `value="30" selected`, `>30 days</option>`, `value="90"`, `value="admin:public_key" checked`, `value="secrets"`} {
+				if !strings.Contains(got.HTML, want) {
+					t.Errorf("lost %s", want)
+				}
+			}
+			if strings.Contains(got.HTML, "fixture-") || !strings.Contains(got.HTML, p.Placeholder) {
+				t.Error("missed value in text or attribute")
+			}
+			if hits := studio.Leaks("capture", got.HTML, []studio.Personal{p}); len(hits) > 0 {
+				t.Errorf("writer refused scrubbed page: %v", hits)
+			}
+		})
+	}
+}
+
 func TestTheGitHubRulesCollectOnTheTokenList(t *testing.T) {
 	w := pageWindow(t, "/cases/tokens")
 	rules := append(studio.SiteRules("github.com"), &guide.Collect{Kind: "name", Control: &guide.Matcher{CSS: "#host-label"}})

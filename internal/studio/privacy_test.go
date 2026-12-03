@@ -139,3 +139,30 @@ func TestDeepEncodingRefusesOnlyThatCapture(t *testing.T) {
 		t.Fatal("partial write")
 	}
 }
+
+func TestWriterDistinguishesExamplesAndMarkup(t *testing.T) {
+	for _, line := range strings.Split(fixtureHTML(t, "capture-fidelity"), "\n") {
+		if line == "" {
+			continue
+		}
+		html := strings.NewReplacer("fixture-prose", "SCRUBBED", "fixture-css", "SCRUBBED").Replace(line)
+		if hits := Leaks("capture", html, nil); len(hits) > 0 {
+			t.Errorf("refused %s: %v", html, hits)
+		}
+	}
+	p := []Personal{{Kind: "tokenname", Value: "class"}, {Kind: "tokenname", Value: "section"}}
+	for _, tc := range []struct {
+		html string
+		want bool
+	}{
+		{`<section class="guide-panel">notes</section>`, false},
+		{`<section title="class">notes</section>`, true},
+		{`<div>section</div>`, true},
+		{`<pre>Compare &lt;b with section</pre>`, true},
+		{`<span data-part="&lt;section class=&quot;guide-panel&quot;&gt;ok&lt;/section&gt;"></span>`, false},
+	} {
+		if hits := Leaks("capture", tc.html, p); (len(hits) > 0) != tc.want {
+			t.Errorf("findings %v for %s", hits, tc.html)
+		}
+	}
+}
