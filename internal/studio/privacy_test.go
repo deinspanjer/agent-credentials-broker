@@ -1,9 +1,12 @@
 package studio
 
 import (
+	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // Give the writer the original fixture bytes, as if the page scrub were bypassed.
@@ -53,4 +56,86 @@ func TestCaptureKeepsCleanQueryNeighbors(t *testing.T) {
 	p.Address += "?token=SCRUBBED&tab=kept"
 	p.HTML = `<a href="?token=SCRUBBED&amp;tab=kept">feed</a>`
 	saveClean(t, s, p)
+}
+
+func fixtureHTML(t *testing.T, name string) string {
+	t.Helper()
+	b, e := os.ReadFile("../../testdata/guide-pages/sites/guide.test/cases/" + name + ".html")
+	if e != nil {
+		t.Fatal(e)
+	}
+	return string(b)
+}
+func TestCredentialCarriersRefusePublication(t *testing.T) {
+	for _, line := range strings.Split(fixtureHTML(t, "credential-contexts"), "\n") {
+		if !strings.Contains(line, "fixture-") {
+			continue
+		}
+		t.Run(strings.Fields(line)[0], func(t *testing.T) {
+			s := captureLibrary(t)
+			p := cleanPage()
+			p.HTML = line
+			_, hits, e := s.writeCapture("example.org", p, nil)
+			if e != nil || len(hits) == 0 {
+				t.Errorf("accepted %s: %v", line, e)
+			}
+			if _, err := os.Stat(s.store); !os.IsNotExist(err) {
+				t.Error("created store")
+			}
+		})
+	}
+	for _, suffix := range []string{"/cb#access_token=fixture-address", "/go?next=%2Fcb%23id_token%3Dfixture-address", "/password_reset/fixture-address"} {
+		p := cleanPage()
+		p.Address = "https://example.org" + suffix
+		if _, hits, e := captureLibrary(t).writeCapture("example.org", p, nil); e != nil || len(hits) == 0 {
+			t.Errorf("accepted address %s", suffix)
+		}
+	}
+}
+func TestJoinedLoginCaptures(t *testing.T) {
+	for _, join := range []string{"-", "_"} {
+		p := cleanPage()
+		p.Address = "https://example.org/fixturelogin" + join + "site/settings"
+		if _, hits, e := captureLibrary(t).writeCapture("example.org", p, []Personal{{Kind: "login", Value: "fixturelogin"}}); e != nil || len(hits) > 0 {
+			t.Errorf("refused joined identifier: %v %v", hits, e)
+		}
+	}
+}
+func TestCodeReviewCapture(t *testing.T) {
+	html := fixtureHTML(t, "code-review")
+	before, rest, _ := strings.Cut(html, "<template>")
+	row, after, _ := strings.Cut(rest, "</template>")
+	after, _, _ = strings.Cut(after, "<script>")
+	var page strings.Builder
+	page.WriteString(before)
+	for i := 1; i <= 2000; i++ {
+		page.WriteString(strings.ReplaceAll(row, "ROW", fmt.Sprint(i)))
+	}
+	page.WriteString(after)
+	s := captureLibrary(t)
+	p := cleanPage()
+	p.HTML = page.String()
+	start := time.Now()
+	c, hits, e := s.writeCapture("example.org", p, []Personal{{Kind: "login", Value: "fixturelogin"}})
+	t.Logf("Go check and publication: %d bytes, %s, findings %d", len(p.HTML), time.Since(start), len(hits))
+	if e != nil || len(hits) > 0 {
+		t.Fatalf("refused code page: %v %v", hits, e)
+	}
+	b, e := os.ReadFile(filepath.Join(s.store, "sites", "example.org", c.File))
+	if e != nil || string(b) != p.HTML || !strings.Contains(string(b), `data-line="2000"`) {
+		t.Fatal("incomplete capture")
+	}
+}
+
+func TestDeepEncodingRefusesOnlyThatCapture(t *testing.T) {
+	p := cleanPage()
+	p.HTML = `<a href="/cb%` + strings.Repeat("25", 12) + `23id_token=x">Callback</a>`
+	s := captureLibrary(t)
+	_, hits, e := s.writeCapture("example.org", p, nil)
+	if e != nil || len(hits) == 0 {
+		t.Fatal("uninspected field accepted")
+	}
+	if _, err := os.Stat(s.store); !os.IsNotExist(err) {
+		t.Fatal("partial write")
+	}
 }

@@ -153,6 +153,31 @@ func TestCapturePrivacyLayers(t *testing.T) {
 	})
 }
 
+func TestPageScrubsCredentialCarriers(t *testing.T) {
+	w := pageWindow(t, "/cases/credential-contexts#access_token=fixture-address")
+	got, _ := pageResult(t, runPage(t, w, "capture", nil))
+	if strings.Contains(got.Address, "fixture-") {
+		t.Errorf("address: %s", got.Address)
+	}
+	for _, line := range strings.Split(got.HTML, "\n") {
+		if strings.Contains(line, "fixture-") {
+			t.Errorf("kept %s", line)
+		}
+	}
+	if !strings.Contains(got.HTML, "Continue") || !strings.Contains(got.Address, "#access_token=SCRUBBED") {
+		t.Fatal("capture lost the page or its fragment structure")
+	}
+}
+func TestPageCapturesCodeReview(t *testing.T) {
+	w := pageWindow(t, "/cases/code-review")
+	start := time.Now()
+	got, _ := pageResult(t, runPage(t, w, "capture", nil))
+	t.Logf("WebKit capture+reply: %d bytes, %s", len(got.HTML), time.Since(start))
+	if !strings.Contains(got.HTML, `data-line="2000"`) || !strings.Contains(got.HTML, "End of diff") {
+		t.Fatal("incomplete capture")
+	}
+}
+
 func TestTheGitHubRulesCollectOnTheTokenList(t *testing.T) {
 	w := pageWindow(t, "/cases/tokens")
 	rules := append(studio.SiteRules("github.com"), &guide.Collect{Kind: "name", Control: &guide.Matcher{CSS: "#host-label"}})
@@ -403,5 +428,29 @@ func TestActivationCollectsTheNewDocument(t *testing.T) {
 		if err != nil || strings.Contains(string(b), "fixturelogin") || strings.Contains(string(b), "fixture-feed-value") {
 			t.Fatalf("privacy capture not clean: %s", file)
 		}
+	}
+	for _, tc := range []struct{ path, needle string }{{"/cases/code-review", `data-line="2000"`}, {"/cases/credential-contexts#id_token=fixture-address", "Continue"}} {
+		webkit.EvalPage(w, fmt.Sprintf("location.assign(%q);return 1", tc.path))
+		webkit.WaitFor(t, "committed fixture", func() bool {
+			return w.DocumentRevision() != 0 && webkit.EvalPage(w, `return location.pathname+location.hash+'|'+document.readyState`) == tc.path+"|complete"
+		})
+		start := time.Now()
+		reply := host.Left(`return JSON.stringify(await send("studio.page.capture"))`)
+		elapsed := time.Since(start)
+		var r struct {
+			Result struct{ Capture struct{ File string } }
+		}
+		if json.Unmarshal([]byte(reply), &r) != nil || r.Result.Capture.File == "" {
+			t.Fatalf("capture %s in %s: %s", tc.path, elapsed, reply)
+		}
+		data, e := os.ReadFile(filepath.Join(dir, r.Result.Capture.File))
+		if e != nil || !strings.Contains(string(data), tc.needle) || strings.Contains(string(data), "fixture-") {
+			t.Fatalf("incomplete or unsanitized %s", r.Result.Capture.File)
+		}
+		flow, e := os.ReadFile(filepath.Join(dir, "captures.json"))
+		if e != nil || !strings.Contains(string(flow), r.Result.Capture.File) || strings.Contains(string(flow), "fixture-address") {
+			t.Fatal("invalid capture manifest")
+		}
+		t.Logf("studio.page.capture %s: %d saved bytes, %s", tc.path, len(data), elapsed)
 	}
 }

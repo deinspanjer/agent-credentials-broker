@@ -1,0 +1,13 @@
+<!doctype html><title>README, source and pull request diff</title>
+<article class="markdown-body"><h1>Request encoding</h1>
+<pre><code>GET /compare/main...feature?path=docs%25252Fguide&amp;amp;amp;format=diff</code></pre>
+<p>Source escapes: <code>\u005cu005cu003e</code> and a word<wbr>break.</p></article>
+<table aria-label="Source and unified diff"><tbody>
+<!-- Repeat the template in the fixture window; Go repeats the same rows before invoking the writer. -->
+<template><tr data-line="ROW"><td>ROW</td><td class="blob-code-deletion"><code>- const path = &quot;docs%252Fguide&quot;;</code></td><td class="blob-code-addition"><code>+ const path = JSON.stringify({title: &quot;review\u0020notes&quot;});</code></td></tr></template>
+</tbody></table><footer>End of diff</footer>
+<script>
+const template = document.querySelector('template');
+for (let row = 1; row <= 2000; row++) template.insertAdjacentHTML('beforebegin', template.innerHTML.replaceAll('ROW', row));
+template.remove();
+</script>
