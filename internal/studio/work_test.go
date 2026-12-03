@@ -15,11 +15,13 @@ import (
 )
 
 type fakeWindow struct {
-	address    string
-	closed     atomic.Bool
-	revision   atomic.Uint64
-	onRevision func()
-	run        func([]byte, func([]byte, bool))
+	reloaded     *guide.Recipe
+	reloadValues guide.Values
+	address      string
+	closed       atomic.Bool
+	revision     atomic.Uint64
+	onRevision   func()
+	run          func([]byte, func([]byte, bool))
 }
 
 func (w *fakeWindow) Address() string { return w.address }
@@ -38,7 +40,7 @@ func (w *fakeWindow) Run(_ string, input []byte, done func([]byte, bool)) {
 		done(nil, false)
 	}
 }
-func (w *fakeWindow) Reload(*guide.Recipe, guide.Values) {}
+func (w *fakeWindow) Reload(r *guide.Recipe, v guide.Values) { w.reloaded, w.reloadValues = r, v }
 
 type workRecorder struct {
 	work   Work
@@ -258,7 +260,7 @@ func TestOneOpenAtATime(t *testing.T) {
 	} {
 		assertRefusal(t, callStudio(t, home, action, body), "A site is open. Go back to Home before you open another.")
 	}
-	if got := result[workReply](t, callStudio(t, home, "studio.work", nil)); rec.count != 1 || got.Kind != "site" || got.Site != "example.net" {
+	if got := result[workReply](t, callStudio(t, home, "studio.work", nil)); rec.count != 2 || got.Kind != "site" || got.Site != "example.net" {
 		t.Fatalf("%d opens, panel: %+v", rec.count, got)
 	}
 	lateCallback := rec.closed
@@ -268,7 +270,7 @@ func TestOneOpenAtATime(t *testing.T) {
 	if got := result[workReply](t, callStudio(t, home, "studio.work", nil)); got.Kind != "draft" {
 		t.Fatalf("old close callback cleared new draft: %+v", got)
 	}
-	if rec.count != 2 || rec.work.Kind != "draft" {
+	if rec.count != 3 || rec.work.Kind != "draft" {
 		t.Fatalf("the next open did not open the draft: %d opens, %+v", rec.count, rec.work)
 	}
 }

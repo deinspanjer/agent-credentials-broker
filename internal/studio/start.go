@@ -77,68 +77,72 @@ func canonicalSite(site string) string {
 }
 
 func (s library) startDraft(body json.RawMessage) (any, error) {
-	var request struct{ Address, Name string }
-	if json.Unmarshal(body, &request) != nil {
-		return nil, errHTTPS
-	}
-	site, err := addressSite(request.Address)
-	if err != nil {
-		return nil, err
-	}
-	name := request.Name
-	if !namePattern.MatchString(name) {
+	var request struct{ Name string }
+	decoder := json.NewDecoder(bytes.NewReader(body))
+	decoder.DisallowUnknownFields()
+	if decoder.Decode(&request) != nil || !namePattern.MatchString(request.Name) {
 		return nil, errName
 	}
+	s.tools.mu.Lock()
+	defer s.tools.mu.Unlock()
+	s.windows.mu.Lock()
+	defer s.windows.mu.Unlock()
+	w := s.windows.current()
+	if w == nil || w.window == nil || w.closeRequested || w.view.Kind != "site" {
+		return nil, app.Error("Explore a site before starting a guide.")
+	}
+	site, name := w.view.Site, request.Name
 	if err := s.checkWrittenName(name); err != nil {
 		return nil, err
+	}
+	document := draft{Name: name, Origin: "https://" + site, Steps: []draftStep{}}
+	data, err := json.MarshalIndent(document, "", "  ")
+	if err != nil {
+		return nil, errDraftWrite
+	}
+	if hits := Leaks("draft", string(data), s.tools.personal(site)); len(hits) > 0 {
+		return map[string]any{"findings": hits}, nil
 	}
 	lock, err := lockStore(s.store, s.clone)
 	if err != nil {
 		return nil, err
 	}
 	defer lock.close()
-	return s.startDraftLocked(lock, site, name)
+	if err := s.startDraftLocked(lock, site, name, data); err != nil {
+		return nil, err
+	}
+	work, outline := draftWork(site, document)
+	w.view.Kind, w.view.outline, w.recipe = work.Kind, outline, work.Recipe
+	w.window.Reload(work.Recipe, testValues())
+	return nil, nil
 }
 
-func (s library) startDraftLocked(lock *lockedStore, site, name string) (any, error) {
+func (s library) startDraftLocked(lock *lockedStore, site, name string, data []byte) error {
 	if err := lock.check(s.store); err != nil {
-		return nil, err
+		return err
 	}
 	current, err := s.snapshot(lock.root)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if slices.ContainsFunc(current.Drafts, func(item entry) bool { return strings.EqualFold(item.Name, name) }) {
-		return nil, errNameInUse
+		return errNameInUse
 	}
 	if err := s.checkWrittenName(name); err != nil {
-		return nil, err
+		return err
 	}
 	if err := lock.check(s.store); err != nil {
-		return nil, err
+		return err
 	}
 	dir, err := draftSiteForWrite(lock.root, site)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	defer dir.Close()
-	recipe := draft{Name: name, Origin: "https://" + site, Steps: []draftStep{}}
-	data, err := json.MarshalIndent(recipe, "", "  ")
-	if err != nil {
-		return nil, errDraftWrite
-	}
 	if err := lock.writeDraft(s.store, dir, name, bytes.NewReader(append(data, '\n'))); err != nil {
-		return nil, err
+		return err
 	}
-	current.Drafts = append(current.Drafts, entry{Site: site, Name: name})
-	slices.SortFunc(current.Drafts, func(a, b entry) int {
-		if a.Site != b.Site {
-			return strings.Compare(a.Site, b.Site)
-		}
-		return strings.Compare(a.Name, b.Name)
-	})
-	current.updateSites()
-	return current, nil
+	return nil
 }
 
 func (s library) checkWrittenName(name string) error {

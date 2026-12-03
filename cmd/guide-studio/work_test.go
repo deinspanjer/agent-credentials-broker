@@ -31,9 +31,10 @@ func (w *workWindow) Reload(*guide.Recipe, guide.Values)              {}
 func TestTheStudioOpensTheConfigurationAppsGuide(t *testing.T) {
 	dir, store := t.TempDir(), filepath.Join(t.TempDir(), "store")
 	writeModule(t, dir, "github.com/deinspanjer/agent-credentials-broker")
-	window := &workWindow{}
+	var window *workWindow
 	var description webkit.Guide
 	controls, err := studioControls(dir, store, false, func(g webkit.Guide) studio.Window {
+		window = &workWindow{}
 		description = g
 		return window
 	})
@@ -41,10 +42,12 @@ func TestTheStudioOpensTheConfigurationAppsGuide(t *testing.T) {
 		t.Fatal(err)
 	}
 	home := app.NewRouter(controls.Actions)
-	started := home.Handle([]byte(`{"action":"studio.draft.start","body":{"address":"https://example.com/settings","name":"example-token"}}`))
+	home.Handle([]byte(`{"action":"studio.explore","body":{"address":"https://example.com/settings"}}`))
+	started := home.Handle([]byte(`{"action":"studio.draft.start","body":{"name":"example-token"}}`))
 	if !bytes.HasPrefix(started, []byte(`{"result":`)) {
 		t.Fatalf("starting the draft: %s", started)
 	}
+	home.Handle([]byte(`{"action":"studio.work.close"}`))
 	open := []byte(`{"action":"studio.draft.open","body":{"site":"example.com","name":"example-token"}}`)
 	if got := string(home.Handle(open)); got != `{"result":null}` {
 		t.Fatalf("opening the draft: %s", got)

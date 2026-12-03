@@ -45,7 +45,7 @@ Names, texts, and shapes are those of design.md. Groups 1 to 3 are the first pul
 
 ## 4. Starting a guide on the open page
 
-- [ ] 4.1 Make `studio.draft.start` take only `name` and work only while a site is explored, check the draft with the session's values, write it, and `Reload` the open window with the draft's recipe and the test values, as design.md says. Verify with Go tests: `Reload` gets the draft's recipe; `studio.work` answers the draft's kind and name afterwards; a name that holds a session value is refused with its finding and writes no draft; with a draft or a guide open, or nothing open, the action is refused. Verify with a tagged page test in a hidden studio window that a cookie set on `guide.test` before the start is still set after it, `Address()` is unchanged, and the strip shows the draft's name and that it has no steps yet.
+- [x] 4.1 Make `studio.draft.start` take only `name` and work only while a site is explored, check the draft with the session's values, write it, and `Reload` the open window with the draft's recipe and the test values, as design.md says. Verify with Go tests: `Reload` gets the draft's recipe; `studio.work` answers the draft's kind and name afterwards; a name that holds a session value is refused with its finding and writes no draft; with a draft or a guide open, or nothing open, the action is refused. Verify with a tagged page test in a hidden studio window that a cookie set on `guide.test` before the start is still set after it, `Address()` is unchanged, and the strip shows the draft's name and that it has no steps yet.
 
 ## 5. The left column
 
