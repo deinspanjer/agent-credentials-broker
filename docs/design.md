@@ -317,6 +317,8 @@ Each install builds the extension in a directory of its own, even when the packa
 
 OpenChamber stores the folder behind the link, so a later build needs an explicit reinstall in OpenChamber. Installation does not prune earlier directories: OpenChamber and the daemon may still use them. Pruning follows activation.
 
+The running daemon reports an unsupported socket operation with HTTP 501. Clients also recognize the fixed HTTP 200 errors that older daemons returned for unknown endpoints or commands. This lets supported operations continue across builds and ties the restart message to the daemon that actually received the request. No version probe, replay, or credential fallback follows the refusal.
+
 ## Known limits
 
 - The broker runs only on macOS. It routes checkouts only for `github.com` and Bitbucket Cloud. Gist Git access uses an explicit helper, not a checkout route.

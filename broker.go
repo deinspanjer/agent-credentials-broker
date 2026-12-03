@@ -360,6 +360,9 @@ func (b *broker) signerState(ctx context.Context, cfg storeConfig, name, key str
 	return "not-loaded"
 }
 
+const invalidBrokerRequest = "invalid broker request"
+const unknownBrokerCommand = "unknown broker command"
+
 func (b *broker) handle(ctx context.Context, r request) reply {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -375,7 +378,7 @@ func (b *broker) handle(ctx context.Context, r request) reply {
 		return failure(64, "invalid upstream arguments")
 	}
 	if r.Identity != "" && r.Action != "identity" || r.PublicKeyPath != "" && r.Action != "signing-agent" {
-		return failure(64, "invalid broker request")
+		return failure(64, invalidBrokerRequest)
 	}
 	switch r.Action {
 	case "input-key":
@@ -584,6 +587,6 @@ func (b *broker) handle(ctx context.Context, r request) reply {
 		}
 		return result
 	default:
-		return failure(64, "unknown broker command")
+		return failure(64, unknownBrokerCommand)
 	}
 }

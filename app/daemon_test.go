@@ -54,6 +54,7 @@ func (s *stubDaemon) listen(t *testing.T) {
 		t.Fatal(err)
 	}
 	server := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, h *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
 		raw, _ := io.ReadAll(h.Body)
 		var r daemonRequest
 		_ = json.Unmarshal(raw, &r)
@@ -141,6 +142,33 @@ func TestUnlockThroughALocalMethodSendsNoInput(t *testing.T) {
 	}
 	if len(stub.requests) != 1 || string(stub.requests[0]) != `{"action":"unlock","isle":"keeper/agents","method":"commander"}` {
 		t.Fatalf("requests %q", stub.requests)
+	}
+}
+
+func TestDaemonReportsVersionSkew(t *testing.T) {
+	const restart = Error("agent-credentials-broker: this command and the running broker are incompatible; restart the broker with the installed build.")
+	stub := newStubDaemon(t)
+	stub.reply = func(daemonRequest) any {
+		return json.RawMessage(`{"error":"unknown broker command","code":64}`)
+	}
+	d := Daemon{Dir: stub.dir}
+	if _, err := d.Status(); err != restart {
+		t.Errorf("status: %v, want %v", err, restart)
+	}
+	if _, err := d.Running(); err != restart {
+		t.Errorf("running: %v, want %v", err, restart)
+	}
+	if _, err := d.Lock(""); err != restart {
+		t.Errorf("lock: %v, want %v", err, restart)
+	}
+	if _, err := d.Unlock("keeper/agents", "commander", nil); err != restart {
+		t.Errorf("unlock: %v, want %v", err, restart)
+	}
+	if _, err := d.Identity("owner"); err != restart {
+		t.Errorf("identity: %v, want %v", err, restart)
+	}
+	if len(stub.requests) != 5 {
+		t.Fatalf("got %d requests, want five", len(stub.requests))
 	}
 }
 

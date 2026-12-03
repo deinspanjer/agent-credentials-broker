@@ -71,7 +71,10 @@ func runGitPublicRead(dir, route, fork, target, action string) int {
 		return deny(brokerNotRunning)
 	}
 	q := url.Values{"route": {route}, "fork": {fork}, "target": {target}}
-	res, err := client.Post("http://broker/git-public-read?"+q.Encode(), "text/plain", nil)
+	res, err := daemon.Post(client, "/git-public-read?"+q.Encode(), "text/plain", nil)
+	if err == daemon.ErrUnsupported {
+		return deny(daemon.VersionMismatch)
+	}
 	if err != nil {
 		return deny(brokerNotRunning)
 	}
@@ -82,7 +85,9 @@ func runGitPublicRead(dir, route, fork, target, action string) int {
 		return 0
 	case http.StatusLocked:
 		return deny(operationError(reply{Code: 75, Error: lockedMessage, Isle: res.Header.Get("X-Broker-Isle")}))
-	default:
+	case http.StatusForbidden:
 		return deny(publicReadRefused)
+	default:
+		return deny("agent-credentials-broker: invalid broker response.")
 	}
 }

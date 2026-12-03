@@ -4,6 +4,7 @@
 package daemon
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"crypto/aes"
@@ -32,6 +33,11 @@ import (
 // a store's prompt.
 const CommandTimeout = 2 * time.Minute
 
+// MaxCommandBytes bounds a JSON request to /command.
+const MaxCommandBytes = 32 << 10
+
+const VersionMismatch = "agent-credentials-broker: this command and the running broker are incompatible; restart the broker with the installed build."
+
 var (
 	// ErrDirectory is the directory rule's refusal.
 	ErrDirectory = errors.New("broker directory must be owned by this user with mode 0700")
@@ -39,6 +45,10 @@ var (
 	ErrUnavailable = errors.New("the broker is not running")
 	// ErrResponse means that the daemon's reply could not be read.
 	ErrResponse = errors.New("invalid broker response")
+	// ErrUnsupported means the daemon did not implement the requested operation.
+	ErrUnsupported = errors.New(VersionMismatch)
+	// ErrRequestTooLarge means the request would exceed the daemon's body limit.
+	ErrRequestTooLarge = errors.New("broker command exceeds 32 KiB")
 )
 
 // StateDir is the broker's state directory under the account's home, or the
@@ -76,10 +86,47 @@ func Client(dir string) (*http.Client, error) {
 	return &http.Client{Transport: transport, Timeout: CommandTimeout + 5*time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, nil
 }
 
+// Post sends one operation and recognizes the daemon's unsupported-operation
+// replies before a caller interprets them as a domain result.
+func Post(client *http.Client, path, contentType string, body io.Reader) (*http.Response, error) {
+	resp, err := client.Post("http://broker"+path, contentType, body)
+	if err != nil {
+		return nil, ErrUnavailable
+	}
+	if resp.StatusCode == http.StatusNotImplemented || legacyUnsupported(resp) {
+		resp.Body.Close()
+		return nil, ErrUnsupported
+	}
+	return resp, nil
+}
+
+func legacyUnsupported(resp *http.Response) bool {
+	// The old dispatcher encoded these fixed errors as HTTP 200 JSON.
+	// Peek only at their wire length: App command replies can keep streaming.
+	const invalid = "{\"error\":\"invalid broker request\",\"code\":64}\n"
+	const unknown = "{\"error\":\"unknown broker command\",\"code\":64}\n"
+	if resp.StatusCode != http.StatusOK || resp.Header.Get("Content-Type") != "application/json" ||
+		resp.ContentLength >= 0 && resp.ContentLength != int64(len(invalid)) {
+		return false
+	}
+	buffer := bufio.NewReader(resp.Body)
+	resp.Body = struct {
+		io.Reader
+		io.Closer
+	}{buffer, resp.Body}
+	data, _ := buffer.Peek(len(invalid))
+	if string(data) != invalid && string(data) != unknown {
+		return false
+	}
+	_, err := buffer.Peek(len(invalid) + 1)
+	return err == io.EOF
+}
+
 // Command posts request to the daemon's command endpoint and decodes at most
 // limit bytes of its reply into reply. It returns ErrDirectory when the
-// directory rule refuses, ErrUnavailable when no daemon answers, and
-// ErrResponse for a reply that it cannot read.
+// directory rule refuses, ErrUnavailable when no daemon answers,
+// ErrUnsupported for an unsupported operation, and ErrResponse for a reply
+// that it cannot read.
 func Command(dir string, request any, limit int64, reply any) error {
 	client, err := Client(dir)
 	if errors.Is(err, ErrDirectory) {
@@ -92,9 +139,12 @@ func Command(dir string, request any, limit int64, reply any) error {
 	if err != nil {
 		return ErrResponse
 	}
-	resp, err := client.Post("http://broker/command", "application/json", bytes.NewReader(payload))
+	if len(payload) > MaxCommandBytes {
+		return ErrRequestTooLarge
+	}
+	resp, err := Post(client, "/command", "application/json", bytes.NewReader(payload))
 	if err != nil {
-		return ErrUnavailable
+		return err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK || json.NewDecoder(io.LimitReader(resp.Body, limit)).Decode(reply) != nil {

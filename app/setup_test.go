@@ -630,6 +630,19 @@ func TestAFailedUnlockLeavesTheIsleLocked(t *testing.T) {
 			t.Fatalf("actions %q", a)
 		}
 	})
+	t.Run("an unsupported unlock does not send a lock", func(t *testing.T) {
+		f := keychainRun(t)
+		f.daemon.reply = func(daemonRequest) any {
+			return json.RawMessage(`{"error":"unknown broker command","code":64}`)
+		}
+		input := "pw"
+		if _, err := f.unlock(unlockRequest{Method: "password", Input: &input}); err != errBrokerVersion {
+			t.Fatalf("unlock: %v", err)
+		}
+		if a := actions(f); !slices.Equal(a, []string{"input-key ", "unlock keychain/agents"}) {
+			t.Fatalf("actions %q", a)
+		}
+	})
 	t.Run("a failed check whose lock fails", func(t *testing.T) {
 		f := keychainRun(t)
 		f.daemon.reply = func(r daemonRequest) any {

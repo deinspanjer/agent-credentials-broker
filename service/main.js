@@ -5,7 +5,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { bin, daemon, isEntry, state } from '../plugin/paths.js';
-import { noConfigurationApp, unsafeSocketDirectory } from './diagnostics.js';
+import { brokerVersionMismatch, noConfigurationApp, unsafeSocketDirectory } from './diagnostics.js';
 
 // Only the public key, the sealed input and allowlisted state cross this bridge.
 const sealedInput = value => typeof value === 'string' && value.length >= 380 && value.length <= 5840 &&
@@ -21,6 +21,14 @@ class UnlockFailure extends Error {}
 class UnsafeSocketDirectory extends Error {
   constructor() { super(unsafeSocketDirectory); }
 }
+class UnsupportedOperation extends Error {
+  constructor() { super(brokerVersionMismatch); }
+}
+
+const legacyUnsupported = new Set([
+  '{"error":"invalid broker request","code":64}\n',
+  '{"error":"unknown broker command","code":64}\n',
+]);
 
 function unlockMethods(methods) {
   if (!Array.isArray(methods)) return undefined;
@@ -61,14 +69,20 @@ export async function brokerCommand(socketPath, action, args) {
   return new Promise((resolve, reject) => {
     const req = http.request({ socketPath, path: '/command', method: 'POST', agent: false,
       headers: { 'content-type': 'application/json' }, signal: AbortSignal.timeout(125_000) }, (res) => {
+      res.on('error', reject);
+      if (res.statusCode === 501) {
+        res.destroy();
+        return reject(new UnsupportedOperation());
+      }
       let body = '';
       res.setEncoding('utf8');
-      res.on('error', reject);
       res.on('data', chunk => {
         body += chunk;
         if (body.length > 2 ** 21) res.destroy(new Error('Invalid broker response'));
       });
       res.on('end', () => {
+        if (res.statusCode === 200 && res.headers['content-type'] === 'application/json' && legacyUnsupported.has(body))
+          return reject(new UnsupportedOperation());
         try {
           const r = JSON.parse(body);
           if (res.statusCode === 200 && !r.code) {
@@ -169,8 +183,9 @@ export function service(token, command, open = openConfiguration) {
           return send(400, { error: 'Expected an isle, a method, and sealed input where required.' });
         }
         if (unlocks.get(args.isle)?.pending) return send(409, { error: 'Another unlock is in progress.' });
-        const { methods = [], configErrors = [], configMissing } = await command('status');
+        const { methods, configErrors = [], configMissing } = await command('status');
         if (configMissing || configErrors.length) return send(409, { configError: configErrors[0]?.text ?? notSetUp });
+        if (!methods) throw new UnsupportedOperation();
         if (!methods.some(m => m.isle === args.isle && m.id === args.method && m.input === !!args.sealed)) {
           return send(400, { error: 'Select a method for the configured isle.' });
         }
@@ -178,7 +193,7 @@ export function service(token, command, open = openConfiguration) {
         const update = { isle: args.isle, pending: true, error: '' };
         unlocks.set(args.isle, update);
         void command('unlock', args).catch(e => {
-          update.error = e instanceof UnlockFailure || e instanceof UnsafeSocketDirectory ? e.message
+          update.error = e instanceof UnlockFailure || e instanceof UnsafeSocketDirectory || e instanceof UnsupportedOperation ? e.message
             : 'Could not unlock the isle. Check the configuration and try again.';
         }).finally(() => {
           update.pending = false;
@@ -205,7 +220,7 @@ export function service(token, command, open = openConfiguration) {
       }
       return send(404, { error: 'Unknown request' });
     } catch (e) {
-      if (e instanceof UnsafeSocketDirectory) return send(503, { error: e.message });
+      if (e instanceof UnsafeSocketDirectory || e instanceof UnsupportedOperation) return send(503, { error: e.message });
       return send(503, { error: 'Cannot reach Agent Credentials Broker. Check that the installed daemon can start on the Mac.' });
     }
   });

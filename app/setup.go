@@ -660,8 +660,8 @@ func (s *Setup) unlock(r unlockRequest) (Checked, error) {
 		input = []byte{}
 	}
 	lease, err := s.Daemon.Unlock(isle, r.Method, input)
-	if err == errInputEmpty || err == errInputTooLong {
-		return Checked{}, err // nothing reached the daemon
+	if err == errInputEmpty || err == errInputTooLong || err == errBrokerVersion {
+		return Checked{}, err // the daemon did not dispatch the unlock
 	}
 	if err != nil {
 		// The daemon may have unlocked before its reply failed.

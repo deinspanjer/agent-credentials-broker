@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -32,35 +33,63 @@ func privateDir(dir string) error {
 }
 
 func (b *broker) ServeHTTP(w http.ResponseWriter, h *http.Request) {
-	if h.Method == http.MethodPost && h.URL.Path == "/git-credential" {
+	if h.Method != http.MethodPost {
+		w.Header().Set("Allow", http.MethodPost)
+		w.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+	switch h.URL.Path {
+	case "/git-credential":
 		b.serveGitCredential(w, h)
-		return
-	}
-	if h.Method == http.MethodPost && h.URL.Path == "/git-public-read" {
+	case "/git-public-read":
 		b.serveGitPublicRead(w, h)
-		return
-	}
-	if h.Method == http.MethodPost && h.URL.Path == "/cli-credential" {
+	case "/cli-credential":
 		b.serveCLICredential(w, h)
-		return
-	}
-	if h.Method == http.MethodPost && (h.URL.Path == "/github-app/status" || h.URL.Path == "/github-app/command") {
+	case "/github-app/status", "/github-app/command":
 		b.serveApp(w, h)
+	case "/command":
+		b.serveCommand(w, h)
+	default:
+		w.WriteHeader(http.StatusNotImplemented)
+	}
+}
+
+func (b *broker) serveCommand(w http.ResponseWriter, h *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	respond := func(status int, r reply) {
+		w.WriteHeader(status)
+		_ = json.NewEncoder(w).Encode(r)
+	}
+	// Find the action before enforcing the schemas of the commands we know.
+	// An unknown action can carry arguments this daemon has never seen.
+	body, err := io.ReadAll(http.MaxBytesReader(w, h.Body, daemon.MaxCommandBytes))
+	var envelope struct{ Action string }
+	if err != nil || json.Unmarshal(body, &envelope) != nil || envelope.Action == "" {
+		respond(http.StatusBadRequest, failure(64, invalidBrokerRequest))
 		return
 	}
-	w.Header().Set("Content-Type", "application/json")
-	r := failure(64, "invalid broker request")
-	if h.Method == http.MethodPost && h.URL.Path == "/command" {
-		d := json.NewDecoder(http.MaxBytesReader(w, h.Body, 32<<10))
-		d.DisallowUnknownFields()
-		var command request
-		if d.Decode(&command) == nil && d.Decode(new(any)) == io.EOF {
-			ctx, cancel := context.WithTimeout(h.Context(), timeout)
-			defer cancel()
-			r = b.handle(ctx, command)
-		}
+	switch envelope.Action {
+	case "input-key", "status", "signing-status", "signing-agent", "lock", "unlock",
+		"identity", "remote-head", "bitbucket-read", "gh-upstream":
+	default:
+		respond(http.StatusNotImplemented, failure(64, unknownBrokerCommand))
+		return
 	}
-	_ = json.NewEncoder(w).Encode(r)
+	d := json.NewDecoder(bytes.NewReader(body))
+	d.DisallowUnknownFields()
+	var command request
+	if d.Decode(&command) != nil {
+		respond(http.StatusBadRequest, failure(64, invalidBrokerRequest))
+		return
+	}
+	ctx, cancel := context.WithTimeout(h.Context(), timeout)
+	defer cancel()
+	r := b.handle(ctx, command)
+	if r.Error == invalidBrokerRequest {
+		respond(http.StatusBadRequest, r)
+		return
+	}
+	respond(http.StatusOK, r)
 }
 
 func serve(ctx context.Context, dir string, b *broker) error {
@@ -131,6 +160,10 @@ func call(dir string, r request) reply {
 		return result
 	case daemon.ErrResponse:
 		return failure(69, "invalid broker response")
+	case daemon.ErrUnsupported:
+		return failure(69, daemon.VersionMismatch)
+	case daemon.ErrRequestTooLarge:
+		return failure(64, daemon.ErrRequestTooLarge.Error())
 	default:
 		return unavailableBroker()
 	}
@@ -161,6 +194,9 @@ func operationError(result reply) string {
 
 func runGHAgent(dir string, args []string, out, errOut io.Writer) int {
 	result := call(dir, request{Action: "gh-upstream", GHArgs: args})
+	if result.Code == 77 && legacyUnsupportedUpstreamForm(args, result.Error) {
+		result = failure(69, daemon.VersionMismatch)
+	}
 	if result.Code != 0 {
 		fmt.Fprintln(errOut, operationError(result))
 		return result.Code

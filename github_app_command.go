@@ -145,7 +145,10 @@ func requestAppCommand(dir, endpoint string, r appCommandRequest) (appCommandRep
 		client.Transport.(*http.Transport).ResponseHeaderTimeout = 20 * time.Second
 	}
 	body, _ := json.Marshal(r)
-	resp, err := client.Post("http://broker/github-app/"+endpoint, "application/json", bytes.NewReader(body))
+	resp, err := daemon.Post(client, "/github-app/"+endpoint, "application/json", bytes.NewReader(body))
+	if err == daemon.ErrUnsupported {
+		return appCommandFailure(failure(69, daemon.VersionMismatch)), nil
+	}
 	if err != nil {
 		return unavailable, nil
 	}
@@ -164,7 +167,7 @@ func appCommandError(out appCommandReply) (int, string) {
 	switch {
 	case out.Code == 64 && (out.Error == appUsage || out.Error == cliAmbiguous):
 	case out.Code == 77 && (out.Error == appNotGranted || out.Error == appTooBroad):
-	case out.Code == 69 && (out.Error == brokerNotRunning || out.Error == ghNotFound || appMintMessage(out.Error)):
+	case out.Code == 69 && (out.Error == brokerNotRunning || out.Error == daemon.VersionMismatch || out.Error == ghNotFound || appMintMessage(out.Error)):
 	default:
 		return 69, cliInvalidResponse
 	}

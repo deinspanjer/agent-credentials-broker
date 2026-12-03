@@ -222,6 +222,58 @@ test('panel replies expose only lease state even if the socket reply has extra f
       isles: [{ ...isle, expires: '2030-01-01T09:00:00.000Z' }], methods: [method] });
 });
 
+test('Work Status reports unsupported socket operations without restarting or replaying them', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'acb-'));
+  const path = join(dir, 'b.sock');
+  const method = { isle: 'keeper/default', id: 'commander', label: 'Keeper', input: false, prompt: '' };
+  const restart = 'agent-credentials-broker: this command and the running broker are incompatible; restart the broker with the installed build.';
+  const calls = [];
+  let unsupported = 'status';
+  const { promise: unlockAnswered, resolve: answerUnlock } = Promise.withResolvers();
+  const socket = http.createServer(async (req, res) => {
+    let body = '';
+    for await (const chunk of req) body += chunk;
+    const { action } = JSON.parse(body);
+    calls.push(action);
+    res.setHeader('content-type', 'application/json');
+    if (action !== unsupported) return res.end(JSON.stringify({ state: 'locked', methods: [method] }));
+    if (action === 'lock') {
+      res.statusCode = 501;
+      return res.end('untrusted fixture text');
+    }
+    res.end('{"error":"unknown broker command","code":64}\n');
+  }).listen(path);
+  const command = withStartup(path, () => assert.fail('a responding daemon triggered startup'), async (...args) => {
+    try { return await brokerCommand(...args); }
+    finally { if (args[1] === 'unlock') answerUnlock(); }
+  });
+  const panel = service('fixture', command).listen(0, '127.0.0.1');
+  t.after(async () => {
+    panel.closeAllConnections();
+    panel.close();
+    await new Promise(resolve => socket.close(resolve));
+    await rm(dir, { recursive: true, force: true });
+  });
+  await Promise.all([once(socket, 'listening'), once(panel, 'listening')]);
+  const send = (url, args) => fetch(`http://127.0.0.1:${panel.address().port}${url}`, {
+    method: args ? 'POST' : 'GET', headers: { authorization: 'Bearer fixture' }, body: args && JSON.stringify(args),
+  });
+  const unlock = { isle: method.isle, method: method.id };
+  for (const [action, url, args] of [
+    ['status', '/state'], ['status', '/unlock', unlock], ['input-key', '/input-key'], ['lock', '/lock', {}],
+  ]) {
+    unsupported = action;
+    const response = await send(url, args);
+    assert.equal(response.status, 503);
+    assert.deepEqual(await response.json(), { error: restart });
+  }
+  unsupported = 'unlock';
+  assert.equal((await send('/unlock', unlock)).status, 202);
+  await unlockAnswered;
+  assert.deepEqual((await (await send('/state')).json()).unlocks, [{ isle: method.isle, pending: false, error: restart }]);
+  assert.deepEqual(calls, ['status', 'status', 'input-key', 'lock', 'status', 'unlock', 'status']);
+});
+
 test('different isles unlock independently and only fixed daemon failures reach Work Status', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'acb-'));
   const path = join(dir, 'b.sock');
