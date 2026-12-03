@@ -170,6 +170,9 @@ func TestPageScrubsCredentialCarriers(t *testing.T) {
 	if !strings.Contains(got.HTML, "9007199254740993") {
 		t.Fatal("scrubbing the nested link changed its neighboring JSON integer")
 	}
+	if !strings.Contains(got.HTML, "kept-pair") {
+		t.Fatal("scrubbing a credential pair changed a neighboring object")
+	}
 	webkit.EvalPage(w, `document.body.dataset.deep = '/cb%'+'25'.repeat(12)+'23id_token=x';return 1`)
 	select {
 	case reply := <-runPage(t, w, "capture", nil):
@@ -196,7 +199,7 @@ func TestCapturePreservesGuideMarkup(t *testing.T) {
 		t.Run(known, func(t *testing.T) {
 			p := studio.Personal{Value: known, Kind: "tokenname", Placeholder: "tokenname-placeholder"}
 			got, _ := pageResult(t, runPage(t, w, "capture", map[string]any{"personal": []studio.Personal{p}}))
-			for _, want := range []string{`<section class="guide-panel"`, "Visit /cb?token=SCRUBBED now", `url('/cb?token=SCRUBBED'); color: red;`, `value="30" selected`, `>30 days</option>`, `value="90"`, `value="admin:public_key" checked`, `value="secrets"`} {
+			for _, want := range []string{`<section class="guide-panel"`, "Visit /cb?token=SCRUBBED now", "Read /cb?token=SCRUBBED next", `url('/cb?token=SCRUBBED'); color: red;`, `src:url("/cb?token=SCRUBBED");mask:url(/cb?otp=SCRUBBED);color:blue`, `value="30" selected`, `>30 days</option>`, `value="90"`, `value="admin:public_key" checked`, `value="secrets"`} {
 				if !strings.Contains(got.HTML, want) {
 					t.Errorf("lost %s", want)
 				}
@@ -208,6 +211,15 @@ func TestCapturePreservesGuideMarkup(t *testing.T) {
 				t.Errorf("writer refused scrubbed page: %v", hits)
 			}
 		})
+	}
+	got, _ := pageResult(t, runPage(t, w, "capture", map[string]any{"collect": studio.SiteRules("github.com")}))
+	html, _ := json.Marshal(got.HTML)
+	state := webkit.EvalPage(w, `const page = new DOMParser().parseFromString(`+string(html)+`, 'text/html');
+		const select = page.querySelector('#token-expiration label').control;
+		return JSON.stringify([page.querySelector('[id^="access-token-"] h3 a').textContent, select.id, select.value,
+			[...select.options].map(o=>o.label), page.getElementById('scope_admin:public_key').checked, page.getElementById('scope_secrets').checked])`)
+	if state != `["tokenname-placeholder","token_expiration","30",["30 days","90 days"],true,false]` {
+		t.Fatalf("saved guide controls: %s", state)
 	}
 }
 

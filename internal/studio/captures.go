@@ -218,38 +218,38 @@ func nextCapture(dir *os.Root, f flow) (int, error) {
 	return last + 1, nil
 }
 
-// Read each field as the author will read it after JSON decoding, as well
-// as the bytes destined for disk. An escaped ampersand in a title, for
-// example, is still the author's ampersand. Lines refer to the entry.
+// Check each value as read after JSON decoding. Lines refer to the entry;
+// fixed JSON property names and the generated extension are not page data.
 func (c capture) findings(values []Personal) []Finding {
 	data, _ := json.MarshalIndent(c, "", "  ")
 	var result []Finding
 	for i, line := range strings.Split(string(data), "\n") {
 		// URL and form syntax belongs to the field value, not its JSON
 		// wrapper (which represents '&' as a six-byte escape).
-		hits := inspectText("entry", line, values, false)
-		if strings.HasPrefix(strings.TrimSpace(line), `"file":`) && c.File != "" {
+		key, raw, field := strings.Cut(strings.TrimSpace(line), ": ")
+		if !field {
+			continue
+		}
+		raw = strings.TrimSuffix(raw, ",")
+		var decoded string
+		if json.Unmarshal([]byte(raw), &decoded) != nil {
+			decoded = raw
+		}
+		var hits []Finding
+		mode := contentField
+		if key == `"address"` {
+			mode = addressField
+		}
+		if key == `"file"` && c.File != "" {
 			if c.Address == "" || c.File != fmt.Sprintf("%03d-%s.html", c.Number, captureName(c.Address)) {
 				hits = append(hits, Finding{Where: "entry", Kind: "inconsistent capture name"})
 			} else {
-				hits = append(hits, inspectText("entry", capturePath(c.Address), values, false)...)
+				hits = append(hits, inspectText("entry", capturePath(c.Address), values, filenameField)...)
+				// The fixed extension is syntax just like the JSON key.
+				decoded = strings.TrimSuffix(c.File, ".html")
 			}
 		}
-		_, raw, field := strings.Cut(line, ": ")
-		var decoded string
-		if field && json.Unmarshal([]byte(strings.TrimSuffix(raw, ",")), &decoded) == nil {
-			existing := map[string]int{}
-			for _, f := range hits {
-				existing[f.Kind]++
-			}
-			for _, f := range Leaks("entry", decoded, values) {
-				if existing[f.Kind] > 0 {
-					existing[f.Kind]--
-					continue
-				}
-				hits = append(hits, f)
-			}
-		}
+		hits = append(hits, inspectText("entry", decoded, values, mode)...)
 		for _, f := range hits {
 			f.Line = i + 1
 			result = append(result, f)

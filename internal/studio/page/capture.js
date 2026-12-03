@@ -114,32 +114,67 @@ async function guideStudioPage(input) {
 
   const controls = new Set(['input', 'textarea', 'select', 'button', 'option']);
   const masked = value => value === '' || value === placeholder.session || value === placeholder.token;
-  function isCredentialKey(key) {
+  function matchesKey(key, whole) {
     if (!key) return false;
-    if (!/[%&\\<]/.test(key)) return credentialKey.test(key);
+    const matches = name => whole ? credentialKey.exec(name)?.[0] === name : credentialKey.test(name);
+    if (!/[%&\\<]/.test(key)) return matches(key);
     let sensitive = false;
-    guideStudioRedact(key, view => { if (credentialKey.test(view)) sensitive = true; });
+    guideStudioRedact(key, view => { if (matches(view)) sensitive = true; });
     return sensitive;
   }
+  const isCredentialKey = key => matchesKey(key, false);
   function credentialCarrier(el) {
+    if (el.localName === 'clipboard-copy' || (el.localName === 'input' && el.type === 'hidden')) return true;
+    if (el.localName === 'option') {
+      const select = el.closest('select');
+      return !!select && credentialCarrier(select);
+    }
+    if (el.localName === 'select' || (el.localName === 'input' && ['checkbox', 'radio'].includes(el.type))) {
+      // Choice IDs describe the permission or setting, not a secret.
+      // An explicitly credential-named field (e.g. sid), or a credential
+      // marker on the control, still identifies the option payload.
+      return matchesKey(el.name, true) ||
+        el.getAttributeNames().some(name => name.startsWith('data-') && isCredentialKey(name));
+    }
     return ['name', 'id', 'property', 'http-equiv'].some(name => isCredentialKey(el.getAttribute(name))) ||
-      el.getAttributeNames().some(isCredentialKey) ||
+      el.getAttributeNames().some(name => name.startsWith('data-') && isCredentialKey(name)) ||
       (el instanceof HTMLInputElement && state.isPassword(el));
   }
   function protectedAttribute(el, name, carrier) {
-    return isCredentialKey(name) || (carrier && ((controls.has(el.localName) && name === 'value') ||
-      (el.localName === 'meta' && name === 'content')));
+    if (isCredentialKey(name)) return true;
+    if (!carrier) return false;
+    if (el.localName === 'meta') return name === 'content';
+    return name === 'value' && (controls.has(el.localName) || el.localName === 'clipboard-copy');
   }
   const parameter = /(?:^|[?#&;"'>\s])([^?#&;="'<>\s]+)=/g;
-  function credentialParameters(view, found) {
+  // Match a CSS url() before looking for whitespace-delimited links in
+  // prose. The CSS quotes or closing parenthesis belong to the rule.
+  const embeddedURL = /\burl\(\s*(?:"((?:\\.|[^"\\])*)"|'((?:\\.|[^'\\])*)'|((?:\\.|[^)\s\\])+))\s*\)|(?:^|\s)((?:https?:\/\/|[/?#])[^\s<>]+)/gid;
+  function credentialParameters(view, found, address) {
+    for (const m of view.matchAll(/\bBearer[ \t]+([A-Za-z0-9._~+/-]+=*)/gi)) {
+      if (!masked(m[1])) found(m.index + m[0].length - m[1].length, m.index + m[0].length);
+    }
+    let cursor = 0;
+    if (!address) {
+      for (const m of view.matchAll(embeddedURL)) {
+        const [start, end] = m.indices.slice(1).find(Boolean);
+        credentialTokens(view.slice(cursor, m.index), (a, b) => found(cursor + a, cursor + b), false);
+        credentialTokens(view.slice(start, end), (a, b) => found(start + a, start + b), true);
+        cursor = m.index + m[0].length;
+      }
+    }
+    credentialTokens(view.slice(cursor), (a, b) => found(cursor + a, cursor + b), address);
+  }
+  function credentialTokens(view, found, address) {
     for (const m of view.matchAll(parameter)) {
       if (!isCredentialKey(m[1])) continue;
       const start = m.index + m[0].length;
       // An apostrophe or semicolon in an address is part of its value.
-      const value = /^[^&#]*/.exec(view.slice(start))[0];
+      const value = (address ? /^[^&#]*/ : /^(?:'[^']*'|"[^"]*"|[^\s&#"'()<>]*)/).exec(view.slice(start))[0];
       if (!masked(value)) found(start, start + value.length);
     }
-    for (const m of view.matchAll(/\/password[_-]reset\/([^/?#]+)/gi)) {
+    const path = address ? /\/(?:password[_-]reset|reset[_-]password)\/([^/?#]+)/gi : /\/(?:password[_-]reset|reset[_-]password)\/([^/?#\s"'()<>]+)/gi;
+    for (const m of view.matchAll(path)) {
       if (!masked(m[1])) found(m.index + m[0].length - m[1].length, m.index + m[0].length);
     }
   }
@@ -156,21 +191,17 @@ async function guideStudioPage(input) {
     const elements = [...root.querySelectorAll('*')];
     if (root.nodeType === Node.ELEMENT_NODE) elements.unshift(root);
     for (const el of elements) {
-      if (scrub(el.localName, personal, tally, depth) !== el.localName) throw new Error('Sensitive tag name');
       const carrier = credentialCarrier(el);
       if (el.localName === 'template') scrubTree(el.content, personal, tally, depth + 1);
-      if (carrier && ['textarea', 'select', 'option'].includes(el.localName)) {
-        if (el.localName === 'select' && el.childNodes.length) { el.replaceChildren(); tally.session = (tally.session ?? 0) + 1; }
-        else el.textContent = conceal(el.textContent, tally);
-      }
+      if (carrier && ['textarea', 'option'].includes(el.localName)) el.textContent = conceal(el.textContent, tally);
       for (const name of el.getAttributeNames()) {
-        if (/^on/i.test(name) || scrub(name, personal, tally, depth) !== name) {
+        if (/^on/i.test(name)) {
           el.removeAttribute(name);
           if (depth) tally.session = (tally.session ?? 0) + 1;
           continue;
         }
         const raw = el.getAttribute(name);
-        let clean = scrub(raw, personal, tally, depth);
+        let clean = scrub(raw, personal, tally, depth, /^(?:href|src|action|formaction|poster|cite)$/i.test(name));
         if (protectedAttribute(el, name, carrier)) clean = conceal(clean, tally);
         if (clean !== raw) el.setAttribute(name, clean);
       }
@@ -191,27 +222,47 @@ async function guideStudioPage(input) {
   function jsonValue(view, personal, tally, depth) {
     if (!/^\s*[\[{]/.test(view)) return null;
     try { JSON.parse(view); } catch { return null; }
-    const literal = /"(?:[^"\\]|\\.)*"|[-\d][\d.eE+-]*|null|true|false/g;
-    let protectedAt = -1;
-    const parts = [];
-    let cursor = 0;
-    for (const m of view.matchAll(literal)) {
+    const literal = /"(?:[^"\\]|\\.)*"|[-\d][\d.eE+-]*|null|true|false|[{}\[\]]/g;
+    const tokens = [...view.matchAll(literal)];
+    const protectedAt = new Set();
+    const containers = [];
+    const ends = new Map();
+    for (const m of tokens) {
       const raw = m[0];
-      const value = raw[0] === '"' ? JSON.parse(raw) : raw;
-      let clean;
-      if (m.index === protectedAt) {
-        clean = conceal(value, tally);
-      } else {
-        clean = scrub(value, personal, tally, depth + 1);
-        if (raw[0] === '"' && isCredentialKey(value)) {
-          const end = m.index + raw.length;
-          const colon = /^\s*:\s*/.exec(view.slice(end));
-          if (colon) {
-            protectedAt = end + colon[0].length;
-            if ('[{'.includes(view[protectedAt])) return conceal(view, tally);
-          }
+      if (raw === '{' || raw === '[') {
+        containers.push({start: m.index, sensitive: false, values: []});
+      } else if (raw === '}' || raw === ']') {
+        const parent = containers.pop();
+        ends.set(parent.start, m.index + 1);
+        if (parent.sensitive) for (const pos of parent.values) protectedAt.add(pos);
+      } else if (raw[0] === '"') {
+        const end = m.index + raw.length;
+        const colon = /^\s*:\s*/.exec(view.slice(end));
+        if (!colon) continue;
+        const pos = end + colon[0].length;
+        const key = JSON.parse(raw);
+        if (isCredentialKey(key)) protectedAt.add(pos);
+        const parent = containers.at(-1);
+        if (key === 'value') parent.values.push(pos);
+        if (key === 'name') {
+          const name = /^"(?:[^"\\]|\\.)*"/.exec(view.slice(pos));
+          if (name && isCredentialKey(JSON.parse(name[0]))) parent.sensitive = true;
         }
       }
+    }
+    const parts = [];
+    let cursor = 0;
+    for (const m of tokens) {
+      if (m.index < cursor) continue;
+      const raw = m[0];
+      if (protectedAt.has(m.index) && ends.has(m.index)) {
+        parts.push(view.slice(cursor, m.index), JSON.stringify(conceal(raw, tally)));
+        cursor = ends.get(m.index);
+        continue;
+      }
+      if ('{}[]'.includes(raw)) continue;
+      const value = raw[0] === '"' ? JSON.parse(raw) : raw;
+      const clean = protectedAt.has(m.index) ? conceal(value, tally) : scrub(value, personal, tally, depth + 1);
       if (clean !== value) {
         parts.push(view.slice(cursor, m.index), JSON.stringify(clean));
         cursor = m.index + raw.length;
@@ -219,7 +270,7 @@ async function guideStudioPage(input) {
     }
     return cursor ? parts.join('') + view.slice(cursor) : view;
   }
-  function scrub(text, personal, tally, depth = 0) {
+  function scrub(text, personal, tally, depth = 0, address = false) {
     if (depth > 8) throw new Error('Nested encoding');
     const json = jsonValue(text, personal, tally, depth);
     if (json !== null) return json;
@@ -233,15 +284,18 @@ async function guideStudioPage(input) {
           return;
         }
       }
-      if (/<[a-z][\w:-]*(?:\s|\/?>)/i.test(view)) {
+      // Source diffs can end mid-tag. Only interpret an unfinished start
+      // tag if it actually has attribute syntax; "<command [args]" is text.
+      const partial = /<[a-z][\w:-]*(?:\s+[^\s"'<>/=]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'<>]+))+\s*$/i.test(view);
+      if (partial || /<[a-z][\w:-]*(?:\s(?:[^<>"']|"[^"]*"|'[^']*')*)?\/?>/i.test(view)) {
         const template = document.createElement('template');
-        template.innerHTML = view;
+        template.innerHTML = partial ? view + '>' : view;
         const nested = {};
         scrubTree(template.content, personal, nested, depth + 1);
         if (Object.keys(nested).length) hide(0, view.length);
         return;
       }
-      credentialParameters(view, hide);
+      credentialParameters(view, hide, address);
       for (const m of view.matchAll(jsonMember)) {
         let key;
         try { key = JSON.parse(m[1]); } catch { continue; }
@@ -392,7 +446,7 @@ async function guideStudioPage(input) {
     case 'capture': {
       const tally = Object.create(null);
       const html = serialize(personal, tally);
-      const address = scrub(location.href, personal, tally);
+      const address = scrub(location.href, personal, tally, 0, true);
       const heading = document.title || document.querySelector('h1,h2,h3,h4,h5,h6')?.textContent || '';
       const title = scrub(heading, personal, tally).slice(0, 80);
       const report = [];

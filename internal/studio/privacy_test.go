@@ -145,7 +145,7 @@ func TestWriterDistinguishesExamplesAndMarkup(t *testing.T) {
 		if line == "" {
 			continue
 		}
-		html := strings.NewReplacer("fixture-prose", "SCRUBBED", "fixture-css", "SCRUBBED").Replace(line)
+		html := strings.NewReplacer("fixture-prose'fixture-tail", "SCRUBBED", "fixture-css)fixture-tail", "SCRUBBED", "fixture-prose", "SCRUBBED", "fixture-css", "SCRUBBED").Replace(line)
 		if hits := Leaks("capture", html, nil); len(hits) > 0 {
 			t.Errorf("refused %s: %v", html, hits)
 		}
@@ -163,6 +163,16 @@ func TestWriterDistinguishesExamplesAndMarkup(t *testing.T) {
 	} {
 		if hits := Leaks("capture", tc.html, p); (len(hits) > 0) != tc.want {
 			t.Errorf("findings %v for %s", hits, tc.html)
+		}
+	}
+}
+
+func TestWriterIgnoresItsOwnMarkupNames(t *testing.T) {
+	p := cleanPage()
+	p.HTML = `<!DOCTYPE html><html><head><title>Settings</title></head><body class="guide">OK</body></html>`
+	for _, word := range []string{"title", "class", "html"} {
+		if _, hits, err := captureLibrary(t).writeCapture("example.org", p, []Personal{{Kind: "tokenname", Value: word}}); len(hits) != 0 || err != nil {
+			t.Errorf("%s: %v %v", word, hits, err)
 		}
 	}
 }
