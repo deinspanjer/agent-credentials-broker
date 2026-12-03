@@ -167,7 +167,7 @@ func routerWithOpener(t *testing.T, clone, store string, open Opener) *app.Route
 	return app.NewRouter(controls.Actions)
 }
 
-func callStudio(t *testing.T, router *app.Router, action string, body map[string]string) studioReply {
+func callStudio(t *testing.T, router *app.Router, action string, body any) studioReply {
 	t.Helper()
 	message, err := json.Marshal(map[string]any{"action": action, "body": body})
 	if err != nil {

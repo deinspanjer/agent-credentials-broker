@@ -77,13 +77,20 @@ func (s library) snapshot(store *os.Root) (state, error) {
 	if err != nil {
 		return state{}, err
 	}
-	result := state{Clone: s.clone, SelfCheck: s.selfCheck, Guides: guides, Drafts: drafts}
+	counts, err := flowCounts(store)
+	if err != nil {
+		return state{}, err
+	}
+	result := state{Clone: s.clone, SelfCheck: s.selfCheck, Guides: guides, Drafts: drafts, CaptureCounts: counts}
 	result.updateSites()
 	return result, nil
 }
 
 func (s *state) updateSites() {
 	sites := map[string]struct{}{}
+	for site := range s.CaptureCounts {
+		sites[site] = struct{}{}
+	}
 	for _, group := range [][]entry{s.Guides, s.Drafts} {
 		for _, item := range group {
 			if item.Problem == "" {

@@ -2,6 +2,8 @@
 
 package webkit
 
+import "net/http"
+
 type Recorder = recorder
 
 type TestStudio struct {
@@ -10,7 +12,14 @@ type TestStudio struct {
 }
 
 func OpenStudioForTest(s Studio, t testingT) *TestStudio {
-	n := newTestNetwork(t)
+	return openStudioOnNetwork(s, t, newTestNetwork(t))
+}
+
+func OpenStudioWithResponse(s Studio, t testingT, respond func(http.ResponseWriter, *http.Request) bool) *TestStudio {
+	return openStudioOnNetwork(s, t, newTestNetworkWithResponse(t, respond))
+}
+
+func openStudioOnNetwork(s Studio, t testingT, n *testNetwork) *TestStudio {
 	w := &TestStudio{openTestStudio(s, n.proxyPort), n}
 	t.Cleanup(func() { <-testStudioAction(w.id, "dispose") })
 	return w

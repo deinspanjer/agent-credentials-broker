@@ -146,6 +146,7 @@ test('the build output holds no guide studio', () => {
   const markers = [
     studioHTML, 'internal/studio', 'cmd/guide-studio',
     'broker-panel',
+    'guideStudioPage', 'guideStudioListen', 'guideStudioRedact',
     'StudioWindow', 'StudioGuideWindow', 'OpenGuideInStudio',
     'This guide has no steps yet.', 'No guide yet.',
   ];

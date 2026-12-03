@@ -7,6 +7,7 @@
       "devDependencies": {
         "@keeper-security/secrets-manager-core": "17.6.0",
         "@openchamber/sdk": "2.8.0",
+        "acorn": "8.19.0",
         "playwright-core": "1.63.0",
       },
     },
@@ -15,6 +16,8 @@
     "@keeper-security/secrets-manager-core": ["@keeper-security/secrets-manager-core@17.6.0", "", {}, "sha512-shFMy9+O8ea/7eArEqtSdg7fx53kb/N4eRJkl7h/MLhMG0k7HxhBOSZvXlqTTmq0+3whfAMoHBI8N1f6pgl7jA=="],
 
     "@openchamber/sdk": ["@openchamber/sdk@2.8.0", "", { "dependencies": { "zod": "^4.3.6" }, "bin": { "openchamber-guest-check": "scripts/check-guest.ts", "openchamber-guest-bundle": "scripts/bundle-guest.ts" } }, "sha512-8AgZaqv4fMG5Esd3yp+hWVzfkLLs0KCYP/0YbmTa74epOMbemSb/MIN61TfJsn0/oH1hKEc1E2VnyxBzAXu9BA=="],
+
+    "acorn": ["acorn@8.19.0", "", { "bin": { "acorn": "bin/acorn" } }, "sha512-oJlA3XiRm7Cyk6qFD2Jn8ak9B7jSy0qy00ADO3+8dpT0LSjFihQYv4C02LFCSYJV3Q37xYwwRy5m+IpIiUzqWw=="],
 
     "playwright-core": ["playwright-core@1.63.0", "", { "bin": { "playwright-core": "cli.js" } }, "sha512-rYCsBF/M5HjUch52bbtVONEFjv6Xu8sm8h72dNlR5bzIE1fvC/bxgspzkjSfU+MweEMmPM8KJebG6nnyxo5mCg=="],
 

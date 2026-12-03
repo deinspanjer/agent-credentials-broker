@@ -12,6 +12,7 @@
   "devDependencies": {
     "@keeper-security/secrets-manager-core": "17.6.0",
     "@openchamber/sdk": "2.8.0",
+    "acorn": "8.19.0",
     "playwright-core": "1.63.0"
   },
   "openchamber": {

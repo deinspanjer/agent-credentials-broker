@@ -77,6 +77,7 @@ void guide_test_terminate_page(uint64_t id, uint64_t token);
 - (void)finishClosing;
 - (void)layoutViewsInRect:(NSRect)rect;
 - (void)pageAddressDidChange:(NSURL *)url;
+- (void)pageDocumentDidActivate;
 - (void)closeViews;
 @end
 

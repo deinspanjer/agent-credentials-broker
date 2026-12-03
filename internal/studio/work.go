@@ -25,6 +25,9 @@ type Work struct {
 
 // Window represents one site's session in the studio.
 type Window interface {
+	Run(string, []byte, func([]byte, bool))
+	Reload(*guide.Recipe, guide.Values)
+	DocumentRevision() uint64
 	Address() string
 	Closed() bool
 	Close()
@@ -41,6 +44,7 @@ type workView struct {
 }
 
 type workWindow struct {
+	recipe         *guide.Recipe
 	view           workView
 	window         Window
 	ready          chan struct{}
@@ -64,8 +68,9 @@ func (w *workWindows) current() *workWindow {
 
 func (w *workWindows) show(work Work, outline *outline) error {
 	current := &workWindow{
-		view:  workView{Kind: work.Kind, Site: work.Site, outline: outline},
-		ready: make(chan struct{}),
+		recipe: work.Recipe,
+		view:   workView{Kind: work.Kind, Site: work.Site, outline: outline},
+		ready:  make(chan struct{}),
 	}
 	w.mu.Lock()
 	if w.current() != nil {

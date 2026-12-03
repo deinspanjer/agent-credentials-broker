@@ -15,11 +15,12 @@ const module = "github.com/deinspanjer/agent-credentials-broker"
 var moduleLine = regexp.MustCompile(`(?m)^module[ \t]+(\S+)[ \t\r]*$`)
 
 type state struct {
-	Clone     string   `json:"clone"`
-	SelfCheck bool     `json:"selfCheck,omitempty"`
-	Guides    []entry  `json:"guides"`
-	Drafts    []entry  `json:"drafts"`
-	Sites     []string `json:"sites"`
+	Clone         string         `json:"clone"`
+	SelfCheck     bool           `json:"selfCheck,omitempty"`
+	Guides        []entry        `json:"guides"`
+	Drafts        []entry        `json:"drafts"`
+	Sites         []string       `json:"sites"`
+	CaptureCounts map[string]int `json:"captureCounts"`
 }
 
 type library struct {
@@ -27,6 +28,7 @@ type library struct {
 	store     string
 	selfCheck bool
 	windows   *workWindows
+	tools     *pageTools
 }
 
 // Controls serves the left view and the native Window menu from the same session.
@@ -53,15 +55,22 @@ func NewControls(dir, store string, selfCheck bool, after func(time.Duration) <-
 	if err := checkStore(resolved); err != nil {
 		return nil, err
 	}
-	studio := library{clone: dir, store: store, selfCheck: selfCheck, windows: &workWindows{open: open, after: after}}
+	studio := library{clone: dir, store: store, selfCheck: selfCheck, windows: &workWindows{open: open, after: after}, tools: &pageTools{next: map[string]int{}}}
 	actions := map[string]app.Handler{
-		"studio.state":       studio.readState,
-		"studio.explore":     studio.explore,
-		"studio.draft.start": studio.startDraft,
-		"studio.guide.open":  studio.openGuide,
-		"studio.draft.open":  studio.openDraft,
-		"studio.work":        studio.windows.describe,
-		"studio.work.close":  studio.windows.closeSite,
+		"studio.state":         studio.readState,
+		"studio.explore":       studio.explore,
+		"studio.draft.start":   studio.startDraft,
+		"studio.guide.open":    studio.openGuide,
+		"studio.draft.open":    studio.openDraft,
+		"studio.work":          studio.describe,
+		"studio.page.collect":  studio.collect,
+		"studio.page.capture":  studio.capturePage,
+		"studio.mark.start":    studio.startMark,
+		"studio.mark.result":   studio.markResult,
+		"studio.mark.cancel":   studio.cancelMark,
+		"studio.mark.take":     studio.takeMark,
+		"studio.values.forget": studio.forget,
+		"studio.work.close":    studio.windows.closeSite,
 	}
 	return &Controls{Actions: actions, BackToHome: studio.windows.backToHome}, nil
 }
