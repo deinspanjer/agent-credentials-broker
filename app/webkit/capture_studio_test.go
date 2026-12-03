@@ -167,6 +167,18 @@ func TestPageScrubsCredentialCarriers(t *testing.T) {
 	if !strings.Contains(got.HTML, "Continue") || !strings.Contains(got.Address, "#access_token=SCRUBBED") {
 		t.Fatal("capture lost the page or its fragment structure")
 	}
+	if !strings.Contains(got.HTML, "9007199254740993") {
+		t.Fatal("scrubbing the nested link changed its neighboring JSON integer")
+	}
+	webkit.EvalPage(w, `document.body.dataset.deep = '/cb%'+'25'.repeat(12)+'23id_token=x';return 1`)
+	select {
+	case reply := <-runPage(t, w, "capture", nil):
+		if len(reply) != 0 {
+			t.Fatal("returned a capture with uninspected layers")
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("capture did not complete")
+	}
 }
 func TestPageCapturesCodeReview(t *testing.T) {
 	w := pageWindow(t, "/cases/code-review")
@@ -429,10 +441,15 @@ func TestActivationCollectsTheNewDocument(t *testing.T) {
 			t.Fatalf("privacy capture not clean: %s", file)
 		}
 	}
-	for _, tc := range []struct{ path, needle string }{{"/cases/code-review", `data-line="2000"`}, {"/cases/credential-contexts#id_token=fixture-address", "Continue"}} {
+	for _, tc := range []struct{ path, needle string }{
+		{"/cases/code-review", `data-line="2000"`},
+		{"/cases/code-review?view=readme", `data-line="2000"`},
+		{"/cases/code-review?view=file", `data-line="2000"`},
+		{"/cases/credential-contexts#id_token=fixture-address", "Continue"},
+	} {
 		webkit.EvalPage(w, fmt.Sprintf("location.assign(%q);return 1", tc.path))
 		webkit.WaitFor(t, "committed fixture", func() bool {
-			return w.DocumentRevision() != 0 && webkit.EvalPage(w, `return location.pathname+location.hash+'|'+document.readyState`) == tc.path+"|complete"
+			return w.DocumentRevision() != 0 && webkit.EvalPage(w, `return location.pathname+location.search+location.hash+'|'+document.readyState`) == tc.path+"|complete"
 		})
 		start := time.Now()
 		reply := host.Left(`return JSON.stringify(await send("studio.page.capture"))`)
@@ -441,7 +458,8 @@ func TestActivationCollectsTheNewDocument(t *testing.T) {
 			Result struct{ Capture struct{ File string } }
 		}
 		if json.Unmarshal([]byte(reply), &r) != nil || r.Result.Capture.File == "" {
-			t.Fatalf("capture %s in %s: %s", tc.path, elapsed, reply)
+			t.Errorf("capture %s in %s: %s", tc.path, elapsed, reply)
+			continue
 		}
 		data, e := os.ReadFile(filepath.Join(dir, r.Result.Capture.File))
 		if e != nil || !strings.Contains(string(data), tc.needle) || strings.Contains(string(data), "fixture-") {

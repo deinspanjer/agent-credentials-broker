@@ -8,6 +8,16 @@
 </tbody></table><footer>End of diff</footer>
 <script>
 const template = document.querySelector('template');
-for (let row = 1; row <= 2000; row++) template.insertAdjacentHTML('beforebegin', template.innerHTML.replaceAll('ROW', row));
+const view = new URLSearchParams(location.search).get('view');
+const article = document.querySelector('article');
+for (let row = 1; row <= 2000; row++) {
+  if (view === 'readme') {
+    article.insertAdjacentHTML('beforeend', `<section data-line="${row}"><h2>Example ${row}</h2><p>See <a href="/docs?file=src%252Fguide">the guide</a>.</p><pre><code>const title = &quot;Guide\\u0020notes&quot;;</code></pre></section>`);
+  } else if (view === 'file') {
+    template.insertAdjacentHTML('beforebegin', `<tr data-line="${row}"><td>${row}</td><td class="blob-code"><code><span>const</span> title = &quot;Guide\\u0020notes&quot;; // src%252Fguide</code></td></tr>`);
+  } else {
+    template.insertAdjacentHTML('beforebegin', template.innerHTML.replaceAll('ROW', row));
+  }
+}
 template.remove();
 </script>

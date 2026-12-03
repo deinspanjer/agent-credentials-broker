@@ -78,7 +78,7 @@ async function guideStudioPage(input) {
   // serialize returns the document as rendered: each control's live value,
   // checked state, and selection as attributes, without scripts, frames,
   // inline handlers, the studio's outlines, or a password's value.
-  function serialize(tally) {
+  function serialize(personal, tally) {
     const clone = document.documentElement.cloneNode(true);
     const live = [...document.documentElement.querySelectorAll('input, textarea, select')];
     const copies = [...clone.querySelectorAll('input, textarea, select')];
@@ -86,17 +86,6 @@ async function guideStudioPage(input) {
       const copy = copies[i];
       if (el instanceof HTMLInputElement && (state.isPassword(el) || el.type === 'file')) {
         copy.removeAttribute('value');
-        return;
-      }
-      if (credentialKey.test(el.name) && el.value) {
-        tally.session = (tally.session ?? 0) + 1;
-        if (el instanceof HTMLInputElement) copy.setAttribute('value', placeholder.session);
-        else if (el instanceof HTMLTextAreaElement) copy.textContent = placeholder.session;
-        else copy.replaceChildren();
-        return;
-      }
-      if (el instanceof HTMLSelectElement && credentialKey.test(el.name)) {
-        copy.replaceChildren();
         return;
       }
       if (el instanceof HTMLInputElement) {
@@ -110,16 +99,9 @@ async function guideStudioPage(input) {
       }
     });
     for (const el of clone.querySelectorAll(`script, iframe, frame, template, [${mark}]`)) el.remove();
-    for (const el of [clone, ...clone.querySelectorAll('*')]) {
-      for (const name of el.getAttributeNames()) {
-        if (/^on/i.test(name)) el.removeAttribute(name);
-        else if (urlAttributes.has(name)) {
-          const raw = el.getAttribute(name);
-          const clean = scrubURL(raw, tally);
-          if (raw !== clean) el.setAttribute(name, clean);
-        }
-      }
-    }
+    for (const br of clone.querySelectorAll('wbr')) br.remove();
+    clone.normalize();
+    scrubTree(clone, personal, tally, 0);
     return '<!DOCTYPE html>\n' + clone.outerHTML + '\n';
   }
 
@@ -130,106 +112,161 @@ async function guideStudioPage(input) {
     return new RegExp(`(?:(?<![A-Za-z0-9_-])|(?<=<!--))${words}(?:(?![A-Za-z0-9_-])|(?=-->))`, 'giu');
   }
 
-  const SESSION_META = /nonce|hmac|csrf|token|actor|visitor|request-id|hovercard-subject|octolytics|session|client-id|analytics/i;
-  const SESSION_ATTRIBUTE = /csrf|authenticity|nonce|hmac|visitor|session|^data-hydro/i;
-  const credentialKey = /token|secret|nonce|csrf|authenticity|session|visitor|hmac|password|^(?:code|jwt|signature|sig|key|api[_-]?key|access[_-]?key|sid|credential|authorization|timestamp)$/i;
-  const urlAttributes = new Set(['href', 'src', 'action', 'formaction', 'poster', 'cite']);
+  const controls = new Set(['input', 'textarea', 'select', 'button', 'option']);
+  const masked = value => value === '' || value === placeholder.session || value === placeholder.token;
   function isCredentialKey(key) {
-    try { key = decodeURIComponent(key); } catch { /* inspect the literal key */ }
-    return credentialKey.test(key);
+    if (!key) return false;
+    if (!/[%&\\<]/.test(key)) return credentialKey.test(key);
+    let sensitive = false;
+    guideStudioRedact(key, view => { if (credentialKey.test(view)) sensitive = true; });
+    return sensitive;
   }
-  // Here the field is an actual address, before HTML or JSON quoting.
-  // A semicolon, apostrophe or encoded ampersand can belong to its value.
-  function scrubURL(address, tally) {
-    return address.replace(/([?&])([^?&#=]+)=([^&#]*)/g, (all, sep, key, value) => {
-      if (!value || value === placeholder.session || !isCredentialKey(key)) return all;
-      tally.session = (tally.session ?? 0) + 1;
-      return sep + key + '=' + placeholder.session;
-    });
+  function credentialCarrier(el) {
+    return ['name', 'id', 'property', 'http-equiv'].some(name => isCredentialKey(el.getAttribute(name))) ||
+      el.getAttributeNames().some(isCredentialKey) ||
+      (el instanceof HTMLInputElement && state.isPassword(el));
   }
-  const QUOTE = String.raw`(?:"|&quot;)`;
-  const sessionKey = String.raw`[A-Za-z_]*(?:csrf|authenticity|nonce|hmac|secret|visitor|session)[A-Za-z_]*`;
-  const SESSION_JSON = new RegExp(
-    String.raw`(${QUOTE}${sessionKey}${QUOTE}\s*:\s*${QUOTE})((?:(?!&quot;)[^"\\]|\\.)+)(?=${QUOTE})`, 'gi');
-  const numericSession = new RegExp(
-    String.raw`((${QUOTE})${sessionKey}${QUOTE}\s*:\s*)-?\d+(?:\.\d+)?(?:e[+-]?\d+)?(?=\s*[,}])`, 'gi');
-  // A session value in a query string, in a link or in the page address.
-  const queryKey = /(?:^|[?&;"'>\s])([a-z\d_.%-]+)=/gi;
+  function protectedAttribute(el, name, carrier) {
+    return isCredentialKey(name) || (carrier && ((controls.has(el.localName) && name === 'value') ||
+      (el.localName === 'meta' && name === 'content')));
+  }
+  const parameter = /(?:^|[?#&;"'>\s])([^?#&;="'<>\s]+)=/g;
   function credentialParameters(view, found) {
-    for (const m of view.matchAll(queryKey)) {
+    for (const m of view.matchAll(parameter)) {
       if (!isCredentialKey(m[1])) continue;
       const start = m.index + m[0].length;
-      const value = /^[^&#"'\s<>]*/.exec(view.slice(start))[0];
-      if (value && value !== placeholder.session) found(start, start + value.length);
+      // An apostrophe or semicolon in an address is part of its value.
+      const value = /^[^&#]*/.exec(view.slice(start))[0];
+      if (!masked(value)) found(start, start + value.length);
+    }
+    for (const m of view.matchAll(/\/password[_-]reset\/([^/?#]+)/gi)) {
+      if (!masked(m[1])) found(m.index + m[0].length - m[1].length, m.index + m[0].length);
     }
   }
-  const CSRF_TOKENS = new RegExp(String.raw`(${QUOTE}csrf_tokens${QUOTE}\s*:\s*)\{(?:[^{}]|\{[^{}]*\})*\}`, 'g');
+  function conceal(value, tally) {
+    if (masked(value)) return value;
+    tally.session = (tally.session ?? 0) + 1;
+    return placeholder.session;
+  }
+
+  // Only an inert clone or template is edited. Reuse the same carrier
+  // semantics for markup inside a decoded attribute, never a live page.
+  function scrubTree(root, personal, tally, depth) {
+    if (depth > 8) throw new Error('Nested markup');
+    const elements = [...root.querySelectorAll('*')];
+    if (root.nodeType === Node.ELEMENT_NODE) elements.unshift(root);
+    for (const el of elements) {
+      if (scrub(el.localName, personal, tally, depth) !== el.localName) throw new Error('Sensitive tag name');
+      const carrier = credentialCarrier(el);
+      if (el.localName === 'template') scrubTree(el.content, personal, tally, depth + 1);
+      if (carrier && ['textarea', 'select', 'option'].includes(el.localName)) {
+        if (el.localName === 'select' && el.childNodes.length) { el.replaceChildren(); tally.session = (tally.session ?? 0) + 1; }
+        else el.textContent = conceal(el.textContent, tally);
+      }
+      for (const name of el.getAttributeNames()) {
+        if (/^on/i.test(name) || scrub(name, personal, tally, depth) !== name) {
+          el.removeAttribute(name);
+          if (depth) tally.session = (tally.session ?? 0) + 1;
+          continue;
+        }
+        const raw = el.getAttribute(name);
+        let clean = scrub(raw, personal, tally, depth);
+        if (protectedAttribute(el, name, carrier)) clean = conceal(clean, tally);
+        if (clean !== raw) el.setAttribute(name, clean);
+      }
+    }
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_COMMENT);
+    while (walker.nextNode()) {
+      const node = walker.currentNode;
+      const clean = scrub(node.data, personal, tally, depth);
+      if (clean !== node.data) node.data = clean;
+    }
+  }
   // An IPv4 address, not part of a longer dotted number; a sentence may
   // end after it.
   const IPV4 = /(?<!\w|\d\.)(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)(?!\w|\.\d)/g;
-  const TAG = /<([a-zA-Z][\w:-]*)((?:\s+[^\s=>/]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>"']+))?)*)\s*(\/?)>/g;
-  const ATTRIBUTE = /([^\s=>/]+)(?:\s*=\s*("[^"]*"|'[^']*'|[^\s>"']+))?/g;
-
-  // scrub replaces, in text, token forms, email addresses, session values
-  // in query strings, and, unless session is false, in attributes, meta
-  // tags, hidden inputs, and inline JSON, the personal values, and IPv4
-  // addresses, and counts each replacement in tally.
-  function scrub(text, personal, tally, { session = true } = {}) {
-    // session: whether text is markup, whose tags and JSON hold session values.
-    const counted = (kind, replacement) => () => {
-      tally[kind] = (tally[kind] ?? 0) + 1;
-      return replacement;
-    };
-    const patterns = personal.map(p => [patternFor(p.value), p.placeholder]);
+  const jsonMember = /("(?:[^"\\]|\\.)*")\s*:\s*/g;
+  // Walk the literals, including duplicate members. Editing the original
+  // spans keeps unrelated whitespace and integers beyond Number precision.
+  function jsonValue(view, personal, tally, depth) {
+    if (!/^\s*[\[{]/.test(view)) return null;
+    try { JSON.parse(view); } catch { return null; }
+    const literal = /"(?:[^"\\]|\\.)*"|[-\d][\d.eE+-]*|null|true|false/g;
+    let protectedAt = -1;
+    const parts = [];
+    let cursor = 0;
+    for (const m of view.matchAll(literal)) {
+      const raw = m[0];
+      const value = raw[0] === '"' ? JSON.parse(raw) : raw;
+      let clean;
+      if (m.index === protectedAt) {
+        clean = conceal(value, tally);
+      } else {
+        clean = scrub(value, personal, tally, depth + 1);
+        if (raw[0] === '"' && isCredentialKey(value)) {
+          const end = m.index + raw.length;
+          const colon = /^\s*:\s*/.exec(view.slice(end));
+          if (colon) {
+            protectedAt = end + colon[0].length;
+            if ('[{'.includes(view[protectedAt])) return conceal(view, tally);
+          }
+        }
+      }
+      if (clean !== value) {
+        parts.push(view.slice(cursor, m.index), JSON.stringify(clean));
+        cursor = m.index + raw.length;
+      }
+    }
+    return cursor ? parts.join('') + view.slice(cursor) : view;
+  }
+  function scrub(text, personal, tally, depth = 0) {
+    if (depth > 8) throw new Error('Nested encoding');
+    const json = jsonValue(text, personal, tally, depth);
+    if (json !== null) return json;
     const result = guideStudioRedact(text, (view, replace) => {
-      credentialParameters(view, (start, end) => replace(start, end, placeholder.session, 'session'));
+      const hide = (start, end) => replace(start, end, placeholder.session, 'session');
+      if (view !== text && /^\s*[\[{]/.test(view)) {
+        const nested = {};
+        const clean = jsonValue(view, personal, nested, depth + 1);
+        if (clean !== null) {
+          if (clean !== view) hide(0, view.length);
+          return;
+        }
+      }
+      if (/<[a-z][\w:-]*(?:\s|\/?>)/i.test(view)) {
+        const template = document.createElement('template');
+        template.innerHTML = view;
+        const nested = {};
+        scrubTree(template.content, personal, nested, depth + 1);
+        if (Object.keys(nested).length) hide(0, view.length);
+        return;
+      }
+      credentialParameters(view, hide);
+      for (const m of view.matchAll(jsonMember)) {
+        let key;
+        try { key = JSON.parse(m[1]); } catch { continue; }
+        if (!isCredentialKey(key)) continue;
+        const start = m.index + m[0].length;
+        const string = /^"((?:[^"\\]|\\.)*)"/.exec(view.slice(start));
+        if (string) {
+          if (!masked(string[1])) hide(start + 1, start + 1 + string[1].length);
+        } else {
+          // A sensitive key can hold a number, map or array. Omit the
+          // containing value rather than returning a partial object.
+          hide(0, view.length);
+          break;
+        }
+      }
       function matches(pattern, replacement, kind) {
         for (const m of view.matchAll(pattern)) replace(m.index, m.index + m[0].length, replacement, kind);
       }
       matches(tokenPattern(), placeholder.token, 'token');
       matches(emailPattern(), placeholder.email, 'email');
-      for (const [pattern, replacement] of patterns) matches(pattern, replacement, replacement);
+      for (const p of personal) matches(personalPatterns.get(p), p.placeholder, p.placeholder);
       matches(IPV4, placeholder.ip, 'ip');
     });
-    for (const edit of result.edits) counted(edit.kind)();
-    text = result.text;
-    if (session) {
-      text = text.replace(TAG, (tag, name, attributes, close) => scrubTag(tag, name, attributes, close, counted('session', `"${placeholder.session}"`)));
-      text = text.replace(CSRF_TOKENS, (match, head) => {
-        counted('session')();
-        return `${head}{}`;
-      });
-      text = text.replace(SESSION_JSON, (match, head) => {
-        counted('session')();
-        return head + placeholder.session;
-      });
-      text = text.replace(numericSession, (match, head, quote) => {
-        counted('session')();
-        return head + quote + placeholder.session + quote;
-      });
-    }
-    return text;
-  }
-
-  function scrubTag(tag, name, attributes, close, replacement) {
-    const parsed = [...attributes.matchAll(ATTRIBUTE)].map(([, key, raw]) => ({ key, raw }));
-    const unquote = raw => raw?.replace(/^["']|["']$/g, '');
-    const get = key => unquote(parsed.find(attribute => attribute.key.toLowerCase() === key)?.raw);
-    const element = name.toLowerCase();
-    let changed = false;
-    for (const attribute of parsed) {
-      const value = unquote(attribute.raw);
-      const key = attribute.key.toLowerCase();
-      const session = (SESSION_ATTRIBUTE.test(key) && value !== undefined && !['', 'true', 'false'].includes(value))
-        || (element === 'meta' && key === 'content' && SESSION_META.test(get('name') ?? get('property') ?? ''))
-        || (element === 'input' && key === 'value' && credentialKey.test(get('name') ?? ''));
-      if (session && value !== placeholder.session) {
-        attribute.raw = replacement();
-        changed = true;
-      }
-    }
-    if (!changed) return tag;
-    return `<${name}${parsed.map(({ key, raw }) => (raw === undefined ? ` ${key}` : ` ${key}=${raw}`)).join('')}${close ? ' /' : ''}>`;
+    for (const edit of result.edits) tally[edit.kind] = (tally[edit.kind] ?? 0) + 1;
+    return result.text;
   }
 
   // collectRules returns the values that the recipe's scrub rules name on
@@ -251,21 +288,18 @@ async function guideStudioPage(input) {
       for (const el of found) {
         // A control's live value too, which the fixture's serializer writes:
         // a description edited on the page is no longer its text.
-        if ((el.matches('input,textarea,select') && credentialKey.test(el.name)) || (el instanceof HTMLInputElement && state.isPassword(el)) || el.matches('input[type=hidden],input[type=file]') || SESSION_ATTRIBUTE.test(rule.attribute ?? '')) continue;
+        const carrier = credentialCarrier(el);
+        if ((controls.has(el.localName) && carrier) || el.matches('input[type=hidden],input[type=file]') || protectedAttribute(el, rule.attribute, carrier)) continue;
         const raw = rule.attribute ? [el.getAttribute(rule.attribute)] : [textOf(el)];
         if ((!rule.attribute || rule.attribute === 'value') && (el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement)) raw.push(shownValue(el));
         for (const text of new Set(raw)) {
           let value = norm(text);
+          if (scrub(value, [], {}) !== value) continue;
           if (pattern) value = norm(pattern.exec(value)?.[1]);
           if (Array.from(value).length < 2) continue;
           // A rule can return a whole href, not just its matched group.
           // Do not return a credential to Go as a new personal value.
-          let sensitive = false;
-          guideStudioRedact(value, view => {
-            if (holdsToken(view)) sensitive = true;
-            credentialParameters(view, () => { sensitive = true; });
-          });
-          if (!sensitive) out.push({ kind: rule.kind, value });
+          if (!holdsToken(value)) out.push({ kind: rule.kind, value });
         }
       }
     }
@@ -275,6 +309,7 @@ async function guideStudioPage(input) {
   const ignored = new Set(input.ignored);
   const labels = location.hostname.toLowerCase().split('.');
   const personal = (input.personal ?? []).filter(p => !labels.includes(p.value.toLowerCase()));
+  const personalPatterns = new Map();
   const collected = [];
   async function collect() {
     const next = new Map(Object.entries(input.next ?? {}));
@@ -304,32 +339,28 @@ async function guideStudioPage(input) {
   // one that the fixture's scrub treats as a session value, and not the
   // value of a password, a hidden input, or a session input.
   function readable(el, name) {
-    if (!el.hasAttribute(name) || SESSION_ATTRIBUTE.test(name)) return false;
-    if (name === 'value' && el instanceof HTMLInputElement) {
-      const type = (el.getAttribute('type') || 'text').toLowerCase();
-      return !state.isPassword(el) && type !== 'hidden' && !credentialKey.test(el.getAttribute('name') ?? '');
-    }
-    if (name === 'content' && el.localName === 'meta') return !SESSION_META.test(el.getAttribute('name') ?? el.getAttribute('property') ?? '');
+    if (!el.hasAttribute(name) || protectedAttribute(el, name, credentialCarrier(el))) return false;
+    if (name === 'value' && el.matches('input[type=hidden],input[type=file]')) return false;
     return true;
   }
 
   function valueSources(el, personal) {
     const out = [];
     function add(from, text) {
-      const value = norm(scrub(String(text ?? ''), personal, {}, { session: false }));
+      const value = norm(scrub(String(text ?? ''), personal, {}));
       if (value.length < 2 || value.length > 300 || out.some(s => s.value === value)) return;
       out.push({ from, value, parts: value.split(/[\s/·@:,()?=&#]+/u).filter(Boolean) });
     }
     add('text', shownValue(el));
     for (const name of sourceAttributes) if (readable(el, name)) {
       const raw = el.getAttribute(name);
-      add(name, urlAttributes.has(name) ? scrubURL(raw, {}) : raw);
+      add(name, raw);
     }
     return out;
   }
   function shownValue(el) {
-    if (el.matches('input,textarea,select') && credentialKey.test(el.name)) return '';
-    if (el instanceof HTMLInputElement) return state.isPassword(el) || ['file', 'hidden'].includes(el.type) || credentialKey.test(el.name) ? '' : el.value;
+    if (controls.has(el.localName) && credentialCarrier(el)) return '';
+    if (el instanceof HTMLInputElement) return state.isPassword(el) || ['file', 'hidden'].includes(el.type) ? '' : el.value;
     if (el instanceof HTMLTextAreaElement) return el.value;
     if (el instanceof HTMLSelectElement) return el.selectedIndex < 0 ? '' : textOf(el.options[el.selectedIndex]);
     return textOf(el);
@@ -345,6 +376,7 @@ async function guideStudioPage(input) {
   }
   if (input.call !== 'pick') await collect();
   personal.sort((a, b) => b.value.length - a.value.length);
+  for (const p of personal) personalPatterns.set(p, patternFor(p.value));
   switch (input.call) {
     case 'collect': return { page: 'ok', collected };
     case 'pick': return pick(personal);
@@ -359,10 +391,10 @@ async function guideStudioPage(input) {
     }
     case 'capture': {
       const tally = Object.create(null);
-      const html = scrub(serialize(tally), personal, tally);
-      const address = scrub(scrubURL(location.href, tally), personal, tally, { session: false });
+      const html = serialize(personal, tally);
+      const address = scrub(location.href, personal, tally);
       const heading = document.title || document.querySelector('h1,h2,h3,h4,h5,h6')?.textContent || '';
-      const title = scrub(heading, personal, tally, { session: false }).slice(0, 80);
+      const title = scrub(heading, personal, tally).slice(0, 80);
       const report = [];
       for (const [kind, replacement] of Object.entries(placeholder)) {
         if (tally[kind]) report.push({ kind, placeholder: replacement, count: tally[kind] });

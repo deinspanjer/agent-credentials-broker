@@ -149,6 +149,12 @@ func flowCounts(store *os.Root) (map[string]int, error) {
 var nonSlug = regexp.MustCompile(`[^a-z0-9]+`)
 
 func captureName(address string) string {
+	return strings.ReplaceAll(capturePath(address), "/", "-")
+}
+
+// Retain segment boundaries until the privacy check. A slash and a literal
+// hyphen look identical in the filename, but only the slash ends a login.
+func capturePath(address string) string {
 	u, _ := url.Parse(address)
 	var parts []string
 	for _, segment := range strings.Split(u.Path, "/") {
@@ -160,11 +166,11 @@ func captureName(address string) string {
 			parts = append(parts, part)
 		}
 	}
-	name := strings.Join(parts, "-")
+	name := strings.Join(parts, "/")
 	if name == "" {
 		return "home"
 	}
-	return strings.TrimRight(name[:min(60, len(name))], "-")
+	return strings.TrimRight(name[:min(60, len(name))], "-/")
 }
 
 func captureDir(parent *os.Root, name string) (*os.Root, error) {
@@ -222,11 +228,12 @@ func (c capture) findings(values []Personal) []Finding {
 		// URL and form syntax belongs to the field value, not its JSON
 		// wrapper (which represents '&' as a six-byte escape).
 		hits := inspectText("entry", line, values, false)
-		if strings.HasPrefix(strings.TrimSpace(line), `"address":`) && addressHasCredential(c.Address) {
-			hits = append(hits, Finding{Where: "entry", Kind: "credential parameter"})
-		}
-		if strings.HasPrefix(strings.TrimSpace(line), `"file":`) {
-			hits = append(hits, filenameFindings(c.File, values)...)
+		if strings.HasPrefix(strings.TrimSpace(line), `"file":`) && c.File != "" {
+			if c.Address == "" || c.File != fmt.Sprintf("%03d-%s.html", c.Number, captureName(c.Address)) {
+				hits = append(hits, Finding{Where: "entry", Kind: "inconsistent capture name"})
+			} else {
+				hits = append(hits, inspectText("entry", capturePath(c.Address), values, false)...)
+			}
 		}
 		_, raw, field := strings.Cut(line, ": ")
 		var decoded string
@@ -249,25 +256,6 @@ func (c capture) findings(values []Personal) []Finding {
 		}
 	}
 	return result
-}
-
-// Slugging turns path separators and punctuation into hyphens. Check the
-// resulting segments independently of the address that supplied them.
-func filenameFindings(file string, values []Personal) []Finding {
-	name := strings.TrimSuffix(strings.ToLower(file), ".html")
-	for _, p := range values {
-		if p.Placeholder != "" {
-			name = strings.ReplaceAll(name, p.Placeholder, "/")
-		}
-	}
-	var hits []Finding
-	for _, p := range values {
-		slug := strings.Trim(nonSlug.ReplaceAllString(strings.ToLower(p.Value), "-"), "-")
-		if slug != "" && strings.Contains("-"+name+"-", "-"+slug+"-") {
-			hits = append(hits, Finding{Where: "entry", Kind: "personal value (" + p.Kind + ")"})
-		}
-	}
-	return hits
 }
 
 func (s library) writeCapture(site string, p pageAnswer, values []Personal) (capture, []Finding, error) {

@@ -47,10 +47,10 @@ Alternative: one pull request. Lost: the scrub and the check are the parts where
 
 ### The page script scrubs in the page; Go checks before every write
 
-`internal/studio/page/` holds two scripts, embedded in `internal/studio`:
+`internal/studio/page/` holds the scripts embedded in `internal/studio`:
 
 - `listen.js` defines `guideStudioListen`, which registers capture-phase listeners on `window` for pointer, mouse, touch, click, and key events. They do nothing until a mark is in progress. The opener passes it as the guide's start script, so it runs in the guide's content world at each document's start, before any script of the page registers its own listeners.
-- `capture.js` defines `guideStudioPage(input)`, which answers one call. It runs after the page script's matcher code, `guide.MatcherScript()`, whose text helpers it uses. `internal/studio` builds the body that `Run` takes: the matcher code, `listen.js`, `capture.js`, and `return JSON.stringify(await guideStudioPage(JSON.parse(input)))`.
+- `capture.js` defines `guideStudioPage(input)`, which answers one call. It uses the matcher's text helpers and `decoded.js` to map matches in decoded text back to their original spans. The page and the Go writer compile the key vocabulary from `credential-key.txt`.
 
 Both run only in the guide's content world, which the page's own scripts cannot read or call ([WKContentWorld](https://developer.apple.com/documentation/webkit/wkcontentworld)). The page sees no studio name, handler, or function.
 
@@ -59,19 +59,27 @@ Both run only in the guide's content world, which the page's own scripts cannot 
 1. If the document is still loading, wait for `DOMContentLoaded`.
 2. Collect the rules' values on this page (see "Personal values").
 3. Serialize the page as rendered: a clone of the document with each control's live value, checked state, and selection written as attributes, no password value, and no `script`, `iframe`, `frame`, inline event handler, or studio outline.
-4. Scrub the text and address. Match personal values on decoded text so an escaped delimiter is a delimiter and a run of whitespace between words matches the collected name. Map matches back to their original spans: replacing a login after `%2F` must leave the encoded slash intact. Replace token forms (including GitHub raw-content `GHSAT` tokens), email addresses, IPv4 addresses and session values in attributes, meta tags, inline JSON and `csrf_tokens`. Replace nonempty credential parameters and form-control values based on their keys, even if their contents do not resemble a token. This covers signed feed links, OAuth codes, JWTs, signatures, keys, session IDs and token-like input names such as `_token` and `atl_token`. Count each replacement by kind or personal placeholder.
+4. Scrub each text node and attribute, then the address and title. An escaped delimiter still delimits a personal value. Replacing a login after `%2F` leaves the encoded slash intact. A run of whitespace or plus signs between words matches a collected name. Replace known token forms, email addresses, IPv4 addresses, and values in the credential contexts below.
 5. Return the scrubbed text, the scrubbed address, the scrubbed title (the document's title, or its first heading, at most 80 characters), the report, and the values that the rules found on this page with their placeholders.
 
-The unscrubbed page never leaves the page's process.
+**Which contexts identify a credential:** both implementations use the same case-insensitive key expression on literal and decoded names, including `account[token]` and `user.api_key`. They look in these places:
 
-**The independent Go check** inspects the capture and its flow entry before writing either. It checks the raw bytes, HTML entities, percent encoding and JSON escapes, including nested combinations. It parses HTML controls and URL fields to detect credential-bearing keys independently of the page's replacement code. An unrecognized credential value needs no known session value or token prefix to trigger refusal. Go also checks the generated filename after slugging, when slashes and spaces have become hyphens. Findings report kind and original line, never the value. If Go finds a value or cannot finish checking the decoding layers within its limit, the whole write is refused. The same check applies to a draft when starting it in place.
+- Query and fragment parameters in the address, text, or any attribute, including a URL encoded inside a return parameter.
+- Attributes named for a credential, and input, button, textarea, select, and option values identified by `name`, `id`, or a marker such as `data-csrf`. A sensitive select also loses its options. The page omits password values, including inputs it observed switching from password to visible text.
+- Meta `content` identified by its name or property, including session and analytics metadata.
+- JSON members, including duplicates and members inside arrays or objects. A sensitive map or array can cause the containing attribute to be replaced. A string can itself contain a URL, JSON, or HTML. Decoded markup such as `&lt;input name=token value=...&gt;` is inspected as markup.
+- The path segment immediately after `/password_reset/` or `/password-reset/`, case-insensitively. Other path segments have no general credential meaning.
 
-Whole-word matching keeps `-` and `_` inside identifiers. An ordinary `<wbr>` does not break a word, but the check does not reconstruct rendered text across arbitrary elements or interpret opaque base64 blobs. Automatic IP replacement covers IPv4. The page omits observed password controls even after a provider switches them to visible text.
+**What reaches disk:** Go tokenizes the HTML and checks each value independently, without trusting a page report. It also checks the decoded flow fields, including the address, and checks the filename against its source path. A slash exposed by decoding ends a login. A literal `-` or `_` does not: `fixturelogin-site/settings` is a valid path when the known login is `fixturelogin`. Slugging does not turn that join into evidence of a leak. A finding refuses both files and reports its kind and original line without its value.
+
+**Limits:** an unprefixed, previously unknown secret is detected by its context. Free text, an unrelated path, and a field with an unrecognized key provide no such signal. Known token forms, email addresses (including full-width `＠`), and marked or collected personal values are matched separately. Ordinary `<wbr>` is transparent; arbitrary element boundaries, opaque base64 or encrypted data, and new provider-specific token formats are not. Only IPv4 addresses are automatically replaced. Shadow content, scripts, frames, and templates are omitted from the page capture.
+
+HTML character references, percent encoding and JSON escapes, including Unicode escapes, can nest. WebKit allows up to eight decoding passes on a value and limits recursive inspection of embedded values. Go refuses a field that would need more than eight layers or more than 64 distinct decoded alternatives. Neither combines the interpretations of separate attributes or text nodes. Exceeding a bound refuses the capture; it never publishes a partially checked page.
 
 Alternatives:
 
 - **Scrub in Go**, as the older capture tool did in Node. Lost: the unscrubbed page would cross into the studio's process and, in that tool, onto the disk.
-- **Trust the page's scrub and skip the Go check.** Lost: the page's DOM is the provider's, and a page can hold a value in a form that the scrub does not reach; the check costs one pass over the text.
+- **Trust the page's scrub and skip the Go check.** Lost: the provider supplies the DOM. The independent writer check can catch a value the page missed.
 
 ### Personal values belong to the session
 

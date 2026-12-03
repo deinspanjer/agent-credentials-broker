@@ -7,8 +7,6 @@ import (
 	"regexp"
 	"sort"
 	"strings"
-
-	xhtml "golang.org/x/net/html"
 )
 
 // Personal is a value that identifies the developer or their account on
@@ -178,95 +176,6 @@ func (v inspection) decode(d decoding) (inspection, bool) {
 	return inspection{b.String(), offsets}, true
 }
 
-var credentialKey = regexp.MustCompile(`(?i)(?:token|secret|nonce|csrf|authenticity|session|visitor|hmac|password)|^(?:code|jwt|signature|sig|key|api[_-]?key|access[_-]?key|sid|credential|authorization|timestamp)$`)
-var queryKey = regexp.MustCompile(`(?:^|[?&;"'>\s])([a-zA-Z0-9_.%-]+)=`)
-
-func credentialValue(key, value string) bool {
-	return value != "" && value != "SCRUBBED" && credentialKey.MatchString(key)
-}
-
-func addressHasCredential(address string) bool {
-	u, err := url.Parse(address)
-	if err != nil {
-		return false
-	} // The text scanner still checks malformed URLs.
-	for field := range strings.SplitSeq(u.RawQuery, "&") {
-		rawKey, rawValue, ok := strings.Cut(field, "=")
-		key, _ := url.QueryUnescape(rawKey)
-		if ok && credentialValue(key, rawValue) {
-			return true
-		}
-	}
-	return false
-}
-
-// Tokenize actual elements; attribute order, quoting and embedded '>' do not
-// determine whether an input carries a credential.
-func checkControls(text string, hit func(int, string)) {
-	if !strings.Contains(text, "<") {
-		return
-	}
-	z := xhtml.NewTokenizer(strings.NewReader(text))
-	protected := ""
-	for pos := 0; ; {
-		kind := z.Next()
-		if kind == xhtml.ErrorToken {
-			return
-		}
-		start := pos
-		pos += len(z.Raw())
-		if protected != "" {
-			switch kind {
-			case xhtml.EndTagToken:
-				if z.Token().Data == protected {
-					protected = ""
-				}
-				continue
-			case xhtml.TextToken:
-				if v := strings.TrimSpace(string(z.Text())); v != "" && v != "SCRUBBED" {
-					hit(start, "credential field")
-				}
-				continue
-			}
-		}
-		if kind != xhtml.StartTagToken && kind != xhtml.SelfClosingTagToken {
-			continue
-		}
-		tag := z.Token()
-		var name, value, typ, autocomplete string
-		for _, a := range tag.Attr {
-			switch a.Key {
-			case "href", "src", "action", "formaction", "poster", "cite":
-				if addressHasCredential(a.Val) {
-					hit(start, "credential parameter")
-				}
-			case "name":
-				name = a.Val
-			case "value":
-				value = a.Val
-			case "type":
-				typ = a.Val
-			case "autocomplete":
-				autocomplete = a.Val
-			}
-		}
-		switch tag.Data {
-		case "select", "textarea":
-			if credentialKey.MatchString(name) {
-				protected = tag.Data
-			}
-		case "option":
-			if protected == "select" && value != "" && value != "SCRUBBED" {
-				hit(start, "credential field")
-			}
-		case "input":
-			if credentialValue(name, value) || value != "" && value != "SCRUBBED" && (strings.EqualFold(typ, "password") || strings.Contains(strings.ToLower(autocomplete), "password")) {
-				hit(start, "credential field")
-			}
-		}
-	}
-}
-
 type personalPattern struct {
 	kind   string
 	number bool
@@ -321,57 +230,18 @@ func inspectText(where, text string, personal []Personal, checkFields bool) []Fi
 			patterns = append(patterns, makePersonalPattern(p))
 		}
 	}
-	queue := []inspection{{text: text}}
-	visited := map[string]bool{text: true}
-	for len(queue) > 0 {
-		v := queue[0]
-		queue = queue[1:]
-		hit := func(i int, kind string) {
-			pos := v.original(i)
-			key := occurrence{pos, kind}
-			if !seen[key] {
-				seen[key] = true
-				out = append(out, Finding{where, 1 + sort.SearchInts(lines, pos), kind})
-			}
+	hit := func(pos int, kind string) {
+		key := occurrence{pos, kind}
+		if !seen[key] {
+			seen[key] = true
+			out = append(out, Finding{where, 1 + sort.SearchInts(lines, pos), kind})
 		}
-		for _, form := range tokenForms {
-			for _, m := range form.pattern.FindAllStringIndex(v.text, -1) {
-				hit(m[0], form.kind)
-			}
-		}
-		for _, i := range emails(v.text) {
-			hit(i, emailKind)
-		}
-		for _, p := range patterns {
-			p.check(v.text, hit)
-		}
-		if checkFields {
-			for _, m := range queryKey.FindAllStringSubmatchIndex(v.text, -1) {
-				key, _ := url.QueryUnescape(v.text[m[2]:m[3]])
-				value := v.text[m[1]:]
-				if end := strings.IndexAny(value, "&#\"' \t\n\r<>"); end >= 0 {
-					value = value[:end]
-				}
-				if credentialValue(key, value) {
-					hit(m[2], "credential parameter")
-				}
-			}
-			checkControls(v.text, hit)
-		}
-		for _, d := range decodings {
-			next, changed := v.decode(d)
-			if !changed || visited[next.text] {
-				continue
-			}
-			// Bound the number of distinct interpretations. Never accept a
-			// page if doing so would require skipping an interpretation.
-			if len(visited) >= 64 {
-				hit(0, "nested encoding")
-				return out
-			}
-			visited[next.text] = true
-			queue = append(queue, next)
-		}
+	}
+	c := contentCheck{personal: patterns, fields: checkFields, hit: hit}
+	if checkFields && markupStart.MatchString(text) {
+		c.markup(text, 0, 0)
+	} else {
+		c.value(text, 0, 0)
 	}
 	return out
 }
