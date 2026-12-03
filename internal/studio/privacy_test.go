@@ -56,7 +56,8 @@ func TestRawCaptureCorpus(t *testing.T) {
 	captureprobes.Run(t, func(t *testing.T, r captureprobes.Row) {
 		var known []Personal
 		for _, s := range r.Known {
-			known = append(known, Personal{Kind: "other", Value: s})
+			kind, value := captureprobes.KnownValue(s)
+			known = append(known, Personal{Kind: kind, Value: value})
 		}
 		p := cleanPage()
 		p.HTML = "<html><body>" + r.HTML + "</body></html>"

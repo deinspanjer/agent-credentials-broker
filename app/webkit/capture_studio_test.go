@@ -50,7 +50,20 @@ func TestWebKitCaptureCorpus(t *testing.T) {
 			return window.DocumentRevision() != 0 && window.Address() == "https://guide.test"+r.Address
 		})
 		for i, s := range r.Known {
-			known = append(known, studio.Personal{Kind: "other", Value: s, Placeholder: fmt.Sprintf("other-placeholder-%d", i+1)})
+			kind, value := captureprobes.KnownValue(s)
+			if kind == "other" {
+				known = append(known, studio.Personal{Kind: kind, Value: value, Placeholder: fmt.Sprintf("other-placeholder-%d", i+1)})
+				continue
+			}
+			// Exercise the same placeholder allocator as a rule on a real page.
+			literal, _ := json.Marshal(value)
+			webkit.EvalPage(window, `const el=document.createElement('meta');el.id='probe-known';el.content=`+string(literal)+`;document.head.append(el);return 1`)
+			p, _ := pageResult(t, runPage(t, window, "collect", map[string]any{"collect": []guide.Collect{{Kind: kind, Control: &guide.Matcher{CSS: "#probe-known"}, Attribute: "content"}}}))
+			webkit.EvalPage(window, `document.getElementById('probe-known').remove();return 1`)
+			if len(p.Collected) != 1 || p.Collected[0].Value != value || p.Collected[0].Kind != kind {
+				t.Fatal("fixture value not collected")
+			}
+			known = append(known, p.Collected[0])
 		}
 		reply := runPage(t, window, "capture", map[string]any{"personal": known})
 		if r.DenyPage {
@@ -65,6 +78,17 @@ func TestWebKitCaptureCorpus(t *testing.T) {
 			return
 		}
 		p, _ := pageResult(t, reply)
+		if r.SessionCount != nil {
+			count := 0
+			for _, item := range p.Report {
+				if item.Kind == "session" {
+					count += item.Count
+				}
+			}
+			if count != *r.SessionCount {
+				t.Errorf("report counted %d session replacements; want %d", count, *r.SessionCount)
+			}
+		}
 		values := p.HTML + "\n" + p.Address + "\n" + p.Title
 		for _, s := range r.Absent {
 			if strings.Contains(values, s) {

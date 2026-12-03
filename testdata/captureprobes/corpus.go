@@ -20,6 +20,15 @@ type Row struct {
 	Copies                           int
 	DenyPage, DenyWriter             bool
 	Fixture                          string
+	SessionCount                     *int
+}
+
+// Known values without an explicit kind use the default fixture kind.
+func KnownValue(s string) (kind, value string) {
+	if kind, value, ok := strings.Cut(s, "::"); ok {
+		return kind, value
+	}
+	return "other", s
 }
 
 func Run(t *testing.T, check func(*testing.T, Row)) {
