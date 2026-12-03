@@ -14,7 +14,7 @@
 {"name": "carrier-template", "kind": "leak", "html": "<div data-state=\"&lt;template&gt;&lt;input id=user%255Bjwt%255D value=fixture-template&gt;&lt;/template&gt;\"></div>", "absent": ["fixture-"]}
 {"name": "carrier-first", "kind": "leak", "html": "<div data-args='{\"user\":{\"field\":\"safe\",\"%6a%77%74\":\"fixture-first\",\"jwt\":\"SCRUBBED\"}}'></div>", "absent": ["fixture-"]}
 {"name": "carrier-text", "kind": "leak", "html": "<textarea id=\"auth.signature\">fixture-text</textarea>", "absent": ["fixture-"]}
-{"name": "carrier-option", "kind": "leak", "html": "<select data-csrf><option value=\"fixture-option\">fixture-label</option></select>", "absent": ["fixture-"]}
+{"name": "carrier-option", "kind": "clean", "html": "<select data-csrf><option value=\"fixture-option\">fixture-label</option></select>", "keep": ["value=\"fixture-option\"", "fixture-label"]}
 {"name": "carrier-quoted", "kind": "leak", "html": "<p data-destination=\"/cb#id_token='fixture-quoted'&amp;tab=notes\">Callback</p>", "absent": ["fixture-"]}
 {"name": "carrier-inside-json", "kind": "leak", "html": "<p data-links='{\"next\":\"/cb#id_token=fixture-inside-json\",\"unchanged\":9007199254740993}'></p>", "absent": ["fixture-"]}
 {"name": "carrier-auth", "kind": "leak", "html": "<a href=\"/cb?auth=fixture-auth\">Login</a>", "absent": ["fixture-"]}
@@ -174,7 +174,7 @@
 {"name": "quoted-json-as-text", "kind": "leak", "html": "<p>header: {\"jwt\":\"standin\"}</p>", "absent": ["standin"]}
 {"name": "meta-session-id", "kind": "leak", "html": "<meta name=session_id content=standin>", "absent": ["standin"]}
 {"name": "named-select", "kind": "leak", "html": "<select name=sid><option value=standin>standin</option></select>", "absent": ["standin"]}
-{"name": "marked-choice", "kind": "leak", "html": "<input data-csrf type=checkbox value=standin checked>", "absent": ["standin"], "keep": ["checked"]}
+{"name": "marked-choice", "kind": "clean", "html": "<input data-csrf type=checkbox value=standin checked>", "keep": ["value=\"standin\"", "checked"]}
 {"name": "title-value", "kind": "leak", "html": "<p title=\"class\">OK</p>", "known": ["class"], "keep": ["other-placeholder"]}
 {"name": "class-value", "kind": "leak", "html": "<p class=\"class\">OK</p>", "known": ["class"], "keep": ["other-placeholder"]}
 {"name": "section-text", "kind": "leak", "html": "<p>section</p>", "known": ["section"], "keep": ["other-placeholder"]}

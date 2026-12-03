@@ -1,8 +1,10 @@
 package studio
 
 import (
+	"bytes"
+	"encoding/json"
+	"os/exec"
 	"regexp"
-	"strings"
 	"testing"
 )
 
@@ -19,16 +21,13 @@ func TestPageUsesSharedFieldExpressions(t *testing.T) {
 			t.Errorf("page redefines %s", p.name)
 		}
 	}
-	// Catch inline expressions and renamed copies in the field scanner too.
-	// Ignore slash characters in JS strings, comments and division.
-	_, scanner, ok := strings.Cut(captureScript, "function matchesKey(")
-	scanner, _, end := strings.Cut(scanner, "function collectRules(")
-	if !ok || !end {
-		t.Fatal("field scanner not found")
+	input, err := json.Marshal(map[string]string{"capture.js": captureScript, "decoded.js": decodedScript})
+	if err != nil {
+		t.Fatal(err)
 	}
-	quotedOrComment := regexp.MustCompile(`"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|//[^\n]*|(?s:/\*.*?\*/)`)
-	code := quotedOrComment.ReplaceAllString(scanner+"\n"+decodedScript, "")
-	if regexp.MustCompile(`(?:^|[=(:,?!\[]|=>|\breturn)\s*/|\bRegExp\s*\(`).MatchString(code) {
-		t.Fatal("field scanner defines a local expression; supply it in pagePatterns")
+	cmd := exec.Command("node", "../../test/studio-page-patterns.mjs")
+	cmd.Stdin = bytes.NewReader(input)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("page expression guard: %v\n%s", err, out)
 	}
 }

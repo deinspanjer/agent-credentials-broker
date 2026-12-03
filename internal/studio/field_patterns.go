@@ -16,16 +16,27 @@ func fieldPattern(source string) *regexp.Regexp {
 const quotedString = `"((?:[^"\\]|\\.)*)"`
 const memberColon = `[{space}]*:[{space}]*`
 
+func providerTokenPattern() *regexp.Regexp {
+	var forms []string
+	for _, form := range tokenForms {
+		forms = append(forms, form.pattern.String())
+	}
+	return fieldPattern(strings.Join(forms, "|"))
+}
+
 var (
 	credentialKey      = fieldPattern("(?i)" + strings.TrimSpace(credentialKeySource))
 	wholeCredentialKey = fieldPattern("(?i)^(?:" + strings.TrimSpace(credentialKeySource) + ")$")
 	encodedUnit        = fieldPattern("(?i)" + strings.TrimSpace(encodedUnitSource))
 	parameter          = fieldPattern(`(?:^|[,?#&;"'>{space}])([^,?#&;="'<>{space}]+)=`)
-	assignmentValue    = fieldPattern(`(?s)^(?:"(?:\\.|[^"\\])*(?:"[^{space}]*|\\?$)|'(?:\\.|[^'\\])*(?:'[^{space}]*|\\?$)|[^{space}]*)`)
-	unquotedValue      = fieldPattern(`^[^{space}]*`)
-	urlParameterValue  = fieldPattern(`^[^&#]*`)
-	urlPathValue       = fieldPattern(`^[^/?#]*`)
-	textPathValue      = fieldPattern(`^[^/?#{space}]*`)
+	// Inspect the characters on either side of a candidate '=' in text.
+	// In a URL it is a separator, even if the parameter value starts with '='.
+	parameterOperator = fieldPattern(`^[!<>=]=|=[=>]$`)
+	assignmentValue   = fieldPattern(`(?s)^(?:"(?:\\.|[^"\\])*(?:"[^{space}]*|\\?$)|'(?:\\.|[^'\\])*(?:'[^{space}]*|\\?$)|[^{space}]*)`)
+	unquotedValue     = fieldPattern(`^[^{space}]*`)
+	urlParameterValue = fieldPattern(`^[^&#]*`)
+	urlPathValue      = fieldPattern(`^[^/?#]*`)
+	textPathValue     = fieldPattern(`^[^/?#{space}]*`)
 	// Bare #key=, ?key= and /key= in prose are assignments, not URLs.
 	embeddedURL      = fieldPattern(`(?i)\burl\([{space}]*(?:"((?:\\.|[^"\\])*)"|'((?:\\.|[^'\\])*)'|((?:\\.|[^){space}\\])+))[{space}]*\)|@import[{space}]+(?:"((?:\\.|[^"\\])*)"|'((?:\\.|[^'\\])*)')|(?:^|[{space}])((?:https?://|/[^=?#{space}]*[?#])[^{space}]+)`)
 	bearer           = fieldPattern(`(?i)\bBearer[ \t]+([A-Za-z0-9._~+/-]+=*)`)
@@ -52,8 +63,10 @@ var pagePatterns = []struct {
 	flags   string
 }{
 	{"credentialKey", credentialKey, "u"}, {"wholeCredentialKey", wholeCredentialKey, "u"},
+	{"providerToken", providerTokenPattern(), "g"},
 	{"encodedUnit", encodedUnit, "g"}, {"encodingStart", encodingStart, ""},
 	{"parameter", parameter, "g"}, {"assignmentValue", assignmentValue, ""},
+	{"parameterOperator", parameterOperator, ""},
 	{"unquotedValue", unquotedValue, ""}, {"urlParameterValue", urlParameterValue, ""},
 	{"urlPathValue", urlPathValue, ""}, {"textPathValue", textPathValue, ""},
 	{"embeddedURL", embeddedURL, "gd"}, {"bearer", bearer, "g"}, {"resetPath", resetPath, "g"},

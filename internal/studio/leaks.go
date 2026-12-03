@@ -37,9 +37,9 @@ var tokenForms = []struct {
 	kind    string
 	pattern *regexp.Regexp
 }{
-	{"github_pat_ value", regexp.MustCompile(`github_pat_[A-Za-z0-9_]`)},
-	{"ghp_ value", regexp.MustCompile(`ghp_[A-Za-z0-9]`)},
-	{"GitHub token value", regexp.MustCompile(`(?:gh[ousr]_|GHSAT)[A-Za-z0-9_]`)},
+	{"github_pat_ value", regexp.MustCompile(`github_pat_[A-Za-z0-9_]+`)},
+	{"ghp_ value", regexp.MustCompile(`ghp_[A-Za-z0-9_]+`)},
+	{"GitHub token value", regexp.MustCompile(`(?:gh[ousr]_|GHSAT)[A-Za-z0-9_]+`)},
 	{"Atlassian token value", regexp.MustCompile(`AT(?:ATT|BB|CTT)[A-Za-z0-9_=-]{20,}`)},
 }
 

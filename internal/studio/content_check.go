@@ -124,38 +124,46 @@ func credentialText(text string, address bool, hit func(int, string)) {
 			}
 		}
 	}
-	valueAt := func(start int, path bool) string {
-		end := len(text)
-		inURL := address
+	urlEnd := func(start int) int {
+		if address {
+			return len(text)
+		}
 		for _, span := range urls {
 			if span[0] <= start && start <= span[1] {
-				end = span[1]
-				inURL = true
-				break
+				return span[1]
 			}
 		}
-		rest := text[start:end]
-		if path {
-			if inURL {
+		return -1
+	}
+	valueAt := func(start, endOfURL int, path bool) string {
+		if endOfURL >= 0 {
+			rest := text[start:endOfURL]
+			if path {
 				return urlPathValue.FindString(rest)
 			}
-			return textPathValue.FindString(rest)
-		}
-		if inURL {
 			return urlParameterValue.FindString(rest)
+		}
+		rest := text[start:]
+		if path {
+			return textPathValue.FindString(rest)
 		}
 		return assignmentValue.FindString(rest)
 	}
 	for _, m := range parameter.FindAllStringSubmatchIndex(text, -1) {
 		if sensitiveKey(text[m[2]:m[3]]) {
-			value := valueAt(m[1], false)
+			start := m[1]
+			end := urlEnd(start)
+			if end < 0 && parameterOperator.MatchString(text[start-2:min(start+1, len(text))]) {
+				continue
+			}
+			value := valueAt(start, end, false)
 			if !maskedAssignment(value) {
 				hit(m[2], "credential parameter")
 			}
 		}
 	}
 	for _, m := range resetPath.FindAllStringIndex(text, -1) {
-		if !masked(valueAt(m[1], true)) {
+		if !masked(valueAt(m[1], urlEnd(m[1]), true)) {
 			hit(m[1], "credential path")
 		}
 	}
@@ -314,7 +322,6 @@ func credentialCarrier(tag html.Token, protectedSelect bool) bool {
 		return true
 	}
 	var name, id, inputType, property, equiv, autocomplete string
-	var marker bool
 	for _, a := range tag.Attr {
 		switch a.Key {
 		case "name":
@@ -329,14 +336,7 @@ func credentialCarrier(tag html.Token, protectedSelect bool) bool {
 			equiv = a.Val
 		case "autocomplete":
 			autocomplete = a.Val
-		default:
-			if strings.HasPrefix(a.Key, "data-") && credentialAttribute(a.Key) {
-				marker = true
-			}
 		}
-	}
-	if marker {
-		return true
 	}
 	if tag.Data == "select" || tag.Data == "input" && (inputType == "checkbox" || inputType == "radio") {
 		return matchesKey(name, true)

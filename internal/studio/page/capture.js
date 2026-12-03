@@ -16,13 +16,12 @@ async function guideStudioPage(input) {
   }
 
   const placeholder = { token: 'TOKEN_PLACEHOLDER', email: 'email-placeholder', session: 'SCRUBBED', ip: '192.0.2.1' };
-  const tokenPattern = () => /github_pat_[A-Za-z0-9_]+|(?:gh[pousr]_|GHSAT)[A-Za-z0-9_]+|AT(?:ATT|BB|CTT)[A-Za-z0-9_=-]{20,}/g;
   // An email's @ may also be written %40, &#64;, &#x40;, or \u0040. A
   // domain that ends in a file extension is an asset name such as
   // octocat@2x.png.
   const AT = String.raw`(?:[@＠]|%40|&(?:amp;)?#0*64;|&(?:amp;)?#x0*40;|&(?:amp;)?commat;|\\u0040)`;
   const emailPattern = () => new RegExp(String.raw`[A-Za-z0-9._%+-]+${AT}[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.(?!(?:png|jpe?g|gif|svg|webp|avif|ico|m?js|css|map|json|html?|woff2?|ttf)\b)[A-Za-z]{2,}`, 'gi');
-  const holdsToken = text => tokenPattern().test(text);
+  const holdsToken = text => text.search(providerToken) !== -1;
   // An IPv4 address, not part of a longer dotted number; a sentence may
   // end after it.
   const IPV4 = /(?<!\w|\d\.)(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)(?!\w|\.\d)/g;
@@ -144,13 +143,11 @@ async function guideStudioPage(input) {
     }
     if (el.localName === 'select' || (el.localName === 'input' && ['checkbox', 'radio'].includes(el.type))) {
       // Choice IDs describe the permission or setting, not a secret.
-      // An explicitly credential-named field (e.g. sid), or a credential
-      // marker on the control, still identifies the option payload.
-      return matchesKey(el.name, true) ||
-        el.getAttributeNames().some(name => name.startsWith('data-') && credentialAttribute(name));
+      // A credential field name (e.g. sid) identifies its own payload.
+      // Attribute markers identify only the bytes of the attribute itself.
+      return matchesKey(el.name, true);
     }
     return ['name', 'id', 'property', 'http-equiv'].some(name => isCredentialKey(el.getAttribute(name))) ||
-      el.getAttributeNames().some(name => name.startsWith('data-') && credentialAttribute(name)) ||
       (el instanceof HTMLInputElement && state.isPassword(el));
   }
   function protectedAttribute(el, name, carrier) {
@@ -166,10 +163,13 @@ async function guideStudioPage(input) {
     // A typed URL supplies a boundary only for matches starting inside it.
     // A CSS url() appearing *inside* a password cannot truncate that password.
     const urls = address ? [] : [...view.matchAll(embeddedURL)].map(m => m.indices.slice(1).find(Boolean));
-    function valueAt(start, path) {
-      const url = urls.find(([a, b]) => a <= start && start <= b);
-      const rest = view.slice(start, url?.[1]);
-      if (address || url) return (path ? urlPathValue : urlParameterValue).exec(rest)[0];
+    function urlEnd(start) {
+      if (address) return view.length;
+      return urls.find(([a, b]) => a <= start && start <= b)?.[1];
+    }
+    function valueAt(start, path, endOfURL) {
+      const rest = view.slice(start, endOfURL);
+      if (endOfURL !== undefined) return (path ? urlPathValue : urlParameterValue).exec(rest)[0];
       if (path) return textPathValue.exec(rest)[0];
       let end = start + assignmentValue.exec(rest)[0].length;
       // A known name can carry the credential past its first space. Finish
@@ -185,14 +185,16 @@ async function guideStudioPage(input) {
     for (const m of view.matchAll(parameter)) {
       if (!isCredentialKey(m[1])) continue;
       const start = m.index + m[0].length;
-      const value = valueAt(start, false);
+      const endOfURL = urlEnd(start);
+      if (endOfURL === undefined && parameterOperator.test(view.slice(start - 2, start + 1))) continue;
+      const value = valueAt(start, false, endOfURL);
       const quoted = value.length >= 2 && (value[0] === '"' || value[0] === "'") && value.at(-1) === value[0];
       const payload = quoted ? value.slice(1, -1) : value;
       if (payload !== placeholder.session && payload !== placeholder.token) found(start, start + value.length);
     }
     for (const m of view.matchAll(resetPath)) {
       const start = m.index + m[0].length;
-      const value = valueAt(start, true);
+      const value = valueAt(start, true, urlEnd(start));
       if (!masked(value)) found(start, start + value.length);
     }
   }
@@ -376,7 +378,7 @@ async function guideStudioPage(input) {
         replace(m.index, end, replacement, kind);
       }
     }
-    matches(tokenPattern(), placeholder.token, 'token');
+    matches(providerToken, placeholder.token, 'token');
     matches(emailPattern(), placeholder.email, 'email');
     for (const p of personal) matches(personalPatterns.get(p), p.placeholder, p.placeholder, true);
     matches(IPV4, placeholder.ip, 'ip');
