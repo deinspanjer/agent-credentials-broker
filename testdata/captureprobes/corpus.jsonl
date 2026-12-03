@@ -1,0 +1,150 @@
+{"name": "carrier-fragment", "kind": "leak", "html": "<a href=\"/cb#access_token=fixture-fragment&token_type=bearer\">Callback</a>", "absent": ["fixture-"]}
+{"name": "carrier-nested", "kind": "leak", "html": "<a data-return=\"return_to=%2Fcb%23id_token%3Dfixture-nested\">Return</a>", "absent": ["fixture-"]}
+{"name": "carrier-marker", "kind": "leak", "html": "<input type=\"hidden\" data-csrf=\"true\" value=\"fixture-marker\">", "absent": ["fixture-"]}
+{"name": "carrier-id", "kind": "leak", "html": "<input id=\"account[JWT]\" value=\"fixture-id\">", "absent": ["fixture-"]}
+{"name": "carrier-button", "kind": "leak", "html": "<button name=\"user.api_key\" value=\"fixture-button\">Continue</button>", "absent": ["fixture-"]}
+{"name": "carrier-json", "kind": "leak", "html": "<p data-settings='{\"auth\":[{\"access_token\":\"fixture-json\",\"user\":{\"jwt\":\"fixture-array\"}}]}'></p>", "absent": ["fixture-"]}
+{"name": "carrier-bracket", "kind": "leak", "html": "<p data-url=\"user%5Bcode%5D=fixture-bracket\"></p>", "absent": ["fixture-"]}
+{"name": "carrier-embedded", "kind": "leak", "html": "<p data-part=\"&lt;input name=&quot;token&quot; value=&quot;fixture-embedded&quot;&gt;\"></p>", "absent": ["fixture-"]}
+{"name": "carrier-meta", "kind": "leak", "html": "<meta property=\"user[signature]\" content=\"fixture-meta\">", "absent": ["fixture-"]}
+{"name": "carrier-analytics", "kind": "leak", "html": "<meta name=\"octolytics-actor-login\" content=\"fixture-analytics\">", "absent": ["fixture-"]}
+{"name": "carrier-hydro", "kind": "leak", "html": "<p data-hydro-click=\"fixture-hydro\"></p>", "absent": ["fixture-"]}
+{"name": "carrier-map", "kind": "leak", "html": "<span data-details='{\"csrf_tokens\":{\"POST /save\":\"fixture-map\"}}'></span>", "absent": ["fixture-"]}
+{"name": "carrier-reset", "kind": "leak", "html": "<a href=\"/password_reset/fixture-reset\">Reset</a>", "absent": ["fixture-"]}
+{"name": "carrier-template", "kind": "leak", "html": "<div data-state=\"&lt;template&gt;&lt;input id=user%255Bjwt%255D value=fixture-template&gt;&lt;/template&gt;\"></div>", "absent": ["fixture-"]}
+{"name": "carrier-first", "kind": "leak", "html": "<div data-args='{\"user\":{\"field\":\"safe\",\"%6a%77%74\":\"fixture-first\",\"jwt\":\"SCRUBBED\"}}'></div>", "absent": ["fixture-"]}
+{"name": "carrier-text", "kind": "leak", "html": "<textarea id=\"auth.signature\">fixture-text</textarea>", "absent": ["fixture-"]}
+{"name": "carrier-option", "kind": "leak", "html": "<select data-csrf><option value=\"fixture-option\">fixture-label</option></select>", "absent": ["fixture-"]}
+{"name": "carrier-quoted", "kind": "leak", "html": "<p data-destination=\"/cb#id_token='fixture-quoted'&amp;tab=notes\">Callback</p>", "absent": ["fixture-"]}
+{"name": "carrier-inside-json", "kind": "leak", "html": "<p data-links='{\"next\":\"/cb#id_token=fixture-inside-json\",\"unchanged\":9007199254740993}'></p>", "absent": ["fixture-"]}
+{"name": "carrier-auth", "kind": "leak", "html": "<a href=\"/cb?auth=fixture-auth\">Login</a>", "absent": ["fixture-"]}
+{"name": "carrier-otp", "kind": "leak", "html": "<input name=\"otp\" value=\"fixture-otp\">", "absent": ["fixture-"]}
+{"name": "carrier-passwd", "kind": "leak", "html": "<p data-passwd=\"fixture-passwd\"></p>", "absent": ["fixture-"]}
+{"name": "carrier-pwd", "kind": "leak", "html": "<meta name=\"pwd\" content=\"fixture-pwd\">", "absent": ["fixture-"]}
+{"name": "carrier-private", "kind": "leak", "html": "<span data-settings='{\"privateKey\":\"fixture-private\"}'></span>", "absent": ["fixture-"]}
+{"name": "carrier-private-key", "kind": "leak", "html": "<a href=\"/cb?private_key=fixture-private-key\">Key</a>", "absent": ["fixture-"]}
+{"name": "carrier-verifier", "kind": "leak", "html": "<a href=\"/cb#oauth_verifier=fixture-verifier\">Verify</a>", "absent": ["fixture-"]}
+{"name": "carrier-saml", "kind": "leak", "html": "<input type=\"hidden\" name=\"SAMLResponse\" value=\"fixture-saml\">", "absent": ["fixture-"]}
+{"name": "carrier-pair", "kind": "leak", "html": "<p data-list='[{\"name\":\"authenticity_token\",\"value\":\"fixture-pair\"},{\"name\":\"page\",\"value\":\"kept-pair\"}]'></p>", "absent": ["fixture-"]}
+{"name": "carrier-reversed", "kind": "leak", "html": "<p data-list='{\"fields\":[{\"value\":\"fixture-reversed\",\"name\":\"pwd\"}]}'></p>", "absent": ["fixture-"]}
+{"name": "carrier-path", "kind": "leak", "html": "<a href=\"/reset_password/fixture-path\">Reset</a>", "absent": ["fixture-"]}
+{"name": "carrier-clipboard", "kind": "leak", "html": "<clipboard-copy value=\"fixture-clipboard\"></clipboard-copy>", "absent": ["fixture-"]}
+{"name": "carrier-header", "kind": "leak", "html": "<code>Authorization: Bearer fixture-header</code>", "absent": ["fixture-"]}
+{"name": "carrier-bearer", "kind": "leak", "html": "<p>Bearer fixture-bearer now</p>", "absent": ["fixture-"]}
+{"name": "json-access_token", "kind": "leak", "html": "<p data-json='{\"access_token\":\"standin\"}'></p>", "absent": ["standin"]}
+{"name": "json-jwt", "kind": "leak", "html": "<p data-json='{\"jwt\":\"standin\"}'></p>", "absent": ["standin"]}
+{"name": "json-api_key", "kind": "leak", "html": "<p data-json='{\"api_key\":\"standin\"}'></p>", "absent": ["standin"]}
+{"name": "json-token", "kind": "leak", "html": "<p data-json='{\"token\":\"standin\"}'></p>", "absent": ["standin"]}
+{"name": "json-password", "kind": "leak", "html": "<p data-json='{\"password\":\"standin\"}'></p>", "absent": ["standin"]}
+{"name": "json-Authorization", "kind": "leak", "html": "<p data-json='{\"Authorization\":\"standin\"}'></p>", "absent": ["standin"]}
+{"name": "json-\\u0074oken", "kind": "leak", "html": "<p data-json='{\"\\u0074oken\":\"standin\"}'></p>", "absent": ["standin"]}
+{"name": "json-X-Auth-Token", "kind": "leak", "html": "<p data-json='{\"X-Auth-Token\":\"standin\"}'></p>", "absent": ["standin"]}
+{"name": "json-token-", "kind": "leak", "html": "<p data-json='{\"token-\":\"standin\"}'></p>", "absent": ["standin"]}
+{"name": "query-token", "kind": "leak", "html": "<a href=\"/cb?token=standin&amp;tab=kept\">ok</a>", "absent": ["standin"], "keep": ["tab=kept"]}
+{"name": "query-access_token", "kind": "leak", "html": "<a href=\"/cb?access_token=standin&amp;tab=kept\">ok</a>", "absent": ["standin"], "keep": ["tab=kept"]}
+{"name": "query-code", "kind": "leak", "html": "<a href=\"/cb?code=standin&amp;tab=kept\">ok</a>", "absent": ["standin"], "keep": ["tab=kept"]}
+{"name": "query-jwt", "kind": "leak", "html": "<a href=\"/cb?jwt=standin&amp;tab=kept\">ok</a>", "absent": ["standin"], "keep": ["tab=kept"]}
+{"name": "query-signature", "kind": "leak", "html": "<a href=\"/cb?signature=standin&amp;tab=kept\">ok</a>", "absent": ["standin"], "keep": ["tab=kept"]}
+{"name": "query-key", "kind": "leak", "html": "<a href=\"/cb?key=standin&amp;tab=kept\">ok</a>", "absent": ["standin"], "keep": ["tab=kept"]}
+{"name": "query-sid", "kind": "leak", "html": "<a href=\"/cb?sid=standin&amp;tab=kept\">ok</a>", "absent": ["standin"], "keep": ["tab=kept"]}
+{"name": "query-api_key", "kind": "leak", "html": "<a href=\"/cb?api_key=standin&amp;tab=kept\">ok</a>", "absent": ["standin"], "keep": ["tab=kept"]}
+{"name": "query-TOKEN", "kind": "leak", "html": "<a href=\"/cb?TOKEN=standin&amp;tab=kept\">ok</a>", "absent": ["standin"], "keep": ["tab=kept"]}
+{"name": "query-%74oken", "kind": "leak", "html": "<a href=\"/cb?%74oken=standin&amp;tab=kept\">ok</a>", "absent": ["standin"], "keep": ["tab=kept"]}
+{"name": "query-%2574oken", "kind": "leak", "html": "<a href=\"/cb?%2574oken=standin&amp;tab=kept\">ok</a>", "absent": ["standin"], "keep": ["tab=kept"]}
+{"name": "query-to%6Ben", "kind": "leak", "html": "<a href=\"/cb?to%6Ben=standin&amp;tab=kept\">ok</a>", "absent": ["standin"], "keep": ["tab=kept"]}
+{"name": "query-&#116;oken", "kind": "leak", "html": "<a href=\"/cb?&#116;oken=standin&amp;tab=kept\">ok</a>", "absent": ["standin"], "keep": ["tab=kept"]}
+{"name": "_token", "kind": "leak", "html": "<input type=hidden name=_token value=standin>", "absent": ["standin"]}
+{"name": "atl_token", "kind": "leak", "html": "<input type=hidden name=atl_token value=standin>", "absent": ["standin"]}
+{"name": "srcset", "kind": "leak", "html": "<img srcset=\"/cb?token=standin 2x\">", "absent": ["standin"]}
+{"name": "style", "kind": "leak", "html": "<div style=\"background:url(/cb?token=standin);color:red\"></div>", "absent": ["standin"]}
+{"name": "stylesheet", "kind": "leak", "html": "<style>a{background:url('/cb?token=standin');color:red}</style>", "absent": ["standin"]}
+{"name": "meta-refresh", "kind": "leak", "html": "<meta http-equiv=\"refresh\" content=\"3600;url=/cb?token=standin\">", "absent": ["standin"]}
+{"name": "meta-csrf", "kind": "leak", "html": "<meta name=csrf-token content=standin>", "absent": ["standin"]}
+{"name": "link", "kind": "leak", "html": "<link href=\"/cb?token=standin\">", "absent": ["standin"]}
+{"name": "form", "kind": "leak", "html": "<form action=\"/cb?token=standin\"></form>", "absent": ["standin"]}
+{"name": "formaction", "kind": "leak", "html": "<button formaction=\"/cb?token=standin\">ok</button>", "absent": ["standin"]}
+{"name": "svg", "kind": "leak", "html": "<svg><a xlink:href=\"/cb?token=standin\"></a></svg>", "absent": ["standin"]}
+{"name": "math", "kind": "leak", "html": "<math href=\"/cb?token=standin\"></math>", "absent": ["standin"]}
+{"name": "nested-json", "kind": "leak", "html": "<p data-x='{\"a\":\"{\\\"jwt\\\":\\\"standin\\\"}\"}'></p>", "absent": ["standin"]}
+{"name": "13-objects", "kind": "leak", "html": "<p data-x='{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"token\":\"standin\"}}}}}}}}}}}}}}'></p>", "absent": ["standin"]}
+{"name": "login-as-tag", "kind": "leak", "html": "<p>Hello &lt;fixturelogin&gt;</p>", "absent": ["fixturelogin"]}
+{"name": "commit-trailer", "kind": "leak", "html": "<p>Use &lt;b&gt; for emphasis … Signed-off-by: Ada &lt;ada@example.org&gt;</p>", "absent": ["ada@example.org"]}
+{"name": "raw-token-tag", "kind": "leak", "html": "<p>&lt;GHSATFixtureRawValue&gt;</p>", "absent": ["FixtureRawValue"]}
+{"name": "token-attribute", "kind": "leak", "html": "<p>&lt;user ghp_abcdefgh12&gt;</p>", "absent": ["abcdefgh12"]}
+{"name": "decoded-title", "kind": "leak", "html": "", "title": "<fixturelogin>", "absent": ["fixturelogin"]}
+{"name": "paren-quote", "kind": "leak", "html": "<p>DB_PASSWORD=Xy(9'zQ!</p>", "absent": ["zQ!"], "keep": ["SCRUBBED"]}
+{"name": "curl", "kind": "leak", "html": "<p>curl 'client_secret=ab\"cd'</p>", "absent": ["cd"], "keep": ["SCRUBBED"]}
+{"name": "open-quote", "kind": "leak", "html": "<p>DB_PASSWORD=\"Xy9 zQ</p>", "absent": ["zQ"], "keep": ["SCRUBBED"]}
+{"name": "residue", "kind": "leak", "html": "<p>DB_PASSWORD=SCRUBBED(9'zQ!</p>", "absent": ["zQ!"], "keep": ["SCRUBBED"]}
+{"name": "angle", "kind": "leak", "html": "<p>client_secret=ab&lt;cd&gt;ef</p>", "absent": ["ef"], "keep": ["SCRUBBED"]}
+{"name": "unquoted-amp", "kind": "leak", "html": "<p>DB_PASSWORD=ab&amp;cd#tail</p>", "absent": ["tail"], "keep": ["SCRUBBED"]}
+{"name": "empty", "kind": "leak", "html": "<p>DB_PASSWORD=</p>", "keep": ["SCRUBBED"]}
+{"name": "empty-quoted", "kind": "leak", "html": "<p>DB_PASSWORD=''</p>", "keep": ["SCRUBBED"]}
+{"name": "quoted-tail", "kind": "leak", "html": "<p>DB_PASSWORD=\"abc\"residue</p>", "absent": ["residue"], "keep": ["SCRUBBED"]}
+{"name": "css-import", "kind": "leak", "html": "<style>@import \"/cb?token=ab'c\";</style>", "absent": ["'c"], "keep": ["@import \"/cb?token=SCRUBBED\";"]}
+{"name": "embedded-required", "kind": "leak", "html": "<div data-part=\"&lt;input name=&quot;token&quot; value=&quot;x&quot; required\"></div>", "absent": ["value="]}
+{"name": "embedded-disabled", "kind": "leak", "html": "<div data-part=\"&lt;input name=token value=x disabled\"></div>", "absent": ["value="]}
+{"name": "embedded-after-tag", "kind": "leak", "html": "<div data-part=\"&lt;p&gt;x&lt;/p&gt;&lt;input name=token value=x disabled\"></div>", "absent": ["value="]}
+{"name": "embedded-trailing-slash", "kind": "leak", "html": "<div data-part=\"&lt;input name=token value=standin /\"></div>", "absent": ["standin"]}
+{"name": "embedded-open-attribute", "kind": "leak", "html": "<div data-part=\"&lt;input name=token value=&quot;standin\"></div>", "absent": ["standin"]}
+{"name": "embedded-apostrophe", "kind": "leak", "html": "<div data-part=\"&lt;input name=token value=it&#x27;s&gt;\"></div>", "absent": ["it's"]}
+{"name": "embedded-plain-partial", "kind": "leak", "html": "<div data-part=\"&lt;input name=token value=standin\"></div>", "absent": ["standin"]}
+{"name": "double-escaped", "kind": "leak", "html": "<p title=\"&amp;lt;input name=token value=standin&amp;gt;\"></p>", "absent": ["standin"]}
+{"name": "percent", "kind": "leak", "html": "<p title=\"%3Cinput%20name%3Dtoken%20value%3Dstandin%3E\"></p>", "absent": ["standin"]}
+{"name": "encoded-boundary-0", "kind": "leak", "html": "<p>%253Afixturelogin</p>", "absent": ["fixturelogin"]}
+{"name": "encoded-boundary-1", "kind": "leak", "html": "<p>%25253Afixturelogin</p>", "absent": ["fixturelogin"]}
+{"name": "encoded-boundary-2", "kind": "leak", "html": "<p>&amp;#37;253Afixturelogin</p>", "absent": ["fixturelogin"]}
+{"name": "encoded-boundary-3", "kind": "leak", "html": "<p>\\u00253Afixturelogin</p>", "absent": ["fixturelogin"]}
+{"name": "encoded-boundary-4", "kind": "leak", "html": "<p>%26%2337%3B3Afixturelogin</p>", "absent": ["fixturelogin"]}
+{"name": "encoded-boundary-5", "kind": "leak", "html": "<p>%5Cu002ffixturelogin</p>", "absent": ["fixturelogin"]}
+{"name": "encoded-boundary-6", "kind": "leak", "html": "<p>%ZZ/fixturelogin</p>", "absent": ["fixturelogin"]}
+{"name": "encoded-boundary-7", "kind": "leak", "html": "<p>%E9/fixturelogin</p>", "absent": ["fixturelogin"]}
+{"name": "encoded-boundary-8", "kind": "leak", "html": "<p>%C3/fixturelogin</p>", "absent": ["fixturelogin"]}
+{"name": "encoded-boundary-9", "kind": "leak", "html": "<p>%%2Ffixturelogin</p>", "absent": ["fixturelogin"]}
+{"name": "encoded-boundary-10", "kind": "leak", "html": "<p>\\ud800/fixturelogin</p>", "absent": ["fixturelogin"]}
+{"name": "encoded-boundary-11", "kind": "leak", "html": "<p>\\u00/fixturelogin</p>", "absent": ["fixturelogin"]}
+{"name": "encoded-boundary-12", "kind": "leak", "html": "<p>&bogus;/fixturelogin</p>", "absent": ["fixturelogin"]}
+{"name": "encoded-boundary-13", "kind": "leak", "html": "<p>&#99999999;/fixturelogin</p>", "absent": ["fixturelogin"]}
+{"name": "encoded-boundary-14", "kind": "leak", "html": "<p>%40fixturelogin</p>", "absent": ["fixturelogin"]}
+{"name": "encoded-boundary-15", "kind": "leak", "html": "<p>%20fixturelogin</p>", "absent": ["fixturelogin"]}
+{"name": "encoded-boundary-16", "kind": "leak", "html": "<p>?return_to=%2Ffixturelogin</p>", "absent": ["fixturelogin"]}
+{"name": "encoded-boundary-17", "kind": "leak", "html": "<p>?q=is%3Aopen+author%3Afixturelogin</p>", "absent": ["fixturelogin"]}
+{"name": "encoded-boundary-18", "kind": "leak", "html": "<p>.fixturelogin</p>", "absent": ["fixturelogin"]}
+{"name": "split-escape", "kind": "leak", "html": "<div>fixture%6Cogin</div>", "absent": ["fixture"]}
+{"name": "dot", "kind": "leak", "html": "<div>prefix.fixturelogin</div>", "absent": ["fixture"]}
+{"name": "numeric", "kind": "leak", "html": "<div>%227654321%22</div>", "absent": ["7654321"]}
+{"name": "wbr", "kind": "leak", "html": "<div>fixture<wbr>login</div>", "absent": ["fixture"]}
+{"name": "unicode", "kind": "leak", "html": "<div>Ren\\u00e9e</div>", "absent": ["Ren"]}
+{"name": "full-width", "kind": "leak", "html": "<div>ada＠example.org</div>", "absent": ["example.org"]}
+{"name": "nbsp", "kind": "leak", "html": "<div>Ada&nbsp;Lovelace</div>", "absent": ["Lovelace"]}
+{"name": "literal-nbsp", "kind": "leak", "html": "<div>Ada Lovelace</div>", "absent": ["Lovelace"]}
+{"name": "line", "kind": "leak", "html": "<div>Ada\n  Lovelace</div>", "absent": ["Lovelace"]}
+{"name": "spaces", "kind": "leak", "html": "<div>Ada  Lovelace</div>", "absent": ["Lovelace"]}
+{"name": "json-newline", "kind": "leak", "html": "<div>{\"msg\":\"hi\\nfixturelogin\"}</div>", "absent": ["fixture"]}
+{"name": "json-percent", "kind": "leak", "html": "<div>{\"next\":\"%252Ffixturelogin\"}</div>", "absent": ["fixture"]}
+{"name": "id-textarea", "kind": "leak", "html": "<div><textarea id=token>standin</textarea></div>", "absent": ["standin"]}
+{"name": "id-button", "kind": "leak", "html": "<div><button id=token value=standin>ok</button></div>", "absent": ["standin"]}
+{"name": "id-input", "kind": "leak", "html": "<div><input id=otp value=standin></div>", "absent": ["standin"]}
+{"name": "address-0", "kind": "leak", "html": "", "address": "/cb#access_token=standin&token_type=bearer", "absent": ["standin"]}
+{"name": "address-1", "kind": "leak", "html": "", "address": "/cb#id_token=standin", "absent": ["standin"]}
+{"name": "address-2", "kind": "leak", "html": "", "address": "/go?return_to=%2Fcb%23access_token%3Dstandin", "absent": ["standin"]}
+{"name": "address-3", "kind": "leak", "html": "", "address": "/a%2Ffixturelogin/x", "absent": ["fixturelogin"]}
+{"name": "address-4", "kind": "leak", "html": "", "address": "/password_reset/standin", "absent": ["standin"]}
+{"name": "address-5", "kind": "leak", "html": "", "address": "/reset_password/standin", "absent": ["standin"]}
+{"name": "comparison", "kind": "clean", "html": "<p>Compare a &lt;b and c</p>", "keep": ["&lt;b and c"]}
+{"name": "psql", "kind": "clean", "html": "<p>psql mydb &lt;db/schema.sql</p>", "keep": ["&lt;db/schema.sql"]}
+{"name": "usage", "kind": "clean", "html": "<p>Usage: tool &lt;command [args]</p>", "keep": ["&lt;command [args]"]}
+{"name": "title-fragment", "kind": "clean", "html": "<p title=\"a &lt;b c\">ok</p>", "keep": ["b c"]}
+{"name": "diff-line", "kind": "clean", "html": "<p>&lt;img src=\"a.png\"</p>", "keep": ["src=\"a.png\""]}
+{"name": "names", "kind": "clean", "html": "<section class=\"guide-panel\"><main><form><code>ok</code></form></main></section>", "known": ["main", "form", "code", "title", "class", "section"], "keep": ["<section class=\"guide-panel\">"]}
+{"name": "token-expiration", "kind": "clean", "html": "<select id=\"token_expiration\"><option value=\"30\" selected>30 days</option><option value=\"90\">90 days</option></select>", "keep": ["value=\"30\" selected", "value=\"90\"", "90 days"]}
+{"name": "scope-key", "kind": "clean", "html": "<input type=\"checkbox\" id=\"scope_admin:public_key\" value=\"admin:public_key\" checked>", "keep": ["value=\"admin:public_key\" checked"]}
+{"name": "scope-secrets", "kind": "clean", "html": "<input type=\"checkbox\" id=\"scope_secrets\" value=\"secrets\">", "keep": ["value=\"secrets\""]}
+{"name": "radio", "kind": "clean", "html": "<input type=radio id=token_expiration value=30>", "keep": ["value=\"30\""]}
+{"name": "nonbare-choice", "kind": "clean", "html": "<select name=\"session_id\"><option value=\"30\">30 days</option></select>", "keep": ["value=\"30\""]}
+{"name": "css-neighbor", "kind": "clean", "html": "<style>a{background:url(\"/cb?token=SCRUBBED\");color:red}</style>", "keep": ["token=SCRUBBED\");color:red"]}
+{"name": "prose-neighbor", "kind": "clean", "html": "<p>Visit /cb?token=SCRUBBED now</p>", "keep": ["token=SCRUBBED now"]}
+{"name": "benchmark-readme", "kind": "clean", "html": "<p>Docs%252Fguide and &amp;lt;</p><p>word<wbr>break</p>", "keep": ["wordbreak"]}
+{"name": "asset", "kind": "clean", "html": "<img src=\"octocat@2x.png\">", "keep": ["octocat@2x.png"]}
+{"name": "joined--", "kind": "clean", "html": "", "address": "/fixturelogin-site/settings", "keep": ["fixturelogin-site"]}
+{"name": "joined-_", "kind": "clean", "html": "", "address": "/fixturelogin_site/settings", "keep": ["fixturelogin_site"]}

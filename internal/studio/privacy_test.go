@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/deinspanjer/agent-credentials-broker/testdata/captureprobes"
 )
 
 // Give the writer the original fixture bytes, as if the page scrub were bypassed.
@@ -46,6 +48,29 @@ func TestCaptureRefusesRawPrivacyLayers(t *testing.T) {
 		c := capture{File: "003-a-fixturelogin-x.html"}
 		if len(c.findings(personal)) == 0 {
 			t.Error("filename passed")
+		}
+	})
+}
+
+func TestRawCaptureCorpus(t *testing.T) {
+	captureprobes.Run(t, func(t *testing.T, r captureprobes.Row) {
+		var known []Personal
+		for _, s := range r.Known {
+			known = append(known, Personal{Kind: "other", Value: s})
+		}
+		p := cleanPage()
+		p.HTML = "<html><body>" + r.HTML + "</body></html>"
+		p.Title = r.Title
+		p.Address = "https://example.org" + r.Address
+		store := captureLibrary(t)
+		_, hits, err := store.writeCapture("example.org", p, known)
+		if err != nil || (len(hits) > 0) != (r.Kind == "leak") {
+			t.Fatalf("raw writer: %v %v", hits, err)
+		}
+		if r.Kind == "leak" {
+			if _, e := os.Stat(store.store); !os.IsNotExist(e) {
+				t.Fatal("refusal created store")
+			}
 		}
 	})
 }

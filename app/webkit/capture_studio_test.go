@@ -19,11 +19,43 @@ import (
 	"github.com/deinspanjer/agent-credentials-broker/app/webkit"
 	"github.com/deinspanjer/agent-credentials-broker/internal/guide"
 	"github.com/deinspanjer/agent-credentials-broker/internal/studio"
+	"github.com/deinspanjer/agent-credentials-broker/testdata/captureprobes"
 )
 
 type source struct {
 	From, Value string
 	Parts       []string
+}
+
+func TestWebKitCaptureCorpus(t *testing.T) {
+	w := pageWindow(t, "/cases/credential-contexts")
+	captureprobes.Run(t, func(t *testing.T, r captureprobes.Row) {
+		data, _ := json.Marshal(r)
+		if webkit.EvalPage(w, `const r=`+string(data)+`;document.head.replaceChildren();document.title=r.Title;document.body.innerHTML=r.HTML;history.replaceState(null,'',r.Address);return 'ready'`) != "ready" {
+			t.Fatal("fixture load")
+		}
+		var known []studio.Personal
+		for i, s := range r.Known {
+			known = append(known, studio.Personal{Kind: "other", Value: s, Placeholder: fmt.Sprintf("other-placeholder-%d", i+1)})
+		}
+		p, _ := pageResult(t, runPage(t, w, "capture", map[string]any{"personal": known}))
+		values := p.HTML + "\n" + p.Address + "\n" + p.Title
+		for _, s := range r.Absent {
+			if strings.Contains(values, s) {
+				t.Errorf("page retained %q", s)
+			}
+		}
+		for _, s := range r.Keep {
+			if !strings.Contains(values, s) {
+				t.Errorf("page lost %q", s)
+			}
+		}
+		for _, field := range []string{p.HTML, p.Address, p.Title} {
+			if hits := studio.Leaks("capture", field, known); len(hits) > 0 {
+				t.Errorf("writer refused page output: %v", hits)
+			}
+		}
+	})
 }
 
 type pageReply struct {
