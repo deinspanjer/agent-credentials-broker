@@ -314,13 +314,23 @@ func (c contentCheck) inspectValue(text string, base, depth int, alreadyParsed b
 	}
 }
 
-func credentialCarrier(tag html.Token, protectedSelect bool) bool {
-	if tag.Data == "option" {
-		return protectedSelect
-	}
+type carrierMode int
+
+const (
+	noPayload carrierMode = iota
+	allValues
+	opaqueChoices
+)
+
+func (mode carrierMode) protects(value string) bool {
+	return mode == allValues || mode == opaqueChoices && !plainChoice.MatchString(value)
+}
+
+func credentialCarrier(tag html.Token, selectMode carrierMode) carrierMode {
 	if tag.Data == "clipboard-copy" {
-		return true
+		return allValues
 	}
+	var marked bool
 	var name, id, inputType, property, equiv, autocomplete string
 	for _, a := range tag.Attr {
 		switch a.Key {
@@ -336,22 +346,42 @@ func credentialCarrier(tag html.Token, protectedSelect bool) bool {
 			equiv = a.Val
 		case "autocomplete":
 			autocomplete = a.Val
+		default:
+			if credentialAttribute(a.Key) {
+				marked = true
+			}
 		}
 	}
+	if tag.Data == "option" {
+		if selectMode == noPayload && marked {
+			return opaqueChoices
+		}
+		return selectMode
+	}
 	if tag.Data == "select" || tag.Data == "input" && (inputType == "checkbox" || inputType == "radio") {
-		return matchesKey(name, true)
+		if matchesKey(name, true) {
+			return allValues
+		}
+		if marked {
+			return opaqueChoices
+		}
+		return noPayload
 	}
 	if tag.Data == "input" && (inputType == "hidden" || inputType == "password" || strings.Contains(strings.ToLower(autocomplete), "password")) {
-		return true
+		return allValues
 	}
-	return sensitiveKey(name) || sensitiveKey(id) || sensitiveKey(property) || sensitiveKey(equiv)
+	if marked && (tag.Data == "input" || tag.Data == "textarea" || tag.Data == "button") ||
+		sensitiveKey(name) || sensitiveKey(id) || sensitiveKey(property) || sensitiveKey(equiv) {
+		return allValues
+	}
+	return noPayload
 }
 
-func protectedAttribute(tag, name string, carrier bool) bool {
+func protectedAttribute(tag, name, value string, carrier carrierMode) bool {
 	if credentialAttribute(name) {
 		return true
 	}
-	if !carrier {
+	if !carrier.protects(value) {
 		return false
 	}
 	switch tag {
@@ -371,13 +401,29 @@ func (c contentCheck) markup(text string, base, depth int) {
 	z := html.NewTokenizer(strings.NewReader(text))
 	pos := 0
 	textStart := 0
-	protected := ""
+	var selectMode, textMode carrierMode
+	// With no explicit value the browser submits the joined option text,
+	// even when markup or comments separate individually plain fragments.
+	var implicitOption bool
+	var optionText strings.Builder
+	var optionStart int
+	finishOption := func() {
+		if implicitOption {
+			value := strings.Trim(optionText.String(), " \t\r\n\f")
+			if !masked(value) && opaqueChoices.protects(value) {
+				c.hit(base+optionStart, "credential field")
+			}
+			optionText.Reset()
+			implicitOption = false
+		}
+	}
 	flush := func() {
 		if textStart == pos {
 			return
 		}
 		v := text[textStart:pos]
-		if protected != "" && !masked(strings.TrimSpace(v)) {
+		label := strings.Trim(html.UnescapeString(v), " \t\r\n\f")
+		if textMode == allValues && !masked(label) {
 			c.hit(base+textStart, "credential field")
 		}
 		// The tokenizer can return the entire input as one text node. Still
@@ -397,6 +443,7 @@ func (c contentCheck) markup(text string, base, depth int) {
 		kind := z.Next()
 		if kind == html.ErrorToken {
 			flush()
+			finishOption()
 			if pos < len(text) {
 				tail := text[pos:]
 				c.inspectValue(tail, base+pos, depth, true)
@@ -417,6 +464,9 @@ func (c contentCheck) markup(text string, base, depth int) {
 		raw := string(z.Raw())
 		start := pos
 		if kind == html.TextToken || strings.EqualFold(raw, "<wbr>") || strings.EqualFold(raw, "<wbr/>") {
+			if implicitOption && kind == html.TextToken {
+				optionText.Write(z.Text())
+			}
 			pos += len(raw)
 			continue
 		}
@@ -424,8 +474,13 @@ func (c contentCheck) markup(text string, base, depth int) {
 		pos += len(raw)
 		textStart = pos
 		if kind == html.EndTagToken {
-			if z.Token().Data == protected {
-				protected = ""
+			switch z.Token().Data {
+			case "select":
+				selectMode = noPayload
+				fallthrough
+			case "option", "optgroup", "textarea":
+				finishOption()
+				textMode = noPayload
 			}
 			continue
 		}
@@ -443,7 +498,29 @@ func (c contentCheck) markup(text string, base, depth int) {
 			continue
 		}
 		tag := z.Token()
-		credential := credentialCarrier(tag, protected == "select")
+		credential := credentialCarrier(tag, selectMode)
+		switch tag.Data {
+		case "select":
+			finishOption()
+			selectMode = credential
+			textMode = noPayload
+		case "textarea", "option":
+			finishOption()
+			textMode = credential
+			if tag.Data == "option" && credential == opaqueChoices {
+				optionStart = start
+				implicitOption = true
+				for _, a := range tag.Attr {
+					if a.Key == "value" {
+						implicitOption = false
+						break
+					}
+				}
+			}
+		case "optgroup":
+			finishOption()
+			textMode = noPayload
+		}
 		// Inspect original quoted/unquoted attribute bytes. The tokenizer's
 		// decoded attributes above establish the carrier even if its name or
 		// marker comes after the value. Offsets refer to the original line.
@@ -456,7 +533,8 @@ func (c contentCheck) markup(text string, base, depth int) {
 				}
 				at := skip + m[j]
 				v := raw[at : skip+m[j+1]]
-				if !masked(v) && protectedAttribute(tag.Data, name, credential) {
+				value := html.UnescapeString(v)
+				if !masked(value) && protectedAttribute(tag.Data, name, value, credential) {
 					c.hit(base+start+at, "credential field")
 				}
 				// The serializer escapes quotes and ampersands in attributes.
@@ -476,9 +554,6 @@ func (c contentCheck) markup(text string, base, depth int) {
 				}
 				break
 			}
-		}
-		if credential && (tag.Data == "textarea" || tag.Data == "select") {
-			protected = tag.Data
 		}
 	}
 }

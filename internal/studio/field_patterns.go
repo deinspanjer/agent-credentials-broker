@@ -16,6 +16,12 @@ func fieldPattern(source string) *regexp.Regexp {
 const quotedString = `"((?:[^"\\]|\\.)*)"`
 const memberColon = `[{space}]*:[{space}]*`
 
+// A prose URL ends at whitespace or its opening quote's mate. An
+// apostrophe inside an unquoted or double-quoted URL remains URL data.
+func proseURL(quote string) string {
+	return `((?:https?://|/[^=?#{space}` + quote + `]*[?#])[^{space}` + quote + `]+)`
+}
+
 func providerTokenPattern() *regexp.Regexp {
 	var forms []string
 	for _, form := range tokenForms {
@@ -27,6 +33,7 @@ func providerTokenPattern() *regexp.Regexp {
 var (
 	credentialKey      = fieldPattern("(?i)" + strings.TrimSpace(credentialKeySource))
 	wholeCredentialKey = fieldPattern("(?i)^(?:" + strings.TrimSpace(credentialKeySource) + ")$")
+	plainChoice        = fieldPattern(`^(?:[a-zA-Z][a-zA-Z_:]{0,23}|[0-9]{1,8})$`)
 	encodedUnit        = fieldPattern("(?i)" + strings.TrimSpace(encodedUnitSource))
 	parameter          = fieldPattern(`(?:^|[,?#&;"'>{space}])([^,?#&;="'<>{space}]+)=`)
 	// Inspect the characters on either side of a candidate '=' in text.
@@ -38,7 +45,7 @@ var (
 	urlPathValue      = fieldPattern(`^[^/?#]*`)
 	textPathValue     = fieldPattern(`^[^/?#{space}]*`)
 	// Bare #key=, ?key= and /key= in prose are assignments, not URLs.
-	embeddedURL      = fieldPattern(`(?i)\burl\([{space}]*(?:"((?:\\.|[^"\\])*)"|'((?:\\.|[^'\\])*)'|((?:\\.|[^){space}\\])+))[{space}]*\)|@import[{space}]+(?:"((?:\\.|[^"\\])*)"|'((?:\\.|[^'\\])*)')|(?:^|[{space}])((?:https?://|/[^=?#{space}]*[?#])[^{space}]+)`)
+	embeddedURL      = fieldPattern(`(?i)\burl\([{space}]*(?:"((?:\\.|[^"\\])*)"|'((?:\\.|[^'\\])*)'|((?:\\.|[^){space}\\])+))[{space}]*\)|@import[{space}]+(?:"((?:\\.|[^"\\])*)"|'((?:\\.|[^'\\])*)')|"` + proseURL(`"`) + `|'` + proseURL(`'`) + `|(?:^|[{space}])` + proseURL(""))
 	bearer           = fieldPattern(`(?i)\bBearer[ \t]+([A-Za-z0-9._~+/-]+=*)`)
 	resetPath        = fieldPattern(`(?i)/(?:password[_-]reset|reset[_-]password)/`)
 	jsonString       = fieldPattern(quotedString)
@@ -63,6 +70,7 @@ var pagePatterns = []struct {
 	flags   string
 }{
 	{"credentialKey", credentialKey, "u"}, {"wholeCredentialKey", wholeCredentialKey, "u"},
+	{"plainChoice", plainChoice, ""},
 	{"providerToken", providerTokenPattern(), "g"},
 	{"encodedUnit", encodedUnit, "g"}, {"encodingStart", encodingStart, ""},
 	{"parameter", parameter, "g"}, {"assignmentValue", assignmentValue, ""},

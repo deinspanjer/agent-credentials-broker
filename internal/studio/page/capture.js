@@ -136,25 +136,26 @@ async function guideStudioPage(input) {
     });
   }
   function credentialCarrier(el) {
-    if (el.localName === 'clipboard-copy' || (el.localName === 'input' && el.type === 'hidden')) return true;
+    if (el.localName === 'clipboard-copy' || (el.localName === 'input' && el.type === 'hidden')) return 'all';
+    const marked = controls.has(el.localName) && el.getAttributeNames().some(credentialAttribute);
     if (el.localName === 'option') {
       const select = el.closest('select');
-      return !!select && credentialCarrier(select);
+      return (select && credentialCarrier(select)) || (marked && 'opaque');
     }
     if (el.localName === 'select' || (el.localName === 'input' && ['checkbox', 'radio'].includes(el.type))) {
       // Choice IDs describe the permission or setting, not a secret.
       // A credential field name (e.g. sid) identifies its own payload.
-      // Attribute markers identify only the bytes of the attribute itself.
-      return matchesKey(el.name, true);
+      return matchesKey(el.name, true) ? 'all' : marked && 'opaque';
     }
-    return ['name', 'id', 'property', 'http-equiv'].some(name => isCredentialKey(el.getAttribute(name))) ||
-      (el instanceof HTMLInputElement && state.isPassword(el));
+    return (marked || ['name', 'id', 'property', 'http-equiv'].some(name => isCredentialKey(el.getAttribute(name))) ||
+      (el instanceof HTMLInputElement && state.isPassword(el))) && 'all';
   }
+  const protects = (carrier, value) => carrier === 'all' || (carrier === 'opaque' && !plainChoice.test(value));
   function protectedAttribute(el, name, carrier) {
     if (credentialAttribute(name)) return true;
     if (!carrier) return false;
     if (el.localName === 'meta') return name === 'content';
-    return name === 'value' && (controls.has(el.localName) || el.localName === 'clipboard-copy');
+    return name === 'value' && (controls.has(el.localName) || el.localName === 'clipboard-copy') && protects(carrier, el.getAttribute(name));
   }
   function credentialParameters(view, found, address, personalSpans, offset = 0) {
     for (const m of view.matchAll(bearer)) {
@@ -204,6 +205,36 @@ async function guideStudioPage(input) {
     return placeholder.session;
   }
 
+  function scrubOption(option, carrier, tally) {
+    const value = option.value;
+    if (!protects(carrier, value)) return;
+    const text = option.textContent;
+    // The label normally stays public. Remove a copy of the payload from
+    // it too; with no value attribute the text itself supplies the payload.
+    const label = option.getAttribute('label');
+    if (!masked(value) && label?.includes(value)) {
+      option.setAttribute('label', label.replaceAll(value, () => conceal(value, tally)));
+    }
+    const needle = carrier === 'all' || !option.hasAttribute('value') ? text : value;
+    if (masked(needle) || !text.includes(needle)) return;
+    // Keep the option's elements intact even if a match crosses text nodes.
+    const walker = document.createTreeWalker(option, NodeFilter.SHOW_TEXT);
+    let offset = 0, start = text.indexOf(needle);
+    while (start >= 0 && walker.nextNode()) {
+      const node = walker.currentNode;
+      const end = offset + node.length;
+      let from = 0, clean = '';
+      while (start >= 0 && start < end) {
+        if (start >= offset) clean += node.data.slice(from, start - offset) + conceal(needle, tally);
+        from = Math.min(start + needle.length, end) - offset;
+        if (start + needle.length > end) break;
+        start = text.indexOf(needle, start + needle.length);
+      }
+      node.data = clean + node.data.slice(from);
+      offset = end;
+    }
+  }
+
   // Only an inert clone or template is edited. Reuse the same carrier
   // semantics for markup inside a decoded attribute, never a live page.
   function scrubTree(root, personal, tally, depth) {
@@ -213,7 +244,8 @@ async function guideStudioPage(input) {
     for (const el of elements) {
       const carrier = credentialCarrier(el);
       if (el.localName === 'template') scrubTree(el.content, personal, tally, depth + 1);
-      if (carrier && ['textarea', 'option'].includes(el.localName)) el.textContent = conceal(el.textContent, tally);
+      if (carrier && el.localName === 'textarea') el.textContent = conceal(el.textContent, tally);
+      if (carrier && el.localName === 'option') scrubOption(el, carrier, tally);
       for (const name of el.getAttributeNames()) {
         if (!depth && name.toLowerCase().startsWith('on')) {
           el.removeAttribute(name);
