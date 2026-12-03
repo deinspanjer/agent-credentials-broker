@@ -234,3 +234,11 @@
 {"name":"hash-led-json-string","kind":"leak","html":"<pre>{\"line\":\"#DB_PASSWORD=ab#cdTAIL\",\"other\":\"kept\"}</pre>","absent":["TAIL"],"keep":["#DB_PASSWORD=SCRUBBED\",\"other\":\"kept\""]}
 {"name":"noncredential-attribute-names","kind":"clean","html":"<input code-marker=\"added\" data-code-marker=\"+\" value=\"visible\"><p access-token-label=\"guide\">ok</p>","keep":["code-marker=\"added\"","data-code-marker=\"+\"","value=\"visible\"","access-token-label=\"guide\""]}
 {"name":"exact-credential-attributes","kind":"leak","html":"<p access_token=\"standin\" data-api-key=\"standin\" data-csrf-value=\"standin\">guide</p>","absent":["standin"],"keep":["access_token=\"SCRUBBED\"","data-api-key=\"SCRUBBED\"","data-csrf-value=\"SCRUBBED\""]}
+{"name":"suffix-csrf-attribute","kind":"leak","html":"<qbsearch-input data-scope=\"repo:o/r\" data-delete-custom-scopes-csrf=\"standin\" data-max-custom-scopes=\"10\"></qbsearch-input>","absent":["standin"],"keep":["data-delete-custom-scopes-csrf=\"SCRUBBED\"","data-max-custom-scopes=\"10\""]}
+{"name":"suffix-nonce-attribute","kind":"leak","html":"<include-fragment src=\"/x\" data-fetch-nonce=\"standin\"></include-fragment>","absent":["standin"],"keep":["data-fetch-nonce=\"SCRUBBED\""]}
+{"name":"json-html-keyish-attribute","kind":"leak","html":"<pre>{\"html\":\"&lt;a class='x' data-sort-key='abc'&gt;x&lt;/a&gt;\",\"k\":\"v\"}</pre>","absent":["abc"]}
+{"name":"multiword-personal-in-assignment","kind":"leak","html":"<p>DB_PASSWORD=Ada Lovelace.</p>","absent":["Ada Lovelace"]}
+{"name":"title-cut-mask","kind":"leak","title":"Document how the staging API client authenticates requests with a Bearer token header","absent":["Bearer token"]}
+{"name":"json-member-nbsp","kind":"leak","html":"<pre>\"token\":&nbsp;\"abc\"</pre>","absent":["abc"]}
+{"name":"import-without-url-punctuation","kind":"leak","html":"<p>@import &quot;a&amp;token=abc&amp;x&quot;</p>","absent":["abc"],"keep":["&amp;x"]}
+{"name":"comma-joined-assignment","kind":"leak","html":"<pre>mode=fast,password=standin next</pre>","absent":["standin"]}
