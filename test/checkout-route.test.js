@@ -474,11 +474,13 @@ case "$1" in shell-grants|normalize-shell-remotes) exec '${scratch}/agent-creden
         user = 'x-bitbucket-api-token-auth';
       }
       if (!token) return res.writeHead(403).end();
+      res.setHeader('X-Broker-Credential-Policy', '1');
       return res.end(`username=${user}\npassword=${token}\n\n`);
     }
     calls++;
     if (appLocked) return res.end(JSON.stringify({ code: 75, isle: 'keeper/work', operation: 'github-app' }));
     const request = JSON.parse(raw);
+    res.setHeader('X-Broker-Credential-Policy', '1');
     res.end(JSON.stringify({ token: req.url === '/github-app/command' ? 'fixture-broker' : 'fixture-base-cli', account: 'fixture@example.org',
       repositories: ['owner/repo', 'owner/new-app', 'owner/my-repo'], repository: 'owner/repo', path: request.tool === 'bkt' ? bkt : gh,
       commitIdentity: { name: 'Fixture Bot', email: 'bot@example.org' } }));

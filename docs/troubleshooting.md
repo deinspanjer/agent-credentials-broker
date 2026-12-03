@@ -12,11 +12,20 @@ Find the message that you see, then follow its row. Many messages from Git and f
 | **The broker is not set up.** | No `config.json` exists. | Select **Open configuration** and [run the first run](setup.md#set-up-in-the-configuration-app), or [write the file by hand](setup.md#write-configjson). |
 | **This installation has no configuration app. Install a signed build to get it.** | The install is unsigned, so it has no app to open. | Install a signed build as [Keychain](setup.md#keychain) describes, or set up [by hand](setup.md#set-up-by-hand). |
 | **The configuration app did not open.** | `open` could not find or start the app. | Check that `Agent Credentials Broker.app` is installed, such as in `~/Applications`, and open it from the Finder once. |
-| **Restart the broker with the new build.** | An older daemon is running. | A restart ends every lease. When ready, stop the old `agent-credentials-broker serve` process, then reopen Work Status. |
+| **This command and the running broker are incompatible; restart the broker with the installed build.** | The running daemon does not support the command. | [Restart the broker](#restart-the-broker), then unlock the isle you need. |
 | **Private input needs a secure OpenChamber connection.** | The page cannot encrypt the input. | Open OpenChamber over HTTPS. |
 | **This input is too long.** | The input is over 4,096 UTF-8 bytes. Nothing was sent. | Check what you pasted. |
 | **The action could not be confirmed. Check the current broker state.** | Work Status did not get a confirmation for the request. | Check the lease before you try again. If you submitted a share link, use a fresh one. |
 | **Could not unlock the isle. Check the configuration and try again.** | The unlock failed without a specific configuration or store diagnostic. | Check the isle's settings and its state. If you submitted a share link, use a fresh one. |
+
+### Restart the broker
+
+A restart ends every lease.
+
+- **OpenChamber:** Follow [Update the extension](setup.md#update-the-extension). If you already installed the new build, skip only the build and install step. Close **Work Status** and disable the old extension before stopping the daemon. Reinstall `current` in OpenChamber before reopening **Work Status**.
+- **Standalone:** Stop the old `agent-credentials-broker serve` process on the Mac. Select **Start** in the configuration app.
+
+Unlock the isle you need.
 
 ### Configuration
 

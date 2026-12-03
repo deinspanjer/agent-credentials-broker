@@ -103,7 +103,10 @@ func requestProviderCredential(dir string, r cliCredentialRequest) cliCredential
 		return unavailable
 	}
 	body, _ := json.Marshal(r)
-	resp, err := client.Post("http://broker/cli-credential", "application/json", bytes.NewReader(body))
+	resp, err := daemon.Post(client, "/cli-credential", "application/json", bytes.NewReader(body), true)
+	if err == daemon.ErrUnsupported {
+		return cliCredentialReply{Code: 69, Error: daemon.VersionMismatch}
+	}
 	if err != nil {
 		return unavailable
 	}
@@ -112,6 +115,9 @@ func requestProviderCredential(dir string, r cliCredentialRequest) cliCredential
 	var result cliCredentialReply
 	if resp.StatusCode != 200 || d.Decode(&result) != nil || d.Decode(new(any)) != io.EOF {
 		return cliCredentialReply{Code: 69, Error: cliInvalidResponse}
+	}
+	if result.Code == 0 && !daemon.ConfirmsCredentialPolicy(resp.Header) {
+		return cliCredentialReply{Code: 69, Error: daemon.VersionMismatch}
 	}
 	return result
 }
@@ -141,8 +147,8 @@ func cliError(tool string, result cliCredentialReply) (int, string) {
 		if appMintMessage(result.Error) {
 			return 69, result.Error
 		}
-		if result.Error == brokerNotRunning {
-			return 69, brokerNotRunning
+		if result.Error == brokerNotRunning || result.Error == daemon.VersionMismatch {
+			return 69, result.Error
 		}
 		if result.Error == ghNotFound && tool == "gh" || result.Error == bktNotFound && tool == "bkt" {
 			return 69, result.Error

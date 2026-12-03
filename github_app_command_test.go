@@ -391,6 +391,7 @@ func TestGitHubAppRunChecksNamedTargets(t *testing.T) {
 		mu.Lock()
 		asked = append(asked, req.Repository)
 		mu.Unlock()
+		w.Header().Set("X-Broker-Credential-Policy", "1")
 		out := appCommandReply{Path: "/bin/echo", Token: "app-fixture-token", Repository: "owner/fork", Repositories: []string{"owner/fork"}}
 		if req.Repository != "" && !strings.EqualFold(req.Repository, "owner/fork") {
 			out = appCommandFailure(failure(77, appNotGranted))

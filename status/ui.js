@@ -2,7 +2,7 @@ import { connectHost } from '@openchamber/sdk';
 import { applyHostReady, mountButton } from '@openchamber/sdk/ui';
 import { inputTooLong, sealInput } from './seal.js';
 import { configView, isleName, unlockInOrder, workStatus } from './isles.js';
-import { noConfigurationApp, unsafeSocketDirectory } from '../service/diagnostics.js';
+import { brokerVersionMismatch, noConfigurationApp, unsafeSocketDirectory } from '../service/diagnostics.js';
 
 const host = connectHost();
 const el = id => document.getElementById(id);
@@ -30,11 +30,12 @@ function render(error = '') {
   const failures = (state?.unlocks ?? []).filter(u => u.error && methods.some(m => m.isle === u.isle));
   const renewing = busy === 'renew' || state?.unlocks?.some(u => u.pending && state.isles?.some(i =>
     i.isle === u.isle && Date.parse(i.expires) > Date.now()));
-  const message = error ||
-    !waiting && failures.map(u => view.multiple ? `${isleName(u.isle)}: ${u.error}` : u.error).join(' ');
+  const unlockError = failures.some(u => u.error === brokerVersionMismatch) ? brokerVersionMismatch
+    : failures.map(u => view.multiple ? `${isleName(u.isle)}: ${u.error}` : u.error).join(' ');
+  const message = error || !waiting && unlockError;
   el('message').toggleAttribute('data-error', !!message);
   el('message').textContent = message || (busy === 'lock' ? 'Locking…' : waiting ? renewing ? 'Renewing…' : 'Unlocking…'
-    : state && !ready ? 'Restart the broker with the new build.'
+    : state && !ready ? brokerVersionMismatch
     : config.notSetUp || config.lines.length ? ''
     : ready && !methods.length ? 'No store in config.json.'
     : state?.methods?.some(m => m.input) && !secure() ? 'Private input needs a secure OpenChamber connection.' : '');
@@ -114,8 +115,9 @@ async function call(method, path, payload) {
     const { configError } = JSON.parse(body);
     if (typeof configError === 'string' && configError) throw new StatusFailure(configError);
   }
-  if (status === 503 && JSON.parse(body).error === unsafeSocketDirectory) {
-    throw new StatusFailure(unsafeSocketDirectory);
+  if (status === 503) {
+    const { error } = JSON.parse(body);
+    if (error === unsafeSocketDirectory || error === brokerVersionMismatch) throw new StatusFailure(error);
   }
   if (status >= 300) throw Error('Request failed.');
   return JSON.parse(body);
@@ -159,10 +161,14 @@ async function change({ action, method, isle, methods }, input = '') {
             state = await call('GET', '/state');
             render();
             const progress = state.unlocks?.find(u => u.isle === m.isle);
+            if (progress?.error === brokerVersionMismatch) throw new StatusFailure(brokerVersionMismatch);
             if (!progress?.pending) return progress?.error || '';
             await new Promise(resolve => setTimeout(resolve, 750));
           }
-        } catch (err) { return err instanceof StatusFailure ? err.message : uncertain; }
+        } catch (err) {
+          if (err instanceof StatusFailure && err.message === brokerVersionMismatch) throw err;
+          return err instanceof StatusFailure ? err.message : uncertain;
+        }
       });
       notice = failures.join(' ');
     } else if (method) {

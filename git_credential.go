@@ -68,7 +68,14 @@ func runGitHelperAt(dir, action, app, set string) int {
 	if erase {
 		query.Set("erase", "1")
 	}
-	res, err := client.Post("http://broker/git-credential?"+query.Encode(), "text/plain", bytes.NewReader(body))
+	res, err := daemon.Post(client, "/git-credential?"+query.Encode(), "text/plain", bytes.NewReader(body), true)
+	if err == daemon.ErrUnsupported {
+		fmt.Fprintln(os.Stderr, daemon.VersionMismatch)
+		if erase {
+			return 0
+		}
+		return deny()
+	}
 	if err != nil {
 		if erase {
 			return 0
@@ -98,6 +105,10 @@ func runGitHelperAt(dir, action, app, set string) int {
 				fmt.Fprintln(os.Stderr, upstreamGistUnverified)
 			}
 		}
+		return deny()
+	}
+	if !daemon.ConfirmsCredentialPolicy(res.Header) {
+		fmt.Fprintln(os.Stderr, daemon.VersionMismatch)
 		return deny()
 	}
 	data, err := io.ReadAll(io.LimitReader(res.Body, gitCredentialLimit+1))

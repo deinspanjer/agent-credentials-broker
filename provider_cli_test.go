@@ -415,6 +415,7 @@ func TestGHAuthStatusRunsWithAnyFlags(t *testing.T) {
 	var appRequests atomic.Int32
 	appDir := fixtureSocket(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		appRequests.Add(1)
+		w.Header().Set("X-Broker-Credential-Policy", "1")
 		_ = json.NewEncoder(w).Encode(appCommandReply{
 			Path: "/bin/echo", Token: "app-fixture-token", Repository: "owner/fork", Repositories: []string{"owner/fork"},
 		})
@@ -631,6 +632,7 @@ exit "$FIXTURE_CODE"
 		f.mu.Lock()
 		f.requests = append(f.requests, r)
 		f.mu.Unlock()
+		w.Header().Set("X-Broker-Credential-Policy", "1")
 		account := "fixture-login"
 		if r.Tool == "bkt" {
 			account = "atlassian@example.org"

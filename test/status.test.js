@@ -56,6 +56,14 @@ test('Work Status shows the socket directory refusal', () => {
   }), 'null');
 });
 
+test('Work Status shows the restart message from the service', () => {
+  const error = 'agent-credentials-broker: this command and the running broker are incompatible; restart the broker with the installed build.';
+  assert.equal(execFileSync(process.execPath, ['testdata/submit-work-status.mjs'], {
+    input: JSON.stringify({ stateError: error, input: '', expectError: error }),
+    encoding: 'utf8',
+  }), 'null');
+});
+
 test('a single locked isle shows the Keeper split button', () => {
   const view = render({ state: 'locked', methods: [work, share] });
   assert.equal(view.detail, 'Locked');

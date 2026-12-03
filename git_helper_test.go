@@ -78,10 +78,12 @@ func TestPublicReadHelperRequiresExplicitAuthorization(t *testing.T) {
 		name   string
 		status int
 		want   string
+		stderr string
 	}{
-		{"missing daemon", 0, "quit=true\n\n"},
-		{"older daemon or unexpected response", 200, "quit=true\n\n"},
-		{"lease authorization", 204, "username=\npassword=\n\n"},
+		{"missing daemon", 0, "quit=true\n\n", brokerNotRunning + "\n"},
+		{"unexpected response", 200, "quit=true\n\n", "agent-credentials-broker: invalid broker response.\n"},
+		{"no grant", 403, "quit=true\n\n", publicReadRefused + "\n"},
+		{"lease authorization", 204, "username=\npassword=\n\n", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -96,9 +98,11 @@ func TestPublicReadHelperRequiresExplicitAuthorization(t *testing.T) {
 			cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestPublicReadHelperRequiresExplicitAuthorization$")
 			cmd.Env = []string{"OC_PUBLIC_READ_TEST_DIR=" + dir, "GORACE=atexit_sleep_ms=0"}
 			cmd.Stdin = strings.NewReader("protocol=https\nhost=github.com\npath=upstream/repo.git\n\n")
+			var stderr bytes.Buffer
+			cmd.Stderr = &stderr
 			out, err := cmd.Output()
-			if err != nil || string(out) != tc.want {
-				t.Fatalf("helper output %q: %v", out, err)
+			if err != nil || string(out) != tc.want || stderr.String() != tc.stderr {
+				t.Fatalf("helper stdout %q, stderr %q: %v", out, stderr.String(), err)
 			}
 		})
 	}

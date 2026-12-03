@@ -12,6 +12,7 @@ const (
 	errNotRunning      Error = "The broker is not running."
 	errUnsafeDirectory Error = "The broker socket directory must be owned by this user with mode 0700 and must not be a symbolic link."
 	errBrokerReply     Error = "The broker sent a reply that the app cannot read."
+	errBrokerVersion   Error = daemon.VersionMismatch
 	errUnlockFailed    Error = "Could not unlock the isle. Check the configuration and try again."
 	errInputEmpty      Error = "Enter the input first."
 	errInputTooLong    Error = "This input is too long."
@@ -89,13 +90,15 @@ var fixedText = regexp.MustCompile(`^[^\x00-\x1f\x7f]{1,256}$`)
 
 func (d Daemon) command(r daemonRequest, limit int64) (daemonReply, error) {
 	var reply daemonReply
-	switch err := daemon.Command(d.Dir, r, limit, &reply); {
+	switch _, err := daemon.Command(d.Dir, r, limit, &reply, false); {
 	case err == nil:
 		return reply, nil
 	case errors.Is(err, daemon.ErrDirectory):
 		return reply, errUnsafeDirectory
 	case errors.Is(err, daemon.ErrUnavailable):
 		return reply, errNotRunning
+	case errors.Is(err, daemon.ErrUnsupported):
+		return reply, errBrokerVersion
 	default:
 		return reply, errBrokerReply
 	}

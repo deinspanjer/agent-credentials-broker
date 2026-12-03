@@ -151,6 +151,36 @@ func parseUpstreamWrite(args []string) (c githubWrite, route string, ok bool) {
 	return c, route, true
 }
 
+// The old parsers also used these usage replies for genuine denials, such as
+// a PR head that belonged to another login. Only identify forms they lacked.
+func legacyUnsupportedUpstreamForm(args []string, message string) bool {
+	var supportsEdit, supportsRoute bool
+	switch message {
+	case "expected issue/pr create or comment with explicit repo and inline arguments":
+	case "expected issue/pr create, comment, or edit with explicit repo and inline arguments":
+		supportsEdit = true
+	case "expected issue/pr create, comment, or edit with explicit repo, inline arguments, and an optional --route NAME":
+		supportsEdit, supportsRoute = true, true
+	default:
+		return false
+	}
+	c, route, ok := parseUpstreamWrite(args)
+	if !ok {
+		return false
+	}
+	if c.draft || route != "" && !supportsRoute {
+		return true
+	}
+	switch c.kind + " " + c.verb {
+	case "issue create", "pr create", "issue comment", "pr comment":
+		return false
+	case "issue edit", "pr edit":
+		return !supportsEdit || c.hasTitle
+	default:
+		return true
+	}
+}
+
 // A pull request's --head names a branch of the route's own login.
 func (c githubWrite) headOwnedBy(login string) bool {
 	owner, _, _ := strings.Cut(c.head, ":")

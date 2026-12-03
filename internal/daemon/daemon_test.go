@@ -97,14 +97,14 @@ func TestCommandAppliesTheDirectoryRule(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(base) })
 	var reply struct{ State string }
-	if err := Command(filepath.Join(base, "missing"), map[string]string{"action": "status"}, 4096, &reply); err != ErrUnavailable {
+	if _, err := Command(filepath.Join(base, "missing"), map[string]string{"action": "status"}, 4096, &reply, false); err != ErrUnavailable {
 		t.Fatalf("missing directory: %v", err)
 	}
 	open := filepath.Join(base, "open")
 	if err := os.Mkdir(open, 0755); err != nil {
 		t.Fatal(err)
 	}
-	if err := Command(open, map[string]string{"action": "status"}, 4096, &reply); err != ErrDirectory {
+	if _, err := Command(open, map[string]string{"action": "status"}, 4096, &reply, false); err != ErrDirectory {
 		t.Fatalf("mode 0755: %v", err)
 	}
 	link := filepath.Join(base, "link")
@@ -115,10 +115,10 @@ func TestCommandAppliesTheDirectoryRule(t *testing.T) {
 	if err := os.Symlink(private, link); err != nil {
 		t.Fatal(err)
 	}
-	if err := Command(link, map[string]string{"action": "status"}, 4096, &reply); err != ErrDirectory {
+	if _, err := Command(link, map[string]string{"action": "status"}, 4096, &reply, false); err != ErrDirectory {
 		t.Fatalf("symbolic link: %v", err)
 	}
-	if err := Command(private, map[string]string{"action": "status"}, 4096, &reply); err != ErrUnavailable {
+	if _, err := Command(private, map[string]string{"action": "status"}, 4096, &reply, false); err != ErrUnavailable {
 		t.Fatalf("no socket: %v", err)
 	}
 
@@ -134,13 +134,13 @@ func TestCommandAppliesTheDirectoryRule(t *testing.T) {
 	})}
 	go func() { _ = server.Serve(l) }()
 	t.Cleanup(func() { _ = server.Close() })
-	if err := Command(private, map[string]string{"action": "status"}, 4096, &reply); err != nil || reply.State != "locked" {
+	if _, err := Command(private, map[string]string{"action": "status"}, 4096, &reply, false); err != nil || reply.State != "locked" {
 		t.Fatalf("reply %+v, %v", reply, err)
 	}
 	if body != `/command {"action":"status"}` {
 		t.Fatalf("request %q", body)
 	}
-	if err := Command(private, map[string]string{"action": "status"}, 4, &reply); !errors.Is(err, ErrResponse) {
+	if _, err := Command(private, map[string]string{"action": "status"}, 4, &reply, false); !errors.Is(err, ErrResponse) {
 		t.Fatalf("over the limit: %v", err)
 	}
 }
