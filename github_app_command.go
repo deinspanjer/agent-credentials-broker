@@ -145,7 +145,8 @@ func requestAppCommand(dir, endpoint string, r appCommandRequest) (appCommandRep
 		client.Transport.(*http.Transport).ResponseHeaderTimeout = 20 * time.Second
 	}
 	body, _ := json.Marshal(r)
-	resp, err := daemon.Post(client, "/github-app/"+endpoint, "application/json", bytes.NewReader(body))
+	requirePolicy := endpoint == "command"
+	resp, err := daemon.Post(client, "/github-app/"+endpoint, "application/json", bytes.NewReader(body), requirePolicy)
 	if err == daemon.ErrUnsupported {
 		return appCommandFailure(failure(69, daemon.VersionMismatch)), nil
 	}
@@ -156,6 +157,10 @@ func requestAppCommand(dir, endpoint string, r appCommandRequest) (appCommandRep
 	if resp.StatusCode != 200 || json.NewDecoder(io.LimitReader(resp.Body, 2<<20)).Decode(&out) != nil {
 		resp.Body.Close()
 		return appCommandFailure(failure(69, cliInvalidResponse)), nil
+	}
+	if requirePolicy && out.Code == 0 && !daemon.ConfirmsCredentialPolicy(resp.Header) {
+		resp.Body.Close()
+		return appCommandFailure(failure(69, daemon.VersionMismatch)), nil
 	}
 	return out, resp.Body
 }

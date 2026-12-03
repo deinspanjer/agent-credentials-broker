@@ -38,6 +38,18 @@ const MaxCommandBytes = 32 << 10
 
 const VersionMismatch = "agent-credentials-broker: this command and the running broker are incompatible; restart the broker with the installed build."
 
+const (
+	CredentialPolicyHeader = "X-Broker-Credential-Policy"
+	// Bump when a successful reply could be mistaken for a credential selected
+	// under different authorization, routing, or credential-role rules.
+	CredentialPolicy = "1"
+)
+
+func ConfirmsCredentialPolicy(headers http.Header) bool {
+	values := headers.Values(CredentialPolicyHeader)
+	return len(values) == 1 && values[0] == CredentialPolicy
+}
+
 var (
 	// ErrDirectory is the directory rule's refusal.
 	ErrDirectory = errors.New("broker directory must be owned by this user with mode 0700")
@@ -88,8 +100,16 @@ func Client(dir string) (*http.Client, error) {
 
 // Post sends one operation and recognizes the daemon's unsupported-operation
 // replies before a caller interprets them as a domain result.
-func Post(client *http.Client, path, contentType string, body io.Reader) (*http.Response, error) {
-	resp, err := client.Post("http://broker"+path, contentType, body)
+func Post(client *http.Client, path, contentType string, body io.Reader, requireCredentialPolicy bool) (*http.Response, error) {
+	req, err := http.NewRequest(http.MethodPost, "http://broker"+path, body)
+	if err != nil {
+		return nil, ErrUnavailable
+	}
+	req.Header.Set("Content-Type", contentType)
+	if requireCredentialPolicy {
+		req.Header.Set(CredentialPolicyHeader, CredentialPolicy)
+	}
+	resp, err := client.Do(req)
 	if err != nil {
 		return nil, ErrUnavailable
 	}
@@ -105,7 +125,8 @@ func legacyUnsupported(resp *http.Response) bool {
 	// Peek only at their wire length: App command replies can keep streaming.
 	const invalid = "{\"error\":\"invalid broker request\",\"code\":64}\n"
 	const unknown = "{\"error\":\"unknown broker command\",\"code\":64}\n"
-	if resp.StatusCode != http.StatusOK || resp.Header.Get("Content-Type") != "application/json" ||
+	if resp.StatusCode != http.StatusOK || resp.Header.Get(CredentialPolicyHeader) != "" ||
+		resp.Header.Get("Content-Type") != "application/json" ||
 		resp.ContentLength >= 0 && resp.ContentLength != int64(len(invalid)) {
 		return false
 	}
@@ -126,31 +147,31 @@ func legacyUnsupported(resp *http.Response) bool {
 // limit bytes of its reply into reply. It returns ErrDirectory when the
 // directory rule refuses, ErrUnavailable when no daemon answers,
 // ErrUnsupported for an unsupported operation, and ErrResponse for a reply
-// that it cannot read.
-func Command(dir string, request any, limit int64, reply any) error {
+// that it cannot read. The boolean reports confirmation of the credential policy.
+func Command(dir string, request any, limit int64, reply any, requireCredentialPolicy bool) (bool, error) {
 	client, err := Client(dir)
 	if errors.Is(err, ErrDirectory) {
-		return ErrDirectory
+		return false, ErrDirectory
 	}
 	if err != nil {
-		return ErrUnavailable
+		return false, ErrUnavailable
 	}
 	payload, err := json.Marshal(request)
 	if err != nil {
-		return ErrResponse
+		return false, ErrResponse
 	}
 	if len(payload) > MaxCommandBytes {
-		return ErrRequestTooLarge
+		return false, ErrRequestTooLarge
 	}
-	resp, err := Post(client, "/command", "application/json", bytes.NewReader(payload))
+	resp, err := Post(client, "/command", "application/json", bytes.NewReader(payload), requireCredentialPolicy)
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK || json.NewDecoder(io.LimitReader(resp.Body, limit)).Decode(reply) != nil {
-		return ErrResponse
+		return false, ErrResponse
 	}
-	return nil
+	return ConfirmsCredentialPolicy(resp.Header), nil
 }
 
 // MaxInput is the largest unlock input in bytes.

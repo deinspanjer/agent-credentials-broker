@@ -71,7 +71,7 @@ func runGitPublicRead(dir, route, fork, target, action string) int {
 		return deny(brokerNotRunning)
 	}
 	q := url.Values{"route": {route}, "fork": {fork}, "target": {target}}
-	res, err := daemon.Post(client, "/git-public-read?"+q.Encode(), "text/plain", nil)
+	res, err := daemon.Post(client, "/git-public-read?"+q.Encode(), "text/plain", nil, false)
 	if err == daemon.ErrUnsupported {
 		return deny(daemon.VersionMismatch)
 	}

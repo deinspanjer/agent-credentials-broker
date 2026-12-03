@@ -33,6 +33,7 @@ func TestDaemonDistinguishesUnsupportedSocketRequests(t *testing.T) {
 		{"/command", `{"action":"future-command","newArgument":true}`, http.StatusNotImplemented, `"code":64`},
 		{"/command", `{"action":"status","typo":1}`, http.StatusBadRequest, `"code":64`},
 		{"/command", `{"action":"status","identity":"owner"}`, http.StatusBadRequest, `"code":64`},
+		{"/command", strings.Repeat(" ", 32<<10) + `{"action":"status"}`, http.StatusOK, `"error":"invalid broker request","code":64`},
 		{"/command", `{"action":"status"}`, http.StatusOK, `"state":"locked"`},
 		{"/git-public-read?fork=owner/fork&route=githubIdentities.owner&target=upstream/repo", "", http.StatusForbidden, ""},
 	} {
@@ -44,8 +45,34 @@ func TestDaemonDistinguishesUnsupportedSocketRequests(t *testing.T) {
 		body, err := io.ReadAll(resp.Body)
 		resp.Body.Close()
 		if err != nil || resp.StatusCode != tc.status || !bytes.Contains(body, []byte(tc.body)) {
-			t.Errorf("%s %s: got %d %q (%v), want %d containing %q", tc.path, tc.request, resp.StatusCode, body, err, tc.status, tc.body)
+			t.Errorf("%s (request %d bytes): got %d %q (%v), want %d containing %q", tc.path, len(tc.request), resp.StatusCode, body, err, tc.status, tc.body)
 		}
+	}
+}
+
+func TestDaemonRejectsUnsupportedCredentialPolicyBeforeDispatch(t *testing.T) {
+	b := &broker{now: func() time.Time {
+		t.Error("the daemon entered credential dispatch")
+		return time.Now()
+	}}
+	client, err := daemon.Client(fixtureSocket(t, b))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req, err := http.NewRequest(http.MethodPost, "http://broker/git-credential",
+		strings.NewReader("protocol=https\nhost=gist.github.com\n\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("X-Broker-Credential-Policy", "future")
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(resp.Body)
+	if err != nil || resp.StatusCode != http.StatusNotImplemented || len(body) != 0 {
+		t.Fatalf("unsupported policy: status %d, body %q, error %v", resp.StatusCode, body, err)
 	}
 }
 
@@ -115,6 +142,8 @@ func TestSocketVersionSkew(t *testing.T) {
 		case "public-read":
 			os.Exit(runGitPublicRead(dir, "githubIdentities.owner", "owner/fork", "upstream/repo", "get"))
 		case "git":
+			os.Exit(runGitHelper(dir, "get"))
+		case "gist":
 			os.Exit(runGitHelper(dir, "get"))
 		case "erase":
 			os.Exit(runGitHelper(dir, "erase"))
@@ -220,6 +249,71 @@ touch "$FIXTURE_CHILD_MARKER"
 				if _, err := os.Stat(marker); !os.IsNotExist(err) {
 					t.Fatal("the wrapper launched its child")
 				}
+			}
+		})
+	}
+}
+
+func TestCredentialPolicyRejectsLegacySuccess(t *testing.T) {
+	const restart = "agent-credentials-broker: this command and the running broker are incompatible; restart the broker with the installed build."
+	for _, tc := range []struct {
+		name, path, input string
+		reply, output     string
+		code              int
+	}{
+		{"gist", "/git-credential", "host=gist.github.com\n", "username=x-access-token\npassword=legacy-daily-fixture\n\n", "quit=true\n\n", 0},
+		{"git", "/git-credential", "host=github.com\npath=owner/fork.git\n", "username=x-access-token\npassword=legacy-git-fixture\n\n", "quit=true\n\n", 0},
+		{"git-app", "/git-credential", "host=github.com\npath=owner/fork.git\n", "username=x-access-token\npassword=legacy-app-git-fixture\n\n", "quit=true\n\n", 0},
+		{"gh-helper", "/git-credential", "host=gist.github.com\n", "username=x-access-token\npassword=legacy-daily-fixture\n\n", "quit=true\n\n", 0},
+		{"gh", "/cli-credential", "", `{"token":"legacy-cli-fixture","account":"owner"}`, "", 69},
+		{"bkt", "/cli-credential", "", `{"token":"legacy-cli-fixture","account":"owner"}`, "", 69},
+		{"app-run", "/github-app/command", "", `{"token":"legacy-app-fixture","repositories":["owner/fork"]}`, "", 69},
+		{"signing", "/command", "", `{"signingSocket":"/fixture/legacy.sock"}`, "", 69},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := &cliFixture{home: t.TempDir()}
+			cwd := f.checkout(t)
+			bin := t.TempDir()
+			child := filepath.Join(bin, "git")
+			if err := os.WriteFile(child, []byte(`#!/bin/sh
+if [ "$1/$2" = help/--config ]; then printf '\nhttp.proactiveAuth\n'; exit 0; fi
+printf 'provider child started\n'
+`), 0700); err != nil {
+				t.Fatal(err)
+			}
+			var requests atomic.Int32
+			dir := fixtureSocket(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				requests.Add(1)
+				if r.Method != http.MethodPost || r.URL.Path != tc.path {
+					t.Errorf("unexpected socket request: %s %s", r.Method, r.URL.Path)
+				}
+				if r.Header.Get("X-Broker-Credential-Policy") != "1" {
+					t.Error("the client did not require the current credential policy")
+				}
+				if tc.path == "/cli-credential" {
+					fmt.Fprintf(w, `{"token":"legacy-cli-fixture","account":"owner","path":%q}`, child)
+					return
+				}
+				fmt.Fprint(w, tc.reply)
+			}))
+			url := "https://github.com/owner/fork.git"
+			if tc.name == "bkt" {
+				url = "https://bitbucket.org/owner/fork.git"
+			}
+			f.routeIn(t, dir, cwd, "routed", url)
+			cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestSocketVersionSkew$", "--", tc.name)
+			cmd.Dir = cwd
+			cmd.Env = []string{"PATH=" + bin + ":/usr/bin:/bin", "HOME=" + f.home, "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null",
+				"GORACE=atexit_sleep_ms=0", "FIXTURE_SKEW_SOCKET=" + dir}
+			cmd.Stdin = strings.NewReader("protocol=https\n" + tc.input + "\n")
+			var stderr bytes.Buffer
+			cmd.Stderr = &stderr
+			out, err := cmd.Output()
+			if cmd.ProcessState == nil || cmd.ProcessState.ExitCode() != tc.code || string(out) != tc.output || stderr.String() != restart+"\n" {
+				t.Errorf("stdout %q, stderr %q: %v", out, &stderr, err)
+			}
+			if requests.Load() != 1 {
+				t.Errorf("got %d socket requests, want one", requests.Load())
 			}
 		})
 	}

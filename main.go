@@ -38,6 +38,12 @@ func (b *broker) ServeHTTP(w http.ResponseWriter, h *http.Request) {
 		w.WriteHeader(http.StatusMethodNotAllowed)
 		return
 	}
+	w.Header().Set(daemon.CredentialPolicyHeader, daemon.CredentialPolicy)
+	if policy := h.Header.Values(daemon.CredentialPolicyHeader); len(policy) > 0 &&
+		!daemon.ConfirmsCredentialPolicy(h.Header) {
+		w.WriteHeader(http.StatusNotImplemented)
+		return
+	}
 	switch h.URL.Path {
 	case "/git-credential":
 		b.serveGitCredential(w, h)
@@ -63,6 +69,12 @@ func (b *broker) serveCommand(w http.ResponseWriter, h *http.Request) {
 	// Find the action before enforcing the schemas of the commands we know.
 	// An unknown action can carry arguments this daemon has never seen.
 	body, err := io.ReadAll(http.MaxBytesReader(w, h.Body, daemon.MaxCommandBytes))
+	var tooLarge *http.MaxBytesError
+	if errors.As(err, &tooLarge) {
+		// Clients without policy negotiation read command errors only on 200.
+		respond(http.StatusOK, failure(64, invalidBrokerRequest))
+		return
+	}
 	var envelope struct{ Action string }
 	if err != nil || json.Unmarshal(body, &envelope) != nil || envelope.Action == "" {
 		respond(http.StatusBadRequest, failure(64, invalidBrokerRequest))
@@ -155,8 +167,13 @@ func call(dir string, r request) reply {
 	case "gh-upstream":
 		limit = 8 << 20 // a 1 MiB job log can grow sixfold as JSON
 	}
-	switch err := daemon.Command(dir, r, limit, &result); err {
+	signing := r.Action == "signing-agent"
+	confirmed, err := daemon.Command(dir, r, limit, &result, signing)
+	switch err {
 	case nil:
+		if signing && result.Code == 0 && !confirmed {
+			return failure(69, daemon.VersionMismatch)
+		}
 		return result
 	case daemon.ErrResponse:
 		return failure(69, "invalid broker response")

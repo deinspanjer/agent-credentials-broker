@@ -274,6 +274,39 @@ test('Work Status reports unsupported socket operations without restarting or re
   assert.deepEqual(calls, ['status', 'status', 'input-key', 'lock', 'status', 'unlock', 'status']);
 });
 
+test('Work Status keeps the configuration refusal from a daemon that reports one error', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'acb-'));
+  const path = join(dir, 'b.sock');
+  const configError = 'invalid broker config.json';
+  const actions = [];
+  const socket = http.createServer(async (req, res) => {
+    let body = '';
+    for await (const chunk of req) body += chunk;
+    actions.push(JSON.parse(body).action);
+    res.setHeader('content-type', 'application/json');
+    res.end(JSON.stringify({ state: 'locked', configError, methods: [] }));
+  }).listen(path);
+  const panel = service('fixture', (action, args) => brokerCommand(path, action, args)).listen(0, '127.0.0.1');
+  t.after(async () => {
+    panel.closeAllConnections();
+    panel.close();
+    await new Promise(resolve => socket.close(resolve));
+    await rm(dir, { recursive: true, force: true });
+  });
+  await Promise.all([once(socket, 'listening'), once(panel, 'listening')]);
+  const base = `http://127.0.0.1:${panel.address().port}`;
+  const headers = { authorization: 'Bearer fixture' };
+  assert.deepEqual(await (await fetch(base + '/state', { headers })).json(), {
+    state: 'locked', methods: [], configErrors: [{ rule: 'invalid-config', path: '', text: configError }], pending: false,
+  });
+  const unlock = await fetch(base + '/unlock', {
+    method: 'POST', headers, body: JSON.stringify({ isle: 'keeper/default', method: 'commander' }),
+  });
+  assert.equal(unlock.status, 409);
+  assert.deepEqual(await unlock.json(), { configError });
+  assert.deepEqual(actions, ['status', 'status']);
+});
+
 test('different isles unlock independently and only fixed daemon failures reach Work Status', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'acb-'));
   const path = join(dir, 'b.sock');

@@ -9,6 +9,7 @@ Installing an update can leave the previous daemon running. When that daemon doe
 - Tell users to restart the broker with the installed build when the running daemon cannot handle a socket operation.
 - Keep compatible operations available across builds. A genuine route, lease, or configuration refusal keeps its own diagnostic.
 - End an unsupported operation without retrying, choosing another credential, or forwarding the daemon's reply text.
+- Require confirmation of the credential selection policy before using a successful credential reply. Preserve the legacy oversized-request and configuration-error diagnostics.
 
 ## Capabilities
 

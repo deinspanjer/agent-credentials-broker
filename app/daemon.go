@@ -90,7 +90,7 @@ var fixedText = regexp.MustCompile(`^[^\x00-\x1f\x7f]{1,256}$`)
 
 func (d Daemon) command(r daemonRequest, limit int64) (daemonReply, error) {
 	var reply daemonReply
-	switch err := daemon.Command(d.Dir, r, limit, &reply); {
+	switch _, err := daemon.Command(d.Dir, r, limit, &reply, false); {
 	case err == nil:
 		return reply, nil
 	case errors.Is(err, daemon.ErrDirectory):

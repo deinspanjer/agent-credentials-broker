@@ -100,6 +100,7 @@ export async function checkProviderGit(bin, routeShell = sourceRoute, { bundle =
       socket.on('close', () => upstream.destroy());
     });
     await listen(createServer(async (req, res) => {
+      res.setHeader('X-Broker-Credential-Policy', '1');
       let body = '';
       for await (const chunk of req) body += chunk;
       if (req.url === '/cli-credential') {

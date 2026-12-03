@@ -103,7 +103,7 @@ func requestProviderCredential(dir string, r cliCredentialRequest) cliCredential
 		return unavailable
 	}
 	body, _ := json.Marshal(r)
-	resp, err := daemon.Post(client, "/cli-credential", "application/json", bytes.NewReader(body))
+	resp, err := daemon.Post(client, "/cli-credential", "application/json", bytes.NewReader(body), true)
 	if err == daemon.ErrUnsupported {
 		return cliCredentialReply{Code: 69, Error: daemon.VersionMismatch}
 	}
@@ -115,6 +115,9 @@ func requestProviderCredential(dir string, r cliCredentialRequest) cliCredential
 	var result cliCredentialReply
 	if resp.StatusCode != 200 || d.Decode(&result) != nil || d.Decode(new(any)) != io.EOF {
 		return cliCredentialReply{Code: 69, Error: cliInvalidResponse}
+	}
+	if result.Code == 0 && !daemon.ConfirmsCredentialPolicy(resp.Header) {
+		return cliCredentialReply{Code: 69, Error: daemon.VersionMismatch}
 	}
 	return result
 }

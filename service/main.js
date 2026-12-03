@@ -81,7 +81,8 @@ export async function brokerCommand(socketPath, action, args) {
         if (body.length > 2 ** 21) res.destroy(new Error('Invalid broker response'));
       });
       res.on('end', () => {
-        if (res.statusCode === 200 && res.headers['content-type'] === 'application/json' && legacyUnsupported.has(body))
+        if (res.statusCode === 200 && !res.headers['x-broker-credential-policy'] &&
+            res.headers['content-type'] === 'application/json' && legacyUnsupported.has(body))
           return reject(new UnsupportedOperation());
         try {
           const r = JSON.parse(body);
@@ -90,7 +91,8 @@ export async function brokerCommand(socketPath, action, args) {
               return resolve({ publicKey: r.publicKey });
             }
             const methods = action === 'status' ? unlockMethods(r.methods) : undefined;
-            const configErrors = configFailures(r.configErrors);
+            const configErrors = configFailures(r.configErrors) ??
+              (r.configError ? [{ ...invalidConfig, text: shortText(r.configError, 256) ? r.configError : invalidConfig.text }] : []);
             const flags = methods === undefined ? {} : { methods,
               ...(configErrors?.length ? { configErrors } : {}), ...(r.configMissing === true ? { configMissing: true } : {}) };
             if (r.state === 'locked') return resolve({ state: 'locked', ...flags });
