@@ -193,16 +193,8 @@ func TestTheCaptureScrubsEachKind(t *testing.T) {
 	got, wire := pageResult(t, runPage(t, w, "capture", map[string]any{"personal": []studio.Personal{
 		{Kind: "login", Value: "example-user", Placeholder: "login-placeholder"}, {Kind: "name", Value: "Ada Lovelace", Placeholder: "name-placeholder"},
 	}}))
-	for _, secret := range []string{"github" + "_pat_", "ghp" + "_", "someone", "other%40", `json\\u0040`, "planted-csrf", "planted-session", "planted-template", "planted-password", "203.0.113.77", "example-user", "ada lovelace", "ada%20lovelace", "ada+lovelace"} {
-		if strings.Contains(strings.ToLower(wire), strings.ToLower(secret)) {
-			t.Errorf("page reply contains declared stand-in %q", secret)
-		}
-	}
-	for _, drop := range []string{"<script", "<iframe", "<frame", "onsubmit=", "onclick="} {
-		if strings.Contains(got.HTML, drop) {
-			t.Errorf("capture kept %s", drop)
-		}
-	}
+	captureprobes.AssertFixtureAbsent(t, "scrub/wire-lowercase", strings.ToLower(wire))
+	captureprobes.AssertFixtureAbsent(t, "scrub/html", got.HTML)
 	for _, keep := range []string{"octocat@2x.png", "TOKEN_PLACEHOLDER", `value="SCRUBBED"`, "192.0.2.1", `value="name-placeholder"`, `type="checkbox" checked`, ">live text</textarea>", `<option selected="">B`} {
 		if !strings.Contains(got.HTML, keep) {
 			t.Errorf("capture missing %s", keep)
@@ -230,24 +222,17 @@ func TestCapturePrivacyLayers(t *testing.T) {
 		{Value: "Renée", Kind: "name", Placeholder: "name-placeholder-2"},
 	}}))
 	t.Run("escapes", func(t *testing.T) {
-		for _, v := range []string{"fixturelogin", "7654321", `Ren\u00e9e`, "fixture<wbr>login"} {
-			if strings.Contains(got.HTML, v) {
-				t.Errorf("HTML kept %s", v)
-			}
-		}
+		captureprobes.AssertFixtureAbsent(t, "privacy/escapes", got.HTML)
 		if !strings.Contains(got.Address, "/a%2Flogin-placeholder/x") {
 			t.Errorf("address: %s", got.Address)
 		}
 	})
 	t.Run("credentials", func(t *testing.T) {
-		for _, v := range []string{"fixture-feed-value", "fixture-query-value", "fixture-hidden-value", "fixture-form-value", "FixtureRawValue", "fixture-password-value", "fixturemail＠", "fixture-nested-value", "quoted;value", "%26suffix", "fixture-textarea-value", "fixture-option-"} {
-			if strings.Contains(got.HTML+got.Address, v) {
-				t.Errorf("reply kept %s", v)
-			}
-		}
+		captureprobes.AssertFixtureAbsent(t, "privacy/credentials", got.HTML+got.Address)
 	})
 	t.Run("whitespace", func(t *testing.T) {
-		if strings.Contains(got.HTML, "Lovelace") || strings.Count(got.HTML, "<p>name-placeholder</p>") != 3 {
+		captureprobes.AssertFixtureAbsent(t, "privacy/whitespace", got.HTML)
+		if strings.Count(got.HTML, "<p>name-placeholder</p>") != 3 {
 			t.Error("not all three whitespace runs were replaced")
 		}
 	})
@@ -256,14 +241,8 @@ func TestCapturePrivacyLayers(t *testing.T) {
 func TestPageScrubsCredentialCarriers(t *testing.T) {
 	w := pageWindow(t, "/cases/credential-contexts#access_token=fixture-address")
 	got, _ := pageResult(t, runPage(t, w, "capture", nil))
-	if strings.Contains(got.Address, "fixture-") {
-		t.Errorf("address: %s", got.Address)
-	}
-	for _, line := range strings.Split(got.HTML, "\n") {
-		if strings.Contains(line, "fixture-") {
-			t.Errorf("kept %s", line)
-		}
-	}
+	captureprobes.AssertFixtureAbsent(t, "credential-contexts/address", got.Address)
+	captureprobes.AssertFixtureAbsent(t, "credential-contexts/html", got.HTML)
 	if !strings.Contains(got.HTML, "Continue") || !strings.Contains(got.Address, "#access_token=SCRUBBED") {
 		t.Fatal("capture lost the page or its fragment structure")
 	}
@@ -304,7 +283,8 @@ func TestCapturePreservesGuideMarkup(t *testing.T) {
 					t.Errorf("lost %s", want)
 				}
 			}
-			if strings.Contains(got.HTML, "fixture-") || !strings.Contains(got.HTML, p.Placeholder) {
+			captureprobes.AssertFixtureAbsent(t, "capture-fidelity/html", got.HTML)
+			if !strings.Contains(got.HTML, p.Placeholder) {
 				t.Error("missed value in text or attribute")
 			}
 			if hits := studio.Leaks("capture", got.HTML, []studio.Personal{p}); len(hits) > 0 {
@@ -329,6 +309,7 @@ func TestTheGitHubRulesCollectOnTheTokenList(t *testing.T) {
 	webkit.EvalPage(w, `document.body.insertAdjacentHTML("beforeend","<p id='host-label'>Guide</p>");return 1`)
 	got, _ := pageResult(t, runPage(t, w, "capture", map[string]any{"collect": rules, "next": map[string]int{"login": 3}}))
 	values := map[string]string{}
+	captureprobes.AssertFixtureAbsent(t, "tokens/html", got.HTML)
 	for _, p := range got.Collected {
 		values[p.Value] = p.Placeholder
 		if strings.Contains(got.HTML, p.Value) || !strings.Contains(got.HTML, p.Placeholder) {
@@ -352,13 +333,9 @@ func TestThePageScrubsWebKitEscapesAndShortSessionIDsBeforeReturning(t *testing.
 		const url=new URL(a.href); url.searchParams.set("org",a.title); a.href=url.href;
 		a.dataset.props='{"org":"R\\u0026D","session_id":"6543210","visitor_id":5432109}';document.body.append(a);return 1`)
 	got, wire := pageResult(t, runPage(t, w, "capture", map[string]any{"personal": []studio.Personal{{Kind: "org", Value: "O'Brien & Sons", Placeholder: "org-placeholder"}, {Kind: "org", Value: "R&D", Placeholder: "org-placeholder-2"}}}))
-	if !strings.Contains(got.HTML, "org-placeholder") || strings.Contains(wire, "O'Brien") || strings.Contains(wire, "7654321") || strings.Contains(wire, "6543210") {
+	captureprobes.AssertFixtureAbsent(t, "scrub/escaped-wire", wire)
+	if !strings.Contains(got.HTML, "org-placeholder") {
 		t.Fatal("a known organization or a short session ID crossed the page boundary")
-	}
-	for _, form := range []string{"O%27Brien", `R\\u0026D`, "5432109"} {
-		if strings.Contains(wire, form) {
-			t.Errorf("page reply retained fixture form %s", form)
-		}
 	}
 }
 
@@ -401,7 +378,8 @@ func TestAMarkOffersPartsAndAttributes(t *testing.T) {
 	}
 	args := map[string]any{"personal": []studio.Personal{{Kind: "login", Value: got.Value, Placeholder: "login-placeholder"}}}
 	got, _ = pageResult(t, runPage(t, w, "capture", args))
-	if !strings.Contains(got.HTML, "login-placeholder/dotfiles") || strings.Contains(got.HTML, "example-user") {
+	captureprobes.AssertFixtureAbsent(t, "tokens/picked-html", got.HTML)
+	if !strings.Contains(got.HTML, "login-placeholder/dotfiles") {
 		t.Fatal("capture lost the rest of the path or kept the login")
 	}
 	avatar := pickElement(t, w, "header img", args)
@@ -551,7 +529,8 @@ func TestActivationCollectsTheNewDocument(t *testing.T) {
 		t.Fatal("the saved capture has no token replacement report")
 	}
 	html, e := os.ReadFile(filepath.Join(dir, saved.Result.Capture.File))
-	if e != nil || !strings.Contains(string(html), "TOKEN_PLACEHOLDER") || strings.Contains(string(html), "planted-password") {
+	captureprobes.AssertFixtureAbsent(t, "scrub/saved-html", string(html))
+	if e != nil || !strings.Contains(string(html), "TOKEN_PLACEHOLDER") {
 		t.Fatal("missing or unscrubbed capture")
 	}
 	webkit.EvalPage(w, `location.assign('/cases/tokens');return 1`)
@@ -570,7 +549,8 @@ func TestActivationCollectsTheNewDocument(t *testing.T) {
 	}
 	for _, file := range []string{saved.Result.Capture.File, "captures.json"} {
 		b, err := os.ReadFile(filepath.Join(dir, file))
-		if err != nil || strings.Contains(string(b), "fixturelogin") || strings.Contains(string(b), "fixture-feed-value") {
+		captureprobes.AssertFixtureAbsent(t, "privacy/saved-files", string(b))
+		if err != nil {
 			t.Fatalf("privacy capture not clean: %s", file)
 		}
 	}
@@ -595,11 +575,13 @@ func TestActivationCollectsTheNewDocument(t *testing.T) {
 			continue
 		}
 		data, e := os.ReadFile(filepath.Join(dir, r.Result.Capture.File))
-		if e != nil || !strings.Contains(string(data), tc.needle) || strings.Contains(string(data), "fixture-") {
+		captureprobes.AssertFixtureAbsent(t, "guide/saved-html", string(data))
+		if e != nil || !strings.Contains(string(data), tc.needle) {
 			t.Fatalf("incomplete or unsanitized %s", r.Result.Capture.File)
 		}
 		flow, e := os.ReadFile(filepath.Join(dir, "captures.json"))
-		if e != nil || !strings.Contains(string(flow), r.Result.Capture.File) || strings.Contains(string(flow), "fixture-address") {
+		captureprobes.AssertFixtureAbsent(t, "guide/saved-manifest", string(flow))
+		if e != nil || !strings.Contains(string(flow), r.Result.Capture.File) {
 			t.Fatal("invalid capture manifest")
 		}
 		t.Logf("studio.page.capture %s: %d saved bytes, %s", tc.path, len(data), elapsed)

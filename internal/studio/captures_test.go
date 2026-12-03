@@ -5,8 +5,9 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"strings"
 	"testing"
+
+	"github.com/deinspanjer/agent-credentials-broker/testdata/captureprobes"
 )
 
 func captureLibrary(t *testing.T) library {
@@ -77,7 +78,8 @@ func TestALoginInThePathNamesNoFile(t *testing.T) {
 	p.Address = "https://example.org/u/login-placeholder"
 	c, fs, e := s.writeCapture("example.org", p, []Personal{{Value: "fixture-user", Kind: "login"}})
 	b, _ := json.Marshal(c)
-	if c.File != "001-u-login-placeholder.html" || len(fs) > 0 || e != nil || strings.Contains(string(b), "fixture-user") {
+	captureprobes.AssertFixtureAbsent(t, "login/capture-entry", string(b))
+	if c.File != "001-u-login-placeholder.html" || len(fs) > 0 || e != nil {
 		t.Fatal(c, fs, e)
 	}
 }
