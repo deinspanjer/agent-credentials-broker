@@ -11,7 +11,7 @@ Each move keeps the behavior of the code it moves. A task is wrong if it changes
 
 ## 1. Before the change
 
-- [ ] 1.1 Archive `add-studio-capture-pages`, as its design asks the next stage to do. Do this only when every task in that change is checked: its second pull request has merged and its owner demo has been reported. If any task is still open, stop and report: this change waits for it (design.md, Open Question 2). Run `openspec archive add-studio-capture-pages --yes`. Verify with `openspec validate --specs --strict` and `openspec validate compile-studio-parts-out-of-app --strict`.
+- [ ] 1.1 Archive `add-studio-capture-pages`, as its design asks the next stage to do. Do this only when every task in that change is checked: its second pull request has merged and its owner demo has been reported. If any task is still open, stop and report: this change waits for it (design.md, "Stage 5 is built after stage 4 is finished"). Run `openspec archive add-studio-capture-pages --yes`. Verify with `openspec validate --specs --strict` and `openspec validate compile-studio-parts-out-of-app --strict`.
 
 ## 2. The parts move
 
@@ -69,7 +69,7 @@ Each move keeps the behavior of the code it moves. A task is wrong if it changes
 - [ ] 4.1 Update the documentation, then verify with `node tools/check-doc-links.mjs`.
   - **`docs/design.md`.** Extend the bullet "A separate program, never in the signed bundle", as design.md says, and link ADR 4.
   - **`design/guide-studio/requirements.md`.** Give stage 5's requirement and its scenario "The panel's code" the spec's wording, without the repeated sentence on build settings.
-  - **`docs/design.md`, the bullet "One window hosts a fresh guide on each open".** Name the guide window's untagged extension points and say that none of them can change a page check, as design.md says. With answer (b) to Open Question 1, write the superseding ADR when this change is archived, not in this task.
+  - **`docs/design.md`, the bullet "One window hosts a fresh guide on each open".** Name the guide window's untagged extension points, `pageDocumentDidActivate` and `pageUserScripts` among them, and say that none of them can change a page check, as design.md's "The extension points are recorded in `docs/design.md`" says. ADR 7 stays as written.
   - **`design/guide-studio/design-notes.md`.** Under "Studio-only code is compiled out of the app", note that package helpers that the app never calls stay untagged, and that tests prove the Go-only parts by the files that each build selects.
 
 ## 5. Report

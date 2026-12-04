@@ -39,7 +39,7 @@ None.
 
 - **The signed app links no studio code** ([ADR 4](../../../docs/architecture/0004-compile-development-isolation-in-with-a-build-tag-not-a-runtime-switch.md), [ADR 7](../../../docs/architecture/0007-host-the-guide-studio-and-a-fresh-guide-for-each-open-in-one-window.md)). Strengthened. After this change no studio-only part of the guide window or the host is compiled into the app.
   - Three recipe and script helpers of `internal/guide` that no app code calls stay untagged, and the Go linker leaves them out of the app. One returns the app's own page script, and the other two have no caller outside tests. design.md says why.
-  - The guide window gains one untagged extension point, `pageUserScripts`. It can only return scripts to add to the page, before the base class sets the page's data store, preferences, and handlers. This extends the hooks that ADR 7 lists without changing its decision. Open Question 1 asks whether to record that in `docs/design.md` or in a superseding ADR.
+  - The guide window gains one untagged extension point, `pageUserScripts`. It can only return scripts to add to the page, before the base class sets the page's data store, preferences, and handlers. This extends the hooks that ADR 7 lists without changing its decision. As the lead decided, `docs/design.md` names the hooks (task 4.1), and ADR 7 stays as written.
   - ADR 7's page checks stay in the guide window's own class. The studio's page call still goes through them.
 - **The provider's page can call nothing of the studio.** Kept. Page calls and start scripts still run only in the guide's content world.
 - **The studio submits nothing on the provider.** Kept. Every studio guide is in the mode that relays no click. That mode is now part of the type that the studio opens, so a studio guide without it cannot be built.
@@ -52,7 +52,7 @@ None.
   - Its design leaves `Run`, `Reload`, and the start scripts to this stage.
   - Its tasks archive it as the first task of the next stage, once its second pull request has merged and its owner demo has been reported.
 
-  Open Question 2 asks about this order.
+  As the lead decided, this change is built after stage 4's second pull request merges and its owner demo (its task 6.3) is reported. Task 1.1 archives stage 4.
 
 ## Impact
 

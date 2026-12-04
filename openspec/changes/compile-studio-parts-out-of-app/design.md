@@ -98,7 +98,7 @@ Alternatives for the start script:
 - `pageDocumentDidActivate` only reports an event.
 - `pageUserScripts` can only add scripts. The base class still sets the data store, the preferences, and the handlers after the hook runs, and the page view still has no message handler.
 
-The tagged subclass chooses its scripts' content world. `TestThePageFindsNothingOfTheStudio` proves that the page's world sees no studio name. ADR 7's text stays as written, because AGENTS.md lets an accepted ADR change only by a superseding record. The `docs/design.md` bullet on the one window names the extension points (task 4.1). Open Question 1 asks whether the owner wants a superseding ADR instead.
+The tagged subclass chooses its scripts' content world. `TestThePageFindsNothingOfTheStudio` proves that the page's world sees no studio name. ADR 7's text stays as written, because AGENTS.md lets an accepted ADR change only by a superseding record. The `docs/design.md` bullet on the one window names the extension points (task 4.1). See "The extension points are recorded in `docs/design.md`".
 
 `pageUserScripts` names no studio feature, returns nothing in the base class, and runs before the page view exists, so it cannot touch a loaded page.
 
@@ -158,9 +158,29 @@ Alternative: delete it, and let stage 10 add what it needs. Lost, narrowly: both
 ### Architecture model and documentation
 
 - **Architecture model.** No system, container, component, or relationship changes, so `docs/architecture/broker.c4` does not change.
-- **`docs/design.md`.** The bullet "A separate program, never in the signed bundle" gains a statement that the studio-only parts of the guide window and its host also compile only with the tag, and that tests prove it by the files that each build selects and by searching the executable. ADR 4 already records the rule, so no ADR is added for it. The bullet "One window hosts a fresh guide on each open" names the guide window's untagged extension points, `pageDocumentDidActivate` and `pageUserScripts` among them, and says that none of them can change a page check (Open Question 1).
+- **`docs/design.md`.** The bullet "A separate program, never in the signed bundle" gains a statement that the studio-only parts of the guide window and its host also compile only with the tag, and that tests prove it by the files that each build selects and by searching the executable. ADR 4 already records the rule, so no ADR is added for it. The bullet "One window hosts a fresh guide on each open" names the guide window's untagged extension points, `pageDocumentDidActivate` and `pageUserScripts` among them, and says that none of them can change a page check. Task 4.1 makes this edit when the change is built. See "The extension points are recorded in `docs/design.md`".
 - **`design/guide-studio/requirements.md`.** Stage 5's requirement text is updated to the spec's wording. See "The spec's wording".
 - **`docs/reference.md`.** No change. Nothing that a developer runs or sees changes.
+
+### The extension points are recorded in `docs/design.md`
+
+The lead decided on 2026-12-03. ADR 7 stays as written. Task 4.1 names the guide window's untagged extension points, `pageDocumentDidActivate` and `pageUserScripts` among them, in the `docs/design.md` bullet "One window hosts a fresh guide on each open", and says that none of them can change a page check.
+
+Reason: ADR 7's decision holds. One window, the guide window's own class keeps every page check, and the extension points name no studio feature. This change narrows what the app's build contains rather than weakening that decision. No new decision meets the ADR bar in AGENTS.md: reversing it is cheap, no real alternative lost, and an accepted ADR already records it.
+
+Alternative: write an ADR that supersedes ADR 7, with the same decision and four extension points. Lost: it would record a list of hooks, not a decision, and AGENTS.md keeps refactors out of ADRs.
+
+### Stage 5 is built after stage 4 is finished
+
+The lead decided on 2026-12-03. This change is built after stage 4's second pull request has merged and its owner demo, task 6.3 of `add-studio-capture-pages`, has been reported. Archiving `add-studio-capture-pages` stays this change's task 1.1.
+
+Reasons:
+
+- Stage 4's task 6.3 asks that its demo is reported before stage 5 starts.
+- Stage 4's design archives that change as the first task of the next stage.
+- Both pull requests edit `internal/studio/opener.go`, `cmd/guide-studio/work_test.go`, and tagged tests of `app/webkit`.
+
+Alternative: build stage 5 first, as the roadmap allows. Lost: the archive would move to stage 6, and the second pull request to merge would have to resolve the conflicts.
 
 ### The spec's wording
 
@@ -172,7 +192,7 @@ Stage 5 in `design/guide-studio/requirements.md` restates "the build of the app 
 - **A `const char *start` freed before the main queue reads it.** → `studio_open_guide` copies it into an `NSString` before it returns, as `guide_open_window` already does for the title and the address.
 - **A shared test that passes only with the tag.** → The untagged suite must pass on its own. The split keeps the guide's assertions untagged.
 - **A later stage adds a studio part without the tag.** → The file test's rule and the signed-build markers. Each later stage that adds a part adds its marker, as stages 3 and 4 did.
-- **Conflicts with stage 4's second pull request.** Both edit `internal/studio`'s opener, `cmd/guide-studio/work_test.go`, and tagged tests of `app/webkit`. → Open Question 2.
+- **Conflicts with stage 4's second pull request.** Both edit `internal/studio`'s opener, `cmd/guide-studio/work_test.go`, and tagged tests of `app/webkit`. → This change is built after that pull request merges. See "Stage 5 is built after stage 4 is finished".
 
 ## Migration Plan
 
@@ -180,13 +200,8 @@ None. No file, store, or configuration changes.
 
 ## Open Questions
 
-1. **Is the new extension point recorded in `docs/design.md`, or by an ADR that supersedes ADR 7?** ADR 7 records two untagged extension points. Stage 4 added a third, `pageDocumentDidActivate`, and this change adds a fourth, `pageUserScripts`. Neither changes ADR 7's decision: one window, every page check in the guide window's own class, and no handler on the page. See "This extends ADR 7 without changing its decision".
-   - **(a) Recommended.** Record both in the `docs/design.md` bullet on the one window, and leave ADR 7 as written. Its decision stands. Only its count of hooks is out of date, and AGENTS.md reserves ADRs for decisions, not for refactors.
-   - **(b)** Write an ADR that supersedes ADR 7 with the same decision and the four extension points, using `VISUAL=true adr new -s 7 TITLE` when this change is archived.
-2. **Is stage 5 built before or after stage 4's second pull request merges?**
-   - **(a) Recommended: after.** Stage 4's task 6.3 asks that its demo is reported before stage 5 starts. Its design archives it as the first task of the next stage. The two pull requests also edit the same opener and tests. Task 1.1 then archives `add-studio-capture-pages`.
-   - **(b) Before.** The roadmap allows moving stage 5 earlier. The archive then moves to stage 6's first task, and whichever pull request merges second resolves the conflicts.
+None. The lead decided both questions of the first draft on 2026-12-03. See "The extension points are recorded in `docs/design.md`" and "Stage 5 is built after stage 4 is finished".
 
 ## Candidate ADRs
 
-None. [ADR 4](../../../docs/architecture/0004-compile-development-isolation-in-with-a-build-tag-not-a-runtime-switch.md) already records that developer-only behavior is compiled in with a tag and that later developer modes follow the same rule. [ADR 7](../../../docs/architecture/0007-host-the-guide-studio-and-a-fresh-guide-for-each-open-in-one-window.md) already records the decision that the extension points serve. Open Question 1 covers its out-of-date count of hooks.
+None. [ADR 4](../../../docs/architecture/0004-compile-development-isolation-in-with-a-build-tag-not-a-runtime-switch.md) already records that developer-only behavior is compiled in with a tag and that later developer modes follow the same rule. [ADR 7](../../../docs/architecture/0007-host-the-guide-studio-and-a-fresh-guide-for-each-open-in-one-window.md) already records the decision that the extension points serve. See "The extension points are recorded in `docs/design.md`".
