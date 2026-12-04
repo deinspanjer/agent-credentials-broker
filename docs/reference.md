@@ -626,7 +626,9 @@ Each open starts a fresh, signed-out session. The guide’s strip sits above the
 
 On GitHub, rules collect the signed-in login, name, user ID, organizations, token IDs, token names and descriptions, and repositories. They run alongside an open guide’s own rules as each document becomes active and before each capture or mark. Starting a draft does not copy these rules.
 
-**Flow** lists each capture’s number, title, date, and replacement counts. In the studio store (`STUDIO`), `sites/SITE/NNN-NAME.html` holds the scrubbed page. Its name comes from the scrubbed path, or `home` at the root. `sites/SITE/captures.json` lists those files in capture order with the scrubbed address, title, date, and replacement report (kinds, placeholders, and counts). Capturing the same page again adds a file. Guides on the site share this flow.
+`STUDIO` is the studio store directory. It defaults to `~/.local/state/agent-credentials-broker-studio`. The `GUIDE_STUDIO_STATE` environment variable overrides that path and must name an absolute directory outside the clone.
+
+**Flow** lists each capture’s number, title, date, and replacement counts. `STUDIO/sites/SITE/NNN-NAME.html` holds the scrubbed page. Its name comes from the scrubbed path, or `home` at the root. `STUDIO/sites/SITE/captures.json` lists those files in capture order with the scrubbed address, title, date, and replacement report (kinds, placeholders, and counts). Capturing the same page again adds a file. Guides on the site share this flow.
 
 | Capture, mark, or start refusal | Message |
 | --- | --- |
@@ -643,7 +645,7 @@ On GitHub, rules collect the signed-in login, name, user ID, organizations, toke
 
 **Back to Home** and ⌘W end the site's session and return to Home. An unconfirmed guide name stays in memory for the next time you explore the same site. Home has no guide-name field. A saved draft stays in the store. Closing a site does not save its current address. A second open is refused: “A site is open. Go back to Home before you open another.” The red window close button and ⌘Q quit the studio even with a site open. With nothing open, ⌘W also quits. See the [Guide studio roadmap](../design/guide-studio/roadmap.md) for the stages of the rebuild.
 
-The store is `~/.local/state/agent-credentials-broker-studio` unless `GUIDE_STUDIO_STATE` specifies another absolute directory outside the clone. The studio creates the store on the first write. New store directories use mode `0700`, files use `0600`, and missing parents use `0755` or stricter permissions under the process umask. An existing store must belong to the user running the studio and grant no permission to group or others. The studio checks this at startup and before making a draft. It never changes an existing store's permissions. The studio does not check macOS access control lists (ACLs), so use a store whose ACL grants no access to other users.
+The studio creates the store on the first write. New store directories use mode `0700`, files use `0600`, and missing parents use `0755` or stricter permissions under the process umask. An existing store must belong to the user running the studio and grant no permission to group or others. The studio checks this at startup and before making a draft. It never changes an existing store's permissions. The studio does not check macOS access control lists (ACLs), so use a store whose ACL grants no access to other users.
 
 The project action **Guide studio** runs the command in the worktree that starts it. The extension build and install do not include the studio.
 
