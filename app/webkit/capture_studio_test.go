@@ -587,3 +587,38 @@ func TestActivationCollectsTheNewDocument(t *testing.T) {
 		t.Logf("studio.page.capture %s: %d saved bytes, %s", tc.path, len(data), elapsed)
 	}
 }
+
+func TestStartGuideKeepsTheOpenDocument(t *testing.T) {
+	var window *webkit.GuideWindow
+	controls, err := studio.NewControls(studioClone(t), filepath.Join(t.TempDir(), "store"), false, time.After, studio.GuideOpener(func(g webkit.Guide) *webkit.GuideWindow {
+		window = studioWindow(t, g, webkit.NewRecorder())
+		return window
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	router := app.NewRouter(controls.Actions)
+	const address = "https://guide.test/cases/tokens"
+	if got := string(router.Handle([]byte(`{"action":"studio.explore","body":{"address":"` + address + `"}}`))); !strings.Contains(got, `"site":"guide.test"`) {
+		t.Fatal(got)
+	}
+	webkit.WaitFor(t, "cookie on explored document", func() bool {
+		return window.Address() == address && webkit.EvalPage(window, `document.cookie="fixture=session; path=/"; return document.cookie`) == "fixture=session"
+	})
+	if got := string(router.Handle([]byte(`{"action":"studio.mark.start"}`))); got != `{"result":null}` {
+		t.Fatal(got)
+	}
+	revision := window.DocumentRevision()
+	if got := string(router.Handle([]byte(`{"action":"studio.draft.start","body":{"name":"sample-guide"}}`))); got != `{"result":null}` {
+		t.Fatal(got)
+	}
+	webkit.WaitFor(t, "draft strip", func() bool {
+		return webkit.EvalStrip(window, `return document.querySelector('h1').textContent+'|'+document.querySelector('#status').textContent`) == "sample-guide|This guide has no steps yet."
+	})
+	if got := webkit.EvalPage(window, `let clicked=false;document.body.addEventListener('click',()=>clicked=true,{once:true});document.body.click();return String(clicked)`); got != "true" {
+		t.Fatal("an invisible mark consumed the first click after Start guide", got)
+	}
+	if window.Address() != address || window.DocumentRevision() != revision || webkit.EvalPage(window, `return document.cookie`) != "fixture=session" {
+		t.Fatal("start replaced the explored document or session")
+	}
+}

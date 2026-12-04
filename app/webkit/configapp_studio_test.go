@@ -342,8 +342,8 @@ func checkClose(t *testing.T, whileOpening string) {
 	if t.Failed() {
 		return
 	}
-	webkit.WaitFor(t, "Home with the typed address and proposal", func() bool {
-		return host.Left(`return document.querySelector('#name') && document.querySelector('#address').value`) == "https://guide.test/settings"
+	webkit.WaitFor(t, "Home with the typed address and no Start a guide section", func() bool {
+		return host.Left(`return !document.querySelector('#start-a-guide') && document.querySelector('#address')?.value`) == "https://guide.test/settings"
 	})
 	if got := host.Right(); !strings.HasPrefix(got, "0|Nothing is open|") {
 		t.Fatalf("right side after ⌘W: %s", got)

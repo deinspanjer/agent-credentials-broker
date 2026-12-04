@@ -207,8 +207,8 @@ A pick SHALL be able to mark the element's text, or a part of its text or an att
   - **WHEN** the author, on a site without a guide, marks their name on the page
   - **THEN** the name joins the personal values, and the next capture holds its placeholder
 
-### Returns, with this wording: A recipe on a site that the studio knows starts with its scrub rules
-The studio SHALL keep its own scrub rules for the sites whose pages it knows, GitHub first, which name the signed-in login, name, and user ID, organizations, and the IDs, names, and descriptions of tokens and repositories, by elements and patterns and never by value. The studio SHALL apply them to every page and every capture of such a site, with or without a guide, and a new draft on such a site SHALL start with them.
+### Returns, with this wording: The studio applies its own scrub rules on a site it knows
+The studio SHALL keep its own scrub rules for the sites whose pages it knows, GitHub first, which name the signed-in login, name, and user ID, organizations, and the IDs, names, and descriptions of tokens and repositories, by elements and patterns and never by value. The studio SHALL apply them to every page and every capture of such a site, with or without a guide, alongside any rules of the open guide. A new draft SHALL NOT copy the site rules.
 
 - Scenario: A new GitHub recipe
   - **WHEN** the author explores `https://github.com/settings/credentials`, signs in, and opens the list of fine-grained tokens, with no guide and having typed no personal value
@@ -705,8 +705,8 @@ On a page of the site where the guide sees no step and no interruption, the pane
   - **WHEN** the author answers that the page is one the guide works on
   - **THEN** the draft gains a step that the page shows, with a marker that finds exactly one element
 
-### Removes: A recipe on a site that the studio knows starts with its scrub rules
-**Reason**: The rules sat in the studio's own code and were copied into each draft of a site, and a site's interruptions had no shared place at all.
+### Removes: The studio applies its own scrub rules on a site it knows
+**Reason**: The studio owns the site rules. A shared site profile makes the rules and interruptions available to every guide on the site.
 **Migration**: "A site's guides share one site profile" replaces it. GitHub's rules move from the studio's own file into GitHub's profile, and the page states that the GitHub guides share move from their recipes into it.
 
 ### Changes a requirement of `token-guide`: One recipe file drives every part of a guide

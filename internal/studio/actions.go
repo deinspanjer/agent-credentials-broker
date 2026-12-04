@@ -107,15 +107,21 @@ func (s library) page() (*workWindow, error) {
 func (t *pageTools) request(w *workWindow, call string) pageRequest {
 	site := w.view.Site
 	in := pageRequest{Call: call, Origin: "https://" + site, Next: t.next, Ignored: t.ignored, Collect: SiteRules(site)}
-	for _, p := range t.values {
-		if !hostLabel(site, p.Value) {
-			in.Personal = append(in.Personal, p)
-		}
-	}
+	in.Personal = t.personal(site)
 	if w.recipe.Scrub != nil {
 		in.Collect = append(in.Collect, w.recipe.Scrub.Collect...)
 	}
 	return in
+}
+
+func (t *pageTools) personal(site string) []Personal {
+	var values []Personal
+	for _, p := range t.values {
+		if !hostLabel(site, p.Value) {
+			values = append(values, p)
+		}
+	}
+	return values
 }
 
 func dispatch(w Window, in pageRequest, done func(pageAnswer)) {

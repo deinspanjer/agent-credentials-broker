@@ -72,6 +72,7 @@ model {
     studio = container 'Guide studio' 'Runs from a checkout with the studio build tag, outside the signed app.' 'Go, Objective-C and WebKit' {
       window = component 'Studio window' 'Hosts Home and the work panel in the trusted left column, and a fresh guide on the right for each open.'
       column = component 'Studio column' 'Serves embedded interface files and answers broker messages from its own main frame.'
+      pageTools = component 'Page tools' 'Serialize and scrub the live page and pick personal values in the guide’s isolated content world.'
       guide = component 'Hosted guide' 'Runs the configuration app’s guide views in a fresh session. The strip has the guide handler. The provider page has none.'
     }
     keeperHelper = container 'Keeper helper' 'Lists records and fields without values, and saves one secret, with Keeper Commander’s own Python and login.' 'Python'
@@ -84,6 +85,8 @@ model {
   owner -> broker.studio 'Opens guides and drafts from a checkout'
   broker.studio.window -> broker.studio.column 'Keeps the studio interface open'
   broker.studio.window -> broker.studio.guide 'Hosts one guide until the site closes'
+  broker.studio.column -> broker.studio.pageTools 'Requests captures and marked values'
+  broker.studio.pageTools -> broker.studio.guide 'Run in the hosted guide’s page'
   openchamber -> opencode 'Serves sessions'
   openchamber -> broker.status 'Hosts the status page'
   openchamber -> broker.service 'Runs the extension service'

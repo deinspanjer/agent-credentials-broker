@@ -376,3 +376,54 @@ func TestSiteRulesApplyBesideGuideRules(t *testing.T) {
 	f.attach("github.com")
 	check(len(rules) + 1)
 }
+
+func TestStartGuideOnExploredSite(t *testing.T) {
+	f := newTools(t)
+	result[listed](t, f.take("private-name", "name"))
+	start := func(name string) studioReply { return f.call("draft.start", map[string]string{"name": name}) }
+	for _, name := range []string{"private-name", "example-private-name-review"} {
+		denied := result[struct{ Findings []Finding }](t, start(name))
+		if len(denied.Findings) != 1 || denied.Findings[0].Kind != "personal value (name)" {
+			t.Fatal(name, denied)
+		}
+	}
+	if _, err := os.Stat(f.store); !os.IsNotExist(err) {
+		t.Fatal("refused start created store", err)
+	}
+	assertOpened(t, start("test-guide"))
+	got := result[workReply](t, f.call("work", nil))
+	if got.Kind != "draft" || got.Name != "test-guide" || got.Address != "https://example.org/settings" || f.rec.count != 1 {
+		t.Fatal(got)
+	}
+	if want := (guide.Recipe{Name: "test-guide", Title: "test-guide", Origin: "https://example.org", Open: "https://example.org/"}); !reflect.DeepEqual(f.rec.window.reloaded, &want) || f.rec.window.reloadValues.ExpiryDays != 7 {
+		t.Fatal("wrong reload recipe or test values")
+	}
+	if start("second").Error == "" {
+		t.Fatal("started from draft")
+	}
+	assertOpened(t, f.call("work.close", nil))
+	if start("second").Error == "" {
+		t.Fatal("started from home")
+	}
+	writeFixture(t, filepath.Join(f.clone, "guides", "test-form.json"), guideFixture(t))
+	openTestGuide(t, f.r)
+	if start("second").Error == "" {
+		t.Fatal("started from guide")
+	}
+}
+
+func TestDraftNameUsesTheValuesActiveOnItsSite(t *testing.T) {
+	f := newTools(t)
+	result[listed](t, f.take("bitbucket", "login"))
+	name := map[string]string{"name": "bitbucket-token"}
+	denied := result[struct{ Findings []Finding }](t, f.call("draft.start", name))
+	if len(denied.Findings) != 1 || denied.Findings[0].Kind != "personal value (login)" {
+		t.Fatal(denied)
+	}
+	f.site("bitbucket.org")
+	work := result[listed](t, f.call("work", nil))
+	if len(work.Values) != 1 || !work.Values[0].NotUsed {
+		t.Fatal(work)
+	}
+	assertOpened(t, f.call("draft.start", name))
+}

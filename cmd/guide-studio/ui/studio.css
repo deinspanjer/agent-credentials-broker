@@ -204,3 +204,21 @@ code {
 [role="alert"] {
   color: var(--warn);
 }
+
+.site-list li, .value-list li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 10px;
+  padding-block: 4px;
+}
+.site-list button { grid-area: 1 / 2 / span 2; }
+.site-list p { margin: 0; }
+.value-list { padding: 0; list-style: none; }
+#this-page + code { margin-bottom: 8px; }
+#picker { display: inline; }
+#picker button { margin: 4px; }
+#picker label { display: grid; margin-block: 8px; }
+#picker select { font: inherit; max-width: 100%; min-height: 40px; }
+summary { cursor: pointer; padding-block: 8px; }
+#work-message { z-index: 1; max-height: 45vh; overflow-y: auto; }
