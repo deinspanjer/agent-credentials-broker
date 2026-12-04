@@ -2,12 +2,14 @@ import { call } from './bridge.js';
 import { element, showError } from './elements.js';
 import { forgetValues, readState } from './state.js';
 import { showHome } from './screens/home.js';
-import { showWork } from './screens/work.js';
+import { drawPicker, showResult, showWork } from './screens/work.js';
 
 const screen = document.querySelector('#screen');
 const heading = document.querySelector('h1');
 let work;
 let proposal;
+let updateWork;
+let pick;
 let openedFrom;
 let revision = 0;
 let reading = false;
@@ -19,7 +21,7 @@ function drawHome(state) {
   openedFrom = undefined;
   work = null;
   screen.replaceChildren();
-  const path = showHome(screen, state, proposal, actions);
+  const path = showHome(screen, state, actions);
   if (previous) {
     const row = Array.from(screen.querySelectorAll('button[data-name]'))
       .find(({ dataset }) => dataset.kind === previous.kind && dataset.name === previous.name &&
@@ -33,6 +35,7 @@ async function loadHome(request) {
   // The site is already closed. The catalog can be slow or unavailable.
   openedFrom ??= work;
   work = undefined;
+  pick = proposal = updateWork = undefined;
   heading.textContent = 'Guide studio';
   heading.parentElement.replaceChildren(heading);
   screen.parentElement.classList.remove('work-panel');
@@ -53,10 +56,12 @@ async function loadHome(request) {
   if (state.selfCheck) await call('studio.shown', path.textContent);
 }
 
-async function refresh() {
+async function refresh(collect = false) {
   const request = ++revision;
   reading = true;
   try {
+    if (collect === true) await call('studio.page.collect');
+    if (request !== revision) return;
     const next = await call('studio.work');
     if (request !== revision) return;
     if (!next) {
@@ -67,10 +72,11 @@ async function refresh() {
     }
     if (!work || next.kind !== work.kind || next.name !== work.name || next.site !== work.site) {
       screen.parentElement.classList.add('work-panel');
-      showWork(screen, next, proposal, actions);
+      pick = undefined;
+      updateWork = showWork(screen, next, proposal?.name || '', actions);
     }
     work = next;
-    document.querySelector('#page-address').textContent = work.address || 'Loading';
+    updateWork(next);
   } catch (error) {
     if (request === revision) showError(document.querySelector('#work-message') || screen, error.message);
   } finally {
@@ -93,7 +99,7 @@ async function run(target, action, body, apply) {
   notified = reading;
   reading = false;
   ++revision;
-  const controls = screen.parentElement.querySelectorAll('button:enabled, input:enabled');
+  const controls = screen.parentElement.querySelectorAll('button:enabled, input:enabled, select:enabled');
   const focused = document.activeElement;
   // Focus the persistent heading *before* AppKit gives the new page the
   // first responder. A later DOM focus() would take keyboard input back.
@@ -124,29 +130,61 @@ function openRow(row, kind, body) {
 }
 
 const actions = {
-  explore: (form, address) => run(form, 'studio.explore', { address }, result => {
-    if (proposal?.site !== result.site) forgetValues('name');
-    proposal = { ...result, address };
-    openedFrom = { kind: 'site' };
+  explore: (form, address, rowSite) => run(form, 'studio.explore', { address }, result => {
+    proposal = result;
+    openedFrom = { kind: 'site', name: rowSite };
     return true;
   }),
   openGuide: (row, { name }) => openRow(row, 'guide', { name }),
   openDraft: (row, { site, name }) => openRow(row, 'draft', { site, name }),
   back: () => run(document.querySelector('#work-message'), 'studio.work.close'),
-  startDraft: (form, address, name) => {
-    const message = document.querySelector('#work-message');
-    return run(message || form, 'studio.draft.start', { address, name }, state => {
-      proposal = undefined;
-      forgetValues('address', 'name');
-      if (message) {
-        message.replaceChildren(element('p', `Draft ${name} saved. Go back to Home to open it.`));
-        form.closest('section').remove();
-      } else {
-        drawHome(state);
-      }
+  startDraft: (site, name) => workAction('studio.draft.start', { name }, result => {
+    if (result?.findings) return;
+    forgetValues(`name:${site}`, 'address');
+    proposal = undefined;
+  }),
+  capture: () => workAction('studio.page.capture'),
+  forget: placeholder => workAction('studio.values.forget', { placeholder }),
+  cancel: () => workAction('studio.mark.cancel', undefined, () => setPick(null)),
+  take: body => workAction('studio.mark.take', body, () => setPick(null)),
+  mark: () => workAction('studio.mark.start', undefined, () => {
+    const waiting = {};
+    setPick(waiting);
+    // Do not await the click inside run(): the author can capture, cancel,
+    // or leave the site while the page owns the pick.
+    call('studio.mark.result').then(result => {
+      if (pick === waiting) setPick(result.cancelled ? null : result);
+    }).catch(error => {
+      if (pick !== waiting) return;
+      setPick(null);
+      showError(document.querySelector('#work-message'), error.message);
     });
-  },
+  }),
 };
 
-window.guidePanel = { navigated: nativeChange, closed: nativeChange };
+function setPick(next) {
+  pick = next;
+  const root = document.querySelector('#picker');
+  if (root) drawPicker(root, next, actions);
+}
+
+function workAction(action, body, apply) {
+  const message = document.querySelector('#work-message');
+  return run(message, action, body, result => {
+    showResult(message, result);
+    apply?.(result);
+    return true;
+  });
+}
+
+window.guidePanel = {
+  async navigated() {
+    if (pick) setPick(null);
+    if (!acting) return refresh(true);
+    notified = true;
+    await call('studio.page.collect');
+    return nativeChange();
+  },
+  closed: nativeChange,
+};
 await refresh();

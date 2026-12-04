@@ -1,6 +1,6 @@
 import { element, showError, textField } from '../elements.js';
 
-export function showHome(screen, { clone, guides, drafts, sites }, proposal, actions) {
+export function showHome(screen, { clone, guides, drafts, sites, captureCounts = {} }, actions) {
   const path = element('code', clone);
   const checkout = section('Broker checkout', path);
   checkout.append(element('p', 'The agent-credentials-broker checkout that the studio runs in. Written guides come from its guides/ folder. The studio writes nothing here. Drafts stay in your studio store.'));
@@ -20,9 +20,20 @@ export function showHome(screen, { clone, guides, drafts, sites }, proposal, act
 
   const siteList = element('ul');
   siteList.className = 'site-list';
-  for (const site of sites) siteList.append(element('li', site));
+  for (const site of sites) {
+    const row = element('li');
+    const count = captureCounts[site] || 0;
+    row.append(element('strong', site), element('p', `${count} ${count === 1 ? 'capture' : 'captures'}`));
+    const explore = element('button', 'Explore');
+    explore.dataset.kind = 'site';
+    explore.dataset.name = site;
+    explore.setAttribute('aria-label', `Explore ${site}`);
+    explore.onclick = () => actions.explore(row, `https://${site}/`, site);
+    row.append(explore);
+    siteList.append(row);
+  }
   screen.append(section('Sites', sites.length ? siteList : element('p', 'No sites yet.')));
-  screen.append(exploreForm(proposal, actions));
+  screen.append(exploreForm(actions));
   return path;
 }
 
@@ -60,8 +71,8 @@ function guideRow(kind, item, details, open) {
   return row;
 }
 
-function exploreForm(proposal, { explore, startDraft }) {
-  const address = textField('address', 'HTTPS address', proposal?.address);
+function exploreForm({ explore }) {
+  const address = textField('address', 'HTTPS address');
   address.field.inputMode = 'url';
   address.field.placeholder = 'https://example.com/settings';
   const addressForm = element('form');
@@ -70,28 +81,18 @@ function exploreForm(proposal, { explore, startDraft }) {
     event.preventDefault();
     explore(addressForm, address.field.value);
   });
-  const card = section('Explore a site', addressForm);
-  if (!proposal) return card;
-
-  const nameForm = draftForm(proposal, startDraft);
-  const start = nameForm.querySelector('button');
-  const enableStart = () => { start.disabled = address.field.value !== proposal.address; };
-  address.field.addEventListener('input', enableStart);
-  enableStart();
-  card.append(nameForm);
-  return card;
+  return section('Explore a site', addressForm);
 }
 
-export function draftForm(proposal, startDraft) {
-  const name = textField('name', 'Guide name', proposal.name);
-  const nameForm = element('form');
-  const start = submitButton('Start draft');
-  nameForm.append(element('p', `Site: ${proposal.site}`), name.caption, name.field, start);
-  nameForm.addEventListener('submit', event => {
+export function draftForm(site, suggested, startDraft) {
+  const name = textField(`name:${site}`, 'Guide name', suggested);
+  const form = element('form');
+  form.append(name.caption, name.field, submitButton('Start guide'));
+  form.onsubmit = event => {
     event.preventDefault();
-    if (!start.disabled) startDraft(nameForm, proposal.address, name.field.value);
-  });
-  return nameForm;
+    startDraft(site, name.field.value);
+  };
+  return form;
 }
 
 function submitButton(text) {
