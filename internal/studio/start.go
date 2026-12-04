@@ -95,10 +95,11 @@ func (s library) startDraft(body json.RawMessage) (any, error) {
 		return nil, err
 	}
 	// A draft name is a sequence of hyphen-delimited parts, unlike a
-	// captured identifier. Check it separately, including host labels:
-	// only the origin needs the exemption for the site's own hostname.
+	// captured identifier. Use the same site-specific values that the
+	// panel shows as active and that the writer checks in the draft text.
+	personal := s.tools.personal(site)
 	var nameHits []Finding
-	for _, p := range s.tools.values {
+	for _, p := range personal {
 		if strings.Contains("-"+name+"-", "-"+strings.ToLower(p.Value)+"-") {
 			nameHits = append(nameHits, Finding{Where: "draft name", Line: 1, Kind: "personal value (" + p.Kind + ")"})
 		}
@@ -111,7 +112,7 @@ func (s library) startDraft(body json.RawMessage) (any, error) {
 	if err != nil {
 		return nil, errDraftWrite
 	}
-	if hits := Leaks("draft", string(data), s.tools.personal(site)); len(hits) > 0 {
+	if hits := Leaks("draft", string(data), personal); len(hits) > 0 {
 		return map[string]any{"findings": hits}, nil
 	}
 	lock, err := lockStore(s.store, s.clone)

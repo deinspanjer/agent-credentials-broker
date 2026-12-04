@@ -411,3 +411,19 @@ func TestStartGuideOnExploredSite(t *testing.T) {
 		t.Fatal("started from guide")
 	}
 }
+
+func TestDraftNameUsesTheValuesActiveOnItsSite(t *testing.T) {
+	f := newTools(t)
+	result[listed](t, f.take("bitbucket", "login"))
+	name := map[string]string{"name": "bitbucket-token"}
+	denied := result[struct{ Findings []Finding }](t, f.call("draft.start", name))
+	if len(denied.Findings) != 1 || denied.Findings[0].Kind != "personal value (login)" {
+		t.Fatal(denied)
+	}
+	f.site("bitbucket.org")
+	work := result[listed](t, f.call("work", nil))
+	if len(work.Values) != 1 || !work.Values[0].NotUsed {
+		t.Fatal(work)
+	}
+	assertOpened(t, f.call("draft.start", name))
+}
