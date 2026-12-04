@@ -90,15 +90,27 @@ Alternatives for the start script:
 
 - **Keep `start` in `guide_open_options` and inject in the base class.** Lost: the injection is the studio part. Leaving it would leave a path that runs a script before the page's own in the app's executable.
 - **Have the subclass build its own page configuration.** Lost: ADR 7 keeps every page check in one class. A second place that builds the page view's configuration would let the two drift.
-- **A hook that receives the whole `WKWebViewConfiguration`, such as `configurePage:`.** Lost: tagged code could replace the non-persistent data store or add a message handler to the provider's page. The base class's settings would then hold only as long as later stages chose not to change them.
+- **A hook that receives the whole `WKWebViewConfiguration`, such as `configurePage:`.** Lost: tagged code could replace the non-persistent data store or change the preferences before the page view exists. Those settings are fixed at the view's creation, and no override after that point can change them. Tagged code can already add a message handler through the inherited `page` property, so the hook would have added nothing there.
 - **A hook that returns only the script's source, with the base class building the `WKUserScript`.** Lost: the injection, a script at document start in the guide's world, would stay in the app's executable, and that is the part this stage removes. With `pageUserScripts`, the base class keeps one generic `addUserScript:` call, and the studio's choice of timing and frame moves out of the app.
 
-**This extends ADR 7 without changing its decision.** ADR 7 records "two untagged extension points" of the guide window, which decide where the views appear and how they close. Stage 4 added a third, `pageDocumentDidActivate`, and this change adds a fourth, `pageUserScripts`. Neither touches a page check:
+**This extends ADR 7 without changing its decision.** ADR 7 records "two untagged extension points" of the guide window, which decide where the views appear and how they close. Stage 4 added a third, `pageDocumentDidActivate`, and this change adds a fourth, `pageUserScripts`. Neither hook hands over a page check:
 
 - `pageDocumentDidActivate` only reports an event.
-- `pageUserScripts` can only add scripts. The base class still sets the data store, the preferences, and the handlers after the hook runs, and the page view still has no message handler.
+- `pageUserScripts` gets no configuration and only returns scripts. A `WKUserScript` carries source, an injection time, a main-frame flag, and a content world. The base class sets the data store and the preferences after the hook runs.
 
-The tagged subclass chooses its scripts' content world. `TestThePageFindsNothingOfTheStudio` proves that the page's world sees no studio name. ADR 7's text stays as written, because AGENTS.md lets an accepted ADR change only by a superseding record. The `docs/design.md` bullet on the one window names the extension points (task 4.1). See "The extension points are recorded in `docs/design.md`".
+**The hooks do not make the tagged subclass safe by construction.** The tagged subclass inherits the public `page` property, and every override runs while the page view is live, so it can reach the view directly:
+
+- It could add a script message handler through `page.configuration.userContentController`, which the copy shares with the live view.
+- It could evaluate JavaScript in the page outside `evaluatePage:`'s checks.
+- It could override `canEvaluatePage`.
+
+This was true before this change, through ADR 7's existing hooks. In the studio, the page checks and the no-handler rule hold for three reasons:
+
+- Review keeps such code out of the tagged subclass.
+- `TestThePageFindsNothingOfTheStudio` fails if the page's world sees a handler or a studio name. That includes a start script returned in the page world, because its `pageWindow` passes the start script.
+- In the app, no tagged code exists.
+
+The test does not catch a handler added in another world, or an evaluation that skips the checks. A reviewer of a later stage that touches `StudioGuideWindow` checks for those. ADR 7's text stays as written, because AGENTS.md lets an accepted ADR change only by a superseding record. The `docs/design.md` bullet on the one window names the extension points (task 4.1). See "The extension points are recorded in `docs/design.md`".
 
 `pageUserScripts` names no studio feature, returns nothing in the base class, and runs before the page view exists, so it cannot touch a loaded page.
 
@@ -158,13 +170,13 @@ Alternative: delete it, and let stage 10 add what it needs. Lost, narrowly: both
 ### Architecture model and documentation
 
 - **Architecture model.** No system, container, component, or relationship changes, so `docs/architecture/broker.c4` does not change.
-- **`docs/design.md`.** The bullet "A separate program, never in the signed bundle" gains a statement that the studio-only parts of the guide window and its host also compile only with the tag, and that tests prove it by the files that each build selects and by searching the executable. ADR 4 already records the rule, so no ADR is added for it. The bullet "One window hosts a fresh guide on each open" names the guide window's untagged extension points, `pageDocumentDidActivate` and `pageUserScripts` among them, and says that none of them can change a page check. Task 4.1 makes this edit when the change is built. See "The extension points are recorded in `docs/design.md`".
+- **`docs/design.md`.** The bullet "A separate program, never in the signed bundle" gains a statement that the studio-only parts of the guide window and its host also compile only with the tag, and that tests prove it by the files that each build selects and by searching the executable. ADR 4 already records the rule, so no ADR is added for it. The bullet "One window hosts a fresh guide on each open" names the guide window's untagged extension points, `pageDocumentDidActivate` and `pageUserScripts` among them. It says that the hooks hand over no page check and that `pageUserScripts` gets no configuration. It also says that tagged overrides can still reach the page view, so in the studio the page checks and the no-handler rule rest on review and `TestThePageFindsNothingOfTheStudio`, not on the class. Task 4.1 makes this edit when the change is built. See "The extension points are recorded in `docs/design.md`".
 - **`design/guide-studio/requirements.md`.** Stage 5's requirement text is updated to the spec's wording. See "The spec's wording".
 - **`docs/reference.md`.** No change. Nothing that a developer runs or sees changes.
 
 ### The extension points are recorded in `docs/design.md`
 
-The lead decided on 2026-12-03. ADR 7 stays as written. Task 4.1 names the guide window's untagged extension points, `pageDocumentDidActivate` and `pageUserScripts` among them, in the `docs/design.md` bullet "One window hosts a fresh guide on each open", and says that none of them can change a page check.
+The lead decided on 2026-12-03. ADR 7 stays as written. Task 4.1 names the guide window's untagged extension points, `pageDocumentDidActivate` and `pageUserScripts` among them, in the `docs/design.md` bullet "One window hosts a fresh guide on each open", with the limits that "This extends ADR 7 without changing its decision" states. The hooks hand over no page check. Tagged overrides can still reach the page view, so in the studio the page checks rest on review and on `TestThePageFindsNothingOfTheStudio`.
 
 Reason: ADR 7's decision holds. One window, the guide window's own class keeps every page check, and the extension points name no studio feature. This change narrows what the app's build contains rather than weakening that decision. No new decision meets the ADR bar in AGENTS.md: reversing it is cheap, no real alternative lost, and an accepted ADR already records it.
 

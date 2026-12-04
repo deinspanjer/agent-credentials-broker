@@ -69,7 +69,12 @@ Each move keeps the behavior of the code it moves. A task is wrong if it changes
 - [ ] 4.1 Update the documentation, then verify with `node tools/check-doc-links.mjs`.
   - **`docs/design.md`.** Extend the bullet "A separate program, never in the signed bundle", as design.md says, and link ADR 4.
   - **`design/guide-studio/requirements.md`.** Give stage 5's requirement and its scenario "The panel's code" the spec's wording, without the repeated sentence on build settings.
-  - **`docs/design.md`, the bullet "One window hosts a fresh guide on each open".** Name the guide window's untagged extension points, `pageDocumentDidActivate` and `pageUserScripts` among them, and say that none of them can change a page check, as design.md's "The extension points are recorded in `docs/design.md`" says. ADR 7 stays as written.
+  - **`docs/design.md`, the bullet "One window hosts a fresh guide on each open".** Name the guide window's untagged extension points, `pageDocumentDidActivate` and `pageUserScripts` among them. Say three things:
+    - The hooks hand over no page check, and `pageUserScripts` gets no configuration.
+    - Tagged overrides can still reach the page view through `page`.
+    - In the studio, the page checks and the no-handler rule therefore rest on review and on `TestThePageFindsNothingOfTheStudio`.
+
+    Follow design.md's "This extends ADR 7 without changing its decision". ADR 7 stays as written.
   - **`design/guide-studio/design-notes.md`.** Under "Studio-only code is compiled out of the app", note that package helpers that the app never calls stay untagged, and that tests prove the Go-only parts by the files that each build selects.
 
 ## 5. Report
