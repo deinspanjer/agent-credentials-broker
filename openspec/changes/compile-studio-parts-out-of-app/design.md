@@ -32,8 +32,8 @@ See proposal.md, Why. As stage 4's first pull request left the code on `origin/m
 In the app's build today:
 
 - The Objective-C injection, `guide_run`, and the export `goGuideRun` are linked whole.
-- `Host.NoRelay` and the strip's texts are reachable from the app's code. Only the unset flag keeps them from acting.
-- The Go linker drops what no app code reaches, such as `Host.NextAction`. Those parts are still compiled into the app's build and its tests.
+- The strip's two studio texts are in the app's executable. The cgo exports, such as `goGuideStrip`, keep `Host.Strip`, and with it the mode's branch, reachable.
+- The app does not call `OpenGuide` today, so the Go linker drops `openGuide`'s call of `Host.NoRelay`, along with `Run`, `Reload`, and `NextAction`. A build of today's app holds none of their names. They are still compiled into the app's build and its tests, and they would be linked as soon as the app opens a guide window.
 
 ## Goals / Non-Goals
 
@@ -59,7 +59,7 @@ In the app's build today:
 | --- | --- | --- |
 | `NoRelay` and `StartScripts` of `Guide` | A tagged type `StudioGuide { Guide; StartScripts []string }` in a new `app/webkit/guide_studio_darwin.go` | `Guide` has neither field |
 | Opening a guide in the studio's mode | `openStudioGuide(g StudioGuide, open func(C.guide_open_options, *C.char)) *GuideWindow` in `guide_studio_darwin.go`. It makes the host, calls `NoRelay` on it, and passes the joined start scripts, or `NULL` when there are none. `OpenGuideInStudio` and `openTestStudioGuide` take a `StudioGuide` and call it. | `openGuide(g Guide, host *guide.Host, open func(C.guide_open_options))` takes the host that it runs. `OpenGuide` passes `guide.NewHost(g.Recipe, g.Values)`. |
-| The start script's injection | `StudioGuideWindow` in `studio_window_darwin.m` gains `@property(copy) NSString *startScript` and overrides `configurePage:` to add the `WKUserScript` exactly as today: document start, main frame only, `self.world`. `studio_open_guide`, `OpenGuideInStudio`, and `studio_test_guide` take `const char *start`, copied into an `NSString` before `guide_open_window` returns, and set it in the configure block. | `guide_open_options` loses `start`. `openURL:start:visible:proxyPort:` becomes `openURL:visible:proxyPort:`, and calls the new extension point `- (void)configurePage:(WKWebViewConfiguration *)configuration` after it sets `self.world` and before it creates the page view, which copies its configuration. The base class implements it as nothing. |
+| The start script's injection | `StudioGuideWindow` in `studio_window_darwin.m` gains `@property(copy) NSString *startScript`, and its override of `openURL:` drops `start:`. It overrides `pageUserScripts` to return the `WKUserScript` exactly as today, or none when `startScript` is nil: document start, main frame only, `self.world`. `studio_open_guide`, `OpenGuideInStudio`, and `studio_test_guide` take `const char *start`, copied into an `NSString` before `guide_open_window` returns, and set it in the configure block. | `guide_open_options` loses `start`. `openURL:start:visible:proxyPort:` becomes `openURL:visible:proxyPort:`. It asks the new extension point `- (NSArray<WKUserScript *> *)pageUserScripts` for scripts and adds each to the page configuration's user content controller. The base class returns an empty array. The call sits right after `self.world` is set, before the base class sets the page's data store and preferences, and before it creates the page view, which copies its configuration. The hook returns scripts only. It never sees the configuration, so it cannot change the data store, the preferences, or the message handlers. |
 | `Run`, `runs`, `goGuideRun` | `guide_studio_darwin.go`. `Run` checks the address with `w.host.OnOrigin(address)` in place of the window's `origin` field. | `GuideWindow` loses `origin`. |
 | `guide_run` | Declared in `studio_window_darwin.h` and defined in `studio_window_darwin.m`, with its body unchanged. | `guide_darwin.h` declares `@property(readonly) uint64_t pageRevision` and `- (void)evaluatePage:(NSString *)body input:(NSString *)input completion:(void (^)(NSString *))completion` on `GuideWindow`, for the tagged file. The class extension in `guide_darwin.m` keeps `pageRevision` read-write. The page checks stay in `evaluatePage:` and `canEvaluatePage`, in the base class. |
 | `GuideWindow.Reload` | `guide_studio_darwin.go`, as `w.apply(w.host.Reload(recipe, values))`. | None. |
@@ -90,8 +90,17 @@ Alternatives for the start script:
 
 - **Keep `start` in `guide_open_options` and inject in the base class.** Lost: the injection is the studio part. Leaving it would leave a path that runs a script before the page's own in the app's executable.
 - **Have the subclass build its own page configuration.** Lost: ADR 7 keeps every page check in one class. A second place that builds the page view's configuration would let the two drift.
+- **A hook that receives the whole `WKWebViewConfiguration`, such as `configurePage:`.** Lost: tagged code could replace the non-persistent data store or add a message handler to the provider's page. The base class's settings would then hold only as long as later stages chose not to change them.
+- **A hook that returns only the script's source, with the base class building the `WKUserScript`.** Lost: the injection, a script at document start in the guide's world, would stay in the app's executable, and that is the part this stage removes. With `pageUserScripts`, the base class keeps one generic `addUserScript:` call, and the studio's choice of timing and frame moves out of the app.
 
-`configurePage:` is the stage's one new untagged extension point. It follows `pageDocumentDidActivate` from stage 4. It names no studio feature, does nothing in the base class, and runs before the page view exists, so it cannot touch a loaded page.
+**This extends ADR 7 without changing its decision.** ADR 7 records "two untagged extension points" of the guide window, which decide where the views appear and how they close. Stage 4 added a third, `pageDocumentDidActivate`, and this change adds a fourth, `pageUserScripts`. Neither touches a page check:
+
+- `pageDocumentDidActivate` only reports an event.
+- `pageUserScripts` can only add scripts. The base class still sets the data store, the preferences, and the handlers after the hook runs, and the page view still has no message handler.
+
+The tagged subclass chooses its scripts' content world. `TestThePageFindsNothingOfTheStudio` proves that the page's world sees no studio name. ADR 7's text stays as written, because AGENTS.md lets an accepted ADR change only by a superseding record. The `docs/design.md` bullet on the one window names the extension points (task 4.1). Open Question 1 asks whether the owner wants a superseding ADR instead.
+
+`pageUserScripts` names no studio feature, returns nothing in the base class, and runs before the page view exists, so it cannot touch a loaded page.
 
 ### The host's mode lives in a type with two definitions
 
@@ -112,11 +121,11 @@ Alternative: delete it, and let stage 10 add what it needs. Lost, narrowly: both
 | Part | Why it stays |
 | --- | --- |
 | ADR 7's extension points: `guide_open_window`, `presentContent:`, `layoutViewsInRect:`, `pageAddressDidChange:`, `dismiss`, `finishClosing`, `closeViews` | The base class uses each one itself. They name no studio feature. |
-| Stage 4's `pageDocumentDidActivate`, this change's `configurePage:`, and `openGuide`'s host parameter | Extension points that name no studio feature. |
+| Stage 4's `pageDocumentDidActivate`, this change's `pageUserScripts`, and `openGuide`'s host parameter | Extension points that name no studio feature. |
 | `guideFor`, `guide_data_store`, `guide_serve_asset`, `readGuideAsset`, `guide_test_eval_view` | The base class and its tests use them too. |
 | `pageRevision` and `evaluatePage:` in the header | Declarations of the base class's own members. The page checks stay in their one place. |
 | `Recipe.Scrub`, `Collect`, their check, and `ValidPattern` | They are part of the recipe format. The app's strict parse must accept and check the same files as the studio's. Tagging them would make the app refuse a recipe with a `scrub` key. |
-| `guide.MatcherScript`, `guide.Format`, `guide.Check` | Package helpers, not parts of the window or the host. No app code calls them, so the Go linker leaves them out of the app's executable. `internal/studio/page.go`, which is untagged as most of `internal/studio` is, calls `MatcherScript`; tagging it would make all of `internal/studio` tagged, and its tests would leave the untagged suite. The signed-build test proves that the app's executable does not hold `guide.MatcherScript`. Open Question 1 asks the owner to confirm this reading of D10. |
+| `guide.MatcherScript`, `guide.Format`, `guide.Check` | Package helpers, not parts of the window or the host. No app code calls them, so the Go linker leaves them out of the app's executable. A build of today's app holds none of their names. `MatcherScript` returns `matcher.js`, which the app holds anyway as part of `PageScript`, so the app gains no studio text from it. `internal/studio/page.go`, which is untagged as most of `internal/studio` is, calls `MatcherScript`; tagging it would make all of `internal/studio` tagged, and its tests would leave the untagged suite. No marker can watch these helpers: the studio inlines `MatcherScript`, and a build of today's studio holds none of the three names either. `Format` and `Check` have no caller outside tests in either program, so they also fall under the non-goal for code that neither program calls. Tagging `MatcherScript` would remove no code from the app, because its content is the app's own page script. So this is D10 applied to what the app contains, not an exception to it. |
 
 ### The tests that move
 
@@ -135,7 +144,7 @@ Alternative: delete it, and let stage 10 add what it needs. Lost, narrowly: both
 | Claim | Proof |
 | --- | --- |
 | The app's build selects no studio file from the two packages, and a studio build selects each. | `studio_window_build_test.go` becomes `TestStudioFilesAreOnlyInTheStudioBuild`. It runs `go list` for `.` and `../../internal/guide`, with `-tags=` and with `-tags=studio`, and reads `GoFiles`, `CgoFiles`, `MFiles`, and `HFiles`. Two checks: (1) an explicit list of the studio files, the five of today plus `guide_studio_darwin.go` and `host_studio.go`, is selected only with the tag, and `host_unstudio.go` only without it; (2) every non-test source file of the two directories whose first line is `//go:build studio` is selected only with the tag. The list catches a file whose constraint was removed. The rule catches a new studio file left off the list. |
-| The app's executable holds none of the moved parts, even with the tag in `GOFLAGS`; a studio build holds each. | `test/signed-build.bun.js` gains the markers `The studio relays no click.`, `The studio reads no token.`, `goGuideRun`, `initWithSource:injectionTime:forMainFrameOnly:inContentWorld:`, `guide.(*Host).NoRelay`, `webkit.(*GuideWindow).Run`, and `guide.MatcherScript`. A name is a marker only if a studio build holds it. The linker drops what the studio does not reach, such as `NextAction` and, until a caller exists, `Reload`. The file test covers those. |
+| The app's executable holds none of the moved parts, even with the tag in `GOFLAGS`; a studio build holds each. | `test/signed-build.bun.js` gains the markers `The studio relays no click.`, `The studio reads no token.`, `goGuideRun`, `initWithSource:injectionTime:forMainFrameOnly:inContentWorld:`, `guide.(*Host).NoRelay`, `webkit.(*GuideWindow).Run`, `webkit.(*GuideWindow).Reload`, and `guide.(*Host).Reload`. A name is a marker only if a studio build holds it. On 2026-12-03, builds of today's code held every name on this list in the studio, and held the first four in the app. The four Go symbol names are already absent from the app today, because the app opens no guide window and the linker drops them. They cannot fail on the baseline. They start to guard only if the app links `OpenGuide` and one of those parts loses its tag. For the Go-only parts, the file test is the real proof. `guide.(*Host).NextAction` is not a marker. The studio keeps it only through the linker's retention of methods, since nothing calls it, so a later build could drop it. The file test covers it. |
 | The markers can fail. | The implementer runs the new signed-build assertions and the new file-test list against `origin/main`'s code and reports which fail there. At least the two texts, `goGuideRun`, and the selector must fail on the baseline. They then pass after the change. |
 | The app's guide still runs no script but the page script, with no start script. | `TestTheConfigurationAppsWindowInjectsOnlyThePageScript` (untagged) passes unchanged: `userScripts=0`, and only the page script is called. |
 | The studio's start script still runs first, and its page calls still work. | Stage 4's tagged page tests pass unchanged in assertions: `TestAMarkKeepsTheClickFromThePage` on `cases/shared`, the capture tests through `Run`, and `TestTheStudioOpensAGuideWithAnExplicitDefaultPort`. |
@@ -149,7 +158,7 @@ Alternative: delete it, and let stage 10 add what it needs. Lost, narrowly: both
 ### Architecture model and documentation
 
 - **Architecture model.** No system, container, component, or relationship changes, so `docs/architecture/broker.c4` does not change.
-- **`docs/design.md`.** The bullet "A separate program, never in the signed bundle" gains a statement that the studio-only parts of the guide window and its host also compile only with the tag, and that tests prove it by the files that each build selects and by searching the executable. ADR 4 already records the rule, so no ADR is added.
+- **`docs/design.md`.** The bullet "A separate program, never in the signed bundle" gains a statement that the studio-only parts of the guide window and its host also compile only with the tag, and that tests prove it by the files that each build selects and by searching the executable. ADR 4 already records the rule, so no ADR is added for it. The bullet "One window hosts a fresh guide on each open" names the guide window's untagged extension points, `pageDocumentDidActivate` and `pageUserScripts` among them, and says that none of them can change a page check (Open Question 1).
 - **`design/guide-studio/requirements.md`.** Stage 5's requirement text is updated to the spec's wording. See "The spec's wording".
 - **`docs/reference.md`.** No change. Nothing that a developer runs or sees changes.
 
@@ -159,7 +168,7 @@ Stage 5 in `design/guide-studio/requirements.md` restates "the build of the app 
 
 ## Risks / Trade-offs
 
-- **The start script stops running in the studio.** For example, the hook could run after the page view has copied its configuration. → `TestAMarkKeepsTheClickFromThePage` on `cases/shared` fails, because the page's own capture listeners would then run first. The design places the hook before the page view is created, and says why.
+- **The start script stops running in the studio.** For example, the scripts could be added after the page view has copied its configuration. → `TestAMarkKeepsTheClickFromThePage` on `cases/shared` fails, because the page's own capture listeners would then run first. The design places the hook before the page view is created, and says why.
 - **A `const char *start` freed before the main queue reads it.** → `studio_open_guide` copies it into an `NSString` before it returns, as `guide_open_window` already does for the title and the address.
 - **A shared test that passes only with the tag.** → The untagged suite must pass on its own. The split keeps the guide's assertions untagged.
 - **A later stage adds a studio part without the tag.** → The file test's rule and the signed-build markers. Each later stage that adds a part adds its marker, as stages 3 and 4 did.
@@ -171,13 +180,13 @@ None. No file, store, or configuration changes.
 
 ## Open Questions
 
-1. **Does D10 cover package helpers that the app never calls?** `guide.MatcherScript`, `guide.Format`, and `guide.Check` are used only by the studio or its tests. D10 says "all studio-only code … is compiled out of the app with a build tag".
-   - **(a) Recommended.** Keep them untagged, as "What stays untagged" says. The linker already leaves them out of the app's executable, and the signed-build test proves that for `MatcherScript`. `internal/studio`'s tests stay in the untagged suite.
-   - **(b)** Tag them, and give the tag to every file of `internal/studio` and to its untagged tests. Those tests would then run only in the tagged suite. The protection is no stronger, because the executable already lacks the code.
+1. **Is the new extension point recorded in `docs/design.md`, or by an ADR that supersedes ADR 7?** ADR 7 records two untagged extension points. Stage 4 added a third, `pageDocumentDidActivate`, and this change adds a fourth, `pageUserScripts`. Neither changes ADR 7's decision: one window, every page check in the guide window's own class, and no handler on the page. See "This extends ADR 7 without changing its decision".
+   - **(a) Recommended.** Record both in the `docs/design.md` bullet on the one window, and leave ADR 7 as written. Its decision stands. Only its count of hooks is out of date, and AGENTS.md reserves ADRs for decisions, not for refactors.
+   - **(b)** Write an ADR that supersedes ADR 7 with the same decision and the four extension points, using `VISUAL=true adr new -s 7 TITLE` when this change is archived.
 2. **Is stage 5 built before or after stage 4's second pull request merges?**
    - **(a) Recommended: after.** Stage 4's task 6.3 asks that its demo is reported before stage 5 starts. Its design archives it as the first task of the next stage. The two pull requests also edit the same opener and tests. Task 1.1 then archives `add-studio-capture-pages`.
    - **(b) Before.** The roadmap allows moving stage 5 earlier. The archive then moves to stage 6's first task, and whichever pull request merges second resolves the conflicts.
 
 ## Candidate ADRs
 
-None. [ADR 4](../../../docs/architecture/0004-compile-development-isolation-in-with-a-build-tag-not-a-runtime-switch.md) already records that developer-only behavior is compiled in with a tag and that later developer modes follow the same rule. [ADR 7](../../../docs/architecture/0007-host-the-guide-studio-and-a-fresh-guide-for-each-open-in-one-window.md) already records the extension points of the guide window.
+None. [ADR 4](../../../docs/architecture/0004-compile-development-isolation-in-with-a-build-tag-not-a-runtime-switch.md) already records that developer-only behavior is compiled in with a tag and that later developer modes follow the same rule. [ADR 7](../../../docs/architecture/0007-host-the-guide-studio-and-a-fresh-guide-for-each-open-in-one-window.md) already records the decision that the extension points serve. Open Question 1 covers its out-of-date count of hooks.

@@ -25,8 +25,9 @@ Each move keeps the behavior of the code it moves. A task is wrong if it changes
     - Add the tagged file `guide_studio_darwin.go`, with `StudioGuide` and `openStudioGuide`.
     - Give `openGuide` its host parameter, and remove `Guide.NoRelay`, `Guide.StartScripts`, and `GuideWindow.origin`.
     - Move `Run`, `runs`, `goGuideRun`, and `Reload` into the new file, with `Run` checking `OnOrigin`. Move `DocumentRevision` and `goStudioDocumentActivated` there from `studio_window_darwin.go`.
+    - Move `guide_run`, which calls `goGuideRun`, in the same task: declare it in `studio_window_darwin.h`, and define it in `studio_window_darwin.m`. Declare `pageRevision` and `evaluatePage:input:completion:` in `guide_darwin.h`. Without the tag, `_cgo_export.h` no longer declares `goGuideRun`, so the untagged `guide_darwin.m` must not call it after this task.
     - For this task, `openStudioGuide` still passes the start scripts through `guide_open_options.start`, which task 2.2 removes.
-  - **Callers:** update `OpenGuideInStudio`, `openTestStudioGuide`, `TestStudio.Open`, `internal/studio/opener.go`, `cmd/guide-studio/work_test.go`, and the tagged tests of `app/webkit` to build a `StudioGuide`.
+  - **Callers:** update `OpenGuideInStudio`, `openTestStudioGuide`, `TestStudio.Open`, `internal/studio/opener.go`, the `open` parameter of `studioControls` in `cmd/guide-studio/main.go`, `cmd/guide-studio/work_test.go`, and the tagged tests of `app/webkit` to build a `StudioGuide`.
   - **Tests:**
     - Move `TestANoRelayHostRelaysNoClickAndReadsNoToken` and `TestReloadReadsTheSamePageWithTheNewRecipe` to `host_studio_test.go`.
     - Split `TestTheStudiosStripShowsTheGuidesTexts` as design.md says.
@@ -36,10 +37,10 @@ Each move keeps the behavior of the code it moves. A task is wrong if it changes
   - The moved tests pass with the tag, with unchanged assertions. The untagged table test asserts each row's app button. The `OnOrigin` cases pass.
   - `TestTheConfigurationAppsWindowInjectsOnlyThePageScript` and the other untagged tests of `app/webkit` and `internal/guide` pass unchanged.
   - `TestTheWorkWindowRelaysNoClick`, `TestTheStudioOpensAGuideWithAnExplicitDefaultPort`, the capture tests, and the studio window tests pass with the tag, with assertions unchanged.
-- [ ] 2.2 Move the native side.
-  - Move `guide_run` to `studio_window_darwin.{h,m}`, and declare `pageRevision` and `evaluatePage:input:completion:` in `guide_darwin.h`.
-  - Drop `start` from `guide_open_options` and from `openURL:`. Add `configurePage:` to `GuideWindow`, and call it after `self.world` is set and before the page view is created.
-  - Give `StudioGuideWindow` `startScript` and an override of `configurePage:` that adds the `WKUserScript` as today.
+- [ ] 2.2 Move the start script's injection.
+  - Drop `start` from `guide_open_options` and from `openURL:`, in `GuideWindow` and in `StudioGuideWindow`'s override.
+  - Add `pageUserScripts` to `GuideWindow`, returning an empty array. In `openURL:`, add each returned script to the page configuration's user content controller. Do this right after `self.world` is set, before the lines that set the page's data store and preferences, and before the page view is created.
+  - Give `StudioGuideWindow` `startScript` and an override of `pageUserScripts`. It returns the `WKUserScript` as today, at document start, main frame only, in `self.world`, or none when `startScript` is nil.
   - Make `OpenGuideInStudio`, `studio_open_guide`, and `studio_test_guide` take `const char *start` and copy it before they return. Have `openStudioGuide` pass it through them.
 
   Verify:
@@ -68,7 +69,8 @@ Each move keeps the behavior of the code it moves. A task is wrong if it changes
 - [ ] 4.1 Update the documentation, then verify with `node tools/check-doc-links.mjs`.
   - **`docs/design.md`.** Extend the bullet "A separate program, never in the signed bundle", as design.md says, and link ADR 4.
   - **`design/guide-studio/requirements.md`.** Give stage 5's requirement and its scenario "The panel's code" the spec's wording, without the repeated sentence on build settings.
-  - **`design/guide-studio/design-notes.md`.** Under "Studio-only code is compiled out of the app", record the owner's answer to Open Question 1. With answer (a), note that package helpers that the app never calls stay untagged.
+  - **`docs/design.md`, the bullet "One window hosts a fresh guide on each open".** Name the guide window's untagged extension points and say that none of them can change a page check, as design.md says. With answer (b) to Open Question 1, write the superseding ADR when this change is archived, not in this task.
+  - **`design/guide-studio/design-notes.md`.** Under "Studio-only code is compiled out of the app", note that package helpers that the app never calls stay untagged, and that tests prove the Go-only parts by the files that each build selects.
 
 ## 5. Report
 
