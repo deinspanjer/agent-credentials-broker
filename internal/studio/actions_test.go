@@ -381,9 +381,11 @@ func TestStartGuideOnExploredSite(t *testing.T) {
 	f := newTools(t)
 	result[listed](t, f.take("private-name", "name"))
 	start := func(name string) studioReply { return f.call("draft.start", map[string]string{"name": name}) }
-	denied := result[struct{ Findings []Finding }](t, start("private-name"))
-	if len(denied.Findings) != 1 || denied.Findings[0].Kind != "personal value (name)" {
-		t.Fatal(denied)
+	for _, name := range []string{"private-name", "example-private-name-review"} {
+		denied := result[struct{ Findings []Finding }](t, start(name))
+		if len(denied.Findings) != 1 || denied.Findings[0].Kind != "personal value (name)" {
+			t.Fatal(name, denied)
+		}
 	}
 	if _, err := os.Stat(f.store); !os.IsNotExist(err) {
 		t.Fatal("refused start created store", err)

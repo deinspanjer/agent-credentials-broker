@@ -115,6 +115,7 @@ export function showWork(screen, work, suggested, actions) {
   message.id = 'work-message';
   message.setAttribute('aria-live', 'polite');
   const address = element('code');
+  address.id = 'page-address';
   const page = section('This page', address);
   const picker = element('div');
   picker.id = 'picker';

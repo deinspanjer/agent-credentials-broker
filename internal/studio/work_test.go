@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -332,5 +333,52 @@ func TestTheLeftColumnAsksWhatIsOpen(t *testing.T) {
 		rec.window.Close()
 		assertOpened(t, callStudio(t, home, "studio.work", nil))
 		rec.closed()
+	}
+}
+
+// Signal when draft.start first checks the explored window, so the menu
+// check competes with a start whose store lock is held by another writer.
+type observedSite struct {
+	fakeWindow
+	checked chan struct{}
+	once    sync.Once
+}
+
+func (w *observedSite) Closed() bool {
+	w.once.Do(func() { close(w.checked) })
+	return w.fakeWindow.Closed()
+}
+func TestContendedDraftStartLeavesTheWindowMenuAvailable(t *testing.T) {
+	clone, store := makeClone(t), filepath.Join(t.TempDir(), "store")
+	blocker, err := lockStore(store, clone)
+	if err != nil {
+		t.Fatal(err)
+	}
+	release := sync.OnceFunc(blocker.close)
+	defer release()
+	window := &observedSite{checked: make(chan struct{})}
+	controls, err := NewControls(clone, store, false, time.After, func(Work, func()) Window { return window })
+	if err != nil {
+		t.Fatal(err)
+	}
+	router := app.NewRouter(controls.Actions)
+	exploreTestSite(t, router, "https://example.com/")
+	started := make(chan studioReply, 1)
+	go func() { started <- callStudio(t, router, "studio.draft.start", map[string]string{"name": "new-guide"}) }()
+	<-window.checked
+	menu := make(chan bool, 1)
+	go func() { menu <- controls.BackToHome(true) }()
+	select {
+	case wasOpen := <-menu:
+		if !wasOpen {
+			t.Fatal("menu lost the open site")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Window menu waited for the store lock")
+	}
+	release()
+	assertRefusal(t, <-started, string(errExploreFirst))
+	if _, err := os.Stat(filepath.Join(store, "drafts")); !os.IsNotExist(err) {
+		t.Fatal("stale start published a draft", err)
 	}
 }

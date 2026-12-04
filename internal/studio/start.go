@@ -19,10 +19,11 @@ import (
 )
 
 const (
-	errHTTPS      = app.Error("The address must be an HTTPS address.")
-	errSite       = app.Error("The address does not name a site that the studio can keep.")
-	errNameInUse  = app.Error("A guide or a draft already has this name.")
-	errDraftWrite = app.Error("The studio could not start the draft.")
+	errHTTPS        = app.Error("The address must be an HTTPS address.")
+	errSite         = app.Error("The address does not name a site that the studio can keep.")
+	errNameInUse    = app.Error("A guide or a draft already has this name.")
+	errDraftWrite   = app.Error("The studio could not start the draft.")
+	errExploreFirst = app.Error("Explore a site before starting a guide.")
 )
 
 var nonNameCharacter = regexp.MustCompile(`[^a-z0-9]`)
@@ -85,15 +86,25 @@ func (s library) startDraft(body json.RawMessage) (any, error) {
 	}
 	s.tools.mu.Lock()
 	defer s.tools.mu.Unlock()
-	s.windows.mu.Lock()
-	defer s.windows.mu.Unlock()
-	w := s.windows.current()
-	if w == nil || w.window == nil || w.closeRequested || w.view.Kind != "site" {
-		return nil, app.Error("Explore a site before starting a guide.")
+	w := s.windows.explored()
+	if w == nil {
+		return nil, errExploreFirst
 	}
 	site, name := w.view.Site, request.Name
 	if err := s.checkWrittenName(name); err != nil {
 		return nil, err
+	}
+	// A draft name is a sequence of hyphen-delimited parts, unlike a
+	// captured identifier. Check it separately, including host labels:
+	// only the origin needs the exemption for the site's own hostname.
+	var nameHits []Finding
+	for _, p := range s.tools.values {
+		if strings.Contains("-"+name+"-", "-"+strings.ToLower(p.Value)+"-") {
+			nameHits = append(nameHits, Finding{Where: "draft name", Line: 1, Kind: "personal value (" + p.Kind + ")"})
+		}
+	}
+	if len(nameHits) > 0 {
+		return map[string]any{"findings": nameHits}, nil
 	}
 	document := draft{Name: name, Origin: "https://" + site, Steps: []draftStep{}}
 	data, err := json.MarshalIndent(document, "", "  ")
@@ -108,11 +119,22 @@ func (s library) startDraft(body json.RawMessage) (any, error) {
 		return nil, err
 	}
 	defer lock.close()
+	if s.windows.explored() != w {
+		return nil, errExploreFirst
+	}
 	if err := s.startDraftLocked(lock, site, name, data); err != nil {
 		return nil, err
 	}
 	work, outline := draftWork(site, document)
+	s.windows.mu.Lock()
+	if s.windows.current() != w || w.closeRequested {
+		// The draft was saved, but the author has since left this window.
+		s.windows.mu.Unlock()
+		return nil, nil
+	}
 	w.view.Kind, w.view.outline, w.recipe = work.Kind, outline, work.Recipe
+	s.windows.mu.Unlock()
+	s.tools.clearMark()
 	w.window.Reload(work.Recipe, testValues())
 	return nil, nil
 }

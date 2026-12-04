@@ -140,7 +140,8 @@ const actions = {
   back: () => run(document.querySelector('#work-message'), 'studio.work.close'),
   startDraft: (site, name) => workAction('studio.draft.start', { name }, result => {
     if (result?.findings) return;
-    forgetValues(`name:${site}`, 'address');
+    forgetValues(`name:${site}`);
+    if (!openedFrom?.name) forgetValues('address');
     proposal = undefined;
   }),
   capture: () => workAction('studio.page.capture'),

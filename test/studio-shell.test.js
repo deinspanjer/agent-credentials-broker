@@ -492,3 +492,18 @@ test('an explored site keeps Start guide in view ahead of 200 collected values',
   await page.getByRole('button',{name:'Forget'}).click();await page.getByText('collected: repository 200').click();assert.equal(await ignore.count(),200);
   await ignore.last().click();assert.deepEqual(await page.evaluate(()=>studioActions.filter(r=>r.action==='studio.values.forget').map(r=>r.body)),[{placeholder:'login-placeholder'},{placeholder:'repository-placeholder-200'}]);
 });
+
+
+test('starting from a site row preserves the unsubmitted address on Home', async t => {
+  const page = await openStudio(t, {
+    'studio.work': [{result: null}, {result: {kind: 'site', site, address}}, {result: draftWork}, {result: null}],
+    'studio.explore': {result: {site, name: 'example-'}}, 'studio.draft.start': {result: null}, 'studio.work.close': {result: null},
+  });
+  const field = page.getByLabel('HTTPS address');
+  await field.fill('https://other.test/unfinished');
+  await page.getByRole('button', {name: `Explore ${site}`}).click();
+  await page.getByLabel('Guide name').fill(draft.name);
+  await page.getByRole('button', {name: 'Start guide'}).click();
+  await page.getByRole('button', {name: `Leave ${draft.name} and go back to Home`}).click();
+  assert.equal(await field.inputValue(), 'https://other.test/unfinished');
+});

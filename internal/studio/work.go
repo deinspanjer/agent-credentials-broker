@@ -66,6 +66,18 @@ func (w *workWindows) current() *workWindow {
 	return w.active
 }
 
+// AppKit takes mu for Window-menu validation. Never hold it while waiting
+// for another process's store lock, doing file I/O, or calling Reload.
+func (w *workWindows) explored() *workWindow {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	current := w.current()
+	if current == nil || current.window == nil || current.closeRequested || current.view.Kind != "site" {
+		return nil
+	}
+	return current
+}
+
 func (w *workWindows) show(work Work, outline *outline) error {
 	current := &workWindow{
 		recipe: work.Recipe,

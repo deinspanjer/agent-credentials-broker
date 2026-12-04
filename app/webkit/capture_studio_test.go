@@ -605,6 +605,9 @@ func TestStartGuideKeepsTheOpenDocument(t *testing.T) {
 	webkit.WaitFor(t, "cookie on explored document", func() bool {
 		return window.Address() == address && webkit.EvalPage(window, `document.cookie="fixture=session; path=/"; return document.cookie`) == "fixture=session"
 	})
+	if got := string(router.Handle([]byte(`{"action":"studio.mark.start"}`))); got != `{"result":null}` {
+		t.Fatal(got)
+	}
 	revision := window.DocumentRevision()
 	if got := string(router.Handle([]byte(`{"action":"studio.draft.start","body":{"name":"sample-guide"}}`))); got != `{"result":null}` {
 		t.Fatal(got)
@@ -612,6 +615,9 @@ func TestStartGuideKeepsTheOpenDocument(t *testing.T) {
 	webkit.WaitFor(t, "draft strip", func() bool {
 		return webkit.EvalStrip(window, `return document.querySelector('h1').textContent+'|'+document.querySelector('#status').textContent`) == "sample-guide|This guide has no steps yet."
 	})
+	if got := webkit.EvalPage(window, `let clicked=false;document.body.addEventListener('click',()=>clicked=true,{once:true});document.body.click();return String(clicked)`); got != "true" {
+		t.Fatal("an invisible mark consumed the first click after Start guide", got)
+	}
 	if window.Address() != address || window.DocumentRevision() != revision || webkit.EvalPage(window, `return document.cookie`) != "fixture=session" {
 		t.Fatal("start replaced the explored document or session")
 	}
