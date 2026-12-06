@@ -174,8 +174,8 @@ Built by `add-studio-capture-pages`, whose spec holds the wording as built. Sinc
   - **WHEN** the author gives the new guide the name of an existing guide or draft
   - **THEN** the studio says that the name is in use and starts no draft
 
-### Returns, with this wording: The studio refuses to write a fixture that still holds a secret or a personal value
-Before it writes a capture, a draft, a file that goes out to the checkout, a recipe, or a fixture, the studio SHALL check it for every token form, every email address, and every personal value of the session. If any remains, it SHALL name each kind and line, SHALL write nothing of that file, and SHALL offer no way to write anyway.
+### Returns, with this wording: The studio refuses to write a file that still holds a secret or a personal value
+Before it writes a capture, a draft, a file that goes out to the checkout, a recipe, or a profile, the studio SHALL check it for every token form, every email address, and every personal value of the session. If any remains, it SHALL name each kind and line, SHALL write nothing of that file, and SHALL offer no way to write anyway.
 
 - Scenario: A token on the page
   - **WHEN** the page shows a new token and its value survives the scrub in an attribute
@@ -424,7 +424,7 @@ The author SHALL be able to point at an element of the page as the new place of 
   - **THEN** only the first step is unverified
 
 ### Returns, with this wording: Pick mode keeps the click from the page and proposes a matcher
-In pick mode, a click on the page SHALL select an element for the studio and SHALL NOT reach the page or follow a link. The studio SHALL choose a locator that finds exactly one element on the live page, in this order of preference: for a form control, its `name` attribute within its form; for a button or a link, its link target, its form's action, or a test id; and its text or label only where none of these finds exactly one. The studio SHALL NOT use a locator that holds a personal value of the session or an email address. It SHALL describe the choice in the page's words. Where the element's own text is the value it shows, the studio SHALL choose the element around it that holds whatever value the control shows. No saved page SHALL be needed to choose a locator.
+In pick mode, a click on the page SHALL select an element for the studio and SHALL NOT reach the page or follow a link. The studio SHALL choose a locator that finds exactly one element on the live page, in this order of preference: for a single-value form control, its `name` attribute within its form; for a radio or a checkbox of a group, its `name` and its value, or the group's container; for a provider's own widget, a stable id or test id of its container; for a button or a link, its link target, its form's action, or a test id; for a step's marker, the step's form by its action, a test id, or a field `name` that only that page has; and text or a label only where none of these finds exactly one. The studio SHALL NOT use a locator that holds a personal value of the session or an email address. Where a link target or a form's action holds an all-digit segment or an id that the session collected, the locator SHALL match the part before it, or the studio SHALL NOT use it, so that a locator does not name one account or one token. It SHALL describe the choice in the page's words. Where the element's own text is the value it shows, the studio SHALL choose the element around it that holds whatever value the control shows. No saved page SHALL be needed to choose a locator.
 
 - Scenario: Picking a field
   - **WHEN** the author picks the token name field, whose `name` is unique in its form
@@ -434,6 +434,14 @@ In pick mode, a click on the page SHALL select an element for the studio and SHA
   - **WHEN** the author picks the page's **Generate token** button in pick mode
   - **THEN** the page does not submit
   - **AND** the panel names the pick as the button Generate token, with the locator that the studio chose
+
+- Scenario: A radio of a group
+  - **WHEN** the author picks the All repositories radio, whose `name` the group's other radios share
+  - **THEN** the studio locates it by its `name` and its value, which find exactly one element
+
+- Scenario: A form that posts to one token
+  - **WHEN** the author picks an edit form whose action ends in the token's number
+  - **THEN** the studio locates it by the action's part before the number, and says so
 
 - Scenario: A link that holds the login
   - **WHEN** the author picks a link whose target holds the author's login
@@ -456,7 +464,7 @@ In pick mode, a click on the page SHALL select an element for the studio and SHA
 ## Stage 10: Build: pages
 
 ### New: The panel asks what an unknown page is
-On a page of the site where the guide sees no step and no interruption, the panel SHALL ask whether the page is one that the guide works on, one that interrupts, such as a sign-in, a two-factor, or a confirm-access page, or neither, and, while a play expects a step, whether this page should show that step, which stage 9's repair then handles. A page that the guide works on SHALL gain a step, and a page that interrupts SHALL gain an interruption, a page state of the draft, with the route of that page, each with a marker that the studio proposes from the page.
+On a page of the site where the guide sees no step and no interruption, the panel SHALL ask whether the page is one that the guide works on, one that interrupts, such as a sign-in, a two-factor, or a confirm-access page, or neither, and, while a play expects a step, whether this page should show that step, which stage 9's repair then handles. A page that the guide works on SHALL gain a step, and a page that interrupts SHALL gain an interruption, a page state of the draft, with the route of that page, each with a marker that the studio proposes from the page by the order of stage 9: the step's form by its action, a test id, or a field `name` that only that page has, and its heading only where none of these finds exactly one.
 
 - Scenario: A page that should show the expected step
   - **WHEN** a play expects a written guide's first step on a page where the guide sees nothing
@@ -464,7 +472,7 @@ On a page of the site where the guide sees no step and no interruption, the pane
 
 - Scenario: A sign-in page first
   - **WHEN** a new draft's first page is the provider's sign-in page and the author answers that it interrupts
-  - **THEN** the draft gains an interruption with the page's heading as its marker, and needs no step for it
+  - **THEN** the draft gains an interruption with a proposed marker, such as the sign-in form by its action, and needs no step for it
 
 - Scenario: A page the guide works on
   - **WHEN** the author answers that the page is one the guide works on
@@ -723,11 +731,11 @@ A pick SHALL be able to mark the element's text, or a part of its text or an att
   - **THEN** the studio proposes a rule that reads the login from the meta tag on every page of the site, and, where the profile has no signed-in signal, proposes that tag as the signal
 
 ### Changes a requirement that exists then: The panel asks what an unknown page is
-On a page of the site where the guide sees no step and no interruption, the panel SHALL ask whether the page is one that the guide works on, one that interrupts, such as a sign-in, a two-factor, or a confirm-access page, or neither. A page that the guide works on SHALL gain a step, and a page that interrupts SHALL gain an interruption in the site's profile with the route of that page, each with a marker that the studio proposes from the page.
+On a page of the site where the guide sees no step and no interruption, the panel SHALL ask whether the page is one that the guide works on, one that interrupts, such as a sign-in, a two-factor, or a confirm-access page, or neither. A page that the guide works on SHALL gain a step, and a page that interrupts SHALL gain an interruption in the site's profile with the route of that page, each with a marker that the studio proposes from the page by the order of stage 9: the step's form by its action, a test id, or a field `name` that only that page has, and its heading only where none of these finds exactly one.
 
 - Scenario: A sign-in page first
   - **WHEN** a new draft's first page is the provider's sign-in page and the author answers that it interrupts
-  - **THEN** the site's profile gains an interruption with the page's heading as its marker, and the draft needs no step for it
+  - **THEN** the site's profile gains an interruption with a proposed marker, such as the sign-in form by its action, and the draft needs no step for it
 
 - Scenario: A page the guide works on
   - **WHEN** the author answers that the page is one the guide works on
@@ -738,7 +746,7 @@ On a page of the site where the guide sees no step and no interruption, the pane
 **Migration**: "A site's guides share one site profile" replaces it. GitHub's rules move from the studio's own file into GitHub's profile, and the page states that the GitHub guides share move from their recipes into it.
 
 ### Changes a requirement of `token-guide`: One recipe file drives every part of a guide
-Each guide SHALL be defined once, as a recipe file in the repository: an ordered list of steps for one provider and one kind of credential. A step SHALL state how it is recognized, what is read, what a fill sets and from which app value, when it is done, the page's next action, and the by-hand sentence. A one-page form and a wizard SHALL use the same recipe format, and the page script, the host's checks, the strip, the step list, and the fixtures SHALL follow the recipe. The page states that every guide of a site shares, such as its sign-in page, the routes of those pages, and the site's scrub rules SHALL be defined once, in the site's profile file in the repository, and a guide SHALL use the profile of its origin together with its recipe: it SHALL recognize the profile's page states on the profile's routes as on its own, and SHALL show no step and fill nothing on a route that only the profile has.
+Each guide SHALL be defined once, as a recipe file in the repository: an ordered list of steps for one provider and one kind of credential. A step SHALL state how it is recognized, what is read, what a fill sets and from which app value, when it is done, the page's next action, and the by-hand sentence. A one-page form and a wizard SHALL use the same recipe format, and the page script, the host's checks, the strip, the step list, and the tests of the guide SHALL follow the recipe. The page states that every guide of a site shares, such as its sign-in page, the routes of those pages, and the site's scrub rules SHALL be defined once, in the site's profile file in the repository, and a guide SHALL use the profile of its origin together with its recipe: it SHALL recognize the profile's page states on the profile's routes as on its own, and SHALL show no step and fill nothing on a route that only the profile has.
 
 - Scenario: A step is renamed
   - **WHEN** a step's label changes in the guide's recipe file and the app is rebuilt
@@ -853,7 +861,7 @@ The studio SHALL NOT replace or remove a file of the repository that the author 
   - **THEN** the summary names the second guide as to be played again
 
 ### New: The written files pass the check
-**Write guide** SHALL check the recipe and the profile that it would write for token forms, email addresses, and the session's personal values, and SHALL write nothing while one remains, naming each kind and line. On a site whose profile names a signed-in signal, **Write guide** SHALL be available only once the session has seen that signal, so that the check knows the author's values. This check, and the maintainer's review, protect a recipe that an author contributes.
+**Write guide** SHALL check the recipe and the profile that it would write for token forms, email addresses, and the session's personal values, and SHALL write nothing while one remains, naming each kind and line. **Write guide** SHALL be available only once the session knows a personal value of kind login for the site, collected by the site's signal or a rule or marked by the author, so that the check is not blind to the author's login; otherwise the panel SHALL say to sign in on the site or mark the login. This check, and the maintainer's review, protect a recipe that an author contributes.
 
 - Scenario: A login in a link target
   - **WHEN** a step's locator, written into the draft's file by hand, holds the author's login in a link target
@@ -862,6 +870,10 @@ The studio SHALL NOT replace or remove a file of the repository that the author 
 - Scenario: Not yet signed in
   - **WHEN** the author opens a draft of a GitHub guide and presses **Write guide** before any page of GitHub has shown the signal in this session
   - **THEN** **Write guide** is not available, and the panel says to sign in on the site first
+
+- Scenario: A new provider without a profile
+  - **WHEN** the author writes the first guide of a site that has no profile and has marked no value of kind login
+  - **THEN** **Write guide** is not available, and the panel says to mark the login on the page
 
 ### Changes a requirement that exists then: The home screen lists recipes and starts new ones
 The home screen SHALL list each guide with when it was last verified.
