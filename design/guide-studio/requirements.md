@@ -1,6 +1,6 @@
 # Requirements kept for the studio's stages
 
-This is not a spec. It keeps the wording of each behavior that the planning of the studio's rebuild settled, grouped by the stage of [roadmap.md](roadmap.md) that is to propose it. A stage's OpenSpec change lifts its requirements from here and adapts them to the code that exists by then. Nothing that was agreed is dropped: each requirement sits under exactly one stage.
+This is not a spec. It keeps the wording of each behavior that the planning of the studio's rebuild settled, grouped by the stage of [roadmap.md](roadmap.md) that is to propose it. A stage's OpenSpec change lifts its requirements from here and adapts them to the code that exists by then. Each standing requirement sits under exactly one stage. The owner's model of 2026-12-05 ([roadmap.md](roadmap.md#the-owners-model-of-2026-12-05)) withdrew some requirements; "Withdrawn on 2026-12-05", at the end, names each with its reason, and its wording is gone from the stages.
 
 A heading says what the stage does with the requirement:
 
@@ -35,7 +35,7 @@ The new studio replaces the old one in stage 1 and does almost nothing yet. So s
 | The strip names the studio's next action | removed | Does not return. Stages 3 and 10 replace it. |
 | The studio's text fields take text as typed | removed | Returns in stage 2, as it was. |
 | A step is saved only when it is complete and exact | removed | Does not return. Stages 12 and 14 replace it. |
-| Each saved step saves a scrubbed fixture | removed | Does not return. Stages 12 and 14 replace it. |
+| Each saved step saves a scrubbed fixture | removed | Does not return. Since 2026-12-05 the studio writes no fixtures; stage 12 records what was verified, and stage 14 writes the recipe. |
 | The studio refuses to write a fixture that still holds a secret or a personal value | removed | Returns in stage 4, with changed wording. |
 | The studio saves scrubbed snapshots of any page | removed | Does not return. Stage 4 replaces it. |
 | No write replaces a file unseen | removed | Returns in stage 14, with changed wording. |
@@ -157,6 +157,8 @@ The draft SHALL also be there after the provider's session ends.
 
 ## Stage 4: Capture pages
 
+Built by `add-studio-capture-pages`, whose spec holds the wording as built. Since 2026-12-05 a capture is an optional aid, and the studio writes no fixture; the check below applies to captures, drafts, files that go out to the checkout, recipes, and profiles.
+
 ### New: The studio captures a site's pages without a recipe
 **Explore a site** SHALL ask only for an HTTPS address and open it. The author SHALL be able to capture the page in the window with one action, on any page of the site, with no recipe, name, or route. Each capture SHALL be scrubbed in the page as a fixture is, SHALL be named from the page, and SHALL join the site's flow in the order in which the pages were visited. A guide SHALL be started later from the site, with a name that the studio proposes.
 
@@ -172,8 +174,8 @@ The draft SHALL also be there after the provider's session ends.
   - **WHEN** the author gives the new guide the name of an existing guide or draft
   - **THEN** the studio says that the name is in use and starts no draft
 
-### Returns, with this wording: The studio refuses to write a fixture that still holds a secret or a personal value
-Before it writes a capture, a draft, a file that goes out to the checkout, a recipe, or a fixture, the studio SHALL check it for every token form, every email address, and every personal value of the session. If any remains, it SHALL name each kind and line, SHALL write nothing of that file, and SHALL offer no way to write anyway.
+### Returns, with this wording: The studio refuses to write a file that still holds a secret or a personal value
+Before it writes a capture, a draft, a file that goes out to the checkout, a recipe, or a profile, the studio SHALL check it for every token form, every email address, and every personal value of the session. If any remains, it SHALL name each kind and line, SHALL write nothing of that file, and SHALL offer no way to write anyway.
 
 - Scenario: A token on the page
   - **WHEN** the page shows a new token and its value survives the scrub in an attribute
@@ -252,25 +254,9 @@ The project SHALL provide the guide studio as a program that a developer builds 
   - **AND** the same tests pass again when the tests run with the tag
 
 
-## Stage 6: Privacy evidence
+## Stage 6: Removed
 
-### New: A capture shows what it holds
-For each capture, the studio SHALL show what the scrub replaced, SHALL show the capture as it was saved with nothing loaded from the network, and SHALL let the author search the saved text of every capture and fixture of the site, attributes included, for a value. A value that the author searches for SHALL be kept as a personal value of the session and SHALL NOT be written to a file.
-
-- Scenario: Looking for a name
-  - **WHEN** the author searches the site's captures for their own name
-  - **THEN** the studio names each capture that holds it and how often, or says that none does
-
-### New: A personal value learned later is looked for in earlier captures
-When the session gains a personal value, the studio SHALL look for it in every capture and fixture of the site, in the site's drafts, and in the files that it wrote out to the checkout. A capture that holds the value SHALL be scrubbed of it, in place, and marked; a file in the checkout that holds it SHALL be removed; a fixture in `testdata/guides/` or a draft that holds it SHALL be named as a privacy finding.
-
-- Scenario: A rule added after the first captures
-  - **WHEN** the author captured three pages and then marks their login on a fourth
-  - **THEN** the three captures hold a placeholder where they held the login, and the panel says so
-
-- Scenario: A draft that holds the value
-  - **WHEN** a draft's by-hand sentence holds a name that the session learns afterwards
-  - **THEN** the panel names the draft and the line as a privacy finding
+Stage 6, privacy evidence, was removed on 2026-12-05. Its two requirements are under "Withdrawn on 2026-12-05". A draft that holds a value that the session learns afterwards is still refused at its next write, by the check of stage 4.
 
 
 ## Stage 7: Drafts that last
@@ -280,7 +266,7 @@ A draft and the captures of its site SHALL belong to the site and the guide's na
 
 - Scenario: A removed worktree
   - **WHEN** the author verifies two steps of a draft in one worktree, removes that worktree, and starts the studio in another
-  - **THEN** the home screen lists the draft, and it opens with both steps verified and their captures to show
+  - **THEN** the home screen lists the draft, and it opens with both steps verified
 
 - Scenario: A site explored in a worktree that is gone
   - **WHEN** the author captured five pages of a site in a worktree that was removed
@@ -298,7 +284,11 @@ One studio at a time SHALL change the drafts and the captures of a site: a secon
   - **THEN** the panel says so, and **Write guide** is not available until the author chooses to write over that checkout's file
 
 ### New: A draft goes out to a file and comes back in on the author's action
-The author SHALL be able to write the open draft, and the site's captures, out to the checkout's work area, and to take a draft back in from that file. Each capture SHALL be checked with the session's personal values as it goes out. A file that comes in SHALL be checked as the studio checks its own writes; where it is not a recipe, or holds a token form, an email address, or a personal value, the draft SHALL stay as it was. The steps that a taken-in file changes SHALL be unverified.
+The author SHALL be able to write the open draft, and the site's captures, out to the checkout's work area, and to take a draft back in from that file. Each capture SHALL be checked with the session's personal values as it goes out; a capture that fails the check SHALL NOT go out, and the panel SHALL name it with each kind and line. A file that comes in SHALL be checked as the studio checks its own writes; where it is not a recipe, or holds a token form, an email address, or a personal value, the draft SHALL stay as it was. The steps that a taken-in file changes SHALL be unverified. Captures are an aid for another program to read; no action of the studio reads them back.
+
+- Scenario: A capture that holds a value marked since
+  - **WHEN** the author captured a page, then marked a value that the capture holds, and writes the site's captures out
+  - **THEN** that capture does not go out, the panel names it with the kind and line, and the other captures go out
 
 - Scenario: A construct that the panel does not edit
   - **WHEN** the author writes the draft out, adds a condition to a next action in the file with an editor, and takes the file in
@@ -346,10 +336,17 @@ In the clone the studio SHALL keep only the files that the author wrote out, in 
   - **THEN** `git status` shows no file of the work area, of the draft, or of the capture
 
 
-## Stage 8: What the page shows
+## Stage 8: Play a guide
+
+### New: The author plays a guide on the live site
+On an open draft or guide, the author SHALL be able to start a play. A play SHALL keep, for the open site, the steps that it has seen pass in order and the step that it expects next: the first step of the guide after them. It SHALL last until the author ends it, starts it again, or leaves the site. The author SHALL make each click that moves the page on.
+
+- Scenario: Starting a play
+  - **WHEN** the author opens a draft with three steps and presses **Play**
+  - **THEN** the panel says that the play expects the first step
 
 ### New: The panel reports the current page in the page's words
-For the page in the window, the panel SHALL name the step that the guide sees there and SHALL say, for each part of that step, whether the guide finds it, what the guide reads from it, and whether its value is as the guide wants. It SHALL name each part by what the page shows, such as a field's label or a button's text, and SHALL NOT require the author to read a matcher.
+For the page in the window, the panel SHALL name the step that the guide sees there and SHALL say, for each part of that step, whether the guide finds it, what the guide reads from it, and whether its value is as the guide wants. It SHALL name each part by what the page shows, such as a field's label or a button's text, and SHALL NOT require the author to read a locator.
 
 - Scenario: A step that passes
   - **WHEN** the page shows the name step with the name that the guide wants
@@ -359,53 +356,42 @@ For the page in the window, the panel SHALL name the step that the guide sees th
   - **WHEN** the page shows another expiry than the guide wants
   - **THEN** the panel lists the expiry as found and says that it differs
 
-### New: A step on another page is told apart from a broken step
-The panel SHALL list a step whose page is not the one in the window as on another page, without a failure. It SHALL report a step as broken only when the page in the window is one that should show the step, by the saved pages of that same page, whose record names the step's marker as shown, and the guide does not find it there.
+### New: A play names the step it expects
+While a play runs, the panel SHALL name the step that the play expects. Where the guide shows that step, the panel SHALL list its parts. Where the page shows no step of the guide, the panel SHALL say that the play expects that step and that this page does not show it, without reporting a failure, and SHALL offer the author to say that this page should show it. Where the guide shows a later step, the panel SHALL name each step that the guide passed over to reach it because its marker was not found. No saved page SHALL decide whether a step is expected or missing.
+
+- Scenario: A page in between
+  - **WHEN** a play expects the token form's first step and the author passes through the site's settings page
+  - **THEN** the panel says that the play expects that step and that this page does not show it, and reports no failure
 
 - Scenario: A wizard's second page
-  - **WHEN** the window shows a wizard's first page, both pages are saved, and one route of the recipe covers both
-  - **THEN** the panel lists the second page's step as on another page and reports no failure for it
-
-- Scenario: A later step of a form
-  - **WHEN** a form shows four steps' markers at once, the guide offers the first, and the provider renames the marker of the third
-  - **THEN** the panel reports the third step as broken, because every saved page of the form shows its marker
+  - **WHEN** a play has seen a wizard's first step pass and the author clicks the page's Next
+  - **THEN** the panel expects the second step and lists its parts where the guide shows it
 
 - Scenario: A renamed heading
-  - **WHEN** the provider renames the heading that marks a step, and the window shows that step's page
-  - **THEN** the panel says that this page should show the step and that its marker was not found
+  - **WHEN** the provider renames the heading that marks the step that the play expects, and the window shows that step's page
+  - **THEN** the panel says that the play expects the step and that this page does not show it, and offers to say that this page should show it
 
-- Scenario: A step that shows only after a click
-  - **WHEN** the window shows a form whose confirmation dialog, a step of its own, is not open
-  - **THEN** the panel lists the dialog's step as not showing yet, without a failure
+- Scenario: A later step of a form
+  - **WHEN** a form shows four steps' markers at once, the play has seen the first two pass, and the provider renamed the marker of the third
+  - **THEN** the guide shows the fourth step, and the panel says that the guide passed over the third because its marker was not found
 
-### New: A failure says what is missing and offers candidates
-For a part that the guide does not find, or finds more than once, the panel SHALL say what the guide looked for, SHALL show where the part was on the step's saved page, and SHALL offer the elements of the page in the window that could take its place, each outlined on the page when the author points at its entry. When the guide discards the page's reply, the panel SHALL say which rule the reply broke.
+### New: A failure says what is missing
+For a part of a shown step that the guide does not find, or finds more than once, the panel SHALL say, in words, what the guide looked for and how many elements it found, SHALL outline each element found on the page, and SHALL offer the author to point at the part's element. When the guide discards the page's reply, the panel SHALL say which rule the reply broke.
 
-- Scenario: A renamed label
-  - **WHEN** the provider renames the label Token name to Name
-  - **THEN** the panel says that no field labelled Token name was found and offers the field labelled Name
+- Scenario: A renamed field
+  - **WHEN** the provider renames the token name field's `name` in its form
+  - **THEN** the panel says that no field of that name was found in the form
 
 - Scenario: Two matches
-  - **WHEN** a part's matcher finds two buttons
-  - **THEN** the panel says that two were found and offers each, with what tells them apart
+  - **WHEN** a part's locator finds two buttons
+  - **THEN** the panel says that two were found and outlines both on the page
 
 ### New: The panel shows and verifies what it does not edit
-A draft MAY hold constructs that the panel has no control for: a matcher scoped to another element or written as a CSS selector, a fill that prepares another, a next action offered under a condition or only after a fill, what the page adds by itself, a Done condition other than the page showing the app's value, and a scrub rule's pattern. The panel SHALL describe each in words, SHALL verify it as any other part, and SHALL say that it is edited in the draft's file.
+A draft MAY hold constructs that the panel has no control for: a locator scoped to another element or written as a CSS selector by hand, a fill that prepares another, a next action offered under a condition or only after a fill, what the page adds by itself, a Done condition other than the page showing the app's value, and a scrub rule's pattern. The panel SHALL describe each in words, SHALL verify it as any other part, and SHALL say that it is edited in the draft's file.
 
 - Scenario: A conditional action
   - **WHEN** a draft's step offers Regenerate only when the expiry is within 7 days
   - **THEN** the panel says so in words and shows whether the condition holds on the page
-
-### New: A capture records which steps its page showed
-Each capture taken with a guide open SHALL record that guide and every step and interruption of it whose marker the page showed, whichever step the strip offered. A capture taken without a guide SHALL record that no guide looked at it. The record SHALL be written with the capture's fixture.
-
-- Scenario: A form with four steps
-  - **WHEN** the author captures a form that shows four steps' markers while the guide offers the second
-  - **THEN** the capture records all four steps
-
-- Scenario: A capture while exploring
-  - **WHEN** the author captures a page of a site that has no guide yet
-  - **THEN** the capture records that no guide looked at it, and no step is judged by it
 
 ### Changes a requirement that exists then: The scaffold submits nothing on the provider
 The studio SHALL NOT press any page button, submit a form, or relay a next action. Only a click that the developer makes on the page outside pick mode SHALL move the page on. Where the guide would relay a next action, the studio SHALL show the one element that the relay would click and how many elements match it.
@@ -423,27 +409,43 @@ The studio SHALL NOT press any page button, submit a form, or relay a next actio
 ## Stage 9: Repair by pointing
 
 ### New: A repair re-points one part and keeps what it means
-The author SHALL be able to point at an element of the page as the new place of a part. The part SHALL keep its kind, its value, its options, and its place in the step's Done condition, and the panel SHALL show at once whether the step passes. A repair of one part SHALL NOT make another step unverified.
+The author SHALL be able to point at an element of the page as the new place of a part, the step's marker included, where the play reports that it no longer matches or that the step should show on this page. The part SHALL keep its kind, its value, its options, and its place in the step's Done condition, and the panel SHALL show at once whether the step passes. A repair of one part SHALL NOT make another step unverified. The recipe SHALL keep only the locators of the parts that its steps use.
 
 - Scenario: Re-pointing a field
-  - **WHEN** the author points at the field labelled Name as the place of the token name
+  - **WHEN** the author points at the renamed token name field as the place of the token name
   - **THEN** the step fills that field with the token name as before, and the panel shows the part as found
+
+- Scenario: Re-pointing a marker
+  - **WHEN** the play expects a step whose heading the provider renamed, and the author says that this page should show it and points at the new heading
+  - **THEN** the guide shows the step on the page, and the play lists its parts
 
 - Scenario: The other steps
   - **WHEN** the author repairs a part of the first step of a written guide
   - **THEN** only the first step is unverified
 
 ### Returns, with this wording: Pick mode keeps the click from the page and proposes a matcher
-In pick mode, a click on the page SHALL select an element for the studio and SHALL NOT reach the page or follow a link. The studio SHALL choose a matcher for the element that finds exactly one element by the guide's rule, preferring its label, its accessible name, or its `name` attribute over a CSS path, and SHALL describe the choice in the page's words. Where the element's own text is the value it shows, the studio SHALL choose the element around it that holds whatever value the control shows.
+In pick mode, a click on the page SHALL select an element for the studio and SHALL NOT reach the page or follow a link. The studio SHALL choose a locator that finds exactly one element on the live page, in this order of preference: for a single-value form control, its `name` attribute within its form; for a radio or a checkbox of a group, its `name` and its value, or the group's container; for a provider's own widget, a stable id or test id of its container; for a button or a link, its link target, its form's action, or a test id; for a step's marker, the step's form by its action, a test id, or a field `name` that only that page has; and text or a label only where none of these finds exactly one. The studio SHALL NOT use a locator that holds a personal value of the session or an email address. Where a link target or a form's action holds an all-digit segment or an id that the session collected, the locator SHALL match the part before it, or the studio SHALL NOT use it, so that a locator does not name one account or one token. It SHALL describe the choice in the page's words. Where the element's own text is the value it shows, the studio SHALL choose the element around it that holds whatever value the control shows. No saved page SHALL be needed to choose a locator.
+
+- Scenario: Picking a field
+  - **WHEN** the author picks the token name field, whose `name` is unique in its form
+  - **THEN** the studio locates it by that `name` within the form, and the panel names it as the field labelled Token name
 
 - Scenario: Picking a button
   - **WHEN** the author picks the page's **Generate token** button in pick mode
   - **THEN** the page does not submit
-  - **AND** the panel names the pick as the button Generate token
+  - **AND** the panel names the pick as the button Generate token, with the locator that the studio chose
 
-- Scenario: A label that two controls share
-  - **WHEN** the author picks a control whose label text names two controls on the page
-  - **THEN** the studio chooses a matcher that finds one, and the panel names the pick with what tells it apart, such as the section it is in
+- Scenario: A radio of a group
+  - **WHEN** the author picks the All repositories radio, whose `name` the group's other radios share
+  - **THEN** the studio locates it by its `name` and its value, which find exactly one element
+
+- Scenario: A form that posts to one token
+  - **WHEN** the author picks an edit form whose action ends in the token's number
+  - **THEN** the studio locates it by the action's part before the number, and says so
+
+- Scenario: A link that holds the login
+  - **WHEN** the author picks a link whose target holds the author's login
+  - **THEN** the studio does not locate it by its target, chooses the next locator in the order that finds exactly one, and says so
 
 - Scenario: Leaving pick mode
   - **WHEN** the author presses **Esc** in pick mode
@@ -462,11 +464,15 @@ In pick mode, a click on the page SHALL select an element for the studio and SHA
 ## Stage 10: Build: pages
 
 ### New: The panel asks what an unknown page is
-On a page of the site where the guide sees no step and no interruption, the panel SHALL ask whether the page is one that the guide works on, one that interrupts, such as a sign-in, a two-factor, or a confirm-access page, or neither. A page that the guide works on SHALL gain a step, and a page that interrupts SHALL gain an interruption, a page state of the draft, with the route of that page, each with a marker that the studio proposes from the page.
+On a page of the site where the guide sees no step and no interruption, the panel SHALL ask whether the page is one that the guide works on, one that interrupts, such as a sign-in, a two-factor, or a confirm-access page, or neither, and, while a play expects a step, whether this page should show that step, which stage 9's repair then handles. A page that the guide works on SHALL gain a step, and a page that interrupts SHALL gain an interruption, a page state of the draft, with the route of that page, each with a marker that the studio proposes from the page by the order of stage 9: the step's form by its action, a test id, or a field `name` that only that page has, and its heading only where none of these finds exactly one.
+
+- Scenario: A page that should show the expected step
+  - **WHEN** a play expects a written guide's first step on a page where the guide sees nothing
+  - **THEN** the question offers that this page should show that step, beside a new step and an interruption
 
 - Scenario: A sign-in page first
   - **WHEN** a new draft's first page is the provider's sign-in page and the author answers that it interrupts
-  - **THEN** the draft gains an interruption with the page's heading as its marker, and needs no step for it
+  - **THEN** the draft gains an interruption with a proposed marker, such as the sign-in form by its action, and needs no step for it
 
 - Scenario: A page the guide works on
   - **WHEN** the author answers that the page is one the guide works on
@@ -484,7 +490,7 @@ While a draft is open, the panel SHALL name one next action for the author on th
   - **THEN** the list names the last step and the page on which to verify it
 
 ### New: The author reorders and removes steps and parts
-In the panel's flow, the author SHALL be able to move a step before or after another, remove a step, and remove a part of a step. A removed fill SHALL take its reading, its Done condition, and its preset along. A moved step and each step that it passed SHALL be unverified, because the guide offers the first step that is not done. The fixtures of a removed step SHALL be listed as removed by the next write.
+In the panel's flow, the author SHALL be able to move a step before or after another, remove a step, and remove a part of a step. A removed fill SHALL take its reading, its Done condition, and its preset along. A moved step and each step that it passed SHALL be unverified, because the guide offers the first step that is not done.
 
 - Scenario: Reordering steps
   - **WHEN** the author moves a step up and writes the guide
@@ -492,7 +498,7 @@ In the panel's flow, the author SHALL be able to move a step before or after ano
 
 - Scenario: Removing a step
   - **WHEN** the author removes a step of a written guide
-  - **THEN** the write's list names that step's fixtures as removed
+  - **THEN** the step is gone from the draft's outline, and the next write's summary says that the recipe loses that step
 
 ### Changes a requirement that exists then: The home screen lists recipes and starts new ones
 The home screen SHALL list, for each guide, whether it has a draft and how much of that is left.
@@ -506,22 +512,53 @@ The home screen SHALL list, for each guide, whether it has a draft and how much 
 ## Stage 11: Build: parts
 
 ### Returns, with this wording: Pick mode asks what the element is
-After a pick, the studio SHALL ask what the guide does with the element, offering what fits its kind: mark the page, type an app value, choose an option for an app value or a fixed option, check a box, press it to move on, read the new token from it, or only check that it shows. It SHALL derive the reading and the Done condition of a field that the guide fills. A fill SHALL take its value only from the app's fixed list of values or a fixed option label.
+After a pick, the studio SHALL propose what the guide does with the element from the common patterns of values and controls, and SHALL ask the author to confirm it or choose another of what fits the element's kind: mark the page, type an app value, choose an option for an app value or a fixed option, check a box, press it to move on, read the new token from it, only check that it shows, or tell the user what to do by hand. It SHALL derive the reading and the Done condition of a field that the guide fills. A fill SHALL take its value only from the app's fixed list of values or a fixed option label.
 
 - Scenario: A field to fill
-  - **WHEN** the author picks the token name field and answers that the guide types the token name there
+  - **WHEN** the author picks the token name field and confirms that the guide types the token name there
   - **THEN** the step's fill sets that field from the app's token name, and the step is done when the page shows that name
 
 - Scenario: A button
   - **WHEN** the author picks a button
   - **THEN** the panel offers to press it to move on and does not offer to type a value
 
-### New: The author types no recipe syntax
-The studio SHALL derive each matcher, route, step id, fixture name, and option map from what the author points at and answers. Where a choice on the page stands for a value of the app, the studio SHALL ask which of the page's options means each value, offering the options that the page shows. The recipe's text SHALL stay available to read.
+### New: Common patterns propose what a control does
+The studio SHALL know common patterns of values and controls and SHALL propose from them: a text field whose `name` or label names an app value, such as a token's name or description, is typed from that value; a menu or a group of choices whose options name levels, such as read and write, chooses an option for an app value, with each option proposed for its value; a date field, or an option that shows one, is set from a date value; a checkbox is checked; a submit button or a link that leads on moves the page on; a field that shows a new token is read. A proposal SHALL be the author's to confirm or change.
+
+- Scenario: A field named for the token
+  - **WHEN** the author picks a text field whose `name` is `name` on a token form
+  - **THEN** the panel proposes typing the token name there
 
 - Scenario: A menu of levels
-  - **WHEN** the author marks a menu as set from a permission's level
-  - **THEN** the panel asks which of the menu's options means read and which means write, as a choice among the options that the page shows
+  - **WHEN** the author picks a menu whose options are No access, Read-only, and Read and write
+  - **THEN** the panel proposes the menu as set from a permission's level, with Read-only for read and Read and write for write, for the author to confirm
+
+### New: Where no pattern fits, the user follows an instruction
+Where no pattern fits a control, or the author chooses so, the studio SHALL let the author write an instruction that tells the user what to do on the page. The step SHALL show that instruction as its by-hand sentence and SHALL move on when the user presses **Next**.
+
+- Scenario: A control that no pattern fits
+  - **WHEN** the author picks a provider's own widget that no pattern fits
+  - **THEN** the panel offers to tell the user what to do by hand, and the step that it adds shows the author's sentence with **Next**
+
+### Changes a requirement of `token-guide`: A step without a fill can stay open while the page shows it
+The owner chose this on 2026-12-05 (D18 of [roadmap.md](roadmap.md#the-owners-answers-of-2026-12-05)). Stage 11 writes it into `add-token-guide`'s spec while that change is open, as stage 13 does with its own.
+
+A step without a fill MAY have no Done condition. Such a step SHALL stay open while the page shows it, offering its next action or saying what to do by hand. A step that the recipe marks as an instruction SHALL also offer **Next**, and **Next** SHALL count that step as done until the page loads again, so that the guide offers the step after it on the same page.
+
+- Scenario: A step that the user finishes by hand
+  - **WHEN** the review guide shows GitHub's list of tokens, whose step has no fill and no Done condition
+  - **THEN** the strip shows that step and its by-hand sentence until the user opens a token
+
+- Scenario: An instruction on a one-page form
+  - **WHEN** a one-page form shows an instruction step and, after it, a step with a field to fill, and the user follows the instruction and presses **Next**
+  - **THEN** the strip offers the step with the field, on the same page
+
+### New: The author types no recipe syntax
+The studio SHALL derive each locator, route, step id, and option map from what the author points at and answers. Where a choice on the page stands for a value of the app, the studio SHALL ask which of the page's options means each value, offering the options that the page shows. The recipe's text SHALL stay available to read.
+
+- Scenario: Changing a proposed option
+  - **WHEN** the author marks a menu as set from a permission's level and the proposal maps write to the wrong option
+  - **THEN** the panel lets the author choose, among the options that the page shows, which means read and which means write
 
 - Scenario: A page on a new path
   - **WHEN** the author answers that a page whose path no route of the draft covers is one the guide works on
@@ -570,7 +607,7 @@ The studio SHALL build the recipe's opening address from its preset fields: the 
 ## Stage 12: Verify a step
 
 ### New: A step is verified on its live page
-A step SHALL count as verified only when the studio has seen it pass on a live page of the provider: the guide shows it there, finds its parts, reads its readings, and, where it has fields to set, each of its fills ran because the guide called for it and set its field, and the guide then called for no further fill of the step. The studio SHALL record the date.
+A step SHALL count as verified only when the studio has seen it pass on a live page of the provider: the guide shows it there, finds its parts, reads its readings, and, where it has fields to set, each of its fills ran because the guide called for it and set its field, and the guide then called for no further fill of the step. The studio SHALL record the date and SHALL take no capture for it. A step of a written guide that the draft does not change SHALL count as verified, with the date on which that guide was last verified.
 
 - Scenario: A fill that works
   - **WHEN** the guide calls for a step's fills on the live page, the studio's fill runs each, each sets its field, and the guide then calls for none
@@ -589,7 +626,7 @@ A step SHALL count as verified only when the studio has seen it pass on a live p
   - **THEN** the step is not verified, and the panel says to change the test value, or the field on the page, so that the fill has work to do
 
 ### New: The author verifies a step with one action on its page
-On a page that shows a step, the panel SHALL offer to verify that step. The action SHALL run the guide's own fill for the step, which presses nothing on the page that submits, judge the step, and say what passed and what did not. The author SHALL make every click that moves the page on.
+While a play runs, on a page that shows a step, the panel SHALL offer to verify that step. The action SHALL run the guide's own fill for the step, which presses nothing on the page that submits, judge the step, and say what passed and what did not. The author SHALL make every click that moves the page on.
 
 - Scenario: Verifying one step
   - **WHEN** the author presses the action on the page that shows the name step
@@ -610,16 +647,9 @@ A change of a step, of its place among the steps, of the route of its page, or, 
   - **WHEN** the author changes the by-hand sentence of the third step
   - **THEN** the first two steps stay verified
 
-### New: A verified step's saved pages show it before and after its fill
-For a step with a fill, the studio SHALL capture the page as the fill finds it, which is the step's fixture and the page on which a test runs the fill, and again when its fills have finished. For a step with preset fields, the page as the opening address shows it SHALL be the step's fixture, and the page before the fill, opened without the presets, SHALL be its situation `unprefilled`. For a step without a fill, the studio SHALL capture the page that shows it.
-
-- Scenario: A fill step
-  - **WHEN** the studio verifies a step that fills a name
-  - **THEN** the step's capture shows the name field as the page opened, before the fill
-
-- Scenario: A preset step
-  - **WHEN** the studio verifies a preset step from the opening address and from the page without presets
-  - **THEN** its captures are the prefilled page and, as `unprefilled`, the plain page before the fill
+- Scenario: A repair of a written guide
+  - **WHEN** the author repairs the third step of a written guide whose other steps the draft does not change
+  - **THEN** the other steps count as verified on the date that the guide was last verified, and only the third needs a play
 
 ### New: A step with preset fields is verified both ways
 A step with preset fields SHALL be verified only when the guide called for no fill of them on the page that the opening address opened, and the studio's fill set them on the page opened without the presets.
@@ -643,13 +673,6 @@ The studio SHALL judge each part as the guide uses it. A marker, a field that th
   - **WHEN** a step's second fill sets a row that its first fill adds, and the page opens without the row
   - **THEN** the step is not failing before the fill; the first fill is proven when the row is there after it, and the step is verified once both fills ran and the guide calls for no further fill
 
-### New: A capture that is scrubbed again unverifies its step
-A step SHALL be unverified when a later look scrubs the capture that it was verified on, and the panel SHALL give that reason.
-
-- Scenario: A scrub that takes away a step's marker
-  - **WHEN** a later look scrubs a login out of the heading that marks a step on the capture that the step was verified on
-  - **THEN** the step is unverified, and the panel gives that reason
-
 ### Changes a requirement that exists then: A draft is kept outside the recipe directory as it is made
 What was verified SHALL be there, as the draft is, after the studio quits, the window closes, or the provider's session ends.
 
@@ -662,7 +685,7 @@ What was verified SHALL be there, as the draft is, after the studio quits, the w
 ## Stage 13: Site profiles
 
 ### New: A site's guides share one site profile
-The pages that interrupt on a site, the routes of those pages, and the rules that find personal values on the site's pages SHALL be one profile of the site, which every guide of that site uses and none copies. A new draft on a site that has a profile SHALL start with it. A new or changed interruption SHALL be unverified until the studio finds it on a live page.
+The pages that interrupt on a site, the routes of those pages, the rules that find personal values on the site's pages, and the site's signed-in signal SHALL be one profile of the site, which every guide of that site uses and none copies. A new draft on a site that has a profile SHALL start with it. A new or changed interruption SHALL be unverified until the studio finds it on a live page.
 
 - Scenario: A second guide of a site
   - **WHEN** the author starts a second guide on a site whose profile has a sign-in interruption and a rule for the login
@@ -671,6 +694,17 @@ The pages that interrupt on a site, the routes of those pages, and the rules tha
 - Scenario: A sign-in page on a path of its own
   - **WHEN** a guide whose own routes cover only `/tokens/*` is sent to the site's sign-in page at `/login`, which the profile's interruption is on
   - **THEN** the strip shows the sign-in interruption there
+
+### New: The studio knows from a signal that the session is signed in
+A site's profile MAY name its signed-in signal: one place that every signed-in page of the site carries, such as a meta tag, and the kind of personal value that it holds. When a page of the site carries the signal, the studio SHALL take the session as signed in on that site and SHALL collect the signal's value as a personal value. While a play runs on a page of the site that does not carry the signal, the panel SHALL say to sign in and SHALL NOT report the step that the play expects as missing. No landing page SHALL decide whether the session is signed in.
+
+- Scenario: GitHub's signal
+  - **WHEN** a page of `github.com` loads with the `user-login` meta tag that GitHub's profile names as its signal
+  - **THEN** the session is signed in on GitHub, and the personal values list the login as collected
+
+- Scenario: Signed out during a play
+  - **WHEN** a play expects the token form's first step and the session has signed out, so that the page lacks the signal
+  - **THEN** the panel says to sign in and reports no step as missing
 
 ### Changes a requirement that exists then: The developer marks personal values on the page
 A pick SHALL be able to mark the element's text, or a part of its text or an attribute that the author clicks, as a personal value with its kind, with or without a draft. The studio SHALL then propose a rule for the site's profile that finds that value on every page, for the author to accept. The values that the profile's rules find on a page SHALL join the session's personal values when the page loads. No personal value SHALL be written to a file, and none SHALL need to be typed before the author starts.
@@ -694,14 +728,14 @@ A pick SHALL be able to mark the element's text, or a part of its text or an att
 
 - Scenario: A rule from a marked value
   - **WHEN** the author marks their login in the page's header, and the page also holds it in a meta tag
-  - **THEN** the studio proposes a rule that reads the login from the meta tag on every page of the site
+  - **THEN** the studio proposes a rule that reads the login from the meta tag on every page of the site, and, where the profile has no signed-in signal, proposes that tag as the signal
 
 ### Changes a requirement that exists then: The panel asks what an unknown page is
-On a page of the site where the guide sees no step and no interruption, the panel SHALL ask whether the page is one that the guide works on, one that interrupts, such as a sign-in, a two-factor, or a confirm-access page, or neither. A page that the guide works on SHALL gain a step, and a page that interrupts SHALL gain an interruption in the site's profile with the route of that page, each with a marker that the studio proposes from the page.
+On a page of the site where the guide sees no step and no interruption, the panel SHALL ask whether the page is one that the guide works on, one that interrupts, such as a sign-in, a two-factor, or a confirm-access page, or neither. A page that the guide works on SHALL gain a step, and a page that interrupts SHALL gain an interruption in the site's profile with the route of that page, each with a marker that the studio proposes from the page by the order of stage 9: the step's form by its action, a test id, or a field `name` that only that page has, and its heading only where none of these finds exactly one.
 
 - Scenario: A sign-in page first
   - **WHEN** a new draft's first page is the provider's sign-in page and the author answers that it interrupts
-  - **THEN** the site's profile gains an interruption with the page's heading as its marker, and the draft needs no step for it
+  - **THEN** the site's profile gains an interruption with a proposed marker, such as the sign-in form by its action, and the draft needs no step for it
 
 - Scenario: A page the guide works on
   - **WHEN** the author answers that the page is one the guide works on
@@ -712,7 +746,7 @@ On a page of the site where the guide sees no step and no interruption, the pane
 **Migration**: "A site's guides share one site profile" replaces it. GitHub's rules move from the studio's own file into GitHub's profile, and the page states that the GitHub guides share move from their recipes into it.
 
 ### Changes a requirement of `token-guide`: One recipe file drives every part of a guide
-Each guide SHALL be defined once, as a recipe file in the repository: an ordered list of steps for one provider and one kind of credential. A step SHALL state how it is recognized, what is read, what a fill sets and from which app value, when it is done, the page's next action, and the by-hand sentence. A one-page form and a wizard SHALL use the same recipe format, and the page script, the host's checks, the strip, the step list, and the fixtures SHALL follow the recipe. The page states that every guide of a site shares, such as its sign-in page, the routes of those pages, and the site's scrub rules SHALL be defined once, in the site's profile file in the repository, and a guide SHALL use the profile of its origin together with its recipe: it SHALL recognize the profile's page states on the profile's routes as on its own, and SHALL show no step and fill nothing on a route that only the profile has.
+Each guide SHALL be defined once, as a recipe file in the repository: an ordered list of steps for one provider and one kind of credential. A step SHALL state how it is recognized, what is read, what a fill sets and from which app value, when it is done, the page's next action, and the by-hand sentence. A one-page form and a wizard SHALL use the same recipe format, and the page script, the host's checks, the strip, the step list, and the tests of the guide SHALL follow the recipe. The page states that every guide of a site shares, such as its sign-in page, the routes of those pages, and the site's scrub rules SHALL be defined once, in the site's profile file in the repository, and a guide SHALL use the profile of its origin together with its recipe: it SHALL recognize the profile's page states on the profile's routes as on its own, and SHALL show no step and fill nothing on a route that only the profile has.
 
 - Scenario: A step is renamed
   - **WHEN** a step's label changes in the guide's recipe file and the app is rebuilt
@@ -775,34 +809,30 @@ The guide SHALL run its page script only when the page's address has the exact o
   - **WHEN** one step of a draft is not verified
   - **THEN** **Write guide** is not available, and the panel names the step
 
-### New: One write writes the recipe, the fixtures, and the manifest
-**Write guide** SHALL write, in one write, the recipe, the fixtures from the captures of the verified steps, of their situations, and of the interruptions, and the manifest. It SHALL remove the fixtures of a removed step, SHALL raise the recipe's version by one when the recipe changed, and SHALL leave the version as it is when only fixtures changed.
+### New: One write writes the recipe and the profile
+**Write guide** SHALL write, in one write, the recipe and, when it changed, the site's profile. It SHALL raise the recipe's version by one when the recipe changed. It SHALL write no fixture and no manifest. The studio SHALL keep, in its store, the date on which each step and the guide were last verified.
 
 - Scenario: A repaired guide
   - **WHEN** the author repairs and verifies one step of a written guide and presses **Write guide**
-  - **THEN** the panel lists the recipe and that step's fixture as replaced, and after the author confirms, the recipe's version is one higher
+  - **THEN** the panel lists the recipe as replaced, and after the author confirms, the recipe's version is one higher
 
-- Scenario: A run that changed nothing
-  - **WHEN** the author verifies every step of a written guide again, without a change, and writes the guide
-  - **THEN** the fixtures and the manifest's dates are new, and the recipe and its version are as before
+- Scenario: A play that changed nothing
+  - **WHEN** the author verifies every step of a written guide again, without a change
+  - **THEN** the home screen shows the new date of the last verification, and **Write guide** has nothing to write
 
-### New: The write shows what each fixture holds before it writes
-Before **Write guide** writes, the studio SHALL show, for each fixture that the write adds or replaces, each kind of value that the scrub replaced and how often, and SHALL offer the saved page to look at. The manifest SHALL record, for each fixture, its file, the step or interruption, the service, the recipe version, the date of the capture, the page's scrubbed address, the steps and interruptions whose markers the page showed, and its situation when it has one.
+### New: The write's summary
+Before **Write guide** writes, the studio SHALL show one summary: each file that the write adds or replaces, the result of the recipe check, the result of the check for token forms, email addresses, and the session's personal values, and any test token that a run left over.
 
-- Scenario: What was replaced
-  - **WHEN** the scrub replaced the login twice and one session value in a step's capture
-  - **THEN** the write's summary shows a login with a count of two and a session value with a count of one for that fixture, before anything is written to `testdata/`
-
-- Scenario: The manifest
-  - **WHEN** the author writes a guide whose name step was verified on a page signed in as `example-user`
-  - **THEN** the manifest lists that step's fixture with the service, the recipe version, the date, and the address, and the fixture holds `login-placeholder` where the page showed `example-user`
+- Scenario: The summary of a first write
+  - **WHEN** the author writes the first guide of a site
+  - **THEN** the summary lists the recipe and the profile as added, and both checks as passed
 
 ### New: A write that fails part-way is put back
 When **Write guide** cannot replace one of its files, the studio SHALL put back each file that the same write already replaced and SHALL say that nothing was written. Where it cannot put a file back, it SHALL name each file that was written and each that was not.
 
 - Scenario: The recipe cannot be replaced
-  - **WHEN** the fixtures were replaced and the recipe file cannot be
-  - **THEN** the fixtures are as before the write, and the panel says that nothing was written
+  - **WHEN** the profile was replaced and the recipe file cannot be
+  - **THEN** the profile is as before the write, and the panel says that nothing was written
 
 ### Returns, with this wording: No write replaces a file unseen
 The studio SHALL NOT replace or remove a file of the repository that the author was not shown. A capture SHALL never replace a capture: a further capture of a page gets the next number. Before **Write guide** writes, the studio SHALL list each file that the write adds, replaces, or removes and SHALL write only on the author's confirmation of that list as it still stands on disk.
@@ -811,27 +841,39 @@ The studio SHALL NOT replace or remove a file of the repository that the author 
   - **WHEN** the author captures the new-token form and then captures it again with its expiry menu open
   - **THEN** both captures are kept, the second with the next number
 
-- Scenario: A file that appears before the write
-  - **WHEN** a fixture of the same name appears on disk after the list was shown and before the author confirms
+- Scenario: A file that changes before the write
+  - **WHEN** the recipe file changes on disk after the list was shown and before the author confirms
   - **THEN** the studio writes nothing and shows the list again
 
 ### New: The write includes the site's profile
-**Write guide** SHALL write the site's profile when it changed, with the fixtures of its interruptions, in the same write as the guide, SHALL list those files before it writes, and SHALL put them back with the others when the write fails part-way. It SHALL be available only when every new or changed interruption was found on a live page.
+**Write guide** SHALL write the site's profile when it changed, in the same write as the guide, SHALL list it before it writes, and SHALL put it back with the recipe when the write fails part-way. It SHALL be available only when every new or changed interruption was found on a live page. Where the profile changed, the summary SHALL name the site's other written guides, which the change reaches, as to be played again.
 
 - Scenario: An interruption changed in the profile's file
-  - **WHEN** the marker of the site's sign-in interruption is changed in the profile's file, and no live page has shown that interruption since
+  - **WHEN** the marker of the site's confirm-access interruption is changed in the profile's file, and no live page has shown that interruption since
   - **THEN** **Write guide** is not available until a live page has shown it, and the panel says so
 
 - Scenario: A guide and its profile
-  - **WHEN** the author writes the first guide of a site whose profile has a verified sign-in interruption
-  - **THEN** the list names the profile and the interruption's fixture as added, and one write writes them with the guide
+  - **WHEN** the author writes the first guide of a site whose profile has a verified interruption
+  - **THEN** the list names the profile as added, and one write writes it with the guide
 
-### New: A privacy finding holds the write
-**Write guide** SHALL NOT be available while the draft, or a capture or fixture that the write uses, has a privacy finding, and the list of what is left SHALL name each finding.
+- Scenario: A profile that another guide uses
+  - **WHEN** the author changes an interruption of a site that has a second written guide, and writes
+  - **THEN** the summary names the second guide as to be played again
 
-- Scenario: A fixture with a value learned later
-  - **WHEN** a fixture in `testdata/guides/` holds a name that the session learned after it was written
-  - **THEN** **Write guide** is not available until that fixture is replaced, and the panel names the file and the line
+### New: The written files pass the check
+**Write guide** SHALL check the recipe and the profile that it would write for token forms, email addresses, and the session's personal values, and SHALL write nothing while one remains, naming each kind and line. **Write guide** SHALL be available only once the session knows a personal value of kind login for the site, collected by the site's signal or a rule or marked by the author, so that the check is not blind to the author's login; otherwise the panel SHALL say to sign in on the site or mark the login. This check, and the maintainer's review, protect a recipe that an author contributes.
+
+- Scenario: A login in a link target
+  - **WHEN** a step's locator, written into the draft's file by hand, holds the author's login in a link target
+  - **THEN** **Write guide** writes nothing and names a personal value at its line in the recipe
+
+- Scenario: Not yet signed in
+  - **WHEN** the author opens a draft of a GitHub guide and presses **Write guide** before any page of GitHub has shown the signal in this session
+  - **THEN** **Write guide** is not available, and the panel says to sign in on the site first
+
+- Scenario: A new provider without a profile
+  - **WHEN** the author writes the first guide of a site that has no profile and has marked no value of kind login
+  - **THEN** **Write guide** is not available, and the panel says to mark the login on the page
 
 ### Changes a requirement that exists then: The home screen lists recipes and starts new ones
 The home screen SHALL list each guide with when it was last verified.
@@ -844,7 +886,7 @@ The home screen SHALL list each guide with when it was last verified.
 ## Stage 15: Test runs
 
 ### New: A test run stops before any click that submits
-A test run SHALL walk the guide on the live site in step order, fill each step with a token name that marks a test, and record a verdict per step. The author SHALL make each click that moves the page on. A test run SHALL stop at the first next action that the recipe marks as submitting and SHALL name the steps that it did not reach. It SHALL stay open there, with submitting guarded, until the author ends it, runs it again, or submits for real.
+A test run SHALL be a play of the whole guide on the live site, in step order, in which the studio fills each step with a token name that marks a test, and record a verdict per step. The author SHALL make each click that moves the page on. A test run SHALL stop at the first next action that the recipe marks as submitting and SHALL name the steps that it did not reach. It SHALL stay open there, with submitting guarded, until the author ends it, runs it again, or submits for real.
 
 - Scenario: A form that submits
   - **WHEN** a test run reaches the step whose next action is Generate token, which the recipe marks as submitting
@@ -987,101 +1029,36 @@ The studio SHALL take a change of the copy into the draft only when it holds no 
   - **WHEN** another program writes the author's login into a by-hand sentence of the copy
   - **THEN** the draft outside the clone is as it was, and the panel names a personal value at its line in the copy
 
-
-## Stage 18: Hand-off: captures
-
-### New: Another program reads captures only as checked copies
-The studio SHALL put a copy of a capture into the checkout's work area only after the capture passed the check with the personal values of the running session. When it opens a site in a checkout, it SHALL take away the copies of that site's captures there, and SHALL put them back only once the session has its personal values: the site's rules found at least one on a loaded page, or the author said that the site shows none.
-
-- Scenario: A new session in the same checkout
-  - **WHEN** the studio starts again in a checkout whose work area holds ten copies from the last session, and no page of the site has loaded
-  - **THEN** the work area holds no copy of them, and the panel says that ten captures wait until the session has its personal values
-
-- Scenario: A sign-in page first
-  - **WHEN** the first page that loads is the site's sign-in page, on which the rules find no value
-  - **THEN** the ten captures still wait
-
-- Scenario: After the first signed-in page
-  - **WHEN** a page loads on which the site's rules collect the login, and none of the ten captures holds it
-  - **THEN** the work area holds the ten copies
-
-- Scenario: A site that shows nothing personal
-  - **WHEN** the rules find nothing on any page, and the author says that the site shows no personal value
-  - **THEN** the work area holds the copies
-
-### New: A copy follows its capture in every checkout
-When a later look changes a capture or finds in it what it cannot remove, the studio SHALL replace or remove its copy in every checkout that holds one.
-
-- Scenario: A copy in another checkout
-  - **WHEN** a second look scrubs a login out of a capture whose copy a second checkout also holds
-  - **THEN** both copies hold the placeholder
-
-### New: A capture put in by hand is checked before it is used
-A capture that another person's studio made SHALL come in through a place in the work area for incoming captures. The studio SHALL look through it for the session's personal values before it uses it, SHALL keep it as a capture from elsewhere, and SHALL refuse a file that is not a page as the studio saves one.
-
-- Scenario: A capture from a colleague
-  - **WHEN** a capture file that another studio made is put into the incoming place of the site
-  - **THEN** the studio lists it as from elsewhere and looks through it before any check uses it
-
-- Scenario: A page saved by a browser
-  - **WHEN** a page with script elements is put into the incoming place by hand
-  - **THEN** the studio refuses it and uses none of it
+- Scenario: A login in a locator
+  - **WHEN** another program writes a step whose link target holds the author's login into the copy
+  - **THEN** the draft is as it was, and the panel names a personal value at its line in the copy
 
 
-## Stage 19: Offline checks
+## Stage 18: Removed
 
-### New: A guide is checked against saved pages without a sign-in
-The studio SHALL check a guide against a capture or a fixture, shown as the page at its recorded address with every network request blocked, and SHALL report per step what the guide finds and reads there. It SHALL compare what the guide shows there with the expected outcome of the capture's situation. A check against a saved page SHALL NOT make a step verified.
-
-- Scenario: A quick check
-  - **WHEN** the author checks a written guide against its fixtures without signing in
-  - **THEN** the panel gives a verdict per fixture, marked as from a saved page, and no step changes its verified state
-
-- Scenario: A situation that changed
-  - **WHEN** a step's marker changes so that the guide shows no step on a fixture whose expected outcome is that step's by-hand sentence
-  - **THEN** the check reports that fixture's outcome as other than expected
-
-### New: A fill on a saved page has a verdict of its own
-Whether a fill works on a saved page SHALL be a verdict apart from the page's outcome: set, where the saved page shows the fill's effect; failed, where the saved page shows that the fill cannot work, as for a menu without the option that the fill would choose; and inconclusive where the saved page cannot tell, as for a menu that the provider's script draws. An inconclusive fill SHALL NOT change the page's outcome.
-
-- Scenario: A menu that a script draws
-  - **WHEN** the author checks a step that chooses in a menu against a saved page, which has no scripts
-  - **THEN** the page's outcome is the step, as expected, and the fill is reported as inconclusive
-
-- Scenario: A menu without the option
-  - **WHEN** a saved page's own menu lacks the option that a step's fill would choose
-  - **THEN** the fill is reported as failed
-
-### New: A scrubbed capture keeps its step verified when the check still shows the step
-Where a later look scrubs the capture that a step was verified on, the step SHALL stay verified, with the scrubbed capture as its saved page, when a check of the scrubbed capture still shows the step, and SHALL be unverified otherwise.
-
-- Scenario: A capture that verified a step
-  - **WHEN** the look scrubs a login out of the capture on which a step was verified, and the guide still shows that step on the scrubbed capture
-  - **THEN** the step stays verified, with the scrubbed capture as its saved page
+Stage 18, the hand-off of captures, was removed on 2026-12-05. Its three requirements are under "Withdrawn on 2026-12-05". Stage 7 writes captures out on the author's action, each checked as it goes out.
 
 
-## Stage 20: Situations
+## Stage 19: Removed
 
-### New: A capture records its situation and what the guide should do there
-A capture MAY name its situation, such as a form opened without presets or an account under an organization's policy, and what the guide should show on it: a named step, a named step's by-hand sentence, a named interruption, or no step. The situation and the expected outcome SHALL be written with the capture's fixture.
+Stage 19, offline checks, was removed on 2026-12-05. Its three requirements are under "Withdrawn on 2026-12-05".
 
-- Scenario: An account under a policy
-  - **WHEN** the author captures a form that an organization's policy changed and marks it as by hand in its name step
-  - **THEN** the written manifest lists that fixture with its situation, and the name step's by-hand sentence as its expected outcome
 
-### New: The manifest carries a fixture's expected outcome
-The manifest SHALL record, for each fixture that has them, its situation's expected outcome with the step or interruption that it names, and the home screen SHALL say in which situations a guide was last verified.
+## Stage 20: Variants
 
-- Scenario: A fixture marked as by hand
-  - **WHEN** the author writes a guide with a capture whose expected outcome is a named step's by-hand sentence
-  - **THEN** the manifest lists that fixture with that outcome and that step
+### New: A repair adds a step for a variant
+While a play expects a step that the page in the window does not show, the author SHALL be able to add a step before the expected one, from that page: a marker that the author points at, its next action or its by-hand sentence, and its words, as stage 11 builds them. The new step SHALL be verified on a live page that shows its marker. The recipe format SHALL need nothing new: the guide passes over a step whose marker the page does not show.
 
-### New: A changed site profile is written only when every guide's saved pages still agree
-Where a site has a profile, a changed profile SHALL be written only when each fixture of each guide of the site still has its expected outcome with it, and the panel SHALL name each fixture whose outcome changed.
+- Scenario: A notice that some accounts see
+  - **WHEN** a play expects the token form's first step, the page shows a notice with a link that leads to the form, and the author adds a step before the expected one with the notice as its marker and the link as its next action
+  - **THEN** the guide shows the new step on that page, offers the link, and the play expects the form's step after the author clicks it
 
-- Scenario: An interruption that would hide another guide's step
-  - **WHEN** the author changes an interruption's marker so that it is also found on a page of another guide of the site
-  - **THEN** **Write guide** is not available, and the panel names that guide's fixture whose outcome changed
+### New: A step that the page does not show keeps its verified state
+Where the guide passes over a step because the page in the window does not show its marker, the play SHALL list the step as passed over on this page, without a failure, and the step SHALL keep its verified state.
+
+- Scenario: An account without the notice
+  - **WHEN** a guide with a verified notice step is played on an account whose page shows no notice
+  - **THEN** the play lists the notice step as passed over, reports no failure, and the step stays verified
 
 
 ## Stage 21: Prefill mapping
@@ -1128,10 +1105,10 @@ Where a field needs a value that the app does not provide, the author SHALL be a
   - **THEN** the step fills the field with the stand-in, the gap is listed with its name and kind, and **Write guide** is not available
 
 ### Changes a requirement that exists then: Pick mode asks what the element is
-After a pick, the studio SHALL ask what the guide does with the element, offering what fits its kind: mark the page, type an app value, choose an option for an app value or a fixed option, check a box, press it to move on, read the new token from it, or only check that it shows. It SHALL derive the reading and the Done condition of a field that the guide fills. A fill SHALL take its value only from the app's fixed list of values, a fixed option label, or a gap of the draft.
+After a pick, the studio SHALL propose what the guide does with the element from the common patterns of values and controls, and SHALL ask the author to confirm it or choose another of what fits the element's kind: mark the page, type an app value, choose an option for an app value or a fixed option, check a box, press it to move on, read the new token from it, only check that it shows, or tell the user what to do by hand. It SHALL derive the reading and the Done condition of a field that the guide fills. A fill SHALL take its value only from the app's fixed list of values, a fixed option label, or a gap of the draft. Where the author would rather write the guide now, a field whose value the app lacks MAY be an instruction by hand in place of a gap.
 
 - Scenario: A field to fill
-  - **WHEN** the author picks the token name field and answers that the guide types the token name there
+  - **WHEN** the author picks the token name field and confirms that the guide types the token name there
   - **THEN** the step's fill sets that field from the app's token name, and the step is done when the page shows that name
 
 - Scenario: A button
@@ -1152,3 +1129,29 @@ The panel SHALL show the test values for the app values that the open guide uses
 - Scenario: An expiry that no option has
   - **WHEN** the expiry field's options are 7, 30, 90, and 366 days and the author sets the expiry to 1 day
   - **THEN** the studio says that `expires_in=1` is none of the field's options and that the guide cannot choose or confirm it
+
+
+## Withdrawn on 2026-12-05
+
+The owner's model of 2026-12-05 ([roadmap.md](roadmap.md#the-owners-model-of-2026-12-05)) withdrew these requirements. Each was agreed in the single plan or in a stage's planning; none was built.
+
+| Requirement | Stage | Why it is withdrawn |
+| --- | --- | --- |
+| A capture shows what it holds | 6 | Captures no longer reach the repository or another person. An author who wants to read one opens its file; the check of each file that goes out is what protects it. |
+| A personal value learned later is looked for in earlier captures | 6 | No step, fixture, or copy that stays in step depends on a capture any more. A capture that goes out is checked with the values that the session knows then (stage 7), and a draft is checked at every write. |
+| A step on another page is told apart from a broken step | 8 | It judged by what saved pages recorded. The play now names the step it expects, and the author, who is present, says whether this page should show it. |
+| A failure says what is missing and offers candidates | 8 | Replaced by "A failure says what is missing": the author points at the element. Candidates and a part's place on its saved page needed a capture. |
+| A capture records which steps its page showed | 8 | Nothing reads the record: no stage decides from saved pages whether a step should show. |
+| A verified step's saved pages show it before and after its fill | 12 | They were the step's fixtures. The studio writes no fixtures (D21). |
+| A capture that is scrubbed again unverifies its step | 12 | No step is verified on a capture. |
+| The write shows what each fixture holds before it writes | 14 | No fixture is written. "The write's summary" keeps the rest. |
+| A privacy finding holds the write | 14 | Its findings were in fixtures and captures. "The written files pass the check" holds the write on the recipe and the profile. |
+| Another program reads captures only as checked copies | 18 | Captures go out only on the author's action, checked then (stage 7). |
+| A copy follows its capture in every checkout | 18 | No later look changes a capture any more. |
+| A capture put in by hand is checked before it is used | 18 | A user who meets a failure authors a recipe; no user hands over pages. |
+| A guide is checked against saved pages without a sign-in | 19 | A saved provider page proves nothing about the live site. A guide is judged by playing it, and the engine is tested on synthetic pages. |
+| A fill on a saved page has a verdict of its own | 19 | No check runs on a saved page. |
+| A scrubbed capture keeps its step verified when the check still shows the step | 19 | No step is verified on a capture. |
+| A capture records its situation and what the guide should do there | 20 | A variant is a conditional step that is verified live (D5). |
+| The manifest carries a fixture's expected outcome | 20 | No manifest is written. The home screen says when a guide was last verified, without situations. |
+| A changed site profile is written only when every guide's saved pages still agree | 20 | There are no saved pages to agree. A changed profile is written once its interruptions are found on a live page, and the summary names the site's other guides to play again (stage 14). |
