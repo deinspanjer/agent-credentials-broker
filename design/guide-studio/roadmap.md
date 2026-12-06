@@ -24,16 +24,16 @@ Stages 1 and 2 have no demo. **Demos**, from stage 3 on, use a provider's real s
 
 On 2026-12-05, after stage 4 was built, the owner settled how the studio is used. The stages below follow it; "What changed on 2026-12-05" lists what it did to each stage.
 
-- **A user who meets a failure authors a recipe.** The user runs the studio and makes a new recipe that captures the flow that works for them. They keep it for their own users or contribute it back, and the maintainer reviews the recipe. No user hands over pages, sanitized or not.
+- **A user who meets a failure authors a recipe.** The user runs the studio and makes a new recipe that captures the flow that works for them. They keep it for their own users or contribute it back, and the maintainer reviews the recipe. No user hands over pages, sanitized or not. Keeping it for their own users means that the configuration app loads a recipe from outside its bundle (D22), which is a change of its own, outside the stages.
 - **Authoring and repair are live.** The author plays the recipe on the provider's live site. The studio says which part that the recipe expects no longer matches. The author points at the new element, or adds a step, and that repairs the recipe. The recipe stores only the locators of the parts that it uses.
 - **Locators follow what the page submits.** A form control's `name` is what the provider's backend reads, so it is not translated, and for a single-value control it is unique within its form. A field is located by its `name` within its form. A button or a link is located by its link target, its form's action, or a test id, and by its text only where none of those works. The studio does not design for translated labels as locators, and no saved page has to prove that a locator is unique: the live page does.
-  - *Refined in this revision, for the owner to confirm (question 6):* radios and checkboxes of one group share one `name`, and a provider's own widget often carries its `name` on a hidden input, which the guide's matchers do not see. So a choice in a group is located by `[name=…][value=…]` or by the group's container, and a widget by a stable id or test id of its container. A step's marker follows the same order: the step's form by its action, a test id, or a field `name` that only that page has, and heading text last.
+  - *Refined in this revision, and confirmed by the owner on 2026-12-05 (D17):* radios and checkboxes of one group share one `name`, and a provider's own widget often carries its `name` on a hidden input, which the guide's matchers do not see. So a choice in a group is located by `[name=…][value=…]` or by the group's container, and a widget by a stable id or test id of its container. A step's marker follows the same order: the step's form by its action, a test id, or a field `name` that only that page has, and heading text last.
   - A locator built from a link target or a form's action keeps no part that names one account or one token: an all-digit segment or a value of the session becomes a prefix match, or the locator is not used.
 - **One-time pages stay simple.** A page that shows once, such as the token that was just created, a sudo prompt, or an interstitial, gets a simple step. If it breaks, making a couple of test tokens or entering the sudo password a few times to teach the flow again is acceptable.
-- **Common patterns, and an escape hatch.** The studio knows the common patterns of values and controls. Where no pattern fits, the guide tells the user what to do on the page, and the user presses **Next**.
-- **Signed in is a signal.** The studio knows that the session is signed in from a signal that every signed-in page carries, such as GitHub's `user-login` meta tag, and not from reaching a landing page.
+- **Common patterns, and an escape hatch.** The studio knows the common patterns of values and controls. Where no pattern fits, the guide tells the user what to do on the page, and the user presses **Next** in the strip, which marks that step done until the page reloads.
+- **Signed in is a signal.** The studio knows that the session is signed in from a signal that every signed-in page carries, such as GitHub's `user-login` meta tag, and not from reaching a landing page. The signal is the studio's; the configuration app's guide does not use it.
 - **A variant is a conditional step.** Where some accounts see a page that others do not, a repair adds a step that applies only when its marker shows, such as "if this control is present, click the link first".
-- **Tests use synthetic pages.** The engine's behaviors are tested on the hand-made pages of `testdata/guide-pages/`. A saved provider page proves nothing about the live site and is not a test fixture.
+- **Tests use synthetic pages.** The engine's behaviors are tested on the hand-made pages of `testdata/guide-pages/`. A saved provider page proves nothing about the live site and is not a test fixture. The GitHub guides are tested on hand-made pages modelled on GitHub's, with the recipe check and a live test run.
 
 So a **capture** is an optional aid: a scrubbed real page that an agent or an author can study without signing in. No step, repair, verification, write, or test depends on one. What protects a recipe that a user contributes is the check that refuses a draft, a file that goes out, and a recipe that holds a token form, an email address, or a personal value of the session ([stage 4](#stage-4-capture-pages)), and the maintainer's review. The check is only as good as the values that the session knows, so **Write guide** waits until the session knows the author's login on the site ([stage 14](#stage-14-write-guide)).
 
@@ -46,7 +46,7 @@ So a **capture** is an optional aid: a scrubbed real page that an agent or an au
 | D3 | Saving is apart from verifying: a draft outside `guides/`, each step verified on its live page, the guide written only when all are. | 2, 7, 12, 14 |
 | D4 | Withdrawn on 2026-12-05. It was: offline checks against saved pages as a quick check and for variants. | none |
 | D5 | Variants are conditional steps that a live repair adds; the recipe format needs no alternatives. Changed on 2026-12-05; it was: variants are captures with expected outcomes. | 20 |
-| D6 | A test run stops before any click that submits; a full run is asked for. | 15, 16 |
+| D6 | A test run stops before any click that submits; a full run is asked for. Kept as planned on 2026-12-05, with D12 and D13, though the owner accepts making test tokens to teach a one-time page again: the guard is about an accidental submit during a test run. | 15, 16 |
 | D7 | One profile per site (interruptions, their routes, scrub rules, the signed-in signal) in `guides/sites/SITE.json`, merged by the engine. | 13 |
 | D8 | A missing app value is a gap with a stand-in; authoring lists the code changes it needs. | 22 |
 | D9 | Withdrawn on 2026-12-05. It was: privacy evidence, with the saved page shown, a search for any value, and a second look at earlier captures when a value is learned. | none |
@@ -57,11 +57,12 @@ So a **capture** is an optional aid: a scrubbed real page that an agent or an au
 | D14 | Mapping an example address may load the page once per parameter. | 21 |
 | D15 | The new studio replaces the old one in stage 1; there is no second studio beside it. | 1, 14 |
 | D16 | Authoring and repair are live: the author plays the recipe, the studio names what no longer matches, and pointing or adding a step repairs it. No step depends on a capture. | 8, 9, 10, 12, 20 |
-| D17 | A single-value field is located by its `name` within its form; a choice in a group by its `name` and value or its group's container; a widget by a stable id or test id; a button or link by its link target, its form's action, or a test id; a step's marker by its form's action, a test id, or a field `name` of that page; text last. No locator keeps an account's or a token's id. The live page decides that a locator finds one element. The recipe keeps only the locators of the parts it uses. | 9, 10, 11 |
-| D18 | Common patterns propose what a control does; where none fits, the step is an instruction that the user follows on the page before pressing **Next**. | 11 |
+| D17 | A single-value field is located by its `name` within its form; a choice in a group by its `name` and value or its group's container; a widget by a stable id or test id; a button or link by its link target, its form's action, or a test id; a step's marker by its form's action, a test id, or a field `name` of that page; text last. No locator keeps an account's or a token's id. The live page decides that a locator finds one element. The recipe keeps only the locators of the parts it uses. Confirmed by the owner on 2026-12-05. | 9, 10, 11 |
+| D18 | Common patterns propose what a control does; where none fits, the step is an instruction that the user follows on the page. The strip then offers **Next**, which marks that step done until the page reloads, so that the guide offers the next step on the same page; this changes the guide of the configuration app in every build (owner, 2026-12-05). | 11, 20 |
 | D19 | A user who meets a failure authors a recipe and keeps or contributes it; the maintainer reviews the recipe; no pages are handed over. The check of each draft, file out, and recipe for the session's values protects it. | 4, 7, 14, 17 |
-| D20 | The studio knows that the session is signed in from a signal in the site's profile, not from a landing page. | 13 |
-| D21 | Engine behaviors are tested on synthetic pages; no saved provider page is a test fixture, and **Write guide** writes no fixtures. | 14, 23 |
+| D20 | The studio knows that the session is signed in from a signal in the site's profile, not from a landing page. The signal is the studio's only: the configuration app's guide does not use it (owner, 2026-12-05). | 13 |
+| D21 | Engine behaviors are tested on synthetic pages; no saved provider page is a test fixture, and **Write guide** writes no fixtures. The GitHub guides of `add-token-guide` are tested on hand-made pages modelled on GitHub's, with the recipe check and a live test run (owner, 2026-12-05). | 14, 23 |
+| D22 | The configuration app may load a recipe from outside its bundle, so that a user can keep a recipe for their own users (owner, 2026-12-05). It contradicts the requirement that the app runs only recipes embedded at build, so it is its own OpenSpec change with a new ADR, outside the stages; see "Outside recipes". | none |
 
 | Outcome | Stages | | Outcome | Stages |
 | --- | --- | --- | --- | --- |
@@ -199,7 +200,7 @@ So a **capture** is an optional aid: a scrubbed real page that an agent or an au
 
 - **Demo.** On a step, pick the token name field: the panel proposes typing the token name there, from the field's `name`. Pick a menu of levels: the panel proposes which of the page's options means read and which means write, for the author to confirm. Pick a button: it offers to press it to move on. Pick a control that no pattern fits: the panel offers a by-hand instruction; write it, and the strip shows the sentence with **Next**. The strip now shows **Fill this step**, and pressing it fills the field. The panel proposes the step's label and by-hand sentence. The test values show only the values that this guide uses.
 - **Adds.** What the guide does with a picked element, proposed from common patterns of values and controls; the options of a choice mapped by choosing; the reading and the Done condition derived; the escape hatch, a by-hand instruction that the user follows before pressing **Next**; proposed words; test values of the open guide only.
-- **Since 2026-12-05.** Common patterns and the escape hatch are new (D18). **Next** on a by-hand step is a change of the guide that the configuration app runs, in every build: the strip gains it, so that a by-hand step on a one-page form no longer stays current while the page shows it. Like stage 13, this stage writes that change into `add-token-guide`'s spec while that change is open. It waits for the owner's answer to question 1 of "Open questions for the owner".
+- **Since 2026-12-05.** Common patterns and the escape hatch are new (D18). **Next** on a by-hand step is a change of the guide that the configuration app runs, in every build: the strip gains it, so that a by-hand step on a one-page form no longer stays current while the page shows it. The owner chose it on 2026-12-05 (D18). Like stage 13, this stage writes that change into `add-token-guide`'s spec while that change is open, unless the follow-up revision of `add-token-guide` has already done so.
 - **Leaves stubbed.** A step is not yet marked as verified, and nothing is written to `guides/`.
 - **Carries.** R6, R11 for test values, R18. D17, D18. From requirements.md, stage 11, including one requirement of `token-guide`.
 - **Depends on.** Stage 10.
@@ -217,7 +218,7 @@ So a **capture** is an optional aid: a scrubbed real page that an agent or an au
 
 - **Demo.** Mark a page as an interruption: it lands in the site's profile, with its route. Start a second guide on the same site: the interruption is recognized at once, and the second draft's file has no state of its own. Mark your login in the page's header: the studio proposes a rule that reads it from a meta tag, and proposes that tag as the site's signed-in signal; accept both. Sign out and play: the panel says to sign in, not that the expected step is missing. Show the engine test: on a route that only the profile has, the guide shows no step.
 - **Adds.** `guides/sites/SITE.json`, read with a recipe by the engine in every build; interruptions and their routes shared by a site's guides; scrub rules proposed from a marked value; the signed-in signal, which tells the studio that the session is signed in and which value it carries; GitHub's rules and signal moved into GitHub's profile.
-- **Since 2026-12-05.** The signed-in signal is new (D20). It is the studio's: the play and the checks use it. Whether the configuration app's guide should also treat a page without the signal as signed out is question 3 of "Open questions for the owner"; this stage does not plan it.
+- **Since 2026-12-05.** The signed-in signal is new (D20). It is the studio's: the play and the checks use it. The configuration app's guide does not use it (owner, 2026-12-05): its sign-in page state stays as it is.
 - **Leaves stubbed.** A profile is not written to `guides/` before stage 14.
 - **Carries.** D7, D20. R16. From requirements.md, stage 13, including three requirements of `token-guide`.
 - **Depends on.** Stage 12. Its three requirements of `token-guide` are written into `add-token-guide`'s spec, which is still an open change then, so this stage waits for no archive.
@@ -245,7 +246,7 @@ So a **capture** is an optional aid: a scrubbed real page that an agent or an au
 - **Demo.** In a test run, click the page's submitting button: nothing is sent, and the panel says that the click was held back and why. Press **Stay in the test run**. Click it again, then **Submit for real**: the button receives one click, and the run goes on as a full run. Quit at once and start again: the studio reminds of what the run may have made. Write the guide: the reminder does not stop it. Press **Deleted**: it goes.
 - **Adds.** The guard on a guide's page, the explanation, **Submit for real**, the full run, and the reminder.
 - **Leaves stubbed.** Nothing of runs.
-- **Since 2026-12-05.** Unchanged, pending question 4 of "Open questions for the owner".
+- **Since 2026-12-05.** Unchanged: the owner kept it as planned (D6).
 - **Carries.** D6, D12, D13. It narrows "The scaffold submits nothing on the provider". From requirements.md, stage 16.
 - **Depends on.** Stage 15.
 
@@ -274,9 +275,9 @@ So a **capture** is an optional aid: a scrubbed real page that an agent or an au
 
 - **Demo.** Play a guide whose steps are verified on an account whose page shows an extra control before the token form, such as a notice that asks to click through: the panel says that the play expects the form's step and that this page does not show it. Press **Add a step before** and point at the notice as the marker and at its link as the action: the new step shows, and the link is its next action. Click it: the play goes on to the form. Play on an account without the notice: the guide passes over the new step, and no failure is reported for it.
 - **Adds.** A step added in front of the step the play expects, from the page in the window: a marker that the page shows only in that variant, and the action that leads on. The play's verdict for a conditional step that the page does not show: passed over, without a failure.
-- **Since 2026-12-05.** Before, this stage was "Situations": a capture was named by its situation, with what the guide should show on it, and the comparison ran offline and in `go test`. A changed profile was written only when every guide's saved pages still agreed. Now a variant is a step that the engine already passes over where its marker does not show, so the recipe format needs nothing new, and the step is verified live on an account that shows it. A variant whose action stays on the same page needs **Next** of question 1, or a Done condition, so that it does not stay current.
+- **Since 2026-12-05.** Before, this stage was "Situations": a capture was named by its situation, with what the guide should show on it, and the comparison ran offline and in `go test`. A changed profile was written only when every guide's saved pages still agreed. Now a variant is a step that the engine already passes over where its marker does not show, so the recipe format needs nothing new, and the step is verified live on an account that shows it. A variant whose action stays on the same page uses **Next** of stage 11 (D18), or a Done condition, so that it does not stay current.
 - **Leaves stubbed.** Alternatives inside one step of a recipe, which no stage plans.
-- **Carries.** D5, D16. R13. From requirements.md, stage 20.
+- **Carries.** D5, D16, D18 for a variant on the same page. R13. From requirements.md, stage 20.
 - **Depends on.** Stages 10 and 12.
 
 ### Stage 21: Prefill mapping
@@ -299,7 +300,7 @@ So a **capture** is an optional aid: a scrubbed real page that an agent or an au
 
 - **Demo.** The studio's home screen lists `github-new-token` and `github-review-token` as written, each with its last verification; the project's tests pass; `add-token-guide`'s remaining groups can start.
 - **Adds.** The two guides of `add-token-guide`, authored by playing them on GitHub's live pages, with GitHub's profile. The notes list what the authoring must do, such as the test token that the review guide needs.
-- **Since 2026-12-05.** The guides are written without fixtures. `add-token-guide` planned to test them against the studio's fixtures in `testdata/guides/` (its tasks 4.1, 5.2, and 5.3); that plan needs the owner's answer to question 2 of "Open questions for the owner" before this stage.
+- **Since 2026-12-05.** The guides are written without fixtures. `add-token-guide` planned to test them against the studio's fixtures in `testdata/guides/` (its tasks 4.1, 5.2, and 5.3); the owner chose on 2026-12-05 to test them on hand-made pages modelled on GitHub's, with the recipe check and a live test run (D21). The revision of `add-token-guide` that "Follow-up edits of `add-token-guide`" lists comes before this stage.
 - **Leaves stubbed.** Nothing.
 - **Carries.** Group 6 of `add-guide-studio`, which was withdrawn there. D21. It adds no requirement.
 - **Depends on.** Stage 14 at the least. It is last, after the stages that make the authoring easier.
@@ -359,31 +360,51 @@ Alternatives that lost: leaving the old Go code in the tree, unlinked, for later
 
 The rebuild was first planned as one OpenSpec change, `redesign-guide-studio`. It was too large to settle before any of it was built: each correction of one part unsettled another. That change is withdrawn. Its requirements are in requirements.md, each under its stage, and its design and the checks it named are in design-notes.md. No requirement or decision of it was dropped until the owner's model of 2026-12-05, which withdrew the ones that requirements.md lists as withdrawn, with the reason for each.
 
-## Open questions for the owner
+## The owner's answers of 2026-12-05
 
-The model of 2026-12-05 contradicts no decision in [docs/design.md](../../docs/design.md) or in an accepted ADR: [ADR 6](../../docs/architecture/0006-keep-guide-drafts-in-a-per-user-store-outside-checkouts.md) allows, and does not require, captures beside the drafts, and [ADR 7](../../docs/architecture/0007-host-the-guide-studio-and-a-fresh-guide-for-each-open-in-one-window.md) and [ADR 4](../../docs/architecture/0004-compile-development-isolation-in-with-a-build-tag-not-a-runtime-switch.md) hold as written. These questions remain; each stage named waits for its answer.
+The model of 2026-12-05 contradicts no decision in [docs/design.md](../../docs/design.md) or in an accepted ADR: [ADR 6](../../docs/architecture/0006-keep-guide-drafts-in-a-per-user-store-outside-checkouts.md) allows, and does not require, captures beside the drafts, and [ADR 7](../../docs/architecture/0007-host-the-guide-studio-and-a-fresh-guide-for-each-open-in-one-window.md) and [ADR 4](../../docs/architecture/0004-compile-development-isolation-in-with-a-build-tag-not-a-runtime-switch.md) hold as written. The revision asked the owner six questions, and the owner answered each the same day. Each answer is a decision in "The decisions that the stages carry".
 
-1. **What "press Next" is, for the escape hatch (stage 11).** Today a step without a fill and without a Done condition stays current while the page shows it, so on a one-page form an instruction step would keep the guide from offering the steps after it.
-   - (a) The strip offers **Next** on an instruction step, which counts it as done until the page loads again. It changes the guide that the configuration app runs, so stage 11 writes it into `add-token-guide`'s spec. **Recommended**: it is what makes the escape hatch work on GitHub's one-page token form.
-   - (b) The user presses the page's own button. No change of the guide, but an instruction step can only stand where the page then navigates. The same holds for a variant step of stage 20 whose action stays on the page.
-2. **How `add-token-guide` tests the GitHub guides (stage 23).** Its design section "Hand-made pages first, then the studio's fixtures" and its tasks 4.1, 5.2, and 5.3 test the guides against fixtures that the studio was to save in `testdata/guides/`, and its requirement "One recipe file drives every part of a guide" says that the fixtures follow the recipe. The studio no longer writes fixtures.
-   - (a) Revise `add-token-guide` before stage 23: its engine behaviors are tested on hand-made pages modelled on GitHub's in `testdata/guide-pages/`, each GitHub recipe passes the recipe check, and a test run on the live site verifies it. **Recommended**: it follows the model, and the hand-made pages already exist for the form, the menus, and the token page.
-   - (b) Keep studio fixtures for the two GitHub guides only. It brings back a fixture writer and its privacy checks for two files' worth of tests that prove nothing about the live site.
-3. **Whether the configuration app's guide uses the signed-in signal (stage 13).** This revision makes the signal the studio's: it tells the studio that the session is signed in and which login to check for.
-   - (a) Studio only. **Recommended**: the guide's sign-in page state already works for the user, who signs in either way.
-   - (b) The guide also shows a sign-in state on a page of the site without the signal. It needs a matcher that holds when an element is absent, which the recipe format does not have, and changes the guide in every build.
-4. **Whether the submit guard (stage 16) stays as planned.** The owner accepts making a couple of test tokens to teach a one-time page again. The guard is about something else: a click that submits during a test run by accident, by a second button or the Enter key.
-   - (a) Keep stage 16 as planned. **Recommended**: it is independent of the other stages and can come last.
-   - (b) Shrink it to a test run that stops and says that the next click submits, without holding the click. The full run and the reminder of a test token stay.
-5. **What "keep it for their own user base" means.** The configuration app runs only the recipes embedded in it at build time and reads none from disk (`add-token-guide`'s "Recipes are checked at build and embedded in the app", and the signed bundle in [docs/design.md](../../docs/design.md)).
-   - (a) A user who keeps a recipe for their own users builds and signs their own app from a fork that holds it. No change. **Recommended**: it keeps the rule that a shipped app runs only checked, embedded recipes.
-   - (b) The app loads recipes from a place outside the bundle. It contradicts that requirement and needs its own design, with its own decision record.
-6. **The locator rule for groups, widgets, and markers (stages 9 to 11).** The owner said that a control's `name` is unique within its form. That holds for a text field or a menu, but radios and checkboxes of one group share one `name` (the hand-made token form's three repository radios do), and a provider's own widget often carries its `name` on a hidden input, which the guide's matchers do not see. The owner's rule also named buttons and links, and not the marker that recognizes a step.
-   - (a) As this revision plans: `name` for a single-value field; `name` and value, or the group's container, for a choice in a group; a stable id or test id for a widget; the step's form by its action, a test id, or a field `name` of that page for a marker; text last in each case. **Recommended**: it keeps the owner's order where it holds and gives every kind of part a locator that the live page can show to be unique.
-   - (b) `name` only, with text for everything that `name` does not locate. Simpler, but every group, widget, and step marker would be located by text, which the owner put last.
+1. **Next on an instruction step.** The strip offers **Next** on a by-hand step, which marks it done until the page reloads. It changes the configuration app's guide in every build. D18; stages 11 and 20.
+2. **How the GitHub guides are tested.** `add-token-guide` tests them on hand-made pages modelled on GitHub's, with the recipe check and a live test run, and not on studio fixtures. D21; stage 23, after the revision of `add-token-guide` below.
+3. **The signed-in signal.** It is the studio's only; the configuration app's guide does not use it. D20; stage 13.
+4. **The submit guard.** Stage 16 stays as planned. D6, D12, D13.
+5. **Keeping a recipe for one's own users.** The configuration app loads recipes from outside its bundle. D22; a change of its own, described under "Outside recipes".
+6. **The locator rule.** The refined D17: `name` for a single-value field; `name` and value, or the group's container, for a choice in a group; a stable id or test id for a widget; the step's form by its action, a test id, or a field `name` of that page for a marker; text last. Stages 9 to 11.
+
+No question is open.
+
+## Outside recipes
+
+D22 lets the configuration app run a recipe that is not built into it, so that a user who authored one can keep it for their own users. It contradicts `add-token-guide`'s requirement "Recipes are checked at build and embedded in the app", which says that the app runs only embedded recipes and reads none from disk. So it is not a stage of this roadmap: it is an OpenSpec change of its own, for example `load-outside-recipes`, with a new ADR.
+
+- **Its ADR supersedes nothing.** No accepted ADR requires embedded recipes: ADR 4 is about behavior that only a developer may reach, ADR 6 about where drafts live, and ADR 7 about the studio's window. The requirement lives only in `add-token-guide`'s spec. The change also updates [docs/design.md](../../docs/design.md), whose guide studio section keeps authoring out of the signed app but says nothing of where recipes come from.
+- **Its dependencies.** `add-token-guide`'s requirement and its `guides` package (its task 5.1) must exist for the change to modify them, so it follows `add-token-guide`, or is written as a delta against it while it is open. It needs stage 13's site profiles, because a recipe runs with its site's profile, and stage 14's **Write guide**, which makes the files that a user would install. Nothing in the stages depends on it.
+
+The change must decide, and this roadmap does not:
+
+- **Where outside recipes come from and who may install them.** A place on disk, a file the user opens, or an address; whether installing one needs the user's own confirmation in the app, and whether anything else on the Mac can install one.
+- **How the app trusts one.** A recipe drives the guide on the provider's sign-in and token pages. A hostile recipe could choose the token's scopes and permission levels, its repositories, its owner (GitHub's `target_name`), or its expiry, could relay a click that submits, and could name another origin. The change decides what an outside recipe may not do that a built-in one may, and whether a signature or a known author is required.
+- **How it is checked before it runs.** At least the recipe check that a build runs, with the app's fixed list of values, run again at each load; what happens to a recipe written for an older or newer recipe format; and whether its site profile comes with it or must be built in.
+- **How the user tells built-in from outside recipes.** In the Token step's list of guides, in the strip while one runs, and before the first run.
+- **How an outside recipe is updated or removed**, and what happens when one shares a name or an origin with a built-in recipe.
+
+## Follow-up edits of `add-token-guide`
+
+Answers 1 and 2 require a revision of the open change `add-token-guide`, as a separate change update after this roadmap's pull request. This pull request does not edit it. The revision:
+
+- **For answer 1, Next on an instruction step.**
+  - Its spec's "A step without a fill can stay open while the page shows it" gains **Next** on a step that the recipe marks as an instruction, which counts the step as done until the page reloads, with a scenario on a one-page form. The wording is in requirements.md, stage 11.
+  - Its spec's "The strip's one button follows the step" names **Next** among the strip's buttons.
+  - Its design's recipe format says how a step is marked as an instruction, a field of its own or a derived rule, and its tasks gain a task with a page test on a hand-made one-page form in both builds.
+- **For answer 2, tests on hand-made pages.**
+  - Its design section "Hand-made pages first, then the studio's fixtures", and the sentence after it about no canary, test the GitHub guides on hand-made pages modelled on GitHub's in `testdata/guide-pages/`, with the recipe check and a live test run in the studio, and not on fixtures in `testdata/guides/`. Its risk "GitHub changes its page" says that the fix is a repaired recipe and a new build, without new fixtures.
+  - Its spec's "One recipe file drives every part of a guide" drops "and the fixtures" from what follows the recipe.
+  - Its tasks.md drops "group 5 uses the fixtures that the guide studio saves in `testdata/guides/`" from its opening paragraph. Task 4.1 completes stage 23 without fixtures, verified by the recipe check and a test run. Tasks 5.2 and 5.3 verify against hand-made pages modelled on GitHub's new-token form and token page, and against test-side edits of them.
+  - Its proposal's verification and project files, and its design's mentions of the studio's fixtures and of the `scrub` section "for fixtures", say the same. The comment on `Recipe.Scrub` in `internal/guide/recipe.go` follows in the code.
 
 ## The changes that this roadmap touches
 
 - **`add-guide-studio`** is archived as built, before the first stage's change. Its group 6, the GitHub recipes, moved to stage 23.
 - **`add-studio-capture-pages`**, stage 4, which stage 5 archives as written. Its design sends work on to stages 6, 8, and 18 and to fixtures at stage 14, and its first risk, a personal value that no rule names and the author did not mark, leans on stage 6. Those pointers are superseded by this revision: that risk now rests on the check of each capture as it goes out (stage 7), the check of the recipe at **Write guide** (stage 14), and the owner's demo of stage 4.
-- **`add-token-guide`**: its groups 4 to 7 follow stage 23, the GitHub guides. Stage 13 changes three requirements of `token-guide`, and stage 11 one more, **Next** on a by-hand step; each writes them into `add-token-guide`'s spec while that change is open. Its design section "Hand-made pages first, then the studio's fixtures" and its tasks 4.1, 5.2, and 5.3 test the GitHub guides against fixtures that the studio no longer writes, so that change needs a revision before stage 23.
+- **`add-token-guide`**: its groups 4 to 7 follow stage 23, the GitHub guides. Stage 13 changes three requirements of `token-guide`, and stage 11 one more, **Next** on a by-hand step; each writes them into `add-token-guide`'s spec while that change is open. Before stage 23 it needs the revision that "Follow-up edits of `add-token-guide`" lists.
+- **`load-outside-recipes`**, a change of its own with a new ADR, follows `add-token-guide` and stages 13 and 14; see "Outside recipes".

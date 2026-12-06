@@ -541,7 +541,7 @@ Where no pattern fits a control, or the author chooses so, the studio SHALL let 
   - **THEN** the panel offers to tell the user what to do by hand, and the step that it adds shows the author's sentence with **Next**
 
 ### Changes a requirement of `token-guide`: A step without a fill can stay open while the page shows it
-This change waits for the owner's answer to question 1 of [roadmap.md](roadmap.md#open-questions-for-the-owner). Stage 11 writes it into `add-token-guide`'s spec while that change is open, as stage 13 does with its own.
+The owner chose this on 2026-12-05 (D18 of [roadmap.md](roadmap.md#the-owners-answers-of-2026-12-05)). Stage 11 writes it into `add-token-guide`'s spec while that change is open, as stage 13 does with its own.
 
 A step without a fill MAY have no Done condition. Such a step SHALL stay open while the page shows it, offering its next action or saying what to do by hand. A step that the recipe marks as an instruction SHALL also offer **Next**, and **Next** SHALL count that step as done until the page loads again, so that the guide offers the step after it on the same page.
 
