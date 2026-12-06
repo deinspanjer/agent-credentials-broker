@@ -79,7 +79,7 @@ Each move keeps the behavior of the code it moves. A task is wrong if it changes
 
 ## 5. Report
 
-- [ ] 5.1 In the pull request:
+- [x] 5.1 In the pull request:
   - List each moved part with its new file, as design.md's table does.
   - Include the baseline failures and the `go list` outputs of task 3.1.
   - Name the tests that moved to the tagged suite.
