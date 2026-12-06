@@ -69,7 +69,7 @@ test('the home screen lists guides and drafts, and only opens readable rows', as
     assert.equal(await row.getByRole('alert').textContent(), problem);
     assert.equal(await row.getByRole('button').count(), 0);
   }
-  assert.deepEqual(await page.getByRole('region', { name: 'Sites' }).getByRole('listitem').allTextContents(), ['example.com']);
+  assert.deepEqual(await page.getByRole('region', { name: 'Sites' }).getByRole('listitem').allTextContents(), ['example.com0 capturesExplore']);
 });
 
 test('explore and draft start show refusals beside their fields and keep typed input', async t => {
@@ -78,7 +78,7 @@ test('explore and draft start show refusals beside their fields and keep typed i
   const acceptedAddress = 'https://example.com/settings';
   const rejectedAddress = 'http://example.com/settings';
   const page = await openStudio(t, {
-    'studio.work': [{ result: null }, { result: { kind: 'site', site: 'example.com', address: acceptedAddress } }, { result: null }],
+    'studio.work': [{ result: null }, { result: { kind: 'site', site: 'example.com', address: acceptedAddress } }, { result: draftWork }, { result: null }],
     'studio.work.close': { result: null },
     'studio.state': [{ result: home }, { result: homeWithDraft }],
     'studio.explore': [{ error: addressError }, { result: { site: 'example.com', name: 'example-' } }],
@@ -87,7 +87,7 @@ test('explore and draft start show refusals beside their fields and keep typed i
   const address = page.getByRole('textbox', { name: 'HTTPS address' });
   const name = page.getByRole('textbox', { name: 'Guide name' });
   await address.fill(rejectedAddress);
-  await page.getByRole('button', { name: 'Explore' }).click();
+  await page.getByRole('button', { name: 'Explore', exact: true }).click();
   const addressAlert = page.locator('form').filter({ has: address }).getByRole('alert');
   await addressAlert.waitFor();
   assert.equal(await addressAlert.textContent(), addressError);
@@ -95,17 +95,16 @@ test('explore and draft start show refusals beside their fields and keep typed i
   assert.equal(await name.count(), 0);
 
   await address.fill(acceptedAddress);
-  await page.getByRole('button', { name: 'Explore' }).click();
+  await page.getByRole('button', { name: 'Explore', exact: true }).click();
   await name.waitFor();
   assert.equal(await name.inputValue(), 'example-');
-  assert.equal(await page.getByText('Site: example.com', { exact: true }).count(), 1);
   assert.equal(await name.getAttribute('autocapitalize'), 'off');
   assert.equal(await name.getAttribute('autocorrect'), 'off');
   assert.equal(await name.getAttribute('spellcheck'), 'false');
   await name.fill('');
   await name.pressSequentially('token name');
   assert.equal(await name.inputValue(), 'token name');
-  const start = page.getByRole('button', { name: 'Start draft' });
+  const start = page.getByRole('button', { name: 'Start guide' });
   await start.click();
   await page.getByRole('alert').filter({ hasText: nameError }).waitFor();
   assert.equal(await page.getByRole('alert').textContent(), nameError);
@@ -113,9 +112,9 @@ test('explore and draft start show refusals beside their fields and keep typed i
 
   await name.fill(draft.name);
   await start.click();
-  await page.getByText(`Draft ${draft.name} saved. Go back to Home to open it.`).waitFor();
+  await page.getByRole('heading', { name: draft.name }).waitFor();
   assert.equal(await start.count(), 0);
-  await page.getByRole('button', { name: 'Leave example.com and go back to Home' }).click();
+  await page.getByRole('button', { name: `Leave ${draft.name} and go back to Home` }).click();
   await page.getByRole('button', { name: `Open ${draft.name}` }).waitFor();
   assert.equal(await address.inputValue(), '');
   assert.equal(await name.count(), 0);
@@ -124,9 +123,9 @@ test('explore and draft start show refusals beside their fields and keep typed i
     { action: 'studio.explore', body: { address: rejectedAddress } },
     { action: 'studio.explore', body: { address: acceptedAddress } },
     { action: 'studio.work' },
-    { action: 'studio.draft.start', body: { address: acceptedAddress, name: 'token name' } },
-    { action: 'studio.draft.start', body: { address: acceptedAddress, name: draft.name } },
-    { action: 'studio.work.close' }, { action: 'studio.work' }, { action: 'studio.state' },
+    { action: 'studio.draft.start', body: { name: 'token name' } },
+    { action: 'studio.draft.start', body: { name: draft.name } },
+    { action: 'studio.work' }, { action: 'studio.work.close' }, { action: 'studio.work' }, { action: 'studio.state' },
   ]);
 });
 
@@ -139,7 +138,7 @@ const guideWork = {
 };
 
 function openPanel(t, replies, requests) {
-  return studioPage(t, browser, { width: 400, height: 600 }, 'index.html', { 'studio.work': replies }, requests);
+  return studioPage(t, browser, { width: 400, height: 600 }, 'index.html', { 'studio.page.collect': {result: {values: []}}, 'studio.work': replies }, requests);
 }
 
 test('the panel shows a read-only outline for each kind of work', async t => {
@@ -170,7 +169,7 @@ test('a page change refreshes the address from studio.work', async t => {
   assert.equal(await thisPage.getByText('Loading', { exact: true }).count(), 1);
   await page.evaluate(() => window.guidePanel.navigated());
   assert.equal(await thisPage.getByText(address, { exact: true }).count(), 1);
-  assert.deepEqual(await page.evaluate(() => window.studioActions), [{ action: 'studio.work' }, { action: 'studio.work' }]);
+  assert.deepEqual(await page.evaluate(() => window.studioActions), [{ action: 'studio.work' }, { action: 'studio.page.collect' }, { action: 'studio.work' }]);
 });
 
 test('a late reply from an earlier page cannot restore an old address', async t => {
@@ -180,11 +179,13 @@ test('a late reply from an earlier page cannot restore an old address', async t 
   await page.evaluate(async ({ draftWork, latest }) => {
     let answerFirst;
     const first = new Promise(resolve => { answerFirst = resolve; });
-    let calls = 0;
-    window.webkit.messageHandlers.broker.postMessage = async () => JSON.stringify({
-      result: { ...draftWork, address: calls++ === 0 ? await first : latest },
+    let calls = 0, entered;
+    const reading = new Promise(resolve => { entered = resolve; });
+    window.webkit.messageHandlers.broker.postMessage = async message => JSON.parse(message).action === 'studio.page.collect' ? '{"result":{"values":[]}}' : JSON.stringify({
+      result: { ...draftWork, address: calls++ === 0 ? await (entered(), first) : latest },
     });
     const earlier = window.guidePanel.navigated();
+    await reading;
     await window.guidePanel.navigated();
     answerFirst('https://example.com/earlier');
     await earlier;
@@ -272,7 +273,7 @@ test('a written guide opens by name and focus returns to its titled row', async 
   assert.ok(await row.evaluate(button => button === document.activeElement));
 });
 
-test('a native close keeps the proposal, focuses the address and refreshes Home once', async t => {
+test('a native close removes the proposal, focuses the address and refreshes Home once', async t => {
   const page = await openStudio(t, {
     'studio.work': [{ result: null }, { result: { kind: 'site', site, address } }, { result: null }, { result: null }],
     'studio.explore': { result: { site, name: 'example-' } },
@@ -280,7 +281,7 @@ test('a native close keeps the proposal, focuses the address and refreshes Home 
   });
   const field = page.getByRole('textbox', { name: 'HTTPS address' });
   await field.fill(address);
-  await page.getByRole('button', { name: 'Explore' }).click();
+  await page.getByRole('button', { name: 'Explore', exact: true }).click();
   await page.getByRole('heading', { name: 'Start a guide' }).waitFor();
   const name = page.getByRole('textbox', { name: 'Guide name' });
   await name.fill(draft.name);
@@ -288,10 +289,9 @@ test('a native close keeps the proposal, focuses the address and refreshes Home 
   await page.evaluate(() => window.guidePanel.closed());
   assert.ok(await field.evaluate(el => el === document.activeElement));
   assert.equal(await field.inputValue(), address);
-  assert.equal(await name.inputValue(), draft.name);
+  assert.equal(await name.count(), 0);
   assert.equal(await page.evaluate(() => studioActions.filter(r => r.action === 'studio.state').length), 2);
-  await page.getByRole('button', { name: 'Start draft' }).click();
-  await page.getByRole('button', { name: `Open ${draft.name}` }).waitFor();
+
 });
 
 test('re-exploring preserves the unfinished guide name only on the same canonical site', async t => {
@@ -304,16 +304,16 @@ test('re-exploring preserves the unfinished guide name only on the same canonica
     'studio.explore': [proposed, proposed, { result: { ...proposed.result, site: other.result.site } }],
   });
   await page.getByLabel('HTTPS address').fill(address);
-  await page.getByRole('button', { name: 'Explore' }).click();
+  await page.getByRole('button', { name: 'Explore', exact: true }).click();
   await page.getByLabel('Guide name').fill('example-review');
   await page.evaluate(() => guidePanel.closed());
   await page.getByLabel('HTTPS address').fill(next.result.address);
-  await page.getByRole('button', { name: 'Explore' }).click();
+  await page.getByRole('button', { name: 'Explore', exact: true }).click();
   await page.getByRole('heading', { name: 'Start a guide' }).waitFor();
   assert.equal(await page.getByLabel('Guide name').inputValue(), 'example-review');
   await page.evaluate(() => guidePanel.closed());
   await page.getByLabel('HTTPS address').fill(other.result.address);
-  await page.getByRole('button', { name: 'Explore' }).click();
+  await page.getByRole('button', { name: 'Explore', exact: true }).click();
   await page.getByRole('heading', { name: 'Start a guide' }).waitFor();
   assert.equal(await page.getByLabel('Guide name').inputValue(), 'example-');
 });
@@ -357,7 +357,7 @@ test('a close read overlapping Start draft returns to Home after the save', asyn
     'studio.state': [{ result: home }, { result: homeWithDraft }],
   });
   await page.getByLabel('HTTPS address').fill(address);
-  await page.getByRole('button', { name: 'Explore' }).click();
+  await page.getByRole('button', { name: 'Explore', exact: true }).click();
   await page.getByLabel('Guide name').fill(draft.name);
   await page.evaluate(() => {
     const broker = window.webkit.messageHandlers.broker;
@@ -368,13 +368,13 @@ test('a close read overlapping Start draft returns to Home after the save', asyn
     };
     window.closeRead = guidePanel.closed();
   });
-  await page.getByRole('button', { name: 'Start draft' }).click();
+  await page.getByRole('button', { name: 'Start guide' }).click();
   await page.evaluate(async () => { finishCloseRead(); await closeRead; });
   await page.getByRole('button', { name: `Open ${draft.name}` }).waitFor();
   assert.ok(await page.getByLabel('HTTPS address').evaluate(el => el === document.activeElement));
 });
 
-test('a close before the first work render leaves the proposal on Home', async t => {
+test('a close before the first work render leaves no proposal on Home', async t => {
   const page = await openStudio(t, {
     'studio.work': { result: null },
     'studio.explore': { result: { site, name: 'example-' } },
@@ -388,8 +388,8 @@ test('a close before the first work render leaves the proposal on Home', async t
       return post(message);
     };
   });
-  await page.getByRole('button', { name: 'Explore' }).click();
-  assert.equal(await page.getByLabel('Guide name').inputValue(), 'example-');
+  await page.getByRole('button', { name: 'Explore', exact: true }).click();
+  assert.equal(await page.getByLabel('Guide name').count(), 0);
   assert.ok(await page.getByLabel('HTTPS address').evaluate(el => el === document.activeElement));
 });
 
@@ -404,4 +404,106 @@ test('a draft gets focus after close even when a written guide has its name', as
   await page.getByRole('button', { name: `Leave ${draft.name} and go back to Home` }).waitFor();
   await page.evaluate(() => guidePanel.closed());
   assert.ok(await row.evaluate(el => el === document.activeElement));
+});
+
+const capture = { number: 3, title: 'Token settings', captured: '2026-12-03', file: '003-settings.html',
+  report: [{kind: 'login', count: 23}, {kind: 'session', count: 41}] };
+
+// Hold a single reply inside the stub bridge; the controls must stay usable
+// (or disabled) for the entire time that the native action is outstanding.
+async function holdReply(page, action) {
+  await page.evaluate(action => {
+    const broker = window.webkit.messageHandlers.broker, post = broker.postMessage;
+    broker.postMessage = message => {
+      const request = JSON.parse(message);
+      if (request.action !== action) return post(message);
+      window.studioActions.push(request);
+      broker.postMessage = post;
+      return new Promise(resolve => { window.answer = result => resolve(JSON.stringify({result})); });
+    };
+  }, action);
+}
+
+test('capture locks both page tools and reports success and refusals above a long outline', async t => {
+  const steps = Array.from({length: 40}, (_, i) => `Step ${i + 1}`);
+  const kinds = ['ghp_ value', 'github_pat_ value', 'GitHub token value', 'Atlassian token value', 'email address', 'personal value (id)', 'credential field', 'credential JSON field', 'credential path', 'credential parameter', 'bearer credential', 'nested encoding', 'inconsistent capture name'];
+  const page = await openStudio(t, {'studio.work': {result: {...guideWork, steps, captures: [capture]}},
+    'studio.page.capture': {result: {findings: kinds.map((kind, i) => ({where: 'capture', line: i+1, kind}))}}});
+  const captureButton = page.getByRole('button',{name:'Capture this page'});
+  const mark = page.getByRole('button',{name:'Mark a personal value'});
+  const last = page.getByText('Step 40', {exact:true});
+  await holdReply(page, 'studio.page.capture');
+  await captureButton.click();
+  assert.ok(await captureButton.isDisabled() && await mark.isDisabled());
+  await last.scrollIntoViewIfNeeded();
+  await page.evaluate(capture => answer({capture}), capture);
+  const message = page.locator('#work-message');
+  await message.getByText('Captured 003-settings.html. Replaced login ×23, session values ×41.').waitFor();
+  assert.ok((await message.boundingBox()).y === 0);
+  // Submit without Playwright automatically scrolling the view back to the button.
+  await captureButton.evaluate(button => button.click());
+  await message.getByRole('alert').waitFor();
+  assert.ok((await message.boundingBox()).y === 0);
+  const lines = await message.getByRole('listitem').allTextContents();
+  for (const [i,kind] of kinds.entries()) {
+    assert.ok(lines[i].includes(`line ${i+1}: ${kind}.`));
+    assert.match(lines[i], i<4 ? /This page shows a token/ : i<6 ? /Mark it on the page/ : i<11 ? /once the credential no longer shows/ : /Report the page/);
+  }
+  const item = page.getByRole('region', {name:'Flow'}).getByRole('listitem');
+  assert.equal(await item.getAttribute('value'),'3');
+  assert.match(await item.innerText(), /Token settings[\s\S]*2026-12-03[\s\S]*login ×23, session values ×41/);
+});
+
+test('mark waits outside the action lock, keeps the chosen part and kind across capture, and sends indexes', async t => {
+  const page = await openStudio(t, {'studio.work':{result:guideWork}, 'studio.mark.start':{result:null}, 'studio.mark.cancel':{result:null},
+    'studio.mark.take':{result:{values:[]}}, 'studio.page.capture':{result:{capture}}});
+  const mark = page.getByRole('button',{name:'Mark a personal value'}), cancel=page.getByRole('button',{name:'Cancel',exact:true});
+  await holdReply(page,'studio.mark.result'); await mark.click();
+  await page.getByText('Click the value on the page. Escape or Cancel stops.').waitFor();
+  assert.ok(await page.getByRole('button',{name:/go back to Home/i}).isEnabled());
+  const snap=page.getByRole('button',{name:'Capture this page'});
+  await snap.click(); await cancel.click(); await mark.waitFor();
+  await page.evaluate(()=>answer({cancelled:true}));
+  await holdReply(page,'studio.mark.result'); await mark.click();
+  await page.evaluate(()=>answer({sources:[{from:'text',value:'Account',parts:['Account']},{from:'alt',value:'Signed in as Sam',parts:['Signed','in','as','Sam']}]}));
+  await page.getByLabel('Source',{exact:true}).selectOption({index:1});
+  await page.getByLabel('Part',{exact:true}).selectOption('Sam'); await page.getByLabel('Kind',{exact:true}).selectOption('name');
+  await snap.click(); await page.getByRole('button',{name:'Take value'}).click();
+  await mark.waitFor();assert.deepEqual(await page.evaluate(()=>studioActions.find(r=>r.action==='studio.mark.take').body),{source:1,part:3,kind:'name'});
+  // A pending native click cannot block leaving the site either.
+  await holdReply(page,'studio.mark.result'); await mark.click();
+  await page.evaluate(()=>{const broker=webkit.messageHandlers.broker,post=broker.postMessage;broker.postMessage=m=>['studio.work.close','studio.work'].includes(JSON.parse(m).action)?Promise.resolve('{"result":null}'):post(m);});
+  await page.getByRole('button',{name:/go back to Home/i}).click(); await page.getByLabel('HTTPS address').waitFor();
+  await page.evaluate(()=>answer({cancelled:true}));assert.equal(await cancel.count(),0);
+});
+
+test('an explored site keeps Start guide in view ahead of 200 collected values', async t => {
+  const values=Array.from({length:200},(_,i)=>({collected:true,kind:'repository',value:`repo-${i}`,placeholder:`repository-placeholder-${i+1}`}));
+  values.unshift({kind:'login',value:'example',placeholder:'login-placeholder',notUsed:true});
+  const page=await openStudio(t,{'studio.state':{result:{...home,captureCounts:{[site]:3}}},'studio.explore':{result:{site,name:'example-'}},
+    'studio.work':[{result:null},...Array(3).fill({result:{kind:'site',site,address,values}})],'studio.values.forget':{result:{values:[]}}});
+  const row=page.getByRole('region',{name:'Sites'}).getByRole('listitem'); await row.getByText('3 captures').waitFor();
+  await row.getByRole('button',{name:`Explore ${site}`}).click();
+  assert.deepEqual(await page.evaluate(()=>studioActions.find(r=>r.action==='studio.explore').body),{address:`https://${site}/`});
+  const start=page.getByRole('button',{name:'Start guide'});const rect=await start.boundingBox();assert.ok(rect.y>=0 && rect.y+rect.height<=600);
+  assert.deepEqual(await page.locator('h2').allTextContents(),['This page','Start a guide','Personal values','Flow','Outline']);
+  await page.getByText('login: example → login-placeholder · not used on this site').waitFor();
+  const ignore=page.getByRole('button',{name:'Ignore'});assert.equal(await ignore.count(),0);
+  await page.getByRole('button',{name:'Forget'}).click();await page.getByText('collected: repository 200').click();assert.equal(await ignore.count(),200);
+  await ignore.last().click();assert.deepEqual(await page.evaluate(()=>studioActions.filter(r=>r.action==='studio.values.forget').map(r=>r.body)),[{placeholder:'login-placeholder'},{placeholder:'repository-placeholder-200'}]);
+});
+
+
+test('starting from a site row preserves the unsubmitted address on Home', async t => {
+  const page = await openStudio(t, {
+    'studio.work': [{result: null}, {result: {kind: 'site', site, address}}, {result: draftWork}, {result: null}],
+    'studio.explore': {result: {site, name: 'example-'}}, 'studio.draft.start': {result: null}, 'studio.work.close': {result: null},
+  });
+  const field = page.getByLabel('HTTPS address');
+  await field.fill('https://other.test/unfinished');
+  await page.getByRole('button', {name: `Explore ${site}`}).click();
+  await page.getByLabel('Guide name').fill(draft.name);
+  await page.getByRole('button', {name: 'Start guide'}).click();
+  await page.getByRole('button', {name: `Leave ${draft.name} and go back to Home`}).click();
+  assert.equal(await field.inputValue(), 'https://other.test/unfinished');
 });

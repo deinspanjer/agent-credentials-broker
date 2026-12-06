@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"html"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -49,7 +50,7 @@ func TestWebKitCaptureCorpus(t *testing.T) {
 			return window.DocumentRevision() != 0 && window.Address() == "https://guide.test"+r.Address
 		})
 		known := collectCorpusValues(t, window, r.Known)
-		reply := runPage(t, window, "capture", map[string]any{"personal": known})
+		reply := runPage(t, window, "capture", map[string]any{"personal": known, "collect": studio.SiteRules(r.Site)})
 		if r.DenyPage {
 			select {
 			case out := <-reply:
@@ -62,6 +63,30 @@ func TestWebKitCaptureCorpus(t *testing.T) {
 			return
 		}
 		p, _ := pageResult(t, reply)
+		if r.Site != "" {
+			got := map[string]string{}
+			for _, value := range p.Collected {
+				got[value.Value] = value.Kind
+				found := false
+				for _, replacement := range p.Report {
+					if replacement.Placeholder == value.Placeholder && replacement.Kind == value.Kind && replacement.Count > 0 {
+						found = true
+					}
+				}
+				if !found {
+					t.Errorf("no replacement of kind %s reported for %s", value.Kind, value.Placeholder)
+				}
+			}
+			want := map[string]string{}
+			for _, s := range r.Collected {
+				kind, value := captureprobes.KnownValue(s)
+				want[value] = kind
+			}
+			if !maps.Equal(got, want) {
+				t.Errorf("site collected %v; want %v", got, want)
+			}
+			known = append(known, p.Collected...)
+		}
 		if r.SessionCount != nil {
 			count := 0
 			for _, item := range p.Report {
@@ -585,5 +610,40 @@ func TestActivationCollectsTheNewDocument(t *testing.T) {
 			t.Fatal("invalid capture manifest")
 		}
 		t.Logf("studio.page.capture %s: %d saved bytes, %s", tc.path, len(data), elapsed)
+	}
+}
+
+func TestStartGuideKeepsTheOpenDocument(t *testing.T) {
+	var window *webkit.GuideWindow
+	controls, err := studio.NewControls(studioClone(t), filepath.Join(t.TempDir(), "store"), false, time.After, studio.GuideOpener(func(g webkit.Guide) *webkit.GuideWindow {
+		window = studioWindow(t, g, webkit.NewRecorder())
+		return window
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	router := app.NewRouter(controls.Actions)
+	const address = "https://guide.test/cases/tokens"
+	if got := string(router.Handle([]byte(`{"action":"studio.explore","body":{"address":"` + address + `"}}`))); !strings.Contains(got, `"site":"guide.test"`) {
+		t.Fatal(got)
+	}
+	webkit.WaitFor(t, "cookie on explored document", func() bool {
+		return window.Address() == address && webkit.EvalPage(window, `document.cookie="fixture=session; path=/"; return document.cookie`) == "fixture=session"
+	})
+	if got := string(router.Handle([]byte(`{"action":"studio.mark.start"}`))); got != `{"result":null}` {
+		t.Fatal(got)
+	}
+	revision := window.DocumentRevision()
+	if got := string(router.Handle([]byte(`{"action":"studio.draft.start","body":{"name":"sample-guide"}}`))); got != `{"result":null}` {
+		t.Fatal(got)
+	}
+	webkit.WaitFor(t, "draft strip", func() bool {
+		return webkit.EvalStrip(window, `return document.querySelector('h1').textContent+'|'+document.querySelector('#status').textContent`) == "sample-guide|This guide has no steps yet."
+	})
+	if got := webkit.EvalPage(window, `let clicked=false;document.body.addEventListener('click',()=>clicked=true,{once:true});document.body.click();return String(clicked)`); got != "true" {
+		t.Fatal("an invisible mark consumed the first click after Start guide", got)
+	}
+	if window.Address() != address || window.DocumentRevision() != revision || webkit.EvalPage(window, `return document.cookie`) != "fixture=session" {
+		t.Fatal("start replaced the explored document or session")
 	}
 }

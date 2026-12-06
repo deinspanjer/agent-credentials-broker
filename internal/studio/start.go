@@ -19,10 +19,11 @@ import (
 )
 
 const (
-	errHTTPS      = app.Error("The address must be an HTTPS address.")
-	errSite       = app.Error("The address does not name a site that the studio can keep.")
-	errNameInUse  = app.Error("A guide or a draft already has this name.")
-	errDraftWrite = app.Error("The studio could not start the draft.")
+	errHTTPS        = app.Error("The address must be an HTTPS address.")
+	errSite         = app.Error("The address does not name a site that the studio can keep.")
+	errNameInUse    = app.Error("A guide or a draft already has this name.")
+	errDraftWrite   = app.Error("The studio could not start the draft.")
+	errExploreFirst = app.Error("Explore a site before starting a guide.")
 )
 
 var nonNameCharacter = regexp.MustCompile(`[^a-z0-9]`)
@@ -77,68 +78,94 @@ func canonicalSite(site string) string {
 }
 
 func (s library) startDraft(body json.RawMessage) (any, error) {
-	var request struct{ Address, Name string }
-	if json.Unmarshal(body, &request) != nil {
-		return nil, errHTTPS
-	}
-	site, err := addressSite(request.Address)
-	if err != nil {
-		return nil, err
-	}
-	name := request.Name
-	if !namePattern.MatchString(name) {
+	var request struct{ Name string }
+	decoder := json.NewDecoder(bytes.NewReader(body))
+	decoder.DisallowUnknownFields()
+	if decoder.Decode(&request) != nil || !namePattern.MatchString(request.Name) {
 		return nil, errName
 	}
+	s.tools.mu.Lock()
+	defer s.tools.mu.Unlock()
+	w := s.windows.explored()
+	if w == nil {
+		return nil, errExploreFirst
+	}
+	site, name := w.view.Site, request.Name
 	if err := s.checkWrittenName(name); err != nil {
 		return nil, err
+	}
+	// A draft name is a sequence of hyphen-delimited parts, unlike a
+	// captured identifier. Use the same site-specific values that the
+	// panel shows as active and that the writer checks in the draft text.
+	personal := s.tools.personal(site)
+	var nameHits []Finding
+	for _, p := range personal {
+		if strings.Contains("-"+name+"-", "-"+strings.ToLower(p.Value)+"-") {
+			nameHits = append(nameHits, Finding{Where: "draft name", Line: 1, Kind: "personal value (" + p.Kind + ")"})
+		}
+	}
+	if len(nameHits) > 0 {
+		return map[string]any{"findings": nameHits}, nil
+	}
+	document := draft{Name: name, Origin: "https://" + site, Steps: []draftStep{}}
+	data, err := json.MarshalIndent(document, "", "  ")
+	if err != nil {
+		return nil, errDraftWrite
+	}
+	if hits := Leaks("draft", string(data), personal); len(hits) > 0 {
+		return map[string]any{"findings": hits}, nil
 	}
 	lock, err := lockStore(s.store, s.clone)
 	if err != nil {
 		return nil, err
 	}
 	defer lock.close()
-	return s.startDraftLocked(lock, site, name)
+	if s.windows.explored() != w {
+		return nil, errExploreFirst
+	}
+	if err := s.startDraftLocked(lock, site, name, data); err != nil {
+		return nil, err
+	}
+	work, outline := draftWork(site, document)
+	s.windows.mu.Lock()
+	if s.windows.current() != w || w.closeRequested {
+		// The draft was saved, but the author has since left this window.
+		s.windows.mu.Unlock()
+		return nil, nil
+	}
+	w.view.Kind, w.view.outline, w.recipe = work.Kind, outline, work.Recipe
+	s.windows.mu.Unlock()
+	s.tools.clearMark()
+	w.window.Reload(work.Recipe, testValues())
+	return nil, nil
 }
 
-func (s library) startDraftLocked(lock *lockedStore, site, name string) (any, error) {
+func (s library) startDraftLocked(lock *lockedStore, site, name string, data []byte) error {
 	if err := lock.check(s.store); err != nil {
-		return nil, err
+		return err
 	}
 	current, err := s.snapshot(lock.root)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if slices.ContainsFunc(current.Drafts, func(item entry) bool { return strings.EqualFold(item.Name, name) }) {
-		return nil, errNameInUse
+		return errNameInUse
 	}
 	if err := s.checkWrittenName(name); err != nil {
-		return nil, err
+		return err
 	}
 	if err := lock.check(s.store); err != nil {
-		return nil, err
+		return err
 	}
 	dir, err := draftSiteForWrite(lock.root, site)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	defer dir.Close()
-	recipe := draft{Name: name, Origin: "https://" + site, Steps: []draftStep{}}
-	data, err := json.MarshalIndent(recipe, "", "  ")
-	if err != nil {
-		return nil, errDraftWrite
-	}
 	if err := lock.writeDraft(s.store, dir, name, bytes.NewReader(append(data, '\n'))); err != nil {
-		return nil, err
+		return err
 	}
-	current.Drafts = append(current.Drafts, entry{Site: site, Name: name})
-	slices.SortFunc(current.Drafts, func(a, b entry) int {
-		if a.Site != b.Site {
-			return strings.Compare(a.Site, b.Site)
-		}
-		return strings.Compare(a.Name, b.Name)
-	})
-	current.updateSites()
-	return current, nil
+	return nil
 }
 
 func (s library) checkWrittenName(name string) error {

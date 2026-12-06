@@ -14,11 +14,12 @@
     "attribute": "content"
   },
   {
-    "kind": "other",
+    "kind": "id",
     "control": {
       "css": "meta[name=octolytics-actor-id]"
     },
-    "attribute": "content"
+    "attribute": "content",
+    "pattern": "^(\\d+)$"
   },
   {
     "kind": "login",
@@ -29,7 +30,7 @@
     "pattern": "^@([A-Za-z0-9-]+)$"
   },
   {
-    "kind": "other",
+    "kind": "id",
     "control": {
       "css": "[src*='avatars.githubusercontent.com/u/']"
     },
@@ -37,7 +38,7 @@
     "pattern": "/u/(\\d+)"
   },
   {
-    "kind": "other",
+    "kind": "id",
     "control": {
       "css": "[href*='avatars.githubusercontent.com/u/']"
     },
@@ -52,6 +53,27 @@
     "pattern": "^(.+?) \\([A-Za-z0-9-]+\\)$"
   },
   {
+    "kind": "name",
+    "control": {
+      "css": "form:is([action=\"/settings/profile\"], :has(#profile_blog, #profile_location, #profile_name)) :is(textarea, input:not([type]), input[type=text]):is(#profile_name, [name=\"user[name]\"], [name=\"user[profile_name]\"])"
+    },
+    "attribute": "value"
+  },
+  {
+    "kind": "org",
+    "control": {
+      "css": "form:is([action=\"/settings/profile\"], :has(#profile_blog, #profile_location, #profile_name)) :is(textarea, input:not([type]), input[type=text]):is(#profile_company, [name=\"user[company]\"], [name=\"user[profile_company]\"])"
+    },
+    "attribute": "value"
+  },
+  {
+    "kind": "other",
+    "control": {
+      "css": "form:is([action=\"/settings/profile\"], :has(#profile_blog, #profile_location, #profile_name)) :is(textarea, input:not([type]), input[type=\"\"], input[type=text], input[type=email], input[type=url], input[type=tel], input[type=search])"
+    },
+    "attribute": "value"
+  },
+  {
     "kind": "org",
     "control": {
       "css": "a[href^='/organizations/']"
@@ -60,7 +82,7 @@
     "pattern": "^/organizations/([A-Za-z0-9-]+)/"
   },
   {
-    "kind": "other",
+    "kind": "id",
     "control": {
       "css": "a[href*='/settings/personal-access-tokens/']"
     },
@@ -68,7 +90,7 @@
     "pattern": "/settings/personal-access-tokens/(\\d+)(?:[/?#]|$)"
   },
   {
-    "kind": "other",
+    "kind": "id",
     "control": {
       "css": "form[action*='/settings/personal-access-tokens/']"
     },
@@ -76,7 +98,7 @@
     "pattern": "/settings/personal-access-tokens/(\\d+)(?:[/?#]|$)"
   },
   {
-    "kind": "other",
+    "kind": "id",
     "control": {
       "css": "[id^='access-token-']"
     },
@@ -84,7 +106,7 @@
     "pattern": "^access-token-(\\d+)$"
   },
   {
-    "kind": "other",
+    "kind": "id",
     "control": {
       "css": "form[id^='edit_user_programmatic_access_']"
     },
@@ -111,7 +133,7 @@
     }
   },
   {
-    "kind": "other",
+    "kind": "id",
     "control": {
       "css": "#repository-menu-list [role=option][data-value]"
     },

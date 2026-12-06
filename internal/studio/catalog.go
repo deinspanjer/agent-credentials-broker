@@ -254,15 +254,20 @@ func (s library) openDraft(body json.RawMessage) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	work, outline := draftWork(site, recipe)
+	return nil, s.windows.show(work, outline)
+}
+
+func draftWork(site string, recipe draft) (Work, *outline) {
 	origin := "https://" + site
 	result := outline{Name: recipe.Name, Steps: make([]string, 0, len(recipe.Steps))}
 	for _, step := range recipe.Steps {
 		result.Steps = append(result.Steps, step.Label)
 	}
-	return nil, s.windows.show(Work{
+	return Work{
 		Kind: "draft", Site: site, Name: recipe.Name,
 		Recipe: &guide.Recipe{Name: recipe.Name, Title: recipe.Name, Origin: origin, Open: origin + "/"},
-	}, &result)
+	}, &result
 }
 
 func findDraft(dir *os.Root, site, name string) (draft, error) {

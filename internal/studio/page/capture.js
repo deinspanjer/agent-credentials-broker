@@ -16,6 +16,7 @@ async function guideStudioPage(input) {
   }
 
   const placeholder = { token: 'TOKEN_PLACEHOLDER', email: 'email-placeholder', session: 'SCRUBBED', ip: '192.0.2.1' };
+  const maskInControl = new Set();
   // An email's @ may also be written %40, &#64;, &#x40;, or \u0040. A
   // domain that ends in a file extension is an asset name such as
   // octocat@2x.png.
@@ -93,9 +94,9 @@ async function guideStudioPage(input) {
       if (el instanceof HTMLInputElement) {
         const type = (el.getAttribute('type') || 'text').toLowerCase();
         if (type === 'checkbox' || type === 'radio') copy.toggleAttribute('checked', el.checked);
-        else copy.setAttribute('value', el.value);
+        else copy.setAttribute('value', maskInControl.has(el) ? conceal(el.value, tally) : el.value);
       } else if (el instanceof HTMLTextAreaElement) {
-        copy.textContent = el.value;
+        copy.textContent = maskInControl.has(el) ? conceal(el.value, tally) : el.value;
       } else if (el instanceof HTMLSelectElement) {
         [...el.options].forEach((option, j) => copy.options[j].toggleAttribute('selected', option.selected));
       }
@@ -495,13 +496,20 @@ async function guideStudioPage(input) {
         const raw = rule.attribute ? [el.getAttribute(rule.attribute)] : [textOf(el)];
         if ((!rule.attribute || rule.attribute === 'value') && (el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement)) raw.push(shownValue(el));
         for (const text of new Set(raw)) {
-          let value = norm(text);
-          if (scrub(value, [], {}) !== value) continue;
-          if (pattern) value = norm(pattern.exec(value)?.[1]);
-          if (Array.from(value).length < 2) continue;
-          // A rule can return a whole href, not just its matched group.
-          // Do not return a credential to Go as a new personal value.
-          if (!holdsToken(value)) out.push({ kind: rule.kind, value });
+          const source = norm(text);
+          const scrubbed = scrub(source, [], {});
+          if (pattern && scrubbed !== source) continue;
+          const value = pattern ? norm(pattern.exec(source)?.[1]) : source;
+          if (scrubbed !== source || Array.from(value).length < 2 || labels.includes(value.toLowerCase()) || isPlaceholder(value) || holdsToken(value)) {
+            // A whole-value rule still protects the control when its live
+            // value can't join the session (an initial or a bio containing
+            // an email). Keep complete generic masks and their report kinds.
+            if (!pattern && rule.attribute === 'value' && text === el.value && value && !Object.values(placeholder).includes(scrubbed)) {
+              maskInControl.add(el);
+            }
+            continue;
+          }
+          out.push({ kind: rule.kind, value });
         }
       }
     }
@@ -518,7 +526,7 @@ async function guideStudioPage(input) {
     const known = new Set(personal.map(p => p.value.toLowerCase()));
     for (const {kind, value} of collectRules(input.collect)) {
       const key = value.toLowerCase();
-      if (known.has(key) || labels.includes(key) || isPlaceholder(value)) continue;
+      if (known.has(key)) continue;
       if (ignored.size) {
         const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(key));
         const hex = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('');

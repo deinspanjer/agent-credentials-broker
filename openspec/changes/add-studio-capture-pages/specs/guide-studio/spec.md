@@ -112,6 +112,10 @@ A pick SHALL mark an element's text, or a part of its text or of an attribute, a
 ### Requirement: The studio applies its own scrub rules on a site it knows
 The studio SHALL keep its own scrub rules for sites it knows, GitHub first, naming the signed-in login, name, and user ID, organizations, and the IDs, names, and descriptions of tokens and repositories, by elements and patterns, never by value. It SHALL apply them to every page and capture of such a site, with or without a draft, without copying them into a draft. The author SHALL be able to ignore a collected value for the session.
 
+#### Scenario: Capturing public-profile settings
+- **WHEN** the author captures GitHub’s public-profile settings form
+- **THEN** the capture replaces the contents of its free-text controls, including newly added fields, and keeps GitHub’s fixed choices
+
 #### Scenario: A new GitHub recipe
 - **WHEN** the author explores `https://github.com/settings/credentials`, signs in, and opens the list of fine-grained tokens, with no guide and having typed no personal value
 - **THEN** the personal values list the login, the user ID, and each token's ID and name as collected
@@ -119,6 +123,7 @@ The studio SHALL keep its own scrub rules for sites it knows, GitHub first, nami
 #### Scenario: A capture while exploring
 - **WHEN** the author captures that list
 - **THEN** the capture holds a placeholder for the login and for each token's ID and name
+- **AND** the report uses `id` for collected numeric account, token, and repository IDs
 
 #### Scenario: A draft of the site
 - **WHEN** the author starts a guide while exploring GitHub

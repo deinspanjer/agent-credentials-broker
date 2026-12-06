@@ -188,7 +188,7 @@ func TestStartRefusesWhenStoreLinkChangesAfterLock(t *testing.T) {
 	}
 
 	s := library{clone: clone, store: alias}
-	if _, err := s.startDraftLocked(lock, "example.com", "new-token"); !errors.Is(err, errStoreChanged) {
+	if err := s.startDraftLocked(lock, "example.com", "new-token", nil); !errors.Is(err, errStoreChanged) {
 		t.Errorf("starting a draft after the store link changed: %v", err)
 	}
 	for _, path := range []string{original, replacement} {
@@ -273,5 +273,15 @@ func TestFirstDraftHonorsRestrictiveUmask(t *testing.T) {
 
 func startAt(t *testing.T, router *app.Router, address, name string) studioReply {
 	t.Helper()
-	return callStudio(t, router, "studio.draft.start", map[string]string{"address": address, "name": name})
+	explored := callStudio(t, router, "studio.explore", map[string]string{"address": address})
+	if explored.Error != "" {
+		return explored
+	}
+	reply := callStudio(t, router, "studio.draft.start", map[string]string{"name": name})
+	assertOpened(t, callStudio(t, router, "studio.work.close", nil))
+	if reply.Error != "" {
+		return reply
+	}
+	assertOpened(t, reply)
+	return callStudio(t, router, "studio.state", nil)
 }

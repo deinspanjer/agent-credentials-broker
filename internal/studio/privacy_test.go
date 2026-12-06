@@ -55,7 +55,7 @@ func TestCaptureRefusesRawPrivacyLayers(t *testing.T) {
 func TestRawCaptureCorpus(t *testing.T) {
 	captureprobes.Run(t, func(t *testing.T, r captureprobes.Row) {
 		var known []Personal
-		for _, s := range r.Known {
+		for _, s := range append(r.Known, r.Collected...) {
 			kind, value := captureprobes.KnownValue(s)
 			known = append(known, Personal{Kind: kind, Value: value})
 		}
