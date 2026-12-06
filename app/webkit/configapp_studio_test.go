@@ -35,9 +35,8 @@ func fixtureWindow(t *testing.T, name string) webkit.Guide {
 	return app.GuideWindow(recipe, values, nil)
 }
 
-func studioWindow(t *testing.T, g webkit.Guide, recorder *webkit.Recorder) *webkit.GuideWindow {
+func studioWindow(t *testing.T, g webkit.StudioGuide, recorder *webkit.Recorder) *webkit.GuideWindow {
 	t.Helper()
-	g.NoRelay = true
 	host := webkit.OpenStudioForTest(webkit.Studio{Title: "Guide studio", Page: "index.html",
 		Files: fstest.MapFS{"index.html": {Data: []byte("<!doctype html><title>Fixture studio</title>")}}}, t)
 	window := host.Open(g, recorder)
@@ -56,7 +55,7 @@ func TestTheStudioShowsTheSameStepAsTheApp(t *testing.T) {
 	g := fixtureWindow(t, "form.json")
 	a := webkit.OpenForTest(g, webkit.NewTestNetwork(t), webkit.NewRecorder())
 	t.Cleanup(a.Close)
-	s := studioWindow(t, g, webkit.NewRecorder())
+	s := studioWindow(t, webkit.StudioGuide{Guide: g}, webkit.NewRecorder())
 	for _, window := range []*webkit.GuideWindow{a, s} {
 		waitForStrip(t, window, "2. Repository access|Fill this step")
 		if got := window.Address(); got != a.Address() {
@@ -103,7 +102,7 @@ func TestTheStudioOpensAGuideWithAnExplicitDefaultPort(t *testing.T) {
 			outcome.Token.Clear()
 			closed()
 		})
-		window = studioWindow(t, g, webkit.NewRecorder())
+		window = studioWindow(t, webkit.StudioGuide{Guide: g}, webkit.NewRecorder())
 		return window
 	})
 	if err != nil {
@@ -151,7 +150,7 @@ func TestTheStudioOpensAGuideWithAnExplicitDefaultPort(t *testing.T) {
 
 func TestTheWorkWindowRelaysNoClick(t *testing.T) {
 	recorder := webkit.NewRecorder()
-	window := studioWindow(t, fixtureWindow(t, "form.json"), recorder)
+	window := studioWindow(t, webkit.StudioGuide{Guide: fixtureWindow(t, "form.json")}, recorder)
 	waitForStrip(t, window, "2. Repository access|Fill this step")
 	webkit.EvalStrip(window, `document.getElementById("button").click(); return 1`)
 	waitForStrip(t, window, "4. Generate token|")
@@ -177,7 +176,7 @@ func TestTheStudioFillUsesOnlyNonSubmittingMenus(t *testing.T) {
 		ExpiryDays: 7, Today: now,
 		Contents: guide.AccessRead, Issues: guide.AccessRead, PullRequests: guide.AccessRead,
 	}
-	window := studioWindow(t, g, webkit.NewRecorder())
+	window := studioWindow(t, webkit.StudioGuide{Guide: g}, webkit.NewRecorder())
 	waitForStrip(t, window, "2. Permissions|Fill this step")
 	const levels = `return ["Contents", "Issues"].map(name => document.querySelector('[data-permission="' + name + '"] .level').textContent).join("|")`
 	if got := webkit.EvalPage(window, levels); got != "Read and write|Read and write" {
@@ -212,8 +211,7 @@ func TestTheStudioWindowLoadsItsInterface(t *testing.T) {
 			outcome.Token.Clear()
 			closed()
 		})
-		g.NoRelay = true
-		window := (<-ready).Open(g, webkit.NewRecorder())
+		window := (<-ready).Open(webkit.StudioGuide{Guide: g}, webkit.NewRecorder())
 		opened <- window
 		return window
 	})
@@ -284,8 +282,7 @@ func checkClose(t *testing.T, whileOpening string) {
 			onClose()
 			close(closed)
 		})
-		g.NoRelay = true
-		return host.Open(g, webkit.NewRecorder())
+		return host.Open(webkit.StudioGuide{Guide: g}, webkit.NewRecorder())
 	})
 	if err != nil {
 		t.Fatal(err)

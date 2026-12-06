@@ -22,7 +22,7 @@ static BOOL isStripURL(NSURL *url) {
 @property(strong) NSURL *documentURL;
 @property(strong) WKNavigation *pageNavigation;
 @property BOOL provisional;
-@property uint64_t pageRevision;
+@property(readwrite) uint64_t pageRevision;
 @end
 
 static NSMutableDictionary<NSNumber *, GuideWindow *> *guides;
@@ -49,7 +49,7 @@ WKWebsiteDataStore *guide_data_store(int proxyPort) {
 
 @implementation GuideWindow
 
-- (void)openURL:(NSURL *)url start:(NSString *)start visible:(BOOL)visible proxyPort:(int)proxyPort {
+- (void)openURL:(NSURL *)url visible:(BOOL)visible proxyPort:(int)proxyPort {
     // The strip: the app's own view.
     WKWebViewConfiguration *stripConfiguration = [WKWebViewConfiguration new];
     stripConfiguration.websiteDataStore = WKWebsiteDataStore.nonPersistentDataStore;
@@ -60,11 +60,8 @@ WKWebsiteDataStore *guide_data_store(int proxyPort) {
     // memory and ends with this window.
     self.world = [WKContentWorld worldWithName:@"guide"];
     WKWebViewConfiguration *pageConfiguration = [WKWebViewConfiguration new];
-    if (start != nil) {
-        [pageConfiguration.userContentController addUserScript:[[WKUserScript alloc] initWithSource:start
-                                                                                       injectionTime:WKUserScriptInjectionTimeAtDocumentStart
-                                                                                    forMainFrameOnly:YES
-                                                                                      inContentWorld:self.world]];
+    for (WKUserScript *script in [self pageUserScripts]) {
+        [pageConfiguration.userContentController addUserScript:script];
     }
     pageConfiguration.websiteDataStore = guide_data_store(proxyPort);
     pageConfiguration.preferences.javaScriptCanOpenWindowsAutomatically = NO;
@@ -89,6 +86,10 @@ WKWebsiteDataStore *guide_data_store(int proxyPort) {
     self.timer = [NSTimer scheduledTimerWithTimeInterval:1.0 repeats:YES block:^(NSTimer *timer) {
         goGuideTick(ident);
     }];
+}
+
+- (NSArray<WKUserScript *> *)pageUserScripts {
+    return @[];
 }
 
 - (void)presentContent:(NSView *)content visible:(BOOL)visible {
@@ -332,7 +333,6 @@ void guide_open(guide_open_options options) {
 void guide_open_window(Class windowClass, guide_open_options options, void (^configure)(GuideWindow *)) {
     NSString *windowTitle = @(options.title);
     NSURL *address = [NSURL URLWithString:@(options.url)];
-    NSString *startScript = options.start ? @(options.start) : nil;
     NSData *trusted = options.anchor ? [NSData dataWithBytes:options.anchor length:options.anchorLength] : nil;
     uint64_t ident = options.id;
     BOOL visible = options.visible;
@@ -349,7 +349,7 @@ void guide_open_window(Class windowClass, guide_open_options options, void (^con
         if (configure != nil) {
             configure(guide);
         }
-        [guide openURL:address start:startScript visible:visible proxyPort:proxyPort];
+        [guide openURL:address visible:visible proxyPort:proxyPort];
     });
 }
 
@@ -390,22 +390,6 @@ void guide_call(uint64_t ident, uint64_t seq, const char *body, const char *inpu
         [guide evaluatePage:function input:argument completion:^(NSString *result) {
             NSData *data = [result dataUsingEncoding:NSUTF8StringEncoding];
             goGuideResult(ident, seq, (void *)data.bytes, data.length, result != nil);
-        }];
-    });
-}
-
-void guide_run(uint64_t ident, uint64_t token, uint64_t page, const char *body, const char *input) {
-    NSString *function = @(body);
-    NSString *argument = @(input);
-    dispatch_async(dispatch_get_main_queue(), ^{
-        GuideWindow *guide = guideFor(ident);
-        if (guide == nil || guide.pageRevision != page) {
-            goGuideRun(token, NULL, 0, 0);
-            return;
-        }
-        [guide evaluatePage:function input:argument completion:^(NSString *result) {
-            NSData *data = [result dataUsingEncoding:NSUTF8StringEncoding];
-            goGuideRun(token, (void *)data.bytes, data.length, result != nil);
         }];
     });
 }

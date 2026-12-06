@@ -70,8 +70,8 @@ void studio_test_open(uintptr_t handle, const char *title, const char *page, int
     });
 }
 
-void studio_test_guide(uintptr_t handle, guide_open_options options) {
-    studio_open_guide(options, ^{ return studios[@(handle)]; });
+void studio_test_guide(uintptr_t handle, guide_open_options options, const char *start) {
+    studio_open_guide(options, start, ^{ return studios[@(handle)]; });
 }
 
 void studio_test_eval(uintptr_t handle, uint64_t token, const char *js) {

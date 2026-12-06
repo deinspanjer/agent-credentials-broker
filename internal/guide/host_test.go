@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
-	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -231,76 +230,27 @@ func TestAFailedRelayStopsTheStep(t *testing.T) {
 	}
 }
 
-func TestANoRelayHostRelaysNoClickAndReadsNoToken(t *testing.T) {
-	h := testHost(t, "form.json")
-	h.NoRelay()
-	reply(t, h, "https://guide.test/tokens/new", generateRead)
-	if got := h.NextAction(); got != 3 {
-		t.Fatalf("next action of step %d", got)
-	}
-	if strip := h.Strip(); strip.Button != "" || strip.Status != "Press Generate token on the page. "+textNoRelay {
-		t.Fatalf("strip: %+v", strip)
-	}
-	if effect := h.Press(); effect.Call != nil {
-		t.Fatal("a press made a call")
-	}
-	reply(t, h, "https://guide.test/tokens/created", `{"page":"ok","lang":"en","states":[],"steps":{"use-token":{"shown":1}}}`)
-	if strip := h.Strip(); strip.Button != "" || strip.Copied || strip.Status != textNoToken {
-		t.Fatalf("token strip: %+v", strip)
-	}
-	if effect := h.Press(); effect.Call != nil {
-		t.Fatal("a press on the token step made a call")
-	}
+var stripFixtures = []struct {
+	name, recipe, path, reading, button string
+}{
+	{"form fill", "form.json", "/tokens/new", formRead, ButtonFill},
+	{"form submit", "form.json", "/tokens/new", generateRead, "Generate token"},
+	{"form token", "form.json", "/tokens/created", `{"page":"ok","lang":"en","states":[],"steps":{"use-token":{"shown":1}}}`, ButtonToken},
+	{"form no step", "form.json", "/tokens/new", `{"page":"ok","lang":"en","states":[],"steps":{}}`, ""},
+	{"wizard next", "wizard.json", "/wizard/1", `{"page":"ok","lang":"en","states":[],"steps":{"name":{"name":{"equal":true},"next":1}}}`, "Next"},
+	{"menus fill", "menus.json", "/cases/menus", `{"page":"ok","lang":"en","states":[],"steps":{"expiry":{"expires":"2026-12-02"}}}`, ButtonFill},
+	{"menus no step", "menus.json", "/cases/menus", `{"page":"ok","lang":"en","states":[],"steps":{}}`, ""},
 }
 
-func TestTheStudiosStripShowsTheGuidesTexts(t *testing.T) {
-	for _, tc := range []struct {
-		name, recipe, path, reading, button, studioStatus string
-	}{
-		{"form fill", "form.json", "/tokens/new", formRead, ButtonFill, ""},
-		{"form submit", "form.json", "/tokens/new", generateRead, "Generate token", "Press Generate token on the page. The studio relays no click."},
-		{"form token", "form.json", "/tokens/created", `{"page":"ok","lang":"en","states":[],"steps":{"use-token":{"shown":1}}}`, ButtonToken, textNoToken},
-		{"form no step", "form.json", "/tokens/new", `{"page":"ok","lang":"en","states":[],"steps":{}}`, "", ""},
-		{"wizard next", "wizard.json", "/wizard/1", `{"page":"ok","lang":"en","states":[],"steps":{"name":{"name":{"equal":true},"next":1}}}`, "Next", "Press Next on the page. The studio relays no click."},
-		{"menus fill", "menus.json", "/cases/menus", `{"page":"ok","lang":"en","states":[],"steps":{"expiry":{"expires":"2026-12-02"}}}`, ButtonFill, ""},
-		{"menus no step", "menus.json", "/cases/menus", `{"page":"ok","lang":"en","states":[],"steps":{}}`, "", ""},
-	} {
+func TestTheGuidesStripOffersTheExpectedButton(t *testing.T) {
+	for _, tc := range stripFixtures {
 		t.Run(tc.name, func(t *testing.T) {
-			app, studio := testHost(t, tc.recipe), testHost(t, tc.recipe)
-			studio.NoRelay()
-			for _, h := range []*Host{app, studio} {
-				reply(t, h, "https://guide.test"+tc.path, tc.reading)
-			}
-			want := app.Strip()
-			if want.Button != tc.button || want.Status == textMismatch {
-				t.Fatalf("fixture did not reach the expected app strip: %+v", want)
-			}
-			if tc.studioStatus != "" {
-				want.Status, want.Button, want.Copied = tc.studioStatus, "", false
-			}
-			if got := studio.Strip(); !reflect.DeepEqual(got, want) {
-				t.Fatalf("studio strip %+v, want %+v", got, want)
+			h := testHost(t, tc.recipe)
+			reply(t, h, "https://guide.test"+tc.path, tc.reading)
+			if got := h.Strip(); got.Button != tc.button || got.Status == textMismatch {
+				t.Fatalf("fixture did not reach the expected app strip: %+v", got)
 			}
 		})
-	}
-}
-
-func TestReloadReadsTheSamePageWithTheNewRecipe(t *testing.T) {
-	h := testHost(t, "form.json")
-	reply(t, h, "https://guide.test/tokens/new", formRead)
-	recipe, failures := Parse(edit(t, "form.json", func(doc map[string]any) {
-		step(doc, 1)["label"] = "Which repositories"
-	}))
-	if failures != nil {
-		t.Fatal(failures)
-	}
-	read := h.Reload(recipe, h.values).Call
-	if read == nil || !strings.Contains(string(read.Input), `"call":"read"`) {
-		t.Fatal("a reload did not read the page")
-	}
-	h.Result(read.Seq, []byte(formRead), true)
-	if got := h.Strip().Title; got != "Which repositories" {
-		t.Fatalf("strip title %q", got)
 	}
 }
 

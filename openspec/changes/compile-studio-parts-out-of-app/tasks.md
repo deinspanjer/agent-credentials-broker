@@ -11,11 +11,11 @@ Each move keeps the behavior of the code it moves. A task is wrong if it changes
 
 ## 1. Before the change
 
-- [ ] 1.1 Archive `add-studio-capture-pages`, as its design asks the next stage to do. Do this only when every task in that change is checked: its second pull request has merged and its owner demo has been reported. If any task is still open, stop and report: this change waits for it (design.md, "Stage 5 is built after stage 4 is finished"). Run `openspec archive add-studio-capture-pages --yes`. Verify with `openspec validate --specs --strict` and `openspec validate compile-studio-parts-out-of-app --strict`.
+- [x] 1.1 Archive `add-studio-capture-pages`, as its design asks the next stage to do. Do this only when every task in that change is checked: its second pull request has merged and its owner demo has been reported. If any task is still open, stop and report: this change waits for it (design.md, "Stage 5 is built after stage 4 is finished"). Run `openspec archive add-studio-capture-pages --yes`. Verify with `openspec validate --specs --strict` and `openspec validate compile-studio-parts-out-of-app --strict`.
 
 ## 2. The parts move
 
-- [ ] 2.1 Move the host's studio parts and the window's Go side together. Doing both in one task means the untagged build never calls a part that is gone.
+- [x] 2.1 Move the host's studio parts and the window's Go side together. Doing both in one task means the untagged build never calls a part that is gone.
   - **In `internal/guide`:**
     - Add `studioMode` to `host_studio.go` and `host_unstudio.go`, and embed it in `Host`.
     - Move `NoRelay`, `textNoRelay`, `textNoToken`, `Reload`, and `NextAction` to `host_studio.go`, and add `OnOrigin` there.
@@ -37,7 +37,7 @@ Each move keeps the behavior of the code it moves. A task is wrong if it changes
   - The moved tests pass with the tag, with unchanged assertions. The untagged table test asserts each row's app button. The `OnOrigin` cases pass.
   - `TestTheConfigurationAppsWindowInjectsOnlyThePageScript` and the other untagged tests of `app/webkit` and `internal/guide` pass unchanged.
   - `TestTheWorkWindowRelaysNoClick`, `TestTheStudioOpensAGuideWithAnExplicitDefaultPort`, the capture tests, and the studio window tests pass with the tag, with assertions unchanged.
-- [ ] 2.2 Move the start script's injection.
+- [x] 2.2 Move the start script's injection.
   - Drop `start` from `guide_open_options` and from `openURL:`, in `GuideWindow` and in `StudioGuideWindow`'s override.
   - Add `pageUserScripts` to `GuideWindow`, returning an empty array. In `openURL:`, add each returned script to the page configuration's user content controller. Do this right after `self.world` is set, before the lines that set the page's data store and preferences, and before the page view is created.
   - Give `StudioGuideWindow` `startScript` and an override of `pageUserScripts`. It returns the `WKUserScript` as today, at document start, main frame only, in `self.world`, or none when `startScript` is nil.
@@ -48,11 +48,11 @@ Each move keeps the behavior of the code it moves. A task is wrong if it changes
   - The capture tests pass with the tag.
   - `TestTheConfigurationAppsWindowInjectsOnlyThePageScript` still reports `userScripts=0` without the tag.
   - `GUIDE_STUDIO_SELF_CHECK=1 GUIDE_STUDIO_STATE=$(mktemp -d) go run -tags studio ./cmd/guide-studio` exits 0 and prints the clone.
-- [ ] 2.3 Add the tagged page test of `Reload` from design.md, unless stage 4's task 4.1 already added a page test of `Reload`. Verify that the new label shows, and that `Address()` is unchanged.
+- [x] 2.3 Add the tagged page test of `Reload` from design.md, unless stage 4's task 4.1 already added a page test of `Reload`. Verify that the new label shows, and that `Address()` is unchanged.
 
 ## 3. The proof
 
-- [ ] 3.1 Replace `TestTheStudioWindowIsOnlyInTheStudioBuild` in `app/webkit/studio_window_build_test.go` with `TestStudioFilesAreOnlyInTheStudioBuild`, as design.md describes.
+- [x] 3.1 Replace `TestTheStudioWindowIsOnlyInTheStudioBuild` in `app/webkit/studio_window_build_test.go` with `TestStudioFilesAreOnlyInTheStudioBuild`, as design.md describes.
   - It covers `.` and `../../internal/guide`.
   - Its explicit list holds today's five files, `guide_studio_darwin.go`, `host_studio.go`, and `host_unstudio.go` as untagged only.
   - It applies the rule to every `//go:build studio` file.
@@ -66,7 +66,7 @@ Each move keeps the behavior of the code it moves. A task is wrong if it changes
 
 ## 4. Documentation
 
-- [ ] 4.1 Update the documentation, then verify with `node tools/check-doc-links.mjs`.
+- [x] 4.1 Update the documentation, then verify with `node tools/check-doc-links.mjs`.
   - **`docs/design.md`.** Extend the bullet "A separate program, never in the signed bundle", as design.md says, and link ADR 4.
   - **`design/guide-studio/requirements.md`.** Give stage 5's requirement and its scenario "The panel's code" the spec's wording, without the repeated sentence on build settings.
   - **`docs/design.md`, the bullet "One window hosts a fresh guide on each open".** Name the guide window's untagged extension points, `pageDocumentDidActivate` and `pageUserScripts` among them. Say three things:
@@ -79,7 +79,7 @@ Each move keeps the behavior of the code it moves. A task is wrong if it changes
 
 ## 5. Report
 
-- [ ] 5.1 In the pull request:
+- [x] 5.1 In the pull request:
   - List each moved part with its new file, as design.md's table does.
   - Include the baseline failures and the `go list` outputs of task 3.1.
   - Name the tests that moved to the tagged suite.

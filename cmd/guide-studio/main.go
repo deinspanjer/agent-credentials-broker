@@ -50,6 +50,6 @@ func main() {
 		Handle: app.NewRouter(controls.Actions).Handle, BackToHome: controls.BackToHome})
 }
 
-func studioControls[W studio.Window](dir, store string, selfCheck bool, open func(webkit.Guide) W) (*studio.Controls, error) {
+func studioControls[W studio.Window](dir, store string, selfCheck bool, open func(webkit.StudioGuide) W) (*studio.Controls, error) {
 	return studio.NewControls(dir, store, selfCheck, time.After, studio.GuideOpener(open))
 }

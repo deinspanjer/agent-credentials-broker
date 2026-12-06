@@ -48,6 +48,8 @@ type Effect struct {
 // strip's commands, and runs the calls it returns. All methods are safe for
 // concurrent use.
 type Host struct {
+	studioMode
+
 	mu     sync.Mutex
 	recipe *Recipe
 	origin string
@@ -74,11 +76,8 @@ type Host struct {
 	tokenFailed bool
 	byHand      bool
 
-	// address is the page's last address, so that a reload can place it.
+	// address is the last address reported for CanCall and for a reload.
 	address string
-	// noRelay is the guide studio's mode: no next action is relayed and
-	// no token is read.
-	noRelay bool
 }
 
 type pending struct {
@@ -113,47 +112,6 @@ func (h *Host) setRecipe(recipe *Recipe) {
 	for i, step := range recipe.Steps {
 		h.steps[i] = StepView{Label: step.Label, Status: StatusOpen, Values: h.stepValues(step)}
 	}
-}
-
-// NoRelay puts the host in the guide studio's mode: the strip relays no
-// next action and reads no token. Where the guide would offer either, the
-// strip tells the developer to act on the page. The configuration app never
-// calls it.
-func (h *Host) NoRelay() {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	h.noRelay = true
-}
-
-// Reload runs another version of the recipe, with the app's values, on the
-// page that is loaded, for the guide studio's live reload. The host
-// forgets what it read and what was in flight, and reads the page again;
-// the page does not navigate.
-func (h *Host) Reload(recipe *Recipe, values Values) Effect {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	h.values = values
-	h.setRecipe(recipe)
-	h.pending, h.run, h.snap = nil, nil, nil
-	h.stopped, h.relayed, h.mismatch, h.tokenFailed = "", "", false, false
-	if h.address != "" {
-		h.place = h.placeOf(h.address)
-	}
-	if h.place != placePage || h.held != nil {
-		return Effect{}
-	}
-	return Effect{Call: h.call("read", nil, nil)}
-}
-
-// NextAction returns the index of the current step when the guide would
-// offer its next action now, or -1.
-func (h *Host) NextAction() int {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	if _, offer := h.guideStrip(); offer == offerNext {
-		return h.current()
-	}
-	return -1
 }
 
 // OpenAddress returns the recipe's opening address with each app value
@@ -640,8 +598,6 @@ const (
 	textHeldTitle    = "Token held"
 	textCompare      = "Check the values before you press the button."
 	textRelayed      = "Waiting for the page…"
-	textNoRelay      = "The studio relays no click."
-	textNoToken      = "The studio reads no token. Delete the token at the provider when the recipe is saved."
 )
 
 // Strip returns what the strip shows now.
@@ -662,17 +618,7 @@ func (h *Host) strip() Strip {
 	if s, ok := h.studioEmptyStrip(); ok {
 		return s
 	}
-	s, offer := h.guideStrip()
-	if h.noRelay && offer != offerNone {
-		// The studio leaves the click, or the copy, to the developer.
-		if offer == offerNext {
-			s.Status = "Press " + s.Button + " on the page. " + textNoRelay
-		} else {
-			s.Status = textNoToken
-		}
-		s.Button, s.Copied = "", false
-	}
-	return s
+	return h.studioRelayStrip(h.guideStrip())
 }
 
 // guideStrip returns the strip as the guide shows it, and what its button

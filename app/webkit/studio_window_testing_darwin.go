@@ -22,9 +22,9 @@ func openTestStudio(s Studio, proxyPort int) uintptr {
 	return uintptr(id)
 }
 
-func openTestStudioGuide(id uintptr, g Guide) *GuideWindow {
-	return openGuide(g, func(options C.guide_open_options) {
-		C.studio_test_guide(C.uintptr_t(id), options)
+func openTestStudioGuide(id uintptr, g StudioGuide) *GuideWindow {
+	return openStudioGuide(g, func(options C.guide_open_options, start *C.char) {
+		C.studio_test_guide(C.uintptr_t(id), options, start)
 	})
 }
 

@@ -32,8 +32,8 @@ func TestTheStudioOpensTheConfigurationAppsGuide(t *testing.T) {
 	dir, store := t.TempDir(), filepath.Join(t.TempDir(), "store")
 	writeModule(t, dir, "github.com/deinspanjer/agent-credentials-broker")
 	var window *workWindow
-	var description webkit.Guide
-	controls, err := studioControls(dir, store, false, func(g webkit.Guide) studio.Window {
+	var description webkit.StudioGuide
+	controls, err := studioControls(dir, store, false, func(g webkit.StudioGuide) studio.Window {
 		window = &workWindow{}
 		description = g
 		return window
@@ -56,8 +56,8 @@ func TestTheStudioOpensTheConfigurationAppsGuide(t *testing.T) {
 	if !reflect.DeepEqual(description.Recipe, wantRecipe) || !reflect.DeepEqual(description.Values, guide.Values{}) {
 		t.Fatalf("the window got recipe %+v and values %+v", description.Recipe, description.Values)
 	}
-	if !description.NoRelay || !slices.Equal(description.Scripts, []string{guide.PageScript()}) || !slices.Equal(description.StartScripts, []string{studio.StartScript()}) {
-		t.Fatal("the work window must add the studio listeners at document start and keep NoRelay")
+	if !slices.Equal(description.Scripts, []string{guide.PageScript()}) || !slices.Equal(description.StartScripts, []string{studio.StartScript()}) {
+		t.Fatal("the work window must run the guide page script and add the studio listeners at document start")
 	}
 	if got := home.Handle([]byte(`{"action":"studio.state"}`)); !bytes.Contains(got, []byte(dir)) {
 		t.Fatalf("state: %s", got)
