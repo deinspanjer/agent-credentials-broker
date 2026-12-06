@@ -48,11 +48,11 @@ Each move keeps the behavior of the code it moves. A task is wrong if it changes
   - The capture tests pass with the tag.
   - `TestTheConfigurationAppsWindowInjectsOnlyThePageScript` still reports `userScripts=0` without the tag.
   - `GUIDE_STUDIO_SELF_CHECK=1 GUIDE_STUDIO_STATE=$(mktemp -d) go run -tags studio ./cmd/guide-studio` exits 0 and prints the clone.
-- [ ] 2.3 Add the tagged page test of `Reload` from design.md, unless stage 4's task 4.1 already added a page test of `Reload`. Verify that the new label shows, and that `Address()` is unchanged.
+- [x] 2.3 Add the tagged page test of `Reload` from design.md, unless stage 4's task 4.1 already added a page test of `Reload`. Verify that the new label shows, and that `Address()` is unchanged.
 
 ## 3. The proof
 
-- [ ] 3.1 Replace `TestTheStudioWindowIsOnlyInTheStudioBuild` in `app/webkit/studio_window_build_test.go` with `TestStudioFilesAreOnlyInTheStudioBuild`, as design.md describes.
+- [x] 3.1 Replace `TestTheStudioWindowIsOnlyInTheStudioBuild` in `app/webkit/studio_window_build_test.go` with `TestStudioFilesAreOnlyInTheStudioBuild`, as design.md describes.
   - It covers `.` and `../../internal/guide`.
   - Its explicit list holds today's five files, `guide_studio_darwin.go`, `host_studio.go`, and `host_unstudio.go` as untagged only.
   - It applies the rule to every `//go:build studio` file.
