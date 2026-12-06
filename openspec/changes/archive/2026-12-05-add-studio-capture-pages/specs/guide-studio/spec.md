@@ -136,7 +136,7 @@ The studio SHALL keep its own scrub rules for sites it knows, GitHub first, nami
 ## MODIFIED Requirements
 
 ### Requirement: The home screen lists recipes and starts new ones
-The studio SHALL show, when nothing is open, a home screen that lists each guide in the clone's `guides/` with its service, version, and step count, each draft in the studio's store with its site and step count, and each site that a guide, a draft, or a capture is on, with its number of captures. **Explore a site** SHALL ask only for an HTTPS address and load it on the right side for the author to sign in. While a site is explored, the left column SHALL propose a guide name from the site and start a draft of that name on the open page when the author confirms.
+When nothing is open, the home screen SHALL list guides in `guides/` with service, version, and step count, drafts in the store with site and step count, and sites with guides, drafts, or captures, with capture counts. **Explore a site** SHALL ask only for an HTTPS address and load it on the right for sign-in. While exploring, the left column SHALL propose a name based on the site and start a draft with the confirmed name on the open page.
 
 #### Scenario: Exploring a site
 - **WHEN** the author explores `https://example.com/settings`

@@ -64,4 +64,10 @@ Names, texts, and shapes are those of design.md. Groups 1 to 3 are the first pul
 
 - [x] 6.1 In `docs/reference.md`, section `cmd/guide-studio`, describe capturing, the flow, the files under `STUDIO/sites/`, personal values, marking, the GitHub rules, starting a guide on the open page, and each refusal's text. In `docs/design.md`, add to the guide studio section that a page is scrubbed in the page and checked in Go before any write, with its lost alternatives. Update `design/guide-studio/design-notes.md` where this design settled a mechanism differently, and `design/guide-studio/requirements.md`: stage 4's rules requirement under its new name, without the copy into a new draft, and stage 13's entry that removes it. Verify with `node tools/check-doc-links.mjs`.
 - [x] 6.2 In `docs/architecture/broker.c4`, add the component `Page tools` to the studio container, with the relationships of design.md. Verify with `npx --yes likec4@1.61.1 validate docs/architecture --max-warnings 0` and `npx --yes likec4@1.61.1 format docs/architecture --check`.
-- [ ] 6.3 Run the owner's demo of design.md after the second pull request's checks pass. Before and after it, an agent runs `git status --porcelain` in the clone and confirms that it prints nothing. Report what the owner finds in step 4, with the page it was on, before stage 5 or 6 starts.
+- [x] 6.3 Run the owner's demo of design.md after the second pull request's checks pass. Before and after it, an agent runs `git status --porcelain` in the clone and confirms that it prints nothing. Report what the owner finds in step 4, with the page it was on, before stage 5 or 6 starts.
+
+  Owner demo, 2026-12-05, in the #35 worktree:
+
+  - Steps 2–3: the captures replaced the login, name, email, user ID, token names and IDs, and session values. Marking “Salem NH” worked, and the page did not react to the mark click.
+  - Step 4: capture 001 of `https://github.com/settings/profile` kept the public-profile form's location and blog values. #35 fixed this in `e61ece1` by treating GitHub's public-profile free-text controls as personal and labeling numeric IDs `id`.
+  - `git status --porcelain` printed nothing before and after the demo.
