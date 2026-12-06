@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"html"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -49,7 +50,7 @@ func TestWebKitCaptureCorpus(t *testing.T) {
 			return window.DocumentRevision() != 0 && window.Address() == "https://guide.test"+r.Address
 		})
 		known := collectCorpusValues(t, window, r.Known)
-		reply := runPage(t, window, "capture", map[string]any{"personal": known})
+		reply := runPage(t, window, "capture", map[string]any{"personal": known, "collect": studio.SiteRules(r.Site)})
 		if r.DenyPage {
 			select {
 			case out := <-reply:
@@ -62,6 +63,30 @@ func TestWebKitCaptureCorpus(t *testing.T) {
 			return
 		}
 		p, _ := pageResult(t, reply)
+		if r.Site != "" {
+			got := map[string]string{}
+			for _, value := range p.Collected {
+				got[value.Value] = value.Kind
+				found := false
+				for _, replacement := range p.Report {
+					if replacement.Placeholder == value.Placeholder && replacement.Kind == value.Kind && replacement.Count > 0 {
+						found = true
+					}
+				}
+				if !found {
+					t.Errorf("no replacement of kind %s reported for %s", value.Kind, value.Placeholder)
+				}
+			}
+			want := map[string]string{}
+			for _, s := range r.Collected {
+				kind, value := captureprobes.KnownValue(s)
+				want[value] = kind
+			}
+			if !maps.Equal(got, want) {
+				t.Errorf("site collected %v; want %v", got, want)
+			}
+			known = append(known, p.Collected...)
+		}
 		if r.SessionCount != nil {
 			count := 0
 			for _, item := range p.Report {

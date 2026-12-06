@@ -624,7 +624,7 @@ Each open starts a fresh, signed-out session. The guide’s strip sits above the
 
 **Mark a personal value** lets you click an element without activating it. Select a source, the whole source or a part, and a kind, then press **Take value**. Escape on the page, **Cancel**, navigation, or leaving the site ends the pick. **Personal values** lists marks individually and folds collected values by kind. **Forget** removes a mark. **Ignore** skips a collected value for the rest of the studio run. Neither changes earlier captures. Values apply across sites until quit, except a value equal to a label of the current hostname. The list marks it “not used on this site.”
 
-On GitHub, rules collect the signed-in login, name, user ID, organizations, token IDs, token names and descriptions, and repositories. They run alongside an open guide’s own rules as each document becomes active and before each capture or mark. Starting a draft does not copy these rules.
+On GitHub, rules collect the signed-in login, name, organizations, token names and descriptions, and repositories. Numeric account, token, and repository IDs use the `id` kind. The studio treats editable text in the public-profile form as personal, including social links, custom pronouns, and new text fields. Fixed choices such as a locale menu stay intact. The email scrub also covers addresses in the public email menu. Site rules run alongside an open guide’s own rules as each document becomes active and before each capture or mark. Starting a draft does not copy these rules.
 
 `STUDIO` is the studio store directory. It defaults to `~/.local/state/agent-credentials-broker-studio`. The `GUIDE_STUDIO_STATE` environment variable overrides that path and must name an absolute directory outside the clone.
 

@@ -20,7 +20,10 @@ type Row struct {
 	Copies                           int
 	DenyPage, DenyWriter             bool
 	Fixture                          string
-	SessionCount                     *int
+	Site                             string
+	// Values the site rules must discover, never seeded into the page.
+	Collected    []string
+	SessionCount *int
 }
 
 // Known values without an explicit kind use the default fixture kind.

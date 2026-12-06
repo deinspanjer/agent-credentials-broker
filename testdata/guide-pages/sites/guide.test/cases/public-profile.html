@@ -1,0 +1,25 @@
+<!doctype html>
+<title>Public profile settings</title>
+<h1>Public profile</h1>
+<form class="edit_user" action="/users/fixture-author" method="post">
+  <label>Name <input id="profile_name" name="user[profile_name]" value="Rowan Fixture"></label>
+  <label>Public email <select id="profile_public_email" name="user[profile_email]"><option value="">Do not show my email</option><option selected value="rowan@profile.example">rowan@profile.example</option></select></label>
+  <label>Bio <textarea id="user_profile_bio" name="user[profile_bio]">I restore old lighthouses</textarea></label>
+  <label>URL <input id="profile_blog" type="url" name="user[profile_blog]" value="https://beacon.example/journal"></label>
+  <label>Social account 1 <input type="text" name="user[social_accounts][]" value="@fixture-beacon"></label>
+  <label>Social account 2 <input type="url" name="user[social_accounts][]" value="https://social.example/beacon-keeper"></label>
+  <label>Company <input type="text" id="profile_company" name="user[profile_company]" value="Fixture Lantern Works"></label>
+  <label>Location <input id="profile_location" name="user[profile_location]"></label>
+  <label>Pronouns <select id="profile_pronouns"><option value="unspecified">Prefer not to say</option><option value="custom" selected>Custom</option></select></label>
+  <label>Custom pronouns <input name="user[pronouns]" value="xe / xem"></label>
+  <label>Language preference <input id="profile_language" list="locales" value="fixture-dialect"></label>
+  <datalist id="locales"><option value="en-US"></option><option value="fr-CA"></option></datalist>
+  <label>Display locale <select name="user[display_locale]"><option value="en">English</option><option value="fr" selected>French</option></select></label>
+  <label>Show local time <input type="checkbox" name="user[timezone_enabled]" value="1" checked></label>
+  <label>Future field <textarea name="user[future_field]">Fog bell archive</textarea></label>
+  <label>Initial <input name="user[initial]" value="Q"></label>
+  <label>Contact <textarea name="user[contact_note]">Private dispatch via beacon@relay.example</textarea></label>
+  <button type="submit">Update profile</button>
+</form>
+<form action="/settings/notifications"><input name="user[query]" value="unrelated search"></form>
+<script>document.getElementById('profile_location').value = 'Beacon Falls';</script>
