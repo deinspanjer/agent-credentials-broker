@@ -66,7 +66,7 @@ Each move keeps the behavior of the code it moves. A task is wrong if it changes
 
 ## 4. Documentation
 
-- [ ] 4.1 Update the documentation, then verify with `node tools/check-doc-links.mjs`.
+- [x] 4.1 Update the documentation, then verify with `node tools/check-doc-links.mjs`.
   - **`docs/design.md`.** Extend the bullet "A separate program, never in the signed bundle", as design.md says, and link ADR 4.
   - **`design/guide-studio/requirements.md`.** Give stage 5's requirement and its scenario "The panel's code" the spec's wording, without the repeated sentence on build settings.
   - **`docs/design.md`, the bullet "One window hosts a fresh guide on each open".** Name the guide window's untagged extension points, `pageDocumentDidActivate` and `pageUserScripts` among them. Say three things:

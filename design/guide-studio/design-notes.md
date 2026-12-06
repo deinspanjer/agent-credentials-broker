@@ -107,6 +107,7 @@ All of it is compiled only with the build tag `studio`:
 
 - Each studio-only part lives in files that carry `//go:build studio`. Go applies a build constraint to every source file of a package, Objective-C files included ([go command, build constraints](https://pkg.go.dev/cmd/go#hdr-Build_constraints)), so the panel's view, handler, and layout are absent from an untagged build, not merely unused.
 - The untagged window and host keep small extension points, such as which window class to make and a step that lays out its views. A tagged file fills them. They name no studio feature.
+- Package helpers that the app never calls, such as `guide.MatcherScript`, `guide.Format`, and `guide.Check`, stay untagged. The Go linker leaves them out of the executable.
 - `cmd/guide-studio` and the studio's page tests carry the tag. Built without it, `cmd/guide-studio` is a program that says how to run it, `go run -tags studio ./cmd/guide-studio`, and exits with status 2, so `go build ./...` and `go vet ./...` work in both builds.
 - `tools/build.mjs` builds the configuration app with an explicit, empty list of build tags. A flag on the command line takes precedence over `GOFLAGS` ([go command, environment variables](https://pkg.go.dev/cmd/go#hdr-Environment_variables)), so a build environment that sets the tag cannot bring a studio part into the app.
 
@@ -114,7 +115,7 @@ What ships is what is tested:
 
 - `go test -race ./...`, without the tag, runs every test of the engine, the host, the page script, and the guide window on the build that the app ships. No test of the guide that the app runs needs the tag.
 - `go test -race -tags studio ./...` runs those tests again and the studio's own. A test that needs a studio part carries the tag.
-- A test asks the Go tool which Go, cgo, and Objective-C files the app's build selects from the two packages, and fails when one of them is a studio file. It asks the same of a studio build and finds each studio file, so the question can fail.
+- A test checks the Go, cgo, Objective-C, and header files that each build selects from the two packages. It proves that Go-only studio parts belong to the tagged build even when the linker would have dropped their symbols from the app.
 - The signed-build test searches the app's executable for the names of each studio-only part, such as the panel's handler, the lenient parse, and their exported functions, and finds none, also when the build ran with the tag in `GOFLAGS`. It searches a studio build for the same names and finds each.
 - The test that the configuration app links none of the studio's packages keeps its control, that the studio does link them, by asking for the studio's dependencies with the tag.
 
