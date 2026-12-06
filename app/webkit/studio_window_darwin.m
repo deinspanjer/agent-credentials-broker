@@ -264,3 +264,19 @@ void studio_open_guide(guide_open_options options, StudioWindow *(^destination)(
 void OpenGuideInStudio(guide_open_options options) {
     studio_open_guide(options, ^{ return runningStudio; });
 }
+
+void guide_run(uint64_t ident, uint64_t token, uint64_t page, const char *body, const char *input) {
+    NSString *function = @(body);
+    NSString *argument = @(input);
+    dispatch_async(dispatch_get_main_queue(), ^{
+        GuideWindow *guide = guideFor(ident);
+        if (guide == nil || guide.pageRevision != page) {
+            goGuideRun(token, NULL, 0, 0);
+            return;
+        }
+        [guide evaluatePage:function input:argument completion:^(NSString *result) {
+            NSData *data = [result dataUsingEncoding:NSUTF8StringEncoding];
+            goGuideRun(token, (void *)data.bytes, data.length, result != nil);
+        }];
+    });
+}

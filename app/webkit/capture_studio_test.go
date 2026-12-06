@@ -163,9 +163,8 @@ type pageReply struct {
 
 func pageWindow(t *testing.T, path string) *webkit.GuideWindow {
 	t.Helper()
-	g := fixtureWindow(t, "form.json")
+	g := webkit.StudioGuide{Guide: fixtureWindow(t, "form.json"), StartScripts: []string{studio.StartScript()}}
 	g.Recipe.Open = "https://guide.test" + path
-	g.StartScripts = []string{studio.StartScript()}
 	w := studioWindow(t, g, webkit.NewRecorder())
 	webkit.WaitFor(t, "fixture document", func() bool {
 		return webkit.EvalPage(w, `return location.href+"|"+document.readyState`) == g.Recipe.Open+"|complete"
@@ -473,9 +472,8 @@ func TestCollectWaitsForTheDocument(t *testing.T) {
 		fmt.Fprint(w, `<p id="late">Late fixture value</p></body>`)
 		return true
 	})
-	g := fixtureWindow(t, "form.json")
+	g := webkit.StudioGuide{Guide: fixtureWindow(t, "form.json"), StartScripts: []string{studio.StartScript()}}
 	g.Recipe.Open = "https://guide.test/held"
-	g.StartScripts = []string{studio.StartScript()}
 	w := host.Open(g, webkit.NewRecorder())
 	t.Cleanup(w.Close)
 	webkit.WaitFor(t, "committed partial response", func() bool {
@@ -499,7 +497,7 @@ func TestActivationCollectsTheNewDocument(t *testing.T) {
 	store := filepath.Join(t.TempDir(), "store")
 	hostReady := make(chan *webkit.TestStudio, 1)
 	opened := make(chan *webkit.GuideWindow, 1)
-	controls, e := studio.NewControls(studioClone(t), store, false, time.After, studio.GuideOpener(func(g webkit.Guide) *webkit.GuideWindow {
+	controls, e := studio.NewControls(studioClone(t), store, false, time.After, studio.GuideOpener(func(g webkit.StudioGuide) *webkit.GuideWindow {
 		// Inject the site's rules for the fixture host only.
 		g.Recipe.Scrub = &guide.Scrub{Collect: studio.SiteRules("github.com")}
 		w := (<-hostReady).Open(g, webkit.NewRecorder())
@@ -615,7 +613,7 @@ func TestActivationCollectsTheNewDocument(t *testing.T) {
 
 func TestStartGuideKeepsTheOpenDocument(t *testing.T) {
 	var window *webkit.GuideWindow
-	controls, err := studio.NewControls(studioClone(t), filepath.Join(t.TempDir(), "store"), false, time.After, studio.GuideOpener(func(g webkit.Guide) *webkit.GuideWindow {
+	controls, err := studio.NewControls(studioClone(t), filepath.Join(t.TempDir(), "store"), false, time.After, studio.GuideOpener(func(g webkit.StudioGuide) *webkit.GuideWindow {
 		window = studioWindow(t, g, webkit.NewRecorder())
 		return window
 	}))

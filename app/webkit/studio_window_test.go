@@ -67,11 +67,11 @@ func (f *studioFixture) action(action string) string {
 
 func (f *studioFixture) start() *session {
 	s := &session{t: f.t, net: f.net, rec: &recorder{}, outcomes: make(chan guide.Outcome, 2)}
-	s.win = openTestStudioGuide(f.id, Guide{
+	s.win = openTestStudioGuide(f.id, StudioGuide{Guide: Guide{
 		Recipe: testRecipe(f.t, "form.json"), Values: testValues(), Scripts: []string{guide.PageScript()},
-		NoRelay: true, hidden: true, anchor: f.net.certificate, proxy: f.net.proxyPort, observe: s.rec.observe,
+		hidden: true, anchor: f.net.certificate, proxy: f.net.proxyPort, observe: s.rec.observe,
 		OnClose: func(o guide.Outcome) { s.outcomes <- o },
-	})
+	}})
 	return s
 }
 

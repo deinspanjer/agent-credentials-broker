@@ -22,7 +22,7 @@ static BOOL isStripURL(NSURL *url) {
 @property(strong) NSURL *documentURL;
 @property(strong) WKNavigation *pageNavigation;
 @property BOOL provisional;
-@property uint64_t pageRevision;
+@property(readwrite) uint64_t pageRevision;
 @end
 
 static NSMutableDictionary<NSNumber *, GuideWindow *> *guides;
@@ -390,22 +390,6 @@ void guide_call(uint64_t ident, uint64_t seq, const char *body, const char *inpu
         [guide evaluatePage:function input:argument completion:^(NSString *result) {
             NSData *data = [result dataUsingEncoding:NSUTF8StringEncoding];
             goGuideResult(ident, seq, (void *)data.bytes, data.length, result != nil);
-        }];
-    });
-}
-
-void guide_run(uint64_t ident, uint64_t token, uint64_t page, const char *body, const char *input) {
-    NSString *function = @(body);
-    NSString *argument = @(input);
-    dispatch_async(dispatch_get_main_queue(), ^{
-        GuideWindow *guide = guideFor(ident);
-        if (guide == nil || guide.pageRevision != page) {
-            goGuideRun(token, NULL, 0, 0);
-            return;
-        }
-        [guide evaluatePage:function input:argument completion:^(NSString *result) {
-            NSData *data = [result dataUsingEncoding:NSUTF8StringEncoding];
-            goGuideRun(token, (void *)data.bytes, data.length, result != nil);
         }];
     });
 }

@@ -15,7 +15,7 @@ Each move keeps the behavior of the code it moves. A task is wrong if it changes
 
 ## 2. The parts move
 
-- [ ] 2.1 Move the host's studio parts and the window's Go side together. Doing both in one task means the untagged build never calls a part that is gone.
+- [x] 2.1 Move the host's studio parts and the window's Go side together. Doing both in one task means the untagged build never calls a part that is gone.
   - **In `internal/guide`:**
     - Add `studioMode` to `host_studio.go` and `host_unstudio.go`, and embed it in `Host`.
     - Move `NoRelay`, `textNoRelay`, `textNoToken`, `Reload`, and `NextAction` to `host_studio.go`, and add `OnOrigin` there.

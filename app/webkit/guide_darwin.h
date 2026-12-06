@@ -26,11 +26,6 @@ void guide_open(guide_open_options options);
 // with the argument named input. The result reaches goGuideResult.
 void guide_call(uint64_t id, uint64_t seq, const char *body, const char *input);
 
-// Runs body as an async function in the page view's guide content world,
-// with the argument named input, for the guide studio. The result reaches
-// goGuideRun with token, or a failure when the document is no longer active.
-void guide_run(uint64_t id, uint64_t token, uint64_t page, const char *body, const char *input);
-
 // Shows a strip state, as JSON, in the strip view.
 void guide_strip(uint64_t id, const char *json);
 
@@ -70,6 +65,7 @@ void guide_test_terminate_page(uint64_t id, uint64_t token);
 @property(strong) NSTimer *timer;
 @property(strong) NSData *anchor;
 @property BOOL closed;
+@property(readonly) uint64_t pageRevision;
 
 - (void)openURL:(NSURL *)url start:(NSString *)start visible:(BOOL)visible proxyPort:(int)proxyPort;
 - (void)presentContent:(NSView *)content visible:(BOOL)visible;
@@ -78,6 +74,7 @@ void guide_test_terminate_page(uint64_t id, uint64_t token);
 - (void)layoutViewsInRect:(NSRect)rect;
 - (void)pageAddressDidChange:(NSURL *)url;
 - (void)pageDocumentDidActivate;
+- (void)evaluatePage:(NSString *)body input:(NSString *)input completion:(void (^)(NSString *))completion;
 - (void)closeViews;
 @end
 

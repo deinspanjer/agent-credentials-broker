@@ -25,7 +25,7 @@ func openStudioOnNetwork(s Studio, t testingT, n *testNetwork) *TestStudio {
 	return w
 }
 
-func (w *TestStudio) Open(g Guide, r *recorder) *GuideWindow {
+func (w *TestStudio) Open(g StudioGuide, r *recorder) *GuideWindow {
 	n := w.network
 	g.hidden, g.anchor, g.proxy, g.observe = true, n.certificate, n.proxyPort, r.observe
 	return openTestStudioGuide(w.id, g)

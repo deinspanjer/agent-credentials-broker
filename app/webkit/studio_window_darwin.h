@@ -7,6 +7,11 @@ void studio_run(uintptr_t handle, const char *title, const char *page);
 void OpenGuideInStudio(guide_open_options options);
 void studio_reply(void *handler, const void *bytes, size_t length);
 
+// Runs body as an async function in the page view's guide content world,
+// with the argument named input, for the guide studio. The result reaches
+// goGuideRun with token, or a failure when the document is no longer active.
+void guide_run(uint64_t id, uint64_t token, uint64_t page, const char *body, const char *input);
+
 void studio_test_open(uintptr_t handle, const char *title, const char *page, int proxyPort);
 void studio_test_guide(uintptr_t handle, guide_open_options options);
 void studio_test_eval(uintptr_t handle, uint64_t token, const char *js);
