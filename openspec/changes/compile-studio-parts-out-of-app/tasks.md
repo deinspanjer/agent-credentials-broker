@@ -11,7 +11,7 @@ Each move keeps the behavior of the code it moves. A task is wrong if it changes
 
 ## 1. Before the change
 
-- [ ] 1.1 Archive `add-studio-capture-pages`, as its design asks the next stage to do. Do this only when every task in that change is checked: its second pull request has merged and its owner demo has been reported. If any task is still open, stop and report: this change waits for it (design.md, "Stage 5 is built after stage 4 is finished"). Run `openspec archive add-studio-capture-pages --yes`. Verify with `openspec validate --specs --strict` and `openspec validate compile-studio-parts-out-of-app --strict`.
+- [x] 1.1 Archive `add-studio-capture-pages`, as its design asks the next stage to do. Do this only when every task in that change is checked: its second pull request has merged and its owner demo has been reported. If any task is still open, stop and report: this change waits for it (design.md, "Stage 5 is built after stage 4 is finished"). Run `openspec archive add-studio-capture-pages --yes`. Verify with `openspec validate --specs --strict` and `openspec validate compile-studio-parts-out-of-app --strict`.
 
 ## 2. The parts move
 
