@@ -83,7 +83,7 @@ So a **capture** is an optional aid: a scrubbed real page that an agent or an au
 | --- | --- | --- |
 | 1 to 3 | Built. | Unchanged. |
 | 4 Capture pages | Built. Captures were the start of every later stage: the record of which steps a page showed, the saved page of a failure, fixtures, and offline checks. | Unchanged as built. Captures are an optional aid that nothing later depends on. |
-| 5 | Being built. | Unchanged. |
+| 5 | Being built. | Built since, by `compile-studio-parts-out-of-app` (#37). Unchanged by this revision. |
 | 6 Privacy evidence | A capture shown, a search over captures and fixtures, and a second look at earlier captures when a value is learned. | Removed. See its entry. |
 | 7 Drafts that last | Draft and captures out to a file and back; captures as the first thing an agent reads. | Kept. Writing captures out is optional and checked as each goes out. |
 | 8 What the page shows → Play a guide | Verdicts of the current page; a step on another page told apart from a broken one by what each capture recorded; candidates and the saved page of a failure. | The author plays the guide; the play names the step it expects and each part that no longer matches. No capture decides anything; the author points. |
@@ -405,6 +405,6 @@ Answers 1 and 2 require a revision of the open change `add-token-guide`, as a se
 ## The changes that this roadmap touches
 
 - **`add-guide-studio`** is archived as built, before the first stage's change. Its group 6, the GitHub recipes, moved to stage 23.
-- **`add-studio-capture-pages`**, stage 4, which stage 5 archives as written. Its design sends work on to stages 6, 8, and 18 and to fixtures at stage 14, and its first risk, a personal value that no rule names and the author did not mark, leans on stage 6. Those pointers are superseded by this revision: that risk now rests on the check of each capture as it goes out (stage 7), the check of the recipe at **Write guide** (stage 14), and the owner's demo of stage 4.
+- **`add-studio-capture-pages`**, stage 4, which stage 5 archived as written (its requirements are in `openspec/specs/guide-studio`). Its design sent work on to stages 6, 8, and 18 and to fixtures at stage 14, and its first risk, a personal value that no rule names and the author did not mark, leans on stage 6. Those pointers are superseded by this revision: that risk now rests on the check of each capture as it goes out (stage 7), the check of the recipe at **Write guide** (stage 14), and the owner's demo of stage 4.
 - **`add-token-guide`**: its groups 4 to 7 follow stage 23, the GitHub guides. Stage 13 changes three requirements of `token-guide`, and stage 11 one more, **Next** on a by-hand step; each writes them into `add-token-guide`'s spec while that change is open. Before stage 23 it needs the revision that "Follow-up edits of `add-token-guide`" lists.
 - **`load-outside-recipes`**, a change of its own with a new ADR, follows `add-token-guide` and stages 13 and 14; see "Outside recipes".
