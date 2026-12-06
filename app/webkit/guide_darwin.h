@@ -4,16 +4,14 @@
 #include <stdint.h>
 
 // Opens guide window id: a strip view and a page view with a
-// non-persistent data store of its own, loading url. start, or NULL, runs
-// in the guide's content world when each main-frame document starts. Safe
-// to call from any thread. anchor and proxyPort are for tests: a server
+// non-persistent data store of its own, loading url. Safe to call from any
+// thread. anchor and proxyPort are for tests: a server
 // certificate (DER) to trust, and an HTTP CONNECT proxy on 127.0.0.1 for
 // every connection of the page view. Pass NULL, 0, and 0 otherwise.
 typedef struct {
     uint64_t id;
     const char *title;
     const char *url;
-    const char *start;
     int visible;
     const void *anchor;
     size_t anchorLength;
@@ -67,7 +65,8 @@ void guide_test_terminate_page(uint64_t id, uint64_t token);
 @property BOOL closed;
 @property(readonly) uint64_t pageRevision;
 
-- (void)openURL:(NSURL *)url start:(NSString *)start visible:(BOOL)visible proxyPort:(int)proxyPort;
+- (void)openURL:(NSURL *)url visible:(BOOL)visible proxyPort:(int)proxyPort;
+- (NSArray<WKUserScript *> *)pageUserScripts;
 - (void)presentContent:(NSView *)content visible:(BOOL)visible;
 - (void)dismiss;
 - (void)finishClosing;

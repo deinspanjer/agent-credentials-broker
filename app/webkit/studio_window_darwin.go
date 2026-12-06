@@ -44,7 +44,9 @@ func RunStudio(s Studio) {
 
 // OpenGuideInStudio shows g on the right side of the running studio.
 func OpenGuideInStudio(g StudioGuide) *GuideWindow {
-	return openStudioGuide(g, func(options C.guide_open_options) { C.OpenGuideInStudio(options) })
+	return openStudioGuide(g, func(options C.guide_open_options, start *C.char) {
+		C.OpenGuideInStudio(options, start)
+	})
 }
 
 //export goStudioAsset

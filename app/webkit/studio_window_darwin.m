@@ -190,11 +190,12 @@ void studio_reply(void *handler, const void *bytes, size_t length) {
 
 @interface StudioGuideWindow : GuideWindow
 @property(weak) StudioWindow *studio;
+@property(copy) NSString *startScript;
 @end
 
 @implementation StudioGuideWindow
 
-- (void)openURL:(NSURL *)url start:(NSString *)start visible:(BOOL)visible proxyPort:(int)proxyPort {
+- (void)openURL:(NSURL *)url visible:(BOOL)visible proxyPort:(int)proxyPort {
     // The request crossed the main queue. The studio may already be closed,
     // or another guide may have taken the right side.
     if (!self.studio.window || self.studio.guide) {
@@ -202,7 +203,17 @@ void studio_reply(void *handler, const void *bytes, size_t length) {
         return;
     }
     self.studio.guide = self;
-    [super openURL:url start:start visible:visible proxyPort:proxyPort];
+    [super openURL:url visible:visible proxyPort:proxyPort];
+}
+
+- (NSArray<WKUserScript *> *)pageUserScripts {
+    if (self.startScript == nil) {
+        return @[];
+    }
+    return @[[[WKUserScript alloc] initWithSource:self.startScript
+                                   injectionTime:WKUserScriptInjectionTimeAtDocumentStart
+                                forMainFrameOnly:YES
+                                  inContentWorld:self.world]];
 }
 
 - (void)presentContent:(NSView *)content visible:(BOOL)visible {
@@ -255,14 +266,17 @@ void studio_run(uintptr_t handle, const char *title, const char *page) {
     }
 }
 
-void studio_open_guide(guide_open_options options, StudioWindow *(^destination)(void)) {
+void studio_open_guide(guide_open_options options, const char *start, StudioWindow *(^destination)(void)) {
+    NSString *startScript = start ? @(start) : nil;
     guide_open_window(StudioGuideWindow.class, options, ^(GuideWindow *guide) {
-        ((StudioGuideWindow *)guide).studio = destination();
+        StudioGuideWindow *studioGuide = (StudioGuideWindow *)guide;
+        studioGuide.studio = destination();
+        studioGuide.startScript = startScript;
     });
 }
 
-void OpenGuideInStudio(guide_open_options options) {
-    studio_open_guide(options, ^{ return runningStudio; });
+void OpenGuideInStudio(guide_open_options options, const char *start) {
+    studio_open_guide(options, start, ^{ return runningStudio; });
 }
 
 void guide_run(uint64_t ident, uint64_t token, uint64_t page, const char *body, const char *input) {

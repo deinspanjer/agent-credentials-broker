@@ -49,7 +49,7 @@ WKWebsiteDataStore *guide_data_store(int proxyPort) {
 
 @implementation GuideWindow
 
-- (void)openURL:(NSURL *)url start:(NSString *)start visible:(BOOL)visible proxyPort:(int)proxyPort {
+- (void)openURL:(NSURL *)url visible:(BOOL)visible proxyPort:(int)proxyPort {
     // The strip: the app's own view.
     WKWebViewConfiguration *stripConfiguration = [WKWebViewConfiguration new];
     stripConfiguration.websiteDataStore = WKWebsiteDataStore.nonPersistentDataStore;
@@ -60,11 +60,8 @@ WKWebsiteDataStore *guide_data_store(int proxyPort) {
     // memory and ends with this window.
     self.world = [WKContentWorld worldWithName:@"guide"];
     WKWebViewConfiguration *pageConfiguration = [WKWebViewConfiguration new];
-    if (start != nil) {
-        [pageConfiguration.userContentController addUserScript:[[WKUserScript alloc] initWithSource:start
-                                                                                       injectionTime:WKUserScriptInjectionTimeAtDocumentStart
-                                                                                    forMainFrameOnly:YES
-                                                                                      inContentWorld:self.world]];
+    for (WKUserScript *script in [self pageUserScripts]) {
+        [pageConfiguration.userContentController addUserScript:script];
     }
     pageConfiguration.websiteDataStore = guide_data_store(proxyPort);
     pageConfiguration.preferences.javaScriptCanOpenWindowsAutomatically = NO;
@@ -89,6 +86,10 @@ WKWebsiteDataStore *guide_data_store(int proxyPort) {
     self.timer = [NSTimer scheduledTimerWithTimeInterval:1.0 repeats:YES block:^(NSTimer *timer) {
         goGuideTick(ident);
     }];
+}
+
+- (NSArray<WKUserScript *> *)pageUserScripts {
+    return @[];
 }
 
 - (void)presentContent:(NSView *)content visible:(BOOL)visible {
@@ -332,7 +333,6 @@ void guide_open(guide_open_options options) {
 void guide_open_window(Class windowClass, guide_open_options options, void (^configure)(GuideWindow *)) {
     NSString *windowTitle = @(options.title);
     NSURL *address = [NSURL URLWithString:@(options.url)];
-    NSString *startScript = options.start ? @(options.start) : nil;
     NSData *trusted = options.anchor ? [NSData dataWithBytes:options.anchor length:options.anchorLength] : nil;
     uint64_t ident = options.id;
     BOOL visible = options.visible;
@@ -349,7 +349,7 @@ void guide_open_window(Class windowClass, guide_open_options options, void (^con
         if (configure != nil) {
             configure(guide);
         }
-        [guide openURL:address start:startScript visible:visible proxyPort:proxyPort];
+        [guide openURL:address visible:visible proxyPort:proxyPort];
     });
 }
 

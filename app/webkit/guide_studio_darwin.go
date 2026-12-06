@@ -25,7 +25,7 @@ type StudioGuide struct {
 	StartScripts []string
 }
 
-func openStudioGuide(g StudioGuide, open func(C.guide_open_options)) *GuideWindow {
+func openStudioGuide(g StudioGuide, open func(C.guide_open_options, *C.char)) *GuideWindow {
 	host := guide.NewHost(g.Recipe, g.Values)
 	host.NoRelay()
 	var start *C.char
@@ -34,8 +34,7 @@ func openStudioGuide(g StudioGuide, open func(C.guide_open_options)) *GuideWindo
 		defer C.free(unsafe.Pointer(start))
 	}
 	return openGuide(g.Guide, host, func(options C.guide_open_options) {
-		options.start = start
-		open(options)
+		open(options, start)
 	})
 }
 

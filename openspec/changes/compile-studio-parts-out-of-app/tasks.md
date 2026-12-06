@@ -37,7 +37,7 @@ Each move keeps the behavior of the code it moves. A task is wrong if it changes
   - The moved tests pass with the tag, with unchanged assertions. The untagged table test asserts each row's app button. The `OnOrigin` cases pass.
   - `TestTheConfigurationAppsWindowInjectsOnlyThePageScript` and the other untagged tests of `app/webkit` and `internal/guide` pass unchanged.
   - `TestTheWorkWindowRelaysNoClick`, `TestTheStudioOpensAGuideWithAnExplicitDefaultPort`, the capture tests, and the studio window tests pass with the tag, with assertions unchanged.
-- [ ] 2.2 Move the start script's injection.
+- [x] 2.2 Move the start script's injection.
   - Drop `start` from `guide_open_options` and from `openURL:`, in `GuideWindow` and in `StudioGuideWindow`'s override.
   - Add `pageUserScripts` to `GuideWindow`, returning an empty array. In `openURL:`, add each returned script to the page configuration's user content controller. Do this right after `self.world` is set, before the lines that set the page's data store and preferences, and before the page view is created.
   - Give `StudioGuideWindow` `startScript` and an override of `pageUserScripts`. It returns the `WKUserScript` as today, at document start, main frame only, in `self.world`, or none when `startScript` is nil.
