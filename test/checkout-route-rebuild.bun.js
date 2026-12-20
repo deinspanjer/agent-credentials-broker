@@ -26,13 +26,13 @@ test('the same Bun hook uses the replacement packaged route generator', async ()
     const git = (env, ...args) => execFileSync('/usr/bin/git', args, { cwd, env, encoding: 'utf8' }).trimEnd();
     git(normal, 'init', '-q');
     git(normal, 'remote', 'add', 'origin', 'git@github.com:EXAMPLE-ORG/REPO.git');
-    symlinkSync(join(output, 'agent-credentials-broker'), join(binaries, 'agent-credentials-broker'));
-    const entry = join(binaries, 'checkout-route.mjs');
-    const current = readFileSync(join(output, 'checkout-route.mjs'), 'utf8');
-    // Simulate the old tool ignoring the App identity in the new grants.
-    const old = current.replace('commitIdentity: grant.commitIdentity,', '');
-    assert.notEqual(old, current, 'fixture must remove the App identity from the old tool');
-    writeFileSync(entry, old);
+    const entry = join(binaries, 'agent-credentials-broker');
+    // Compile a previous builder that ignored the App identity.
+    const source = join(import.meta.dir, '..', 'route_config.go');
+    const old = join(temp, 'old.go'), overlay = join(temp, 'overlay.json');
+    writeFileSync(old, readFileSync(source, 'utf8').replace('Commit: &r.Commit,', ''));
+    writeFileSync(overlay, JSON.stringify({ Replace: { [source]: old } }));
+    execFileSync('go', ['build', '-overlay', overlay, '-o', entry, '.']);
     const paths = routePaths(root, join(cwd, '.git'));
     const shell = async () => {
       const env = { ...normal };
@@ -45,7 +45,7 @@ test('the same Bun hook uses the replacement packaged route generator', async ()
 
     // Publish at the same path with rename, like tools/build.mjs. Do not
     // change the hook, checkout, config, or process between calls.
-    writeFileSync(entry + '.next', current);
+    symlinkSync(join(output, 'agent-credentials-broker'), entry + '.next');
     renameSync(entry + '.next', entry);
     const next = await shell();
     assert.notDeepEqual(next.saved.inputs, first.saved.inputs, 'replacement must invalidate the cached route');

@@ -50,6 +50,7 @@ function tree(dir, prefix = '') {
 }
 
 assert.deepEqual(readdirSync(current).sort(), ['bin', 'package.json', 'plugin', 'service', 'status']);
+assert.ok(!existsSync(join(bin, 'checkout-route.mjs')));
 tree(current);
 const manifest = JSON.parse(readFileSync(join(current, 'package.json'), 'utf8'));
 assert.equal(manifest.name, 'agent-credentials-broker');
@@ -164,7 +165,10 @@ try {
   };
   const routed = await route('true');
   assert.equal(routed.env.PATH.split(':')[0], bin);
+  const { result } = installedPlugin.routePaths(state, realpathSync(join(checkout, '.git')));
+  const original = lstatSync(result).ino;
   const gitQuery = await route('exec git remote get-url --push origin');
+  assert.equal(lstatSync(result).ino, original, 'a cache hit must reuse the saved result');
   assert.equal(run(gitQuery.shell, ['-c', gitQuery.command], gitQuery.env), 'https://github.com/owner/repo.git');
   assert.ok(!readdirSync(bin).some(name => name === 'git' || name === 'git-lfs'));
   assert.match(git(routed.env, 'config', '--get', 'url.https://github.com/owner/repo.git.insteadOf'), /^agent-credentials-broker-route:/);
@@ -173,13 +177,16 @@ try {
     const shell = await route(`exec ${tool} auth login`);
     assert.match(run(shell.shell, ['-c', shell.command], shell.env, 64), /this auth command is not available through the broker/);
   }
-  const inspect = mode => run(process.execPath, [join(bin, 'checkout-route.mjs'), mode, checkout]);
+  const inspect = mode => run(daemon, ['checkout-route', mode, checkout]);
   assert.match(inspect('show'), /^routed\n"origin": https:\/\/github\.com\/owner\/repo\.git/);
   inspect('exclude');
   assert.equal(inspect('show'), 'excluded');
   assert.deepEqual((await route('true')).env, env);
   inspect('include');
   assert.match(inspect('show'), /^routed/);
+  git(env, 'remote', 'set-url', 'origin', 'git@github.com:other/repo.git');
+  assert.deepEqual((await route('pwd')).env, env);
+  assert.equal(JSON.parse(readFileSync(result)).kind, 'none');
   console.log('PASS installed plugin, Git helper path, Git and provider wrappers, and checkout commands through current');
   await checkProviderGit(bin, routeShell, { installed: true, bundle: lstatSync(daemon).isSymbolicLink() });
   console.log('PASS installed gh and bkt command names: Git fetched with the fixture broker credential');

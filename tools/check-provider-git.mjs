@@ -42,7 +42,6 @@ export async function checkProviderGit(bin, routeShell = sourceRoute, { bundle =
       symlinkSync('versions/fixture', join(temp, 'current'));
     }
     mkdirSync(fixtureBin, { recursive: true });
-    symlinkSync(join(bin, 'checkout-route.mjs'), join(fixtureBin, 'checkout-route.mjs'));
     for (const { tool } of targets) {
       const link = readlinkSync(join(bin, tool));
       assert.equal(link, broker);

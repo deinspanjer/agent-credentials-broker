@@ -148,8 +148,17 @@ export async function build(output, { prefix = defaultPrefix, tools = systemTool
       await sign(stage, config, identity, profiles.config, profiles.group, tools);
     }
     // Verify the new offline entry point with fixture config before publication.
-    run(executable, ['shell-grants', join(root, 'testdata/work/config.json'), homedir()],
-      { capture: true, env: { HOME: homedir(), PATH: '/usr/bin:/bin' } });
+    const fixture = join(stage, 'fixture');
+    const state = join(fixture, '.local/state/agent-credentials-broker');
+    await mkdir(state, { recursive: true, mode: 0o700 });
+    await copyFile(join(root, 'testdata/work/config.json'), join(state, 'config.json'));
+    const options = { capture: true, env: { HOME: fixture, PATH: '/usr/bin:/bin', GIT_CONFIG_NOSYSTEM: '1' }, cwd: fixture };
+    run('/usr/bin/git', ['init', '-q'], options);
+    run('/usr/bin/git', ['remote', 'add', 'origin', 'git@github.com:owner/repo.git'], options);
+    options.env.PATH = process.env.PATH || '/usr/bin:/bin';
+    if (!run(executable, ['checkout-route', 'show', fixture], options).startsWith('routed\n')) {
+      throw new Error('Could not route the fixture checkout');
+    }
     for (const name of commandNames) await symlink(broker, join(stage, name));
     // Bun stages native copies in both its temp and output directories.
     // Keep those directories distinct, and discard both after compilation.
@@ -160,8 +169,6 @@ export async function build(output, { prefix = defaultPrefix, tools = systemTool
     run('bun', ['build', '--compile', join(root, 'service/keeper-recipient.cjs'), '--outfile', recipient],
       { cwd: compiler, env: { ...process.env, TMPDIR: compilerTemp } });
     await rename(recipient, join(stage, 'keeper-recipient'));
-    run('bun', ['build', '--target=node', '--define', '__BROKER_PACKAGED_ROUTE__=true',
-      join(root, 'tools/checkout-route.mjs'), '--outfile', join(stage, 'checkout-route.mjs')], { cwd: stage });
     await copyFile(join(root, 'plugin/routed-shell.sh'), join(stage, 'routed-shell.sh'));
     const statusStage = join(stage, 'status');
     await mkdir(statusStage);
@@ -174,9 +181,10 @@ export async function build(output, { prefix = defaultPrefix, tools = systemTool
       await publishBundle(stage, out, app, true);
       await publishBundle(stage, out, configApp, true);
     }
-    for (const name of [broker, ...commandNames, 'keeper-recipient', 'checkout-route.mjs', 'routed-shell.sh']) {
+    for (const name of [broker, ...commandNames, 'keeper-recipient', 'routed-shell.sh']) {
       await rename(join(stage, name), join(out, name));
     }
+    await rm(join(out, 'checkout-route.mjs'), { force: true });
     // Remove the old shell-wide wrapper, but never remove a user-installed Git.
     const obsoleteGit = join(out, 'git');
     if (await readlink(obsoleteGit).catch(() => '') === broker) await rm(obsoleteGit);

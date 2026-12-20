@@ -98,10 +98,23 @@ const leftovers = () => readdirSync(scratch).filter(name => name.startsWith('.br
 test('a configuration app profile that covers the broker group builds and signs both bundles', async () => {
   signingEnv(profiles.config);
   const flags = process.env.GOFLAGS;
+  const path = process.env.PATH;
+  const probe = join(scratch, 'git-probe');
+  writeFileSync(join(stubs, 'git'), `#!/bin/sh
+if [ "$*" = "help --config" ]; then
+  echo checked > '${probe}'
+  printf '\\nhttp.proactiveAuth\\n'
+  exit 0
+fi
+exec /usr/bin/git "$@"
+`, { mode: 0o755 });
   try {
+    process.env.PATH = `${stubs}:${path}`;
     process.env.GOFLAGS = '-tags=studio';
     await build(out, { prefix, tools });
+    expect(readFileSync(probe, 'utf8')).toBe('checked\n');
   } finally {
+    process.env.PATH = path;
     if (flags === undefined) delete process.env.GOFLAGS;
     else process.env.GOFLAGS = flags;
   }

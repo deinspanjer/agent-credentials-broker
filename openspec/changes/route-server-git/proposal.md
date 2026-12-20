@@ -30,7 +30,7 @@ None.
 
 ## Impact
 
-- **Code:** `tools/checkout-route.mjs` writes the per-checkout transport include and rebuilds the index after each build, `exclude`, and `include`. `plugin/index.js` exports the glob escaping that both writers use. The package gains a fixed include file, and `package.json` gains the manifest contribution once the host defines it.
+- **Code:** The Go route builder writes the per-checkout transport include and rebuilds the index after each build, `exclude`, and `include`. A shared fixture checks that the index matches the shell hook's directory conditions. The package gains a fixed include file, and `package.json` gains the manifest contribution once the host defines it.
 - **Credentials:** server Git uses the credential that the checkout's agent-shell route selects for each granted remote, through the same broker helper. No new credential, operation, or socket endpoint. A denial or a lock answers `quit=true`, so Git stops without another helper, a prompt, or SSH. Nothing secret is written: the new files hold remote aliases, URLs, and the helper command, as the agent-shell include already does. No invariant in `AGENTS.md` is weakened.
 - **Who can trigger it:** any Git that OpenChamber's server runs in System transport in a routed checkout, while the extension is enabled. The host decides which of its Git commands get the include.
 - **Users:** once a checkout is routed, OpenChamber reads `origin` as HTTPS, because `git remote -v` applies `insteadOf`. An existing System binding for that checkout then reports a changed configuration once, and the owner confirms System again.

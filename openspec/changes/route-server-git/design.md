@@ -4,7 +4,7 @@
 
 See proposal.md, Why. Today a route reaches Git in one way only:
 
-- **The route builder** (`tools/checkout-route.mjs`) writes `STATE/routes/default/KEY.gitconfig` and `KEY.json` for a checkout, where `KEY` is the SHA-256 of the checkout's real Git common directory. The include sets the granted remotes' URL lists, `insteadOf`, the helper reset with the broker helper and `useHttpPath`, `http.proactiveAuth`, and then signing or an App's commit identity. A refused checkout gets `agent-credentials-broker-refused::NAME` URLs and a refused signing key instead.
+- **The Go route builder** (`checkout_route.go` and `route_cache.go`) writes `STATE/routes/default/KEY.gitconfig` and `KEY.json` for a checkout, where `KEY` is the SHA-256 of the checkout's real Git common directory. The include sets the granted remotes' URL lists, `insteadOf`, the helper reset with the broker helper and `useHttpPath`, `http.proactiveAuth`, and then signing or an App's commit identity. A refused checkout gets `agent-credentials-broker-refused::NAME` URLs and a refused signing key instead.
 - **The shell hook** (`plugin/index.js`, `applyRoute`) adds two command-scope `GIT_CONFIG_COUNT` entries, `includeIf.gitdir:COMMON.path` and `includeIf.gitdir:COMMON/worktrees/*.path`, with the glob characters `*`, `?`, `[`, and `\` in `COMMON` escaped. Only agent shells get them.
 
 OpenChamber's server runs Git through simple-git in its own process. In System transport that Git uses the server's inherited environment and the user's Git configuration. For example, `session.moveToWorktree` runs `git fetch -- origin +refs/heads/main:refs/remotes/origin/main` before `git worktree add`, ignores a failure of that fetch, and continues from the existing remote-tracking ref when there is one (`fetchRemoteBranchRef` and its caller in `packages/web/server/lib/git/service.ts` in [openchamber/openchamber](https://github.com/openchamber/openchamber)).
@@ -41,7 +41,7 @@ The package is immutable and versioned, and the index changes whenever a route c
 
 ### The index holds one pair of conditions per checkout
 
-`STATE/routes/default/server.gitconfig` holds, for each checkout whose saved result is `routed` or `refused` and that has no `KEY.exclude` marker, the same two conditions that the shell hook adds, `includeIf.gitdir:COMMON.path` and `includeIf.gitdir:COMMON/worktrees/*.path`, each pointing at `KEY.server.gitconfig`. Both writers use one exported function for the conditions and their escaping, so the shell hook and the index cannot match different directories.
+`STATE/routes/default/server.gitconfig` holds, for each checkout whose saved result is `routed` or `refused` and that has no `KEY.exclude` marker, the same two conditions that the shell hook adds, `includeIf.gitdir:COMMON.path` and `includeIf.gitdir:COMMON/worktrees/*.path`, each pointing at `KEY.server.gitconfig`. A shared fixture compares the Go writer's conditions with the JavaScript hook's conditions, including escaped directory names.
 
 Git evaluates `includeIf.gitdir` against the repository that the command runs in, also when the condition sits in an included file, so other repositories see nothing. A linked worktree's Git directory is `COMMON/worktrees/NAME`, which the second condition matches.
 

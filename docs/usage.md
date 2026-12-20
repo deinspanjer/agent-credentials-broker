@@ -242,10 +242,10 @@ In a routed shell, run `gh auth status` to check the selected GitHub login. See 
 To keep a checkout's own Git configuration in agent shells, for example because another tool manages its credentials, exclude it:
 
 ```sh
-node "$BROKER_BIN/checkout-route.mjs" exclude /absolute/path/to/checkout
+"$BROKER_BIN/agent-credentials-broker" checkout-route exclude /absolute/path/to/checkout
 ```
 
-The exclusion covers the checkout's linked worktrees and survives edits to `config.json`. To route the checkout again, run `node "$BROKER_BIN/checkout-route.mjs" include /absolute/path/to/checkout`. Either change applies to new agent shells. To see what a new shell would get, run the same command with `show`.
+The exclusion covers the checkout's linked worktrees and survives edits to `config.json`. To route the checkout again, replace `exclude` with `include`. Either change applies to new agent shells. To see what a new shell would get, run the same command with `show`.
 
 ## Continue after the lease ends
 

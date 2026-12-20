@@ -202,7 +202,7 @@ In an agent shell, Git through the broker's helper and plain `gh` SHALL use the 
 - **AND** the work token is not sent
 
 #### Scenario: The overlap is shown
-- **WHEN** the owner runs `node tools/checkout-route.mjs show CHECKOUT` for that checkout
+- **WHEN** the owner runs `agent-credentials-broker checkout-route show CHECKOUT` for that checkout
 - **THEN** the output names `githubApps.bot` and says that it overrides `githubIdentities.work`
 
 ### Requirement: Explicit App Git does not use netrc credentials

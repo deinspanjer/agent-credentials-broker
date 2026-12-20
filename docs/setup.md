@@ -15,7 +15,7 @@ Some features need more:
 
 | Feature | Needs |
 | --- | --- |
-| Checkout routing | Git 2.46 or later on the agent shell's `PATH`. The broker checks that it supports `http.proactiveAuth` before applying a route. Node.js on the OpenCode server's `PATH` or in `/opt/homebrew/bin` or `/usr/local/bin`. |
+| Checkout routing | Git 2.46 or later on the agent shell's `PATH`. The broker checks that it supports `http.proactiveAuth` before applying a route. |
 | Keeper unlock on the Mac | Keeper Commander, installed as `keeper` in `/opt/homebrew/bin` or `/usr/local/bin`, or at the path in `tools.keeper`. It runs with `PATH` set to `/usr/bin:/bin`. |
 | 1Password unlock on the Mac | The 1Password desktop app, signed in. |
 | Routed `gh` | The GitHub CLI in `/opt/homebrew/bin` or `/usr/local/bin`, or at the path in `tools.gh`. |
@@ -210,7 +210,7 @@ New OpenCode shells route every checkout whose remotes are granted in `config.js
 2. Inspect the route:
 
 	```sh
-	node "$BROKER_BIN/checkout-route.mjs" show /absolute/path/to/checkout
+	"$BROKER_BIN/agent-credentials-broker" checkout-route show /absolute/path/to/checkout
 	```
 
 	The output lists each routed remote with its HTTPS URL and signer.

@@ -2,15 +2,14 @@ import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import childProcess from 'node:child_process';
 import { once } from 'node:events';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer as createHTTPServer } from 'node:http';
 import { createServer as createHTTPSServer } from 'node:https';
 import { syncBuiltinESMExports } from 'node:module';
 import { connect, createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { cleanGitEnv, routePaths, routeShell } from '../plugin/index.js';
-import { commonDir } from '../tools/checkout-route.mjs';
+import { routePaths, routeShell } from '../plugin/index.js';
 import { checkProviderGit } from '../tools/check-provider-git.mjs';
 
 const base = realpathSync(mkdtempSync(join(tmpdir(), 'agent-credentials-broker-routing-test-')));
@@ -29,6 +28,21 @@ const canonical = 'https://bitbucket.org/WORKSPACE/repo.git';
 const originalGit = '/usr/bin/git';
 const configURL = new URL('../testdata/work/config.json', import.meta.url);
 
+const helper = '/Applications/OpenChamber.app/Contents/Frameworks/OpenChamber Helper.app/Contents/MacOS/OpenChamber Helper';
+const release = join(base, 'versions/0.0.1-012345abcdef');
+mkdirSync(join(release, 'plugin'), { recursive: true });
+for (const file of ['plugin/index.js', 'plugin/paths.js', 'package.json']) copyFileSync(file, join(release, file));
+symlinkSync(scratch, join(release, 'bin'));
+symlinkSync(release, join(base, 'current'));
+for (const [host, exe] of [['Node', process.execPath], ['Bun', 'bun'], ['Electron', helper]]) {
+  test(`first shell under ${host} needs no separate Node`, { skip: exe === helper && !existsSync(helper) }, () => {
+    const home = mkdtempSync(join(base, 'host-'));
+    const env = { HOME: home, PATH: `${home}:/usr/bin:/bin`, ...(exe === helper && { ELECTRON_RUN_AS_NODE: '1' }) };
+    const runner = exe === 'bun' ? childProcess.execFileSync('which', ['bun'], { encoding: 'utf8' }).trim() : exe;
+    childProcess.execFileSync(runner, ['test/route-host.mjs', home, join(base, 'current')], { env, stdio: 'pipe' });
+  });
+}
+
 test('a public SSH origin beside a granted fork stops at the broker when locked', async t => {
   const f = fixture(t);
   f.git(f.normal, 'remote', 'add', 'fork', personal);
@@ -36,7 +50,6 @@ test('a public SSH origin beside a granted fork stops at the broker when locked'
   const marker = join(f.temp, 'ssh-called');
   const binaries = join(f.temp, 'bin');
   mkdirSync(binaries);
-  symlinkSync(join(scratch, 'checkout-route.mjs'), join(binaries, 'checkout-route.mjs'));
   writeFileSync(join(binaries, 'agent-credentials-broker'), `#!/bin/sh
 case "$1" in
   credential) echo "fixture isle locked" >&2; echo quit=true ;;
@@ -176,6 +189,40 @@ test('equivalent GitHub and Bitbucket remote spellings route to HTTPS', async t 
     f.git(f.normal, 'config', 'remote.origin.url', remote);
     assert.match(f.command('show'), /^not routed: no remote is granted/);
   }
+});
+
+test('a missing route builder stops shell creation', async t => {
+  const f = fixture(t);
+  f.git(f.normal, 'remote', 'add', 'origin', personal);
+  await assert.rejects(f.shell(f.cwd, { ...f.normal }, join(f.temp, 'missing')), {
+    message: 'agent-credentials-broker: could not build the checkout route.',
+  });
+});
+
+test('a route cannot be published for another common directory', t => {
+  const f = fixture(t);
+  f.git(f.normal, 'remote', 'add', 'origin', personal);
+  const other = join(f.make('other', personal), '.git');
+  assert.throws(() => childProcess.execFileSync(join(scratch, 'agent-credentials-broker'),
+    ['build-route', f.cwd, f.root, other, 'fixture', scratch, f.normal.PATH], { env: f.normal, stdio: 'pipe' }), { status: 1 });
+  assert.deepEqual(readdirSync(f.root), ['config.json']);
+});
+
+test('an exclusion during the Git capability check prevents publication', async t => {
+  const f = fixture(t);
+  f.git(f.normal, 'remote', 'add', 'origin', personal);
+  const paths = f.paths();
+  const dir = join(f.temp, 'alternate');
+  mkdirSync(dir);
+  writeFileSync(join(dir, 'git'), `#!/bin/sh
+mkdir -p '${paths.root}'
+touch '${paths.exclude}'
+exec /usr/bin/git "$@"
+`, { mode: 0o700 });
+  const env = { ...f.normal, PATH: `${dir}:${f.normal.PATH}` };
+  assert.deepEqual(await f.shell(f.cwd, { ...env }), env);
+  assert.ok(existsSync(paths.exclude));
+  assert.ok(!existsSync(paths.result) && !existsSync(paths.route));
 });
 
 test('route checks Git on PATH and rebuilds after a Git upgrade or PATH change', async t => {
@@ -336,9 +383,8 @@ test('real Git sends only the broker credential to routed HTTPS URLs', async t =
   git('config', '--global', 'credential.helper', '!printf "username=unexpected\\npassword=fixture-fallback\\n"');
   const binaries = join(f.temp, 'bin');
   mkdirSync(binaries);
-  symlinkSync(join(scratch, 'checkout-route.mjs'), join(binaries, 'checkout-route.mjs'));
   writeFileSync(join(binaries, 'agent-credentials-broker'), `#!/bin/sh
-case "$1" in shell-grants|normalize-shell-remotes) exec '${scratch}/agent-credentials-broker' "$@" ;; esac
+if [ "$1" = build-route ]; then exec '${scratch}/agent-credentials-broker' "$@"; fi
  if [ "$2" = --public-read ]; then
    if [ -z "$PUBLIC_READ_TEST_BIN" ]; then echo quit=true; exit; fi
    exec "$PUBLIC_READ_TEST_BIN" -test.run=^TestPublicReadHelperRequiresExplicitAuthorization$ -- "$@"
@@ -847,9 +893,9 @@ function fixture(t, edit = () => {}) {
     await routeShell({ cwd: directory, env }, { root, binaries });
     return env;
   };
-  const paths = async () => routePaths(root, await commonDir(cwd, cleanGitEnv(normal)));
-  const command = (mode, dir = cwd) => childProcess.execFileSync(process.execPath,
-    [join(scratch, 'checkout-route.mjs'), mode, dir], { env: normal, encoding: 'utf8', stdio: 'pipe' }).trimEnd();
+  const paths = () => routePaths(root, realpathSync(git(normal, 'rev-parse', '--path-format=absolute', '--git-common-dir')));
+  const command = (mode, dir = cwd) => childProcess.execFileSync(join(scratch, 'agent-credentials-broker'),
+    ['checkout-route', mode, dir], { env: normal, encoding: 'utf8', stdio: 'pipe' }).trimEnd();
   const worktree = () => {
     git(normal, '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.com', 'commit', '-qm', 'fixture', '--allow-empty');
     const linked = join(temp, 'linked');
@@ -867,7 +913,7 @@ test('first shell routes an exact grant outside HOME; linked and owner shells re
   f.git(f.normal, 'config', 'credential.helper', 'owner-helper');
   const file = (await f.paths()).result;
   assert.ok(!existsSync(file));
-  const gitDir = await commonDir(f.cwd, f.normal);
+  const gitDir = f.git(f.normal, 'rev-parse', '--path-format=absolute', '--git-common-dir');
   const original = readFileSync(join(gitDir, 'config'));
   const starting = { ...f.normal, GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'user.name', GIT_CONFIG_VALUE_0: 'Inherited' };
   const env = await f.shell(f.cwd, { ...starting });
@@ -881,7 +927,7 @@ test('first shell routes an exact grant outside HOME; linked and owner shells re
   assert.equal(f.git(f.normal, 'remote', 'get-url', 'origin'), personal);
   assert.equal(f.git(f.normal, 'config', 'credential.helper'), 'owner-helper');
   assert.equal(f.git(f.normal, 'config', 'user.signingKey'), 'owner.pub');
-  assert.deepEqual(readFileSync(join(await commonDir(f.cwd, f.normal), 'config')), original);
+  assert.deepEqual(readFileSync(join(gitDir, 'config')), original);
   assert.equal(f.git(env, '-C', other, 'remote', 'get-url', 'origin'), 'git@github.com:other-owner/repo.git');
   assert.deepEqual(await f.shell(other), f.normal);
   assert.deepEqual(await f.shell(f.make('other-repo', 'git@github.com:owner/other.git')), f.normal);
@@ -996,7 +1042,7 @@ test('routed POSIX shells bypass startup functions and fail closed without wrapp
   const other = f.make('other', 'git@github.com:other/repo.git');
   const binaries = join(f.temp, 'extension-bin');
   mkdirSync(binaries);
-  for (const name of ['agent-credentials-broker', 'checkout-route.mjs', 'git-remote-agent-credentials-broker-refused'])
+  for (const name of ['agent-credentials-broker', 'git-remote-agent-credentials-broker-refused'])
     symlinkSync(join(scratch, name), join(binaries, name));
   const zdotdir = join(f.temp, 'dotfiles');
   mkdirSync(zdotdir);
@@ -1093,6 +1139,21 @@ test('a signing conflict refuses granted remotes but not the rest', async t => {
   });
 });
 
+for (const include of ['route', 'shell']) {
+  test(`an invalid config cannot bypass a refusal after losing the ${include} include`, async t => {
+    const f = fixture(t);
+    f.git(f.normal, 'remote', 'add', 'origin', bitbucket);
+    f.git(f.normal, 'remote', 'add', 'second', personal);
+    f.git(f.normal, 'remote', 'add', 'upstream', 'git@github.com:elsewhere/repo.git');
+    assert.equal(f.git(await f.shell(), 'remote', 'get-url', 'origin'), 'agent-credentials-broker-refused::origin');
+    rmSync(f.paths()[include]);
+    writeFileSync(f.configPath, '{');
+    await assert.rejects(f.shell(), { message: 'agent-credentials-broker: could not build the checkout route.' });
+    f.save();
+    assert.equal(f.git(await f.shell(), 'remote', 'get-url', 'origin'), 'agent-credentials-broker-refused::origin');
+  });
+}
+
 test('grant and checkout edits invalidate caches; invalid broker config preserves prior routes', async t => {
   const f = fixture(t);
   f.git(f.normal, 'remote', 'add', 'origin', 'git@github.com:owner/other.git');
@@ -1139,7 +1200,7 @@ test('a different build location refreshes cached executable paths', async t => 
   assert.equal(f.git(await f.shell(), 'config', 'gpg.ssh.program'), join(scratch, 'broker-ssh-keygen'));
   const binaries = join(f.temp, 'replacement-bin');
   mkdirSync(binaries);
-  for (const name of ['checkout-route.mjs', 'agent-credentials-broker', 'broker-ssh-keygen']) {
+  for (const name of ['agent-credentials-broker', 'broker-ssh-keygen']) {
     symlinkSync(join(scratch, name), join(binaries, name));
   }
   assert.equal(f.git(await f.shell(f.cwd, { ...f.normal }, binaries), 'config', 'gpg.ssh.program'),
@@ -1152,9 +1213,7 @@ test('an invalid config keeps a route from an earlier build', async t => {
   assert.equal(f.git(await f.shell(), 'remote', 'get-url', 'origin'), 'https://github.com/owner/repo.git');
   const replacement = join(f.temp, 'replacement-bin');
   mkdirSync(replacement);
-  for (const name of ['checkout-route.mjs', 'agent-credentials-broker']) {
-    symlinkSync(join(scratch, name), join(replacement, name));
-  }
+  symlinkSync(join(scratch, 'agent-credentials-broker'), join(replacement, 'agent-credentials-broker'));
   writeFileSync(f.configPath, '{');
   assert.equal(f.git(await f.shell(f.cwd, { ...f.normal }, replacement), 'remote', 'get-url', 'origin'),
     'https://github.com/owner/repo.git');
@@ -1255,7 +1314,7 @@ test('refused fetch, push, and signed commit run no owner credential path; an un
   // records the key instead. signing_test.go proves the signer refuses that key.
   const binaries = join(f.temp, 'bin');
   mkdirSync(binaries);
-  for (const name of ['checkout-route.mjs', 'agent-credentials-broker', 'git-remote-agent-credentials-broker-refused']) {
+  for (const name of ['agent-credentials-broker', 'git-remote-agent-credentials-broker-refused']) {
     symlinkSync(join(scratch, name), join(binaries, name));
   }
   const signed = join(f.temp, 'signer-keys');
