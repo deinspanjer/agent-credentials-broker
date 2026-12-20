@@ -63,7 +63,7 @@ model {
     '''
 
     daemon = container 'Daemon' 'Holds isle leases, selects credentials, mints App tokens, and starts private signing agents.' 'Go'
-    commands = container 'Broker commands' 'Git credential helper, signing launcher, gh-agent, and the gh and bkt wrappers. These share the daemon executable, not its process.' 'Go'
+    commands = container 'Broker commands' 'Checkout route builder, Git credential helper, signing launcher, gh-agent, and the gh and bkt wrappers. Each runs the broker executable in its own process.' 'Go'
     keeperRecipient = container 'Keeper recipient' 'Redeems a one-time share and returns only the mapped fields.' 'Node.js'
     service = container 'Extension service' 'Starts the daemon, relays public keys, sealed input, and allowlisted state, and opens the configuration app.' 'Node.js'
     status = container 'Work Status' 'Shows isle state and configuration failures, and seals unlock input before it leaves the page.' 'HTML and JavaScript'
@@ -99,7 +99,7 @@ model {
   broker.service -> broker.configApp 'Opens the app by its bundle ID' '/usr/bin/open -b'
   broker.service -> broker.daemon 'Relays sealed input and reads state' 'HTTP over Unix socket'
   broker.plugin -> git 'Supplies checkout routing settings' 'Shell environment'
-  broker.plugin -> broker.commands 'Puts broker wrappers on PATH' 'Shell environment'
+  broker.plugin -> broker.commands 'Builds missing or stale routes and puts wrappers on PATH'
   git -> broker.commands 'Requests credentials and signatures' 'Git helper and signing program'
   git -> github 'Fetches and pushes' 'HTTPS'
   git -> bitbucket 'Fetches and pushes' 'HTTPS'

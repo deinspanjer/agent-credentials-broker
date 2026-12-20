@@ -1,12 +1,8 @@
 package main
 
 import (
-	"encoding/json"
-	"fmt"
-	"io"
 	"maps"
 	"slices"
-	"strings"
 
 	brokerconfig "github.com/deinspanjer/agent-credentials-broker/internal/config"
 )
@@ -14,20 +10,16 @@ import (
 // The shell generator gets only the public routing projection of the daemon's
 // validated config. Loading it neither opens a store nor resolves tools.
 type shellGrant struct {
-	Host              string                       `json:"host"`
-	Route             string                       `json:"route"`
-	Repositories      []string                     `json:"repositories"`
-	GistGitCredential bool                         `json:"gistGitCredential,omitempty"`
-	PublicKey         string                       `json:"publicKey,omitempty"`
-	Commit            *brokerconfig.CommitIdentity `json:"commitIdentity,omitempty"`
-	Overrides         []string                     `json:"overrides,omitempty"`
+	Host, Route, PublicKey  string
+	Repositories, Overrides []string
+	GistGitCredential       bool
+	Commit                  *brokerconfig.CommitIdentity
 }
 
-func printShellGrants(path, home string, out, stderr io.Writer) int {
+func shellGrants(path, home string) ([]shellGrant, error) {
 	cfg, err := loadConfig(path, storeTypes)
 	if err != nil {
-		fmt.Fprintln(stderr, "cannot validate broker config.json")
-		return 78
+		return nil, err
 	}
 	keys := cfg.signingKeys(home)
 	pub := func(credential string) string {
@@ -51,37 +43,5 @@ func printShellGrants(path, home string, out, stderr io.Writer) int {
 	if r := cfg.BitbucketGit; r != nil {
 		grants = append(grants, shellGrant{Host: "bitbucket.org", Route: "bitbucketGit", Repositories: r.Repositories, PublicKey: pub(r.SigningCredential)})
 	}
-	if json.NewEncoder(out).Encode(grants) != nil {
-		return 74
-	}
-	return 0
-}
-
-// Only normalized public targets leave this offline process. Read raw URLs
-// from a pipe rather than from the command line; they may embed passwords.
-func normalizeShellRemotes(in io.Reader, out io.Writer) int {
-	const limit = 4 << 20
-	raw, err := io.ReadAll(io.LimitReader(in, limit+1))
-	defer clear(raw)
-	var urls []string
-	if err != nil || len(raw) > limit || json.Unmarshal(raw, &urls) != nil {
-		return 64
-	}
-	type target struct {
-		Host string `json:"host"`
-		Repo string `json:"repo"`
-	}
-	targets := make([]*target, len(urls))
-	for i, raw := range urls {
-		if strings.HasPrefix(strings.ToLower(raw), "http://") {
-			continue // Checkout routing recognizes HTTPS and SSH.
-		}
-		if host, repo := providerRemote(raw); repo != "" {
-			targets[i] = &target{host, repo}
-		}
-	}
-	if json.NewEncoder(out).Encode(targets) != nil {
-		return 74
-	}
-	return 0
+	return grants, nil
 }

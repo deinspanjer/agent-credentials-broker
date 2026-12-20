@@ -7,9 +7,7 @@ const moduleFile = realpathSync(fileURLToPath(import.meta.url));
 const packageRoot = dirname(dirname(moduleFile));
 const releases = dirname(packageRoot);
 
-// A standalone scratch build puts the bundled route tool next to the
-// daemon, not under a package root.
-export const bin = typeof __BROKER_PACKAGED_ROUTE__ === 'undefined' ? join(packageRoot, 'bin') : dirname(moduleFile);
+export const bin = join(packageRoot, 'bin');
 export const daemon = join(bin, 'agent-credentials-broker');
 export const state = join(homedir(), '.local/state/agent-credentials-broker');
 

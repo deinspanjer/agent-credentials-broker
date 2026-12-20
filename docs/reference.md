@@ -17,7 +17,7 @@ This document describes the broker's files, configuration, commands, exit codes,
 | `PREFIX/versions/VERSION-BUILD/` | Immutable package. The manifest ID is `agent-credentials-broker`. |
 | `PREFIX/current` | Symbolic link to the latest installed package. |
 | `PREFIX/starter` | How this installation starts the daemon: `harness`, where a harness such as OpenChamber starts and stops it, or `launch-agent`, where the configuration app's launch agent starts it. Each install writes it. |
-| `BROKER_BIN/` | Installed `agent-credentials-broker`, `gh`, `bkt`, `gh-agent`, `broker-ssh-keygen`, `git-remote-agent-credentials-broker-refused`, `keeper-recipient`, `checkout-route.mjs`, and `routed-shell.sh`. A signed build adds `AgentCredentialsBroker.app`. |
+| `BROKER_BIN/` | Installed `agent-credentials-broker`, `gh`, `bkt`, `gh-agent`, `broker-ssh-keygen`, `git-remote-agent-credentials-broker-refused`, `keeper-recipient`, and `routed-shell.sh`. A signed build adds `AgentCredentialsBroker.app`. |
 | `~/Applications/Agent Credentials Broker.app` | The configuration app, from a signed install. A harness opens it by its bundle ID, `BROKER_BUNDLE_ID.config`, wherever you move it. |
 | `~/Library/LaunchAgents/BROKER_BUNDLE_ID.daemon.plist` | The launch agent that the configuration app registers when the starter is `launch-agent`. It runs `PREFIX/current/bin/agent-credentials-broker serve` at login. `BROKER_BUNDLE_ID` is the broker's bundle ID. |
 
@@ -574,12 +574,12 @@ The plugin rebuilds the route when the selected Git path, its executable stamp, 
 
 ## Tools
 
-### checkout-route.mjs
+### checkout-route
 
 ```text
-node "$BROKER_BIN/checkout-route.mjs" show CHECKOUT
-node "$BROKER_BIN/checkout-route.mjs" exclude CHECKOUT
-node "$BROKER_BIN/checkout-route.mjs" include CHECKOUT
+"$BROKER_BIN/agent-credentials-broker" checkout-route show CHECKOUT
+"$BROKER_BIN/agent-credentials-broker" checkout-route exclude CHECKOUT
+"$BROKER_BIN/agent-credentials-broker" checkout-route include CHECKOUT
 ```
 
 - `show` prints the route from the current configuration, without writing a route or contacting a provider: `excluded`, `not routed: REASON`, `refused: REASON`, or `routed` followed by one line per remote URL with its route.

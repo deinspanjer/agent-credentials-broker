@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -26,26 +25,62 @@ const cliTargetsDiffer = "agent-credentials-broker: the named repositories need 
 // Match the plugin's working tree and explicit Git-directory handling. This
 // subprocess only reads local Git metadata and receives no provider credential.
 func cliCommonDir() string {
-	args := []string{"rev-parse", "--path-format=absolute"}
+	return checkoutGit("", true).commonDir()
+}
+
+type routeGit struct {
+	cwd      string
+	env      []string
+	override bool
+}
+
+func checkoutGit(cwd string, allowOverride bool) routeGit {
 	env := []string{"PATH=/usr/bin:/bin"}
 	gitOverride := false
 	for _, key := range []string{"HOME", "XDG_CONFIG_HOME", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_NOSYSTEM",
 		"GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR"} {
 		if value, ok := os.LookupEnv(key); ok {
+			if key == "GIT_DIR" || key == "GIT_WORK_TREE" || key == "GIT_COMMON_DIR" {
+				if !allowOverride {
+					continue
+				}
+				gitOverride = true
+			}
 			env = append(env, key+"="+value)
-			gitOverride = gitOverride || key == "GIT_DIR" || key == "GIT_WORK_TREE" || key == "GIT_COMMON_DIR"
 		}
 	}
-	probe, prefix := "--is-inside-work-tree", "true\n"
-	if gitOverride {
-		probe, prefix = "--is-bare-repository", "false\n"
-	}
+	return routeGit{cwd, env, gitOverride}
+}
+
+func (g routeGit) run(args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "/usr/bin/git", append(args, probe, "--git-common-dir")...)
-	cmd.Env = env
-	raw, err := cmd.Output()
-	path, valid := strings.CutPrefix(strings.TrimSuffix(string(raw), "\n"), prefix)
+	cmd := exec.CommandContext(ctx, "/usr/bin/git", args...)
+	cmd.Dir, cmd.Env = g.cwd, g.env
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return "", err
+	}
+	if err := cmd.Start(); err != nil {
+		return "", err
+	}
+	const limit = 4 << 20
+	raw, err := io.ReadAll(io.LimitReader(stdout, limit+1))
+	if err != nil || len(raw) > limit {
+		cancel()
+		_ = cmd.Wait()
+		return "", io.ErrShortBuffer
+	}
+	return strings.TrimSuffix(string(raw), "\n"), cmd.Wait()
+}
+
+func (g routeGit) commonDir() string {
+	probe, prefix := "--is-inside-work-tree", "true\n"
+	if g.override {
+		probe, prefix = "--is-bare-repository", "false\n"
+	}
+	raw, err := g.run("rev-parse", "--path-format=absolute", probe, "--git-common-dir")
+	path, valid := strings.CutPrefix(raw, prefix)
 	if err != nil || !valid || !filepath.IsAbs(path) {
 		return ""
 	}
@@ -79,7 +114,7 @@ func readCLIRoute(dir, common string) (cliRoute, bool) {
 	if common == "" {
 		return route, false
 	}
-	base := filepath.Join(dir, "routes", "default", fmt.Sprintf("%x", sha256.Sum256([]byte(common))))
+	base := routeBase(dir, common)
 	if _, err := os.Lstat(base + ".exclude"); !os.IsNotExist(err) {
 		return route, false
 	}
@@ -278,7 +313,7 @@ func runProviderCLI(dir, tool string, argv []string, stderr io.Writer) int {
 		return fail(69, cliConfigUnavailable)
 	}
 	helper := gitHelperCommand(exe)
-	base := filepath.Join(dir, "routes", "default", fmt.Sprintf("%x", sha256.Sum256([]byte(common)))) + ".gitconfig"
+	base := routeBase(dir, common) + ".gitconfig"
 	literal := strings.NewReplacer("*", "\\*", "?", "\\?", "[", "\\[", "\\", "\\\\").Replace(common)
 	env, ok = setGitEnv(env, "includeIf.gitdir:"+literal+".path", base,
 		"includeIf.gitdir:"+literal+"/worktrees/*.path", base)

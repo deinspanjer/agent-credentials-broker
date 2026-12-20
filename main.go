@@ -308,14 +308,16 @@ func run() int {
 	if len(os.Args) == 2 && os.Args[1] == onePasswordTokenWorker {
 		return runOnePasswordTokenWorker(os.Stdin, os.Stdout)
 	}
-	if len(os.Args) == 4 && os.Args[1] == "shell-grants" {
-		return printShellGrants(os.Args[2], os.Args[3], os.Stdout, os.Stderr)
-	}
-	if len(os.Args) == 2 && os.Args[1] == "normalize-shell-remotes" {
-		return normalizeShellRemotes(os.Stdin, os.Stdout)
-	}
 	if len(os.Args) > 1 {
 		switch os.Args[1] {
+		case "checkout-route":
+			return checkoutRoute(os.Args[2:])
+		case "build-route":
+			if len(os.Args) != 8 || buildRoute(os.Args[2], os.Args[3], os.Args[4], os.Args[5], os.Args[6], os.Args[7]) != nil {
+				fmt.Fprintln(os.Stderr, "agent-credentials-broker: could not build the checkout route.")
+				return 1
+			}
+			return 0
 		case "keychain-set", "keychain-delete", "keychain-check", "keychain-touchid":
 			cli := keychainCLI{
 				store: keychain.Native{}, input: stdinTerminal{os.Stdin, os.Stderr},
@@ -424,7 +426,7 @@ func runDaemonCLI(args []string, account func() (*user.User, error)) int {
 }
 
 func printUsage() int {
-	fmt.Fprintln(os.Stderr, "usage: agent-credentials-broker serve|status|config-check [FILE]|identity [NAME]|bitbucket-read|lock [TYPE/NAME]|remote-head OWNER/REPO|signing-status|signing-agent PUBLIC_KEY")
+	fmt.Fprintln(os.Stderr, "usage: agent-credentials-broker serve|status|config-check [FILE]|checkout-route (show|include|exclude) CHECKOUT|identity [NAME]|bitbucket-read|lock [TYPE/NAME]|remote-head OWNER/REPO|signing-status|signing-agent PUBLIC_KEY")
 	fmt.Fprintln(os.Stderr, keychainUsage)
 	fmt.Fprintln(os.Stderr, appUsage)
 	return 64
