@@ -1,3 +1,5 @@
+//go:build studio
+
 package studio
 
 import (
@@ -6,7 +8,6 @@ import (
 	"io/fs"
 	"maps"
 	"os"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -16,46 +17,36 @@ import (
 )
 
 var (
-	sitePattern = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*(:[0-9]{1,5})?$`)
 	namePattern = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 )
 
 const (
-	errName       = app.Error("A guide's name has lowercase letters and digits, in parts joined by single hyphens.")
-	errMissing    = app.Error("No guide or draft has this name.")
-	errGuideCheck = app.Error("This guide does not pass the recipe check.")
-	errDraftRead  = app.Error("This draft cannot be read.")
-	errGuides     = app.Error("The studio could not read the guides.")
-	errDrafts     = app.Error("The studio could not read the drafts.")
+	errName      = app.Error("A guide's name has lowercase letters and digits, in parts joined by single hyphens.")
+	errMissing   = app.Error("No guide or draft has this name.")
+	errNotRecipe = app.Error("This file is not a recipe.")
+	errDraftRead = app.Error("This draft cannot be read.")
+	errGuides    = app.Error("The studio could not read the guides.")
+	errDrafts    = app.Error("The studio could not read the drafts.")
 )
 
 type entry struct {
-	Name      string    `json:"name"`
-	Site      string    `json:"site,omitempty"`
-	Title     string    `json:"title,omitempty"`
-	Service   string    `json:"service,omitempty"`
-	Version   int       `json:"version,omitempty"`
-	StepCount int       `json:"stepCount"`
-	Problem   app.Error `json:"problem,omitempty"`
+	Name         string    `json:"name"`
+	Site         string    `json:"site,omitempty"`
+	Title        string    `json:"title,omitempty"`
+	Service      string    `json:"service,omitempty"`
+	Version      int       `json:"version,omitempty"`
+	StepCount    int       `json:"stepCount"`
+	FailureCount int       `json:"failureCount"`
+	Problem      app.Error `json:"problem,omitempty"`
 }
 
-type outline struct {
-	Name          string   `json:"name"`
-	Title         string   `json:"title,omitempty"`
-	Service       string   `json:"service,omitempty"`
-	Version       int      `json:"version,omitempty"`
-	Interruptions []string `json:"interruptions,omitempty"`
-	Steps         []string `json:"steps"`
-}
-
-type draftStep struct {
-	Label string `json:"label"`
-}
-
-type draft struct {
-	Name   string      `json:"name"`
-	Origin string      `json:"origin"`
-	Steps  []draftStep `json:"steps"`
+type state struct {
+	Clone         string         `json:"clone"`
+	SelfCheck     bool           `json:"selfCheck,omitempty"`
+	Guides        []entry        `json:"guides"`
+	Drafts        []entry        `json:"drafts"`
+	Sites         []string       `json:"sites"`
+	CaptureCounts map[string]int `json:"captureCounts"`
 }
 
 func (s library) readState(json.RawMessage) (any, error) {
@@ -93,7 +84,7 @@ func (s *state) updateSites() {
 	}
 	for _, group := range [][]entry{s.Guides, s.Drafts} {
 		for _, item := range group {
-			if item.Problem == "" {
+			if item.Problem == "" && item.Site != "" {
 				sites[item.Site] = struct{}{}
 			}
 		}
@@ -123,15 +114,12 @@ func (s library) listGuides() ([]entry, error) {
 			continue
 		}
 		name := strings.TrimSuffix(file.Name(), ".json")
-		recipe, err := readGuide(dir, name)
+		file, err := readGuide(dir, name)
 		if err != nil {
-			guides = append(guides, entry{Name: name, Problem: errGuideCheck})
+			guides = append(guides, entry{Name: name, Problem: errNotRecipe})
 			continue
 		}
-		guides = append(guides, entry{
-			Name: name, Site: canonicalSite(strings.TrimPrefix(recipe.Origin, "https://")),
-			Title: recipe.Title, Service: recipe.Service, Version: recipe.Version, StepCount: len(recipe.Steps),
-		})
+		guides = append(guides, file.entry(name, file.site()))
 	}
 	return guides, nil
 }
@@ -185,12 +173,10 @@ func listSiteDrafts(dir *os.Root, site string) ([]entry, error) {
 		if site == strings.ToLower(site) && item.Name == strings.ToLower(item.Name) {
 			dir, err := openDirectory(siteDir, item.Name)
 			if err == nil {
-				recipe, err := readDraft(dir, site, item.Name)
+				file, err := readDraft(dir, site, item.Name)
 				dir.Close()
 				if err == nil {
-					item.Problem = ""
-					item.Site = canonicalSite(site)
-					item.StepCount = len(recipe.Steps)
+					item = file.entry(item.Name, canonicalSite(site))
 				}
 			}
 		}
@@ -212,25 +198,12 @@ func (s library) openGuide(body json.RawMessage) (any, error) {
 		return nil, errGuides
 	}
 	defer dir.Close()
-	recipe, err := readGuide(dir, request.Name)
+	file, err := readGuide(dir, request.Name)
 	if err != nil {
 		return nil, err
 	}
-	result := outline{
-		Name:  recipe.Name,
-		Title: recipe.Title, Service: recipe.Service, Version: recipe.Version,
-		Steps: make([]string, 0, len(recipe.Steps)),
-	}
-	for _, page := range recipe.States {
-		result.Interruptions = append(result.Interruptions, page.Label)
-	}
-	for _, step := range recipe.Steps {
-		result.Steps = append(result.Steps, step.Label)
-	}
-	return nil, s.windows.show(Work{
-		Kind: "guide", Site: canonicalSite(strings.TrimPrefix(recipe.Origin, "https://")),
-		Name: recipe.Name, Recipe: recipe, Values: testValues(),
-	}, &result)
+	work, outline := file.work("guide", request.Name)
+	return nil, s.windows.show(work, outline)
 }
 
 func (s library) openDraft(body json.RawMessage) (any, error) {
@@ -250,64 +223,52 @@ func (s library) openDraft(body json.RawMessage) (any, error) {
 	}
 	defer dir.Close()
 	site := canonicalSite(request.Site)
-	recipe, err := findDraft(dir, site, request.Name)
+	file, err := findDraft(dir, site, request.Name)
 	if err != nil {
 		return nil, err
 	}
-	work, outline := draftWork(site, recipe)
+	work, outline := file.work("draft", request.Name)
 	return nil, s.windows.show(work, outline)
 }
 
-func draftWork(site string, recipe draft) (Work, *outline) {
-	origin := "https://" + site
-	result := outline{Name: recipe.Name, Steps: make([]string, 0, len(recipe.Steps))}
-	for _, step := range recipe.Steps {
-		result.Steps = append(result.Steps, step.Label)
-	}
-	return Work{
-		Kind: "draft", Site: site, Name: recipe.Name,
-		Recipe: &guide.Recipe{Name: recipe.Name, Title: recipe.Name, Origin: origin, Open: origin + "/"},
-	}, &result
-}
-
-func findDraft(dir *os.Root, site, name string) (draft, error) {
-	recipe, err := readDraftAtSite(dir, site, name)
+func findDraft(dir *os.Root, site, name string) (recipeFile, error) {
+	file, err := readDraftAtSite(dir, site, name)
 	if err != errMissing {
-		return recipe, err
+		return file, err
 	}
 	// Stage 2 kept an explicit default port in the directory key and saved
 	// origin. Look up those keys without rewriting the store.
 	sites, err := fs.ReadDir(dir.FS(), ".")
 	if err != nil {
-		return draft{}, errDrafts
+		return recipeFile{}, errDrafts
 	}
 	for _, entry := range sites {
 		key := entry.Name()
 		if key == site || !entry.IsDir() || !sitePattern.MatchString(key) || canonicalSite(key) != site {
 			continue
 		}
-		if recipe, err := readDraftAtSite(dir, key, name); err != errMissing {
-			return recipe, err
+		if file, err := readDraftAtSite(dir, key, name); err != errMissing {
+			return file, err
 		}
 	}
-	return draft{}, errMissing
+	return recipeFile{}, errMissing
 }
 
-func readDraftAtSite(dir *os.Root, key, name string) (draft, error) {
+func readDraftAtSite(dir *os.Root, key, name string) (recipeFile, error) {
 	site, err := openDraftKey(dir, key)
 	if errors.Is(err, os.ErrNotExist) {
-		return draft{}, errMissing
+		return recipeFile{}, errMissing
 	}
 	if err != nil {
-		return draft{}, errDraftRead
+		return recipeFile{}, errDraftRead
 	}
 	defer site.Close()
 	draftDir, err := openDraftKey(site, name)
 	if errors.Is(err, os.ErrNotExist) {
-		return draft{}, errMissing
+		return recipeFile{}, errMissing
 	}
 	if err != nil {
-		return draft{}, errDraftRead
+		return recipeFile{}, errDraftRead
 	}
 	defer draftDir.Close()
 	return readDraft(draftDir, key, name)
@@ -322,30 +283,19 @@ func openCatalog(parent, name string) (*os.Root, error) {
 	return openDirectory(root, name)
 }
 
-func openDirectory(root *os.Root, name string) (*os.Root, error) {
-	info, err := root.Lstat(name)
-	if err != nil {
-		return nil, err
-	}
-	if !info.IsDir() {
-		return nil, fs.ErrInvalid
-	}
-	return root.OpenRoot(name)
-}
-
-func readGuide(dir *os.Root, name string) (*guide.Recipe, error) {
+func readGuide(dir *os.Root, name string) (recipeFile, error) {
 	data, err := readRegular(dir, name+".json")
 	if errors.Is(err, os.ErrNotExist) {
-		return nil, errMissing
+		return recipeFile{}, errMissing
 	}
 	if err != nil {
-		return nil, errGuideCheck
+		return recipeFile{}, errNotRecipe
 	}
-	recipe, failures := guide.Parse(data)
-	if len(failures) != 0 || recipe.Name != name {
-		return nil, errGuideCheck
+	recipe, failures, ok := guide.ParseDraft(data)
+	if !ok || (recipe.Name != "" && recipe.Name != name) {
+		return recipeFile{}, errNotRecipe
 	}
-	return recipe, nil
+	return recipeFile{recipe, failures}, nil
 }
 
 // An exact name wins even on a volume that supports both spellings. A
@@ -368,22 +318,15 @@ func openDraftKey(dir *os.Root, key string) (*os.Root, error) {
 	return nil, os.ErrNotExist
 }
 
-func readDraft(draftDir *os.Root, site, name string) (draft, error) {
+func readDraft(draftDir *os.Root, site, name string) (recipeFile, error) {
 	data, err := readRegular(draftDir, "recipe.json")
-	var recipe draft
-	if err != nil || json.Unmarshal(data, &recipe) != nil || recipe.Name != name || recipe.Origin != "https://"+site {
-		return draft{}, errDraftRead
-	}
-	return recipe, nil
-}
-
-func readRegular(dir *os.Root, name string) ([]byte, error) {
-	info, err := dir.Lstat(name)
 	if err != nil {
-		return nil, err
+		return recipeFile{}, errDraftRead
 	}
-	if !info.Mode().IsRegular() {
-		return nil, fs.ErrInvalid
+	recipe, failures, ok := guide.ParseDraft(data)
+	file := recipeFile{recipe, failures}
+	if !ok || recipe.Name != name || (file.site() != "" && recipe.Origin != "https://"+site) {
+		return recipeFile{}, errDraftRead
 	}
-	return fs.ReadFile(dir.FS(), filepath.ToSlash(name))
+	return file, nil
 }

@@ -67,7 +67,7 @@ func ParseDraft(data []byte) (recipe *Recipe, failures []Failure, ok bool)
 - It then runs `check` on that recipe and adds its failures. `check` already tolerates a nil matcher; the tests remove each required value in turn and prove that nothing panics.
 - `Parse` is unchanged. The configuration app has only the strict parse.
 
-`internal/studio` reads every draft with `ParseDraft`, and checks that its `name` is the draft's directory name and its `origin` is `https://SITE`, as `readDraft` does today. A draft that is not a recipe, or whose name or origin differs, is listed as unreadable, as today, and does not open.
+`internal/studio` reads every draft with `ParseDraft`, and checks that its `name` is the draft's directory name and its usable origin is `https://SITE`. A draft that is not a recipe, whose name differs, or that names another HTTPS site is listed as unreadable and does not open. A draft with no usable origin opens for inspection, as described below.
 
 Alternatives:
 
@@ -83,6 +83,7 @@ From a parsed recipe and its failures, `internal/studio` builds the recipe that 
 - A failure at `origin`, `routes`, or `languages` keeps every step from running: the host cannot place a page without the origin and the routes, and it reads a page whose language the recipe does not list as unsupported. The work screen then says that no step runs until those pass. A fresh draft has its origin, lacks routes and languages, and has no steps, so it shows "This guide has no steps yet" as today.
 - Failures at the recipe's other values, such as `title`, `version`, `service`, `credential`, `open`, and `tokenForm`, keep nothing from running: the studio runs the guide with its own opening address, shows the name where the title is missing, and reads no token.
 - A draft opens on the root of its site, as today. A written guide opens on its opening address, with the studio's test values, when `open` has no failure, and on the root of its site when it has one.
+- A draft or written guide with no usable HTTPS origin opens its outline and failures, with the origin failure first. The right side has no page, and the open work has no site key. It takes no site lock and changes nothing in the store.
 
 The work screen lists each failure in words:
 
@@ -216,7 +217,7 @@ Alternative: write each capture over its earlier copy and leave the others. Lost
 
 ### One studio per site
 
-The site's lock is the file `STUDIO/sites/SITE/open`. A studio opens that file through the store's `os.Root`, with no link, mode `0600`, and takes `flock` with `LOCK_EX | LOCK_NB`:
+When the open work has a site key, the site's lock is the file `STUDIO/sites/SITE/open`. A studio opens that file through the store's `os.Root`, with no link, mode `0600`, and takes `flock` with `LOCK_EX | LOCK_NB`:
 
 - **When.** At each open of a site, a draft, or a guide, when the store already exists; otherwise before the first action that writes to the store for the site, which creates the store anyway. So opening a site never creates the store, and a refused capture or start still leaves none. A studio that opened before any store existed learns of another studio at its first write, which is refused if the other took the lock first.
 - **It gets the lock.** It writes the clone's path and its process ID into the file, keeps the descriptor for as long as the work is open, and closes it when the work closes. The system releases the lock when the process ends in any way, so a lock never outlives its studio.

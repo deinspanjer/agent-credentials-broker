@@ -1,3 +1,5 @@
+//go:build studio
+
 package studio
 
 import (
@@ -121,6 +123,16 @@ func (r *workRecorder) open(work Work, closed func()) Window {
 type workReply struct {
 	Kind, Site, Address string
 	outline
+	Failures []workFailure
+	Runs     bool
+}
+
+func emptyDraftFailures() []workFailure {
+	var result []workFailure
+	for _, place := range []string{"title", "version", "service", "credential", "routes", "languages", "opening address", "steps"} {
+		result = append(result, workFailure{"The recipe", place, "a required value is missing"})
+	}
+	return result
 }
 
 func openTestDraft(t *testing.T, home *app.Router) {
@@ -153,6 +165,7 @@ func TestADraftOpensOnTheRootOfItsSite(t *testing.T) {
 	want := Work{Kind: "draft", Site: "example.com", Name: "example-token", Recipe: &guide.Recipe{
 		Name: "example-token", Title: "example-token", Origin: "https://example.com", Open: "https://example.com/",
 	}}
+	want.failures = emptyDraftFailures()
 	if !reflect.DeepEqual(rec.work, want) {
 		t.Fatalf("draft work: %+v, recipe %+v", rec.work, rec.work.Recipe)
 	}
@@ -227,7 +240,7 @@ func TestExplicitDefaultPortDraftsUseOneSite(t *testing.T) {
 
 	assertRefusal(t, startAt(t, home, "https://example.com/", "legacy-token"), "A guide or a draft already has this name.")
 	got := result[state](t, startAt(t, home, "https://Example.com:443/settings", "example-token"))
-	wantDrafts := []entry{{Name: "example-token", Site: "example.com"}, {Name: "legacy-token", Site: "example.com"}}
+	wantDrafts := []entry{{Name: "example-token", Site: "example.com", FailureCount: 8}, {Name: "legacy-token", Site: "example.com", FailureCount: 8}}
 	if !reflect.DeepEqual(got.Drafts, wantDrafts) || !reflect.DeepEqual(got.Sites, []string{"example.com"}) {
 		t.Fatalf("drafts = %+v, sites = %v", got.Drafts, got.Sites)
 	}
@@ -318,8 +331,10 @@ func TestTheLeftColumnAsksWhatIsOpen(t *testing.T) {
 		want workReply
 	}{
 		{func() { exploreTestSite(t, home, "https://example.com/settings") }, workReply{Kind: "site", Site: "example.com"}},
-		{func() { openTestDraft(t, home) }, workReply{Kind: "draft", Site: "example.com", outline: outline{Name: "example-token", Steps: []string{"A saved label"}}}},
-		{func() { openTestGuide(t, home) }, workReply{Kind: "guide", Site: "guide.test", outline: outline{
+		{func() { openTestDraft(t, home) }, workReply{Kind: "draft", Site: "example.com", outline: outline{Name: "example-token", Steps: []string{"A saved label"}},
+			Failures: append(emptyDraftFailures()[:7], workFailure{"Step 1 “A saved label”", "id", "a required value is missing"},
+				workFailure{"Step 1 “A saved label”", "marker", "a required value is missing"}, workFailure{"Step 1 “A saved label”", "by-hand sentence", "a required value is missing"})}},
+		{func() { openTestGuide(t, home) }, workReply{Kind: "guide", Site: "guide.test", Failures: []workFailure{}, Runs: true, outline: outline{
 			Name: "test-form", Title: "Test token guide", Service: "guide-test", Version: 1,
 			Interruptions: []string{"Sign in"}, Steps: []string{"Name and expiry", "Repository access", "Permissions"},
 		}}},

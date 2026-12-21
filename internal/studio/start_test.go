@@ -1,3 +1,5 @@
+//go:build studio
+
 package studio
 
 import (
@@ -66,7 +68,7 @@ func TestFirstDraftKeepsOnlyItsOriginInThePrivateStore(t *testing.T) {
 	router := studioRouter(t, makeClone(t), store)
 	reply := startAt(t, router, "https://Example.com:8443/fixture-login?name=fixture-user#private", "example-token")
 	got := result[state](t, reply)
-	if !reflect.DeepEqual(got.Drafts, []entry{{Name: "example-token", Site: "example.com:8443"}}) ||
+	if !reflect.DeepEqual(got.Drafts, []entry{{Name: "example-token", Site: "example.com:8443", FailureCount: 8}}) ||
 		!reflect.DeepEqual(got.Sites, []string{"example.com:8443"}) {
 		t.Errorf("state after creating a draft: %+v", got)
 	}

@@ -2,6 +2,7 @@ package studio
 
 import (
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"syscall"
@@ -9,6 +10,28 @@ import (
 
 	"github.com/deinspanjer/agent-credentials-broker/app"
 )
+
+func openDirectory(root *os.Root, name string) (*os.Root, error) {
+	info, err := root.Lstat(name)
+	if err != nil {
+		return nil, err
+	}
+	if !info.IsDir() {
+		return nil, fs.ErrInvalid
+	}
+	return root.OpenRoot(name)
+}
+
+func readRegular(dir *os.Root, name string) ([]byte, error) {
+	info, err := dir.Lstat(name)
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, fs.ErrInvalid
+	}
+	return fs.ReadFile(dir.FS(), filepath.ToSlash(name))
+}
 
 const (
 	storeEnv        = "GUIDE_STUDIO_STATE"

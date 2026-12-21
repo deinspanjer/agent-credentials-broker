@@ -119,31 +119,3 @@ func TestCapturesArePrivate(t *testing.T) {
 		}
 	}
 }
-func TestCapturesOutliveTheClone(t *testing.T) {
-	s := captureLibrary(t)
-	c1 := saveClean(t, s, cleanPage())
-	c2 := saveClean(t, s, cleanPage())
-	if err := os.RemoveAll(s.clone); err != nil {
-		t.Fatal(err)
-	}
-	r := studioRouter(t, makeClone(t), s.store)
-	exploreTestSite(t, r, "https://example.org/")
-	got := result[struct{ Captures []capture }](t, callStudio(t, r, "studio.work", nil))
-	if !reflect.DeepEqual(got.Captures, []capture{c1, c2}) {
-		t.Fatal(got)
-	}
-}
-func TestTheHomeScreenCountsCaptures(t *testing.T) {
-	s := captureLibrary(t)
-	saveClean(t, s, cleanPage())
-	saveClean(t, s, cleanPage())
-	r := studioRouter(t, s.clone, s.store)
-	result[state](t, startAt(t, r, "https://another.test", "another-guide"))
-	got := result[struct {
-		Sites         []string
-		CaptureCounts map[string]int
-	}](t, callStudio(t, r, "studio.state", nil))
-	if !reflect.DeepEqual(got.Sites, []string{"another.test", "example.org"}) || got.CaptureCounts["example.org"] != 2 {
-		t.Fatal(got)
-	}
-}

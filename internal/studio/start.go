@@ -1,3 +1,5 @@
+//go:build studio
+
 package studio
 
 import (
@@ -6,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -19,8 +20,6 @@ import (
 )
 
 const (
-	errHTTPS        = app.Error("The address must be an HTTPS address.")
-	errSite         = app.Error("The address does not name a site that the studio can keep.")
 	errNameInUse    = app.Error("A guide or a draft already has this name.")
 	errDraftWrite   = app.Error("The studio could not start the draft.")
 	errExploreFirst = app.Error("Explore a site before starting a guide.")
@@ -57,26 +56,6 @@ func (s library) explore(body json.RawMessage) (any, error) {
 	return proposal{Site: site, Name: nonNameCharacter.ReplaceAllString(label, "-") + "-"}, nil
 }
 
-func addressSite(address string) (string, error) {
-	scheme, _, _ := strings.Cut(address, ":")
-	if !strings.EqualFold(scheme, "https") {
-		return "", errHTTPS
-	}
-	parsed, err := url.Parse(address)
-	if err != nil {
-		return "", errSite
-	}
-	site := strings.ToLower(parsed.Host)
-	if !sitePattern.MatchString(site) {
-		return "", errSite
-	}
-	return canonicalSite(site), nil
-}
-
-func canonicalSite(site string) string {
-	return strings.TrimPrefix(guide.HTTPSOrigin(&url.URL{Scheme: "https", Host: site}), "https://")
-}
-
 func (s library) startDraft(body json.RawMessage) (any, error) {
 	var request struct{ Name string }
 	decoder := json.NewDecoder(bytes.NewReader(body))
@@ -107,7 +86,11 @@ func (s library) startDraft(body json.RawMessage) (any, error) {
 	if len(nameHits) > 0 {
 		return map[string]any{"findings": nameHits}, nil
 	}
-	document := draft{Name: name, Origin: "https://" + site, Steps: []draftStep{}}
+	document := struct {
+		Name   string     `json:"name"`
+		Origin string     `json:"origin"`
+		Steps  []struct{} `json:"steps"`
+	}{Name: name, Origin: "https://" + site, Steps: []struct{}{}}
 	data, err := json.MarshalIndent(document, "", "  ")
 	if err != nil {
 		return nil, errDraftWrite
@@ -115,6 +98,7 @@ func (s library) startDraft(body json.RawMessage) (any, error) {
 	if hits := Leaks("draft", string(data), personal); len(hits) > 0 {
 		return map[string]any{"findings": hits}, nil
 	}
+	recipe, failures, _ := guide.ParseDraft(data)
 	lock, err := lockStore(s.store, s.clone)
 	if err != nil {
 		return nil, err
@@ -126,7 +110,7 @@ func (s library) startDraft(body json.RawMessage) (any, error) {
 	if err := s.startDraftLocked(lock, site, name, data); err != nil {
 		return nil, err
 	}
-	work, outline := draftWork(site, document)
+	work, outline := (recipeFile{recipe, failures}).work("draft", name)
 	s.windows.mu.Lock()
 	if s.windows.current() != w || w.closeRequested {
 		// The draft was saved, but the author has since left this window.
@@ -134,6 +118,7 @@ func (s library) startDraft(body json.RawMessage) (any, error) {
 		return nil, nil
 	}
 	w.view.Kind, w.view.outline, w.recipe = work.Kind, outline, work.Recipe
+	w.view.Failures, w.view.Runs = work.failures, len(work.Recipe.Steps) != 0
 	s.windows.mu.Unlock()
 	s.tools.clearMark()
 	w.window.Reload(work.Recipe, testValues())

@@ -2,6 +2,9 @@ package studio
 
 import (
 	"encoding/json"
+	"net/url"
+	"regexp"
+	"strings"
 	"sync"
 	"time"
 
@@ -12,7 +15,31 @@ import (
 const (
 	errWorkOpen     = app.Error("A site is open. Go back to Home before you open another.")
 	errCloseTimeout = app.Error("The page did not close.")
+	errHTTPS        = app.Error("The address must be an HTTPS address.")
+	errSite         = app.Error("The address does not name a site that the studio can keep.")
 )
+
+var sitePattern = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*(:[0-9]{1,5})?$`)
+
+func addressSite(address string) (string, error) {
+	scheme, _, _ := strings.Cut(address, ":")
+	if !strings.EqualFold(scheme, "https") {
+		return "", errHTTPS
+	}
+	parsed, err := url.Parse(address)
+	if err != nil {
+		return "", errSite
+	}
+	site := strings.ToLower(parsed.Host)
+	if !sitePattern.MatchString(site) {
+		return "", errSite
+	}
+	return canonicalSite(site), nil
+}
+
+func canonicalSite(site string) string {
+	return strings.TrimPrefix(guide.HTTPSOrigin(&url.URL{Scheme: "https", Host: site}), "https://")
+}
 
 // Work describes what the studio opens in its guide window.
 type Work struct {
@@ -21,6 +48,8 @@ type Work struct {
 	Name   string
 	Recipe *guide.Recipe
 	Values guide.Values
+
+	failures []workFailure
 }
 
 // Window represents one site's session in the studio.
@@ -37,10 +66,27 @@ type Window interface {
 type Opener func(work Work, closed func()) Window
 
 type workView struct {
-	Kind    string `json:"kind"`
-	Site    string `json:"site"`
-	Address string `json:"address"`
+	Kind     string        `json:"kind"`
+	Site     string        `json:"site"`
+	Address  string        `json:"address"`
+	Failures []workFailure `json:"failures"`
+	Runs     bool          `json:"runs"`
 	*outline
+}
+
+type outline struct {
+	Name          string   `json:"name"`
+	Title         string   `json:"title,omitempty"`
+	Service       string   `json:"service,omitempty"`
+	Version       int      `json:"version,omitempty"`
+	Interruptions []string `json:"interruptions,omitempty"`
+	Steps         []string `json:"steps"`
+}
+
+type workFailure struct {
+	Owner string `json:"owner"`
+	Place string `json:"place"`
+	Text  string `json:"text"`
 }
 
 type workWindow struct {
@@ -81,8 +127,10 @@ func (w *workWindows) explored() *workWindow {
 func (w *workWindows) show(work Work, outline *outline) error {
 	current := &workWindow{
 		recipe: work.Recipe,
-		view:   workView{Kind: work.Kind, Site: work.Site, outline: outline},
-		ready:  make(chan struct{}),
+		view: workView{
+			Kind: work.Kind, Site: work.Site, Failures: work.failures, Runs: work.Recipe != nil && len(work.Recipe.Steps) != 0, outline: outline,
+		},
+		ready: make(chan struct{}),
 	}
 	w.mu.Lock()
 	if w.current() != nil {

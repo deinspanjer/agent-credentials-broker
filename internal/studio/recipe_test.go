@@ -1,0 +1,216 @@
+//go:build studio
+
+package studio
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"testing"
+
+	"github.com/deinspanjer/agent-credentials-broker/internal/guide"
+)
+
+func editFixture(t *testing.T, change func(map[string]any, []any)) string {
+	t.Helper()
+	var doc map[string]any
+	if err := json.Unmarshal([]byte(guideFixture(t)), &doc); err != nil {
+		t.Fatal(err)
+	}
+	change(doc, doc["steps"].([]any))
+	data, err := json.Marshal(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
+type reportedFailure = workFailure
+
+func stepLabels(recipe *guide.Recipe) []string {
+	var labels []string
+	for _, step := range recipe.Steps {
+		labels = append(labels, step.Label)
+	}
+	return labels
+}
+
+func TestAFailingDraftRunsItsCompleteSteps(t *testing.T) {
+	clone, store := makeClone(t), filepath.Join(t.TempDir(), "store")
+	t.Setenv("GUIDE_STUDIO_STATE", store)
+	data := editFixture(t, func(doc map[string]any, steps []any) {
+		doc["origin"], doc["open"], doc["name"] = "https://example.com", "https://example.com/tokens/new?name=x&expires_in=7&contents=write&issues=write&pull_requests=write", "example-token"
+		delete(steps[1].(map[string]any), "byHand")
+	})
+	writeFixture(t, filepath.Join(store, "drafts", "example.com", "example-token", "recipe.json"), data)
+	rec := new(workRecorder)
+	home := routerWithOpener(t, clone, store, rec.open)
+	openTestDraft(t, home)
+	view := result[workReply](t, callStudio(t, home, "studio.work", nil))
+	want := []reportedFailure{{"Step 2 “Repository access”", "by-hand sentence", "a required value is missing"}}
+	if !view.Runs || !slices.Equal(view.Failures, want) {
+		t.Errorf("work=%+v; want failure %v and running steps", view, want)
+	}
+	if got := stepLabels(rec.work.Recipe); !slices.Equal(got, []string{"Name and expiry", "Permissions"}) {
+		t.Errorf("running steps = %v", got)
+	}
+	if rec.work.Recipe.Open != "https://example.com/" {
+		t.Errorf("draft address = %q", rec.work.Recipe.Open)
+	}
+}
+
+func TestADraftWithoutRoutesRunsNoStep(t *testing.T) {
+	for _, missing := range []string{"routes", "languages"} {
+		t.Run(missing, func(t *testing.T) {
+			clone, store := makeClone(t), filepath.Join(t.TempDir(), "store")
+			t.Setenv("GUIDE_STUDIO_STATE", store)
+			data := editFixture(t, func(doc map[string]any, _ []any) {
+				doc["origin"], doc["name"] = "https://example.com", "example-token"
+				delete(doc, missing)
+			})
+			writeFixture(t, filepath.Join(store, "drafts", "example.com", "example-token", "recipe.json"), data)
+			rec := new(workRecorder)
+			home := routerWithOpener(t, clone, store, rec.open)
+			openTestDraft(t, home)
+			view := result[workReply](t, callStudio(t, home, "studio.work", nil))
+			want := reportedFailure{"The recipe", missing, "a required value is missing"}
+			if view.Runs || len(rec.work.Recipe.Steps) != 0 || !slices.Contains(view.Failures, want) {
+				t.Errorf("work=%+v, running=%v; want no running steps and %v", view, stepLabels(rec.work.Recipe), want)
+			}
+		})
+	}
+}
+
+func TestAFailingScrubRuleReachesNoPage(t *testing.T) {
+	f := newTools(t)
+	f.t.Setenv("GUIDE_STUDIO_STATE", f.store)
+	assertOpened(t, f.call("work.close", nil))
+	writeFixture(t, filepath.Join(f.store, "drafts", "example.com", "example-token", "recipe.json"),
+		`{"name":"example-token","origin":"https://example.com","steps":[],"scrub":{"collect":[`+
+			`{"kind":"login","control":{"css":"#login"},"pattern":"@(.*)"},`+
+			`{"kind":"id","control":{"css":"#id"},"pattern":"("}]}}`)
+	openTestDraft(t, f.r)
+	f.attach("example.com")
+	result[any](t, f.call("page.capture", nil))
+	got := f.observed[len(f.observed)-1].Collect
+	want := []*guide.Collect{{Kind: "login", Control: &guide.Matcher{CSS: "#login"}, Pattern: "@(.*)"}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("page got %d scrub rules, want only the valid rule", len(got))
+	}
+}
+
+func TestFailuresReadInWords(t *testing.T) {
+	clone, store := makeClone(t), filepath.Join(t.TempDir(), "store")
+	t.Setenv("GUIDE_STUDIO_STATE", store)
+	data := editFixture(t, func(doc map[string]any, steps []any) {
+		doc["origin"], doc["name"] = "https://example.com", "example-token"
+		delete(doc["states"].([]any)[0].(map[string]any), "label")
+		delete(steps[0].(map[string]any)["fill"].([]any)[0].(map[string]any), "control")
+		doc["tokenForm"] = "not a prefix"
+	})
+	writeFixture(t, filepath.Join(store, "drafts", "example.com", "example-token", "recipe.json"), data)
+	rec := new(workRecorder)
+	home := routerWithOpener(t, clone, store, rec.open)
+	openTestDraft(t, home)
+	view := result[workReply](t, callStudio(t, home, "studio.work", nil))
+	for _, want := range []reportedFailure{
+		{"Interruption 1 (no label)", "label", "a required value is missing"},
+		{"Step 1 “Name and expiry”", "fill 1 control", "a required value is missing"},
+		{"The recipe", "token form", "the token form is a prefix of letters, digits, and underscores"},
+	} {
+		if !slices.Contains(view.Failures, want) {
+			t.Errorf("work failures %v omit %v", view.Failures, want)
+		}
+	}
+}
+
+func TestAFailingGuideOpens(t *testing.T) {
+	clone, store := makeClone(t), filepath.Join(t.TempDir(), "store")
+	t.Setenv("GUIDE_STUDIO_STATE", store)
+	data := editFixture(t, func(_ map[string]any, steps []any) { delete(steps[1].(map[string]any), "recognize") })
+	writeFixture(t, filepath.Join(clone, "guides", "test-form.json"), data)
+	rec := new(workRecorder)
+	home := routerWithOpener(t, clone, store, rec.open)
+	openTestGuide(t, home)
+	view := result[workReply](t, callStudio(t, home, "studio.work", nil))
+	want := []reportedFailure{{"Step 2 “Repository access”", "marker", "a required value is missing"}}
+	if !view.Runs || !slices.Equal(view.Failures, want) || !slices.Equal(stepLabels(rec.work.Recipe), []string{"Name and expiry", "Permissions"}) {
+		t.Errorf("work=%+v, running=%v", view, stepLabels(rec.work.Recipe))
+	}
+	if rec.work.Recipe.Open == "https://guide.test/" {
+		t.Errorf("an unrelated failure changed the opening address: %q", rec.work.Recipe.Open)
+	}
+}
+
+func TestAFailingOpeningAddressOpensTheRoot(t *testing.T) {
+	clone, store := makeClone(t), filepath.Join(t.TempDir(), "store")
+	t.Setenv("GUIDE_STUDIO_STATE", store)
+	data := editFixture(t, func(doc map[string]any, _ []any) { doc["open"] = "https://other.test/tokens/new" })
+	writeFixture(t, filepath.Join(clone, "guides", "test-form.json"), data)
+	rec := new(workRecorder)
+	home := routerWithOpener(t, clone, store, rec.open)
+	openTestGuide(t, home)
+	if rec.work.Recipe.Open != "https://guide.test/" || len(rec.work.Recipe.Steps) != 3 {
+		t.Errorf("opening address=%q, running=%v", rec.work.Recipe.Open, stepLabels(rec.work.Recipe))
+	}
+}
+
+func TestARecipeWithoutAnOriginOpensWithoutASite(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		origin  any
+		isDraft bool
+	}{
+		{"guide missing origin", nil, false},
+		{"guide HTTP origin", "http://guide.test", false},
+		{"draft unparseable origin", "https://%invalid", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			clone, store := makeClone(t), filepath.Join(t.TempDir(), "store")
+			t.Setenv("GUIDE_STUDIO_STATE", store)
+			file := filepath.Join(clone, "guides", "test-form.json")
+			if tc.isDraft {
+				file = filepath.Join(store, "drafts", "example.com", "example-token", "recipe.json")
+			}
+			data := editFixture(t, func(doc map[string]any, _ []any) {
+				if tc.origin == nil {
+					delete(doc, "origin")
+				} else {
+					doc["origin"] = tc.origin
+				}
+				if tc.isDraft {
+					doc["name"] = "example-token"
+				}
+				delete(doc, "title")
+			})
+			writeFixture(t, file, data)
+			var before map[string]pathSnapshot
+			if tc.isDraft {
+				before = cloneContents(t, store)
+			}
+			rec := new(workRecorder)
+			home := routerWithOpener(t, clone, store, rec.open)
+			if tc.isDraft {
+				openTestDraft(t, home)
+			} else {
+				openTestGuide(t, home)
+			}
+			view := result[workReply](t, callStudio(t, home, "studio.work", nil))
+			if rec.work.Site != "" || rec.work.Recipe.Open != "" || view.Address != "" || view.Runs ||
+				len(view.Steps) != 3 || len(view.Failures) == 0 || view.Failures[0].Place != "origin" {
+				t.Errorf("no-site work = %+v; opener = %+v", view, rec.work)
+			}
+			assertRefusal(t, callStudio(t, home, "studio.page.capture", nil), string(errOffSite))
+			assertOpened(t, callStudio(t, home, "studio.work.close", nil))
+			if tc.isDraft {
+				if !reflect.DeepEqual(cloneContents(t, store), before) {
+					t.Error("opening or capturing changed the store")
+				}
+			} else if _, err := os.Stat(store); !os.IsNotExist(err) {
+				t.Errorf("opening or capturing made a store: %v", err)
+			}
+		})
+	}
+}

@@ -82,19 +82,29 @@ func readTree(data []byte) (*node, failures) {
 
 // shape decodes the tree into a recipe, reporting each unknown key, value
 // of the wrong type, and missing required value at its path.
-type shape struct{ problems failures }
+type shape struct {
+	problems failures
+	invalid  bool
+}
+
+func (s *shape) add(p path, text string) {
+	s.problems.add(p, text)
+	if text != textRequired {
+		s.invalid = true
+	}
+}
 
 // fields returns an object's values by key and reports every key that is
 // not allowed. It returns nil when n is not an object.
 func (s *shape) fields(n *node, p path, allowed ...string) map[string]*node {
 	if n == nil || !n.object {
-		s.problems.add(p, textType)
+		s.add(p, textType)
 		return nil
 	}
 	out := make(map[string]*node, len(n.keys))
 	for i, key := range n.keys {
 		if !slices.Contains(allowed, key) {
-			s.problems.add(p.key(key), textUnknown)
+			s.add(p.key(key), textUnknown)
 			continue
 		}
 		out[key] = n.values[i]
@@ -106,17 +116,17 @@ func (s *shape) str(f map[string]*node, p path, key string, required bool) strin
 	n, ok := f[key]
 	if !ok {
 		if required {
-			s.problems.add(p.key(key), textRequired)
+			s.add(p.key(key), textRequired)
 		}
 		return ""
 	}
 	text, ok := n.value.(string)
 	if !ok || n.object || n.isArr {
-		s.problems.add(p.key(key), textType)
+		s.add(p.key(key), textType)
 		return ""
 	}
 	if text == "" && required {
-		s.problems.add(p.key(key), textRequired)
+		s.add(p.key(key), textRequired)
 	}
 	return text
 }
@@ -125,14 +135,14 @@ func (s *shape) integer(f map[string]*node, p path, key string, required bool) i
 	n, ok := f[key]
 	if !ok {
 		if required {
-			s.problems.add(p.key(key), textRequired)
+			s.add(p.key(key), textRequired)
 		}
 		return 0
 	}
 	number, ok := n.value.(json.Number)
 	value, err := number.Int64()
 	if !ok || err != nil || value < math.MinInt32 || value > math.MaxInt32 {
-		s.problems.add(p.key(key), textType)
+		s.add(p.key(key), textType)
 		return 0
 	}
 	return int(value)
@@ -145,7 +155,7 @@ func (s *shape) boolean(f map[string]*node, p path, key string) bool {
 	}
 	value, ok := n.value.(bool)
 	if !ok {
-		s.problems.add(p.key(key), textType)
+		s.add(p.key(key), textType)
 	}
 	return value
 }
@@ -154,16 +164,16 @@ func (s *shape) list(f map[string]*node, p path, key string, required bool) []*n
 	n, ok := f[key]
 	if !ok {
 		if required {
-			s.problems.add(p.key(key), textRequired)
+			s.add(p.key(key), textRequired)
 		}
 		return nil
 	}
 	if !n.isArr {
-		s.problems.add(p.key(key), textType)
+		s.add(p.key(key), textType)
 		return nil
 	}
 	if len(n.array) == 0 && required {
-		s.problems.add(p.key(key), textRequired)
+		s.add(p.key(key), textRequired)
 	}
 	return n.array
 }
@@ -173,7 +183,7 @@ func (s *shape) strings(f map[string]*node, p path, key string, required bool) [
 	for i, n := range s.list(f, p, key, required) {
 		text, ok := n.value.(string)
 		if !ok || n.object || n.isArr {
-			s.problems.add(p.key(key).index(i), textType)
+			s.add(p.key(key).index(i), textType)
 			continue
 		}
 		out = append(out, text)
@@ -187,13 +197,18 @@ func (s *shape) labels(f map[string]*node, p path, key string) map[string]string
 		return nil
 	}
 	if !n.object {
-		s.problems.add(p.key(key), textType)
+		s.add(p.key(key), textType)
 		return nil
 	}
 	out := make(map[string]string, len(n.keys))
 	for i, name := range n.keys {
 		text, ok := n.values[i].value.(string)
-		if !ok || n.values[i].object || n.values[i].isArr || text == "" {
+		if !ok {
+			s.add(p.key(key, name), textType)
+			continue
+		}
+		if text == "" {
+			// Keep the strict diagnostic, but an empty label has the right shape.
 			s.problems.add(p.key(key, name), textType)
 			continue
 		}
@@ -206,7 +221,7 @@ func (s *shape) matcher(f map[string]*node, p path, key string, required bool) *
 	n, ok := f[key]
 	if !ok {
 		if required {
-			s.problems.add(p.key(key), textRequired)
+			s.add(p.key(key), textRequired)
 		}
 		return nil
 	}
@@ -256,11 +271,11 @@ func (s *shape) conditions(f map[string]*node, p path, key string, required bool
 			case json.Number:
 				whole, err := value.Int64()
 				if err != nil || v.object || v.isArr {
-					s.problems.add(at.key("value"), textType)
+					s.add(at.key("value"), textType)
 				}
 				condition.Value = int(whole)
 			default:
-				s.problems.add(at.key("value"), textType)
+				s.add(at.key("value"), textType)
 			}
 		}
 		out = append(out, condition)
@@ -268,12 +283,14 @@ func (s *shape) conditions(f map[string]*node, p path, key string, required bool
 	return out
 }
 
-func decode(data []byte) (*Recipe, []Failure) {
+// decode retains the recipe even if its shape has problems. A draft may
+// keep missing required values but cannot keep a structural error.
+func decode(data []byte) (recipe *Recipe, problems []Failure, completeShape bool) {
 	root, problems := readTree(data)
 	if root == nil {
-		return nil, problems
+		return nil, problems, false
 	}
-	s := &shape{problems: problems}
+	s := &shape{problems: problems, invalid: len(problems) != 0}
 	var p path
 	f := s.fields(root, p, "name", "title", "version", "service", "credential", "origin", "routes",
 		"languages", "open", "tokenForm", "states", "steps", "scrub")
@@ -326,10 +343,7 @@ func decode(data []byte) (*Recipe, []Failure) {
 			}
 		}
 	}
-	if len(s.problems) > 0 {
-		return nil, s.problems
-	}
-	return r, nil
+	return r, s.problems, !s.invalid
 }
 
 func (s *shape) step(n *node, p path) *Step {
@@ -363,7 +377,7 @@ func (s *shape) step(n *node, p path) *Step {
 			}
 		}
 	} else if ok {
-		s.problems.add(p.key("read"), textType)
+		s.add(p.key("read"), textType)
 	}
 	for i, n := range s.list(f, p, "fill", false) {
 		at := p.key("fill").index(i)
