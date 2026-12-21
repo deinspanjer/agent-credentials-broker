@@ -49,7 +49,7 @@ func TestAFailingDraftRunsItsCompleteSteps(t *testing.T) {
 	home := routerWithOpener(t, clone, store, rec.open)
 	openTestDraft(t, home)
 	view := result[workReply](t, callStudio(t, home, "studio.work", nil))
-	want := []reportedFailure{{"Step 2 “Repository access”", "by-hand sentence", "a required value is missing"}}
+	want := []reportedFailure{{"Step 2 “Repository access”", "by-hand sentence", "a required value is missing", 2}}
 	if !view.Runs || !slices.Equal(view.Failures, want) {
 		t.Errorf("work=%+v; want failure %v and running steps", view, want)
 	}
@@ -75,7 +75,7 @@ func TestADraftWithoutRoutesRunsNoStep(t *testing.T) {
 			home := routerWithOpener(t, clone, store, rec.open)
 			openTestDraft(t, home)
 			view := result[workReply](t, callStudio(t, home, "studio.work", nil))
-			want := reportedFailure{"The recipe", missing, "a required value is missing"}
+			want := reportedFailure{"The recipe", missing, "a required value is missing", 0}
 			if view.Runs || len(rec.work.Recipe.Steps) != 0 || !slices.Contains(view.Failures, want) {
 				t.Errorf("work=%+v, running=%v; want no running steps and %v", view, stepLabels(rec.work.Recipe), want)
 			}
@@ -116,9 +116,9 @@ func TestFailuresReadInWords(t *testing.T) {
 	openTestDraft(t, home)
 	view := result[workReply](t, callStudio(t, home, "studio.work", nil))
 	for _, want := range []reportedFailure{
-		{"Interruption 1 (no label)", "label", "a required value is missing"},
-		{"Step 1 “Name and expiry”", "fill 1 control", "a required value is missing"},
-		{"The recipe", "token form", "the token form is a prefix of letters, digits, and underscores"},
+		{"Interruption 1 (no label)", "label", "a required value is missing", 0},
+		{"Step 1 “Name and expiry”", "fill 1 control", "a required value is missing", 1},
+		{"The recipe", "token form", "the token form is a prefix of letters, digits, and underscores", 0},
 	} {
 		if !slices.Contains(view.Failures, want) {
 			t.Errorf("work failures %v omit %v", view.Failures, want)
@@ -135,7 +135,7 @@ func TestAFailingGuideOpens(t *testing.T) {
 	home := routerWithOpener(t, clone, store, rec.open)
 	openTestGuide(t, home)
 	view := result[workReply](t, callStudio(t, home, "studio.work", nil))
-	want := []reportedFailure{{"Step 2 “Repository access”", "marker", "a required value is missing"}}
+	want := []reportedFailure{{"Step 2 “Repository access”", "marker", "a required value is missing", 2}}
 	if !view.Runs || !slices.Equal(view.Failures, want) || !slices.Equal(stepLabels(rec.work.Recipe), []string{"Name and expiry", "Permissions"}) {
 		t.Errorf("work=%+v, running=%v", view, stepLabels(rec.work.Recipe))
 	}

@@ -91,7 +91,7 @@ The work screen lists each failure in words:
 - Its place inside that owner, with each key in words: `recognize` is "marker", `byHand` is "by-hand sentence", `done` is "Done condition", `fill` is "fill", `read` is "reading", `next` is "next action", `token` is "token field", `preset` is "preset", `added` is "added item", `open` is "opening address", `tokenForm` is "token form", `routes` is "routes", and `languages` is "languages". A key without words shows as written. An index counts from 1.
 - The failure's fixed text from `internal/guide`, such as "a required value is missing".
 
-So a step without its by-hand sentence reads "Step 2 “Name the token”, by-hand sentence: a required value is missing." The list is the first form of "what is left", which stage 10 completes. Its texts are the parse's fixed texts and the file's own labels and keys.
+For a step without its by-hand sentence, the step's row under **Outline** says "Add instructions for doing this step by hand." **What is left** points to step details and lists failures that belong to other parts of the recipe.
 
 Alternative: run nothing until the recipe passes. Lost: R4 asks that a failing recipe still opens, and an author repairs one step on its page while the others run.
 
@@ -235,16 +235,18 @@ Alternatives:
 
 The work screen of stage 4 gains, for a draft or a written guide:
 
-1. At the top, the notices: that another studio has the site open, and in which checkout; that the draft's base differs; that `guides/NAME.json` changed and was or was not applied.
-2. **What is left**: the failures in words, or nothing when the recipe passes. When no step runs, its first line says so.
-3. **Recipe file**: the path `.studio/handoff/SITE/NAME/recipe.json`, **Write out**, and **Take in**. When **Write out** finds that the file differs, the section says "The file in the work area differs from this recipe." with **Take in**, **Replace the file**, and **Cancel**.
+1. Below the title, the last action's result occupies its own space above the scrolling content. **Take in** names `recipe.json`, the step count, and the number of things left, then brings the outline into view. The result never covers a section heading.
+2. At the top of the scrollable content, the notices: that another studio has the site open, and in which checkout; that the draft's base differs; that `guides/NAME.json` changed and was or was not applied.
+3. **What is left**: failures outside steps and a pointer to marked steps. It is absent when the recipe passes. When no step runs, its first line says so. A longer list folds under a count so the outline stays in view. Missing recipe fields share one line in the expanded list.
+4. **Outline**: the steps, with each step's own failures shown on its row. It sits below **What is left** and before **Recipe file**.
+5. **Recipe file**: the path `.studio/handoff/SITE/NAME/recipe.json`, **Write out**, and **Take in**. When **Write out** finds that the file differs, the section says "The file in the work area differs from this recipe." with **Take in**, **Replace the file**, and **Cancel**.
 
-**Flow** gains **Write captures out** for any open work. The home screen's text about the checkout says that the studio writes only into the work area `.studio/`, which Git ignores; the guide and draft rows show their failures as "fails the recipe check: N failures", and a file that is not a recipe as "not a recipe".
+**Flow** gains **Write captures out** for any open work and sums each capture's replacements by kind in plain language. On a page outside the guide's routes but on its site, the shared strip says "Open the token page." The Studio window shows the host once when it is also the guide's title. The home screen's text about the checkout says that the studio writes only into the work area `.studio/`, which Git ignores; the guide and draft rows show their failures as "fails the recipe check: N failures", and a file that is not a recipe as "not a recipe".
 
 | Action | Body | Answer |
 | --- | --- | --- |
 | `studio.state` | none | as in stage 4; each guide and draft entry gains `failureCount`, and an entry that is not a recipe has the problem "This file is not a recipe." |
-| `studio.work` | none | as in stage 4, plus `failures` (each with `owner`, `place`, and `text`), `runs` (false when no step runs), `openElsewhere` (`checkout`, `pid`) when another studio holds the site, `base` (`started`, `checkout`, `same`) for a draft of a written guide, `fileChange` (`applied` or the parse's failures, or `gone`) after the poll sees a change, and `handoff`, the recipe file's path in the work area |
+| `studio.work` | none | as in stage 4, plus `failures` (each with `owner`, `place`, and `text`, and `step` from 1 for a step's failure), `runs` (false when no step runs), `openElsewhere` (`checkout`, `pid`) when another studio holds the site, `base` (`started`, `checkout`, `same`) for a draft of a written guide, `fileChange` (`applied` or the parse's failures, or `gone`) after the poll sees a change, and `handoff`, the recipe file's path in the work area |
 | `studio.handoff.write` | `replace` (optional, true) | `path`; or `differs: true`; or `failures` when the file is not a recipe; or `findings` |
 | `studio.handoff.take` | none | the new `studio.work`; or `unchanged: true`; or `failures` when the file is not a recipe; or `findings` |
 | `studio.captures.write` | none | `written` (a count), `path`, and `refused` (each with `file` and its `findings`, or `unreadable: true`) |

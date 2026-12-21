@@ -214,6 +214,20 @@ func TestTheLeftColumnFollowsThePagesAddress(t *testing.T) {
 	}
 }
 
+func TestTheStudioTitleDoesNotRepeatTheHost(t *testing.T) {
+	f := newStudioFixture(t, nil)
+	recipe := testRecipe(t, "form.json")
+	recipe.Title = "guide.test"
+	window := openTestStudioGuide(f.id, StudioGuide{Guide: Guide{
+		Recipe: recipe, Values: testValues(), Scripts: []string{guide.PageScript()},
+		hidden: true, anchor: f.net.certificate, proxy: f.net.proxyPort,
+	}})
+	waitFor(t, "the fixture document", func() bool { return window.DocumentRevision() != 0 })
+	if got := f.action("title"); got != "Guide studio · guide.test" {
+		t.Fatalf("window title: %q", got)
+	}
+}
+
 func TestPanelChangedReachesTheLeftColumnOnly(t *testing.T) {
 	t.Setenv("GUIDE_STUDIO_STATE", t.TempDir())
 	f := newStudioFixture(t, nil)

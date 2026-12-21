@@ -34,6 +34,7 @@ A Go daemon that leases credentials from supported secret stores, packaged as an
 
 - Plan a behavior change as an OpenSpec change.
 - An owner demo or manual check holds only what automated tests cannot prove: a live provider's sign-in and accounts, real password-manager, clipboard, or OS behavior in a visible window, and judgments of look and feel. Each step says why it needs the owner. Agents run every other check, such as the tests, `git status`, and the isolation tests.
+- Before an owner look-and-feel demo, render every new or changed screen state at its real size. Review the images against the [visual review checklist](docs/ui-review.md), fix any findings, and attach the final images to the PR. The owner judges taste.
 - A change that weakens an invariant above, a decision in [docs/design.md](docs/design.md), or an accepted ADR in `docs/architecture` says so and asks the owner.
 
 ## Decision records

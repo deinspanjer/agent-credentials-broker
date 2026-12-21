@@ -68,6 +68,7 @@ func (file recipeFile) work(kind, name string) (Work, *outline) {
 	for _, failure := range file.failures {
 		parts := problemPath(failure.Path)
 		owner := "The recipe"
+		stepNumber := 0
 		switch parts[0] {
 		case "origin", "routes", "languages":
 			routesReady = false
@@ -76,6 +77,7 @@ func (file recipeFile) work(kind, name string) (Work, *outline) {
 		case "steps":
 			if i, ok := ownerIndex(parts, len(r.Steps)); ok {
 				badSteps[i] = true
+				stepNumber = i + 1
 				owner, parts = partOwner("Step", i, r.Steps[i].Label), parts[2:]
 			}
 		case "states":
@@ -91,7 +93,7 @@ func (file recipeFile) work(kind, name string) (Work, *outline) {
 				}
 			}
 		}
-		report := workFailure{Owner: owner, Place: failurePlace(parts), Text: failure.Text}
+		report := workFailure{Owner: owner, Place: failurePlace(parts), Text: failure.Text, Step: stepNumber}
 		if site == "" && failure.Path == "origin" {
 			failures = slices.Insert(failures, 0, report)
 		} else {

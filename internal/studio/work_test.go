@@ -136,7 +136,7 @@ type workReply struct {
 func emptyDraftFailures() []workFailure {
 	var result []workFailure
 	for _, place := range []string{"title", "version", "service", "credential", "routes", "languages", "opening address", "steps"} {
-		result = append(result, workFailure{"The recipe", place, "a required value is missing"})
+		result = append(result, workFailure{"The recipe", place, "a required value is missing", 0})
 	}
 	return result
 }
@@ -340,8 +340,8 @@ func TestTheLeftColumnAsksWhatIsOpen(t *testing.T) {
 	}{
 		{func() { exploreTestSite(t, home, "https://example.com/settings") }, workReply{Kind: "site", Site: "example.com"}},
 		{func() { openTestDraft(t, home) }, workReply{Kind: "draft", Site: "example.com", outline: outline{Name: "example-token", Steps: []string{"A saved label"}},
-			Failures: append(emptyDraftFailures()[:7], workFailure{"Step 1 “A saved label”", "id", "a required value is missing"},
-				workFailure{"Step 1 “A saved label”", "marker", "a required value is missing"}, workFailure{"Step 1 “A saved label”", "by-hand sentence", "a required value is missing"})}},
+			Failures: append(emptyDraftFailures()[:7], workFailure{"Step 1 “A saved label”", "id", "a required value is missing", 1},
+				workFailure{"Step 1 “A saved label”", "marker", "a required value is missing", 1}, workFailure{"Step 1 “A saved label”", "by-hand sentence", "a required value is missing", 1})}},
 		{func() { openTestGuide(t, home) }, workReply{Kind: "guide", Site: "guide.test", Failures: []workFailure{}, Runs: true, outline: outline{
 			Name: "test-form", Title: "Test token guide", Service: "guide-test", Version: 1,
 			Interruptions: []string{"Sign in"}, Steps: []string{"Name and expiry", "Repository access", "Permissions"},

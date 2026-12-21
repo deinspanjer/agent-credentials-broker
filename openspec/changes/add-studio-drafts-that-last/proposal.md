@@ -48,7 +48,7 @@ None.
 ## Impact
 
 - **Program:** `internal/guide` gains the lenient parse in a tagged file; its untagged `decode` returns the recipe it built beside its problems, which `Parse` still discards. `internal/studio` reads drafts and guides with it, runs their complete steps, lists failures, writes out, takes in, writes captures out, keeps the site's lock and the draft's base, and polls the open guide's file. Its `Window` gains `PanelChanged`. `app/webkit` gains, in tagged files, the call that tells the left column of a change. `cmd/guide-studio`'s interface gains the failures list, **Write out**, **Take in**, **Write captures out**, and the notices of another studio and of the base.
-- **Configuration app:** unchanged. Its executable holds none of the new names.
+- **Configuration app:** the shared guide strip says "Open the token page" on a page outside the guide's routes. Its executable holds none of the studio-only names.
 - **Files:** in the store, a draft's `recipe.json` as a recipe, `drafts/SITE/NAME/base.json` for a draft of a written guide, and `sites/SITE/open`. In the checkout, `.studio/.gitignore` and `.studio/handoff/`. The project's `.gitignore` gains `/.studio/`.
 - **Credentials:** none of the broker's. The studio reads no token, and a token form in a file that goes out or comes in is refused.
 - **Who can trigger it:** a developer who runs the studio from a clone. Another program on the developer's Mac can write a file into the work area; it reaches the store only through **Take in**, on the author's action, after the check.

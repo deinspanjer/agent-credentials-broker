@@ -134,6 +134,7 @@ type workFailure struct {
 	Owner string `json:"owner"`
 	Place string `json:"place"`
 	Text  string `json:"text"`
+	Step  int    `json:"step,omitempty"`
 }
 
 type workWindow struct {

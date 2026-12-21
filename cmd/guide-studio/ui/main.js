@@ -10,6 +10,7 @@ let work;
 let proposal;
 let updateWork;
 let pick;
+let pendingOutline;
 let openedFrom;
 let revision = 0;
 let reading = false;
@@ -35,9 +36,10 @@ async function loadHome(request) {
   // The site is already closed. The catalog can be slow or unavailable.
   openedFrom ??= work;
   work = undefined;
-  pick = proposal = updateWork = undefined;
+  pick = proposal = updateWork = pendingOutline = undefined;
   heading.textContent = 'Guide studio';
   heading.parentElement.replaceChildren(heading);
+  document.querySelector('#work-message')?.remove();
   screen.parentElement.classList.remove('work-panel');
   screen.replaceChildren();
   let state;
@@ -77,6 +79,10 @@ async function refresh(collect = false) {
     }
     work = next;
     updateWork(next);
+    if (pendingOutline && next.kind === 'draft' && next.name === pendingOutline.name && next.site === pendingOutline.site) {
+      pendingOutline = undefined;
+      revealOutline();
+    }
   } catch (error) {
     if (request === revision) showError(document.querySelector('#work-message') || screen, error.message);
   } finally {
@@ -177,8 +183,31 @@ function workAction(action, body, apply) {
   return run(message, action, body, result => {
     showResult(message, result, action);
     apply?.(result);
+    // A native change can supersede this action's first read of studio.work.
+    if (action === 'studio.handoff.take' && result?.kind === 'draft') {
+      pendingOutline = { name: result.name, site: result.site };
+    }
     return true;
   });
+}
+
+function revealOutline() {
+  screen.querySelector('#recipe-problems').open = false;
+  screen.scrollTop = 0;
+  const title = screen.querySelector('#outline');
+  const outline = title.closest('section');
+  const firstStep = outline.querySelector('ol > li');
+  const bottom = screen.getBoundingClientRect().bottom;
+  let focus = title;
+  if ((firstStep ?? title).getBoundingClientRect().bottom > bottom) {
+    outline.scrollIntoView({ block: 'start' });
+    if (firstStep && firstStep.getBoundingClientRect().top >= bottom) {
+      focus = firstStep;
+      focus.scrollIntoView({ block: 'start' });
+    }
+  }
+  focus.tabIndex = -1;
+  focus.focus({ preventScroll: true });
 }
 
 window.guidePanel = {

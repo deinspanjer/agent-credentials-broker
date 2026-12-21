@@ -297,11 +297,11 @@ The studio SHALL open a draft, and a guide in `guides/`, that fails the recipe c
 
 - Scenario: A step without a by-hand sentence
   - **WHEN** a draft's second step has no by-hand sentence
-  - **THEN** the draft opens, the list of what is left names the missing sentence, and the first step runs on its page
+  - **THEN** the draft opens, the second step's row in **Outline** names the missing sentence, and the first step runs on its page
 
 - Scenario: A guide file that fails the check
   - **WHEN** a file in `guides/` has a step without a Done condition
-  - **THEN** the home screen lists the guide with that failure, and opening it shows the failure in the list of what is left
+  - **THEN** the home screen lists the guide with that failure, and opening it shows the failure on the step's row in **Outline**
 
 ### Returns, with this wording: The studio runs recipes from the clone's files and reloads them live
 The studio SHALL read and run, at run time, the guides in the clone's `guides/` directory and the drafts in its store, and SHALL run a draft before the guide is first written. A change of the open guide's file on disk SHALL apply without a restart and without reloading the page. A changed file that is not a recipe SHALL leave the guide running as it was, and one that is a recipe with a failing step SHALL run its complete steps.

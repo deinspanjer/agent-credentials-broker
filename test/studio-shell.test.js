@@ -162,7 +162,7 @@ test('the panel shows a read-only outline for each kind of work', async t => {
     await t.test(work.kind, async t => {
       const page = await openPanel(t, { result: work });
       await page.getByRole('heading', { name: work.title || work.name || site, exact: true }).waitFor();
-      assert.equal(await page.getByText(`${work.kind === 'site' ? 'exploring' : work.kind} · ${site}`, { exact: true }).count(), 1);
+      assert.equal(await page.getByText(work.kind === 'site' ? 'exploring' : `${work.kind} · ${site}`, { exact: true }).count(), 1);
       const thisPage = page.getByRole('region', { name: 'This page' });
       assert.equal(await thisPage.getByText(address, { exact: true }).count(), 1);
       const outline = page.getByRole('region', { name: 'Outline' });
@@ -192,7 +192,7 @@ test('What is left shows failures and a file change above a 40-step outline', as
   const steps = Array.from({ length: 40 }, (_, index) => `Step ${index + 1}`);
   const failures = [
     { owner: 'The recipe', place: 'routes', text: 'a required value is missing' },
-    { owner: 'Step 2 “Set access”', place: 'marker', text: 'a required value is missing' },
+    { owner: 'Step 2 “Step 2”', step: 2, place: 'marker', text: 'a required value is missing' },
   ];
   const work = { ...guideWork, steps, failures, runs: false };
   const page = await openPanel(t, [
@@ -206,12 +206,14 @@ test('What is left shows failures and a file change above a 40-step outline', as
   assert.match(await left.innerText(), /No step runs until the origin, routes, and languages pass the recipe check/);
   assert.deepEqual(await left.getByRole('listitem').allTextContents(), [
     'The recipe, routes: a required value is missing.',
-    'Step 2 “Set access”, marker: a required value is missing.',
   ]);
+  assert.match(await left.innerText(), /See Outline for step details/);
   const note = page.locator('#guide-file-change');
   assert.match(await note.innerText(), /guides\/example-token\.json changed and was applied/);
   const outline = page.getByRole('region', { name: 'Outline' });
-  assert.deepEqual(await outline.locator('ol li').allTextContents(), steps);
+  const labels = [...steps];
+  labels[1] += 'marker: a required value is missing.';
+  assert.deepEqual(await outline.locator('ol li').allTextContents(), labels);
   assert.ok((await note.boundingBox()).y < (await left.boundingBox()).y);
   assert.ok((await left.boundingBox()).y < (await outline.boundingBox()).y);
 
@@ -219,7 +221,7 @@ test('What is left shows failures and a file change above a 40-step outline', as
   assert.match(await note.innerText(), /changed and was not applied[\s\S]*the recipe is not one JSON object/);
   await page.evaluate(() => window.guidePanel.changed());
   assert.match(await note.innerText(), /guides\/example-token\.json is gone/);
-  assert.deepEqual(await outline.locator('ol li').allTextContents(), steps);
+  assert.deepEqual(await outline.locator('ol li').allTextContents(), labels);
 });
 
 test('a studio work change redraws without losing a typed name or mark part', async t => {
@@ -273,6 +275,125 @@ test('Recipe file offers an explicit replacement and keeps results in view', asy
   await page.getByText('Step 40', { exact: true }).scrollIntoViewIfNeeded();
   assert.ok((await message.boundingBox()).y >= 0);
   assert.deepEqual([...new Set(requests)], [studioOrigin]);
+});
+
+const importedDraft = {
+  ...draftWork,
+  handoff: '.studio/handoff/example.com/example-new-token/recipe.json',
+  steps: ['Choose an expiration date', 'Limit repository access'],
+  failures: [{
+    owner: 'Step 2 “Limit repository access”', step: 2,
+    place: 'by-hand sentence', text: 'a required value is missing',
+  }],
+  runs: true,
+};
+
+async function takeInDraft(t, imported = importedDraft) {
+  const page = await openStudio(t, {
+    'studio.work': [{ result: { ...draftWork, handoff: importedDraft.handoff,
+      steps: Array.from({ length: 40 }, (_, i) => `Old step ${i + 1}`) } }, { result: imported }],
+    'studio.handoff.take': { result: imported },
+  });
+  await page.getByRole('button', { name: 'Take in' }).click();
+  await page.getByRole('region', { name: 'Outline' }).getByText('Choose an expiration date', { exact: true }).waitFor();
+  return page;
+}
+
+test('Take in confirms the number of steps and things left', async t => {
+  const page = await takeInDraft(t);
+  assert.equal(await page.locator('#work-message').innerText(), 'Took in recipe.json: 2 steps, 1 thing left.');
+  assert.match(await page.getByRole('region', { name: 'What is left' }).innerText(), /See Outline for step details/);
+});
+
+test('Take in reveals and focuses the outline below a long failure list', async t => {
+  const failures = ['title', 'version', 'service', 'credential', 'routes', 'languages', 'opening address']
+    .map(place => ({ owner: 'The recipe', place, text: 'a required value is missing' }));
+  const page = await takeInDraft(t, {
+    ...importedDraft, runs: false,
+    failures: [...failures, ...importedDraft.failures],
+  });
+  const outline = page.getByRole('region', { name: 'Outline' });
+  const first = outline.getByText('Choose an expiration date', { exact: true });
+  const [bounds, visible] = await Promise.all([first.boundingBox(), page.locator('#screen').boundingBox()]);
+  assert.ok(bounds.y >= visible.y && bounds.y + bounds.height <= visible.y + visible.height,
+    'the first imported step is inside the visible work area');
+  assert.equal(await outline.getByRole('heading', { name: 'Outline', exact: true }).evaluate(node => node === document.activeElement), true);
+  const remaining = page.getByRole('region', { name: 'What is left' }).getByText('7 other recipe problems', { exact: true });
+  const remainingBounds = await remaining.boundingBox();
+  assert.ok(remainingBounds.y >= visible.y && remainingBounds.y + remainingBounds.height <= bounds.y,
+    'the other issues are discoverable above the Outline without scrolling');
+  await remaining.click();
+  const grouped = page.getByText('Missing from the recipe: title, version, provider name, credential type, page routes, page languages, and opening address.', { exact: true });
+  await grouped.waitFor();
+});
+
+test('a native refresh still reveals the imported outline when it supersedes Take in’s refresh', async t => {
+  const page = await openStudio(t, {
+    'studio.work': { result: { ...guideWork, name: importedDraft.name, handoff: importedDraft.handoff } },
+    'studio.handoff.take': { result: importedDraft },
+  });
+  await page.getByRole('heading', { name: guideWork.title }).waitFor();
+  await page.evaluate(() => {
+    const broker = window.webkit.messageHandlers.broker;
+    const post = broker.postMessage;
+    window.workReads = [];
+    broker.postMessage = message => JSON.parse(message).action === 'studio.work'
+      ? new Promise(resolve => workReads.push(result => resolve(JSON.stringify({ result }))))
+      : post(message);
+  });
+  await page.getByRole('button', { name: 'Take in' }).click();
+  await page.waitForFunction(() => workReads.length === 1);
+  await page.evaluate(() => { window.newerRefresh = window.guidePanel.changed(); });
+  await page.waitForFunction(() => workReads.length === 2);
+  await page.evaluate(imported => workReads[0](imported), importedDraft);
+  await page.evaluate(async imported => {
+    workReads[1](imported);
+    await newerRefresh;
+  }, importedDraft);
+  assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Outline');
+});
+
+test('the taken-in outline appears before the recipe file and marks the failed step', async t => {
+  const page = await takeInDraft(t);
+  assert.deepEqual(await page.locator('#screen h2:visible').allTextContents(),
+    ['What is left', 'Outline', 'Recipe file', 'This page', 'Personal values', 'Flow']);
+  const outline = page.getByRole('region', { name: 'Outline' });
+  const steps = outline.locator('ol > li');
+  assert.doesNotMatch(await steps.nth(0).innerText(), /required value is missing/);
+  assert.match(await steps.nth(1).innerText(), /Limit repository access[\s\S]*Add instructions for doing this step by hand\./);
+  const heading = await outline.getByRole('heading', { name: 'Outline' }).boundingBox();
+  assert.ok(heading.y >= 0 && heading.y + heading.height <= 600);
+});
+
+test('the visible action result does not cover This page when scrolling', async t => {
+  const work = { ...guideWork, handoff: importedDraft.handoff };
+  const page = await openStudio(t, {
+    'studio.work': { result: work },
+    'studio.handoff.write': { result: { path: work.handoff } },
+  });
+  await page.getByRole('button', { name: 'Write out' }).click();
+  const message = page.locator('#work-message');
+  await message.getByText(/Wrote the recipe/).waitFor();
+  const heading = page.getByRole('heading', { name: 'This page', exact: true });
+  await heading.evaluate(node => node.scrollIntoView({ block: 'start' }));
+  const [resultBox, headingBox] = await Promise.all([message.boundingBox(), heading.boundingBox()]);
+  assert.ok(resultBox.y >= 0 && resultBox.y + resultBox.height <= headingBox.y, 'the result must end before the heading');
+  assert.ok(headingBox.y + headingBox.height <= 600, 'This page remains in the viewport');
+});
+
+test('Flow sums replacement counts by kind without listing placeholders', async t => {
+  const report = [
+    { kind: 'tokenname', count: 1, placeholder: 'label-placeholder' },
+    { kind: 'tokenname', count: 1, placeholder: 'label-placeholder-2' },
+    { kind: 'other', count: 4, placeholder: 'other-placeholder' },
+    { kind: 'other', count: 4, placeholder: 'other-placeholder-2' },
+    { kind: 'other', count: 6, placeholder: 'other-placeholder-3' },
+  ];
+  const page = await openPanel(t, { result: { ...guideWork, captures: [{ ...capture, report }] } });
+  const item = page.getByRole('region', { name: 'Flow' }).getByRole('listitem');
+  await item.waitFor();
+  assert.match(await item.innerText(), /token names ×2, other page values ×14$/);
+  assert.doesNotMatch(await item.innerText(), /placeholder/);
 });
 
 test('work notices name the checkout and the version, including an unversioned base', async t => {
@@ -333,16 +454,15 @@ test('a refusal is visible above a long outline without losing the scroll positi
   const page = await openPanel(t, [{ result: { ...guideWork, steps } }, { error }]);
   const last = page.getByText('Step 40', { exact: true });
   await last.scrollIntoViewIfNeeded();
-  const before = await page.evaluate(() => window.scrollY);
-  const heading = await page.getByRole('heading', { name: guideWork.title }).boundingBox();
-  assert.ok(heading.y + heading.height < 0, 'the panel heading must be above the viewport');
+  const before = await page.locator('#screen').evaluate(node => node.scrollTop);
+  assert.ok(before > 0, 'the work area is scrolled');
 
   await page.evaluate(() => window.guidePanel.navigated());
   const alert = page.getByRole('alert');
   assert.equal(await alert.textContent(), error);
   const bounds = await alert.boundingBox();
   assert.ok(bounds && bounds.y >= 0 && bounds.y + bounds.height <= 600, 'the refusal stays in the viewport');
-  assert.ok(await page.evaluate(() => window.scrollY) >= before);
+  assert.ok(await page.locator('#screen').evaluate(node => node.scrollTop) >= before);
   assert.deepEqual(await page.locator('ol li').allTextContents(), steps);
   assert.equal(await page.getByRole('region', { name: 'This page' }).getByText(address, { exact: true }).count(), 1);
 });
@@ -572,12 +692,12 @@ test('capture locks both page tools and reports success and refusals above a lon
   await last.scrollIntoViewIfNeeded();
   await page.evaluate(capture => answer({capture}), capture);
   const message = page.locator('#work-message');
-  await message.getByText('Captured 003-settings.html. Replaced login ×23, session values ×41.').waitFor();
-  assert.ok((await message.boundingBox()).y === 0);
+  await message.getByText('Captured 003-settings.html. Replaced logins ×23, session values ×41.').waitFor();
+  assert.ok((await message.boundingBox()).y >= 0);
   // Submit without Playwright automatically scrolling the view back to the button.
   await captureButton.evaluate(button => button.click());
   await message.getByRole('alert').waitFor();
-  assert.ok((await message.boundingBox()).y === 0);
+  assert.ok((await message.boundingBox()).y >= 0);
   const lines = await message.getByRole('listitem').allTextContents();
   for (const [i,kind] of kinds.entries()) {
     assert.ok(lines[i].includes(`line ${i+1}: ${kind}.`));
@@ -585,7 +705,7 @@ test('capture locks both page tools and reports success and refusals above a lon
   }
   const item = page.getByRole('region', {name:'Flow'}).getByRole('listitem');
   assert.equal(await item.getAttribute('value'),'3');
-  assert.match(await item.innerText(), /Token settings[\s\S]*2026-12-03[\s\S]*login ×23, session values ×41/);
+  assert.match(await item.innerText(), /Token settings[\s\S]*2026-12-03[\s\S]*logins ×23, session values ×41/);
 });
 
 test('mark waits outside the action lock, keeps the chosen part and kind across capture, and sends indexes', async t => {
@@ -620,7 +740,7 @@ test('an explored site keeps Start guide in view ahead of 200 collected values',
   await row.getByRole('button',{name:`Explore ${site}`}).click();
   assert.deepEqual(await page.evaluate(()=>studioActions.find(r=>r.action==='studio.explore').body),{address:`https://${site}/`});
   const start=page.getByRole('button',{name:'Start guide'});const rect=await start.boundingBox();assert.ok(rect.y>=0 && rect.y+rect.height<=600);
-  assert.deepEqual(await page.locator('h2').allTextContents(),['This page','Start a guide','Personal values','Flow','Outline']);
+  assert.deepEqual(await page.locator('h2:visible').allTextContents(),['This page','Start a guide','Personal values','Flow','Outline']);
   await page.getByText('login: example → login-placeholder · not used on this site').waitFor();
   const ignore=page.getByRole('button',{name:'Ignore'});assert.equal(await ignore.count(),0);
   await page.getByRole('button',{name:'Forget'}).click();await page.getByText('collected: repository 200').click();assert.equal(await ignore.count(),200);
