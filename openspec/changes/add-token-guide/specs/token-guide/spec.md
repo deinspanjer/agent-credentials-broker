@@ -17,7 +17,7 @@ The guide SHALL open a window that shows the provider's token page and, above it
 - **THEN** the step list marks **Name and expiry** as done and the strip shows the next step
 
 ### Requirement: One recipe file drives every part of a guide
-Each guide SHALL be defined once, as a recipe file in the repository: an ordered list of steps for one provider and one kind of credential. A step SHALL state how it is recognized, what is read, what a fill sets and from which app value, when it is done, the page's next action, and the by-hand sentence. A one-page form and a wizard SHALL use the same recipe format, and the page script, the host's checks, the strip, the step list, and the fixtures SHALL follow the recipe.
+Each guide SHALL be defined once, as a recipe file in the repository: an ordered list of steps for one provider and one kind of credential. A step SHALL state how it is recognized, what is read, what a fill sets and from which app value, when it is done, the page's next action, and the by-hand sentence. A one-page form and a wizard SHALL use the same recipe format, and the page script, the host's checks, the strip, and the step list SHALL follow the recipe.
 
 #### Scenario: A step is renamed
 - **WHEN** a step's label changes in the guide's recipe file and the app is rebuilt
@@ -28,11 +28,15 @@ Each guide SHALL be defined once, as a recipe file in the repository: an ordered
 - **THEN** the host discards the reply and the strip treats the page as not matching
 
 ### Requirement: A step without a fill can stay open while the page shows it
-A step without a fill MAY have no Done condition. Such a step SHALL stay open while the page shows it, offering its next action or saying what to do by hand.
+A step without a fill MAY have no Done condition. Such a step SHALL stay open while the page shows it, offering its next action or saying what to do by hand. A step that the recipe marks as an instruction SHALL also offer **Next**, and **Next** SHALL count that step as done until the page loads again, so that the guide offers the step after it on the same page.
 
 #### Scenario: A step that the user finishes by hand
 - **WHEN** the review guide shows GitHub's list of tokens, whose step has no fill and no Done condition
 - **THEN** the strip shows that step and its by-hand sentence until the user opens a token
+
+#### Scenario: An instruction on a one-page form
+- **WHEN** a one-page form shows an instruction step and, after it, a step with a field to fill, and the user follows the instruction and presses **Next**
+- **THEN** the strip offers the step with the field, on the same page
 
 ### Requirement: Recipes are checked at build and embedded in the app
 Every recipe file SHALL pass the recipe check at build and test time, which accepts a fill only with a value that the host provides or a fixed option label, and a build SHALL NOT produce the configuration app when a recipe fails it. The configuration app SHALL run only the recipes embedded in it at build time and SHALL NOT read a recipe from disk or any other source at run time. A new or changed recipe SHALL reach the app only through a new build.
@@ -51,11 +55,15 @@ Every recipe file SHALL pass the recipe check at build and test time, which acce
 - **THEN** the recipe check fails and names the fill's place in the recipe
 
 ### Requirement: The current step is read from the page
-The guide SHALL decide the current step from what the page shows, and SHALL NOT assume it from the last action. A step that the user completes on the page SHALL count as done. A sign-in page, a password confirmation, and any page other than the guide's pages SHALL be shown as states of their own, in which the strip offers no fill.
+The guide SHALL decide the current step from what the page shows, and SHALL NOT assume it from the last action, with one exception: an instruction step that the user marked done with **Next** SHALL stay done until the page loads again. A step that the user completes on the page SHALL count as done. A sign-in page, a password confirmation, and any page other than the guide's pages SHALL be shown as states of their own, in which the strip offers no fill.
 
 #### Scenario: The user sets a field by hand
 - **WHEN** the user types the token name on the page and sets the expiry there
 - **THEN** the strip moves to the next step without a fill
+
+#### Scenario: An instruction step after the page loads again
+- **WHEN** the user pressed **Next** on an instruction step and the page then loads again and still shows that step
+- **THEN** the strip shows the instruction step as current again, with its by-hand sentence and **Next**
 
 #### Scenario: A wizard's next page
 - **WHEN** the user finishes a wizard's first page and the provider shows its second page
@@ -70,7 +78,7 @@ The guide SHALL decide the current step from what the page shows, and SHALL NOT 
 - **THEN** the strip says to go back to the token page and offers no fill
 
 ### Requirement: The strip's one button follows the step
-The strip's button SHALL read **Fill this step** while the step has fields left to fill, **Stop** while a fill runs, **Retry** after a stop, and the exact label of the page's next action once the step's fields are done. Pressing it with a page action's label SHALL relay one click to that page button, or, for **Use this token**, read the token field once. Before a relayed click that submits a form, the strip SHALL show how the values on the page compare with the values set in the app.
+The strip's button SHALL read **Fill this step** while the step has fields left to fill, **Stop** while a fill runs, **Retry** after a stop, **Next** on an instruction step, and the exact label of the page's next action once the step's fields are done. Pressing it with a page action's label SHALL relay one click to that page button, or, for **Use this token**, read the token field once. Before a relayed click that submits a form, the strip SHALL show how the page's values compare with the app's.
 
 #### Scenario: Generate
 - **WHEN** every field matches and the user presses **Generate token** in the strip
@@ -83,6 +91,17 @@ The strip's button SHALL read **Fill this step** while the step has fields left 
 #### Scenario: The same place
 - **WHEN** a fill of the permissions step ends
 - **THEN** the button in the same place reads **Generate token**
+
+### Requirement: Next on an instruction step sends nothing to the page
+Pressing **Next** on an instruction step SHALL send nothing to the page and SHALL only count the step as done until the page loads again. A page's own next action that has the label Next SHALL still be relayed as any other next action.
+
+#### Scenario: Next on an instruction step
+- **WHEN** the strip shows an instruction step and the user presses **Next**
+- **THEN** no control on the page receives a click, and the step list marks the instruction step as done
+
+#### Scenario: A wizard's own Next
+- **WHEN** a wizard step's next action is the page's link labelled Next and the user presses **Next** in the strip
+- **THEN** the page's link receives one click
 
 ### Requirement: A fill sets values and never moves the page on
 **Fill this step** SHALL set only the fields of the current step, with the values that the user set in the app. The values SHALL come from the host, and the strip SHALL NOT be able to choose what is typed into the page. A fill SHALL NOT press a button that submits the form, creates, regenerates, copies, or revokes a credential, or goes to another step. **Stop** SHALL send no further action.
