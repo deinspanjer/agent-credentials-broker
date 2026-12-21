@@ -31,7 +31,7 @@ test('the home screen names the clone from the state action', async t => {
   const path = page.getByText(longPath, { exact: true });
   await path.waitFor();
   const checkout = page.getByRole('region', { name: 'Broker checkout' });
-  await checkout.getByText('The agent-credentials-broker checkout that the studio runs in. Written guides come from its guides/ folder. The studio writes nothing here. Drafts stay in your studio store.', { exact: true }).waitFor();
+  await checkout.getByText('The agent-credentials-broker checkout that the studio runs in. Written guides come from its guides/ folder. The studio writes only into the .studio/ work area, which Git ignores. Drafts stay in your studio store.', { exact: true }).waitFor();
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 });
 
@@ -243,6 +243,67 @@ test('a studio work change redraws without losing a typed name or mark part', as
   assert.equal(await name.inputValue(), 'unfinished-guide');
   assert.equal(await part.inputValue(), 'Sam');
   assert.equal(await page.evaluate(() => studioActions.at(-1).action), 'studio.work');
+});
+
+test('Recipe file offers an explicit replacement and keeps results in view', async t => {
+  const handoff = '.studio/handoff/example.com/example-token/recipe.json';
+  const steps = Array.from({length: 40}, (_, i) => `Step ${i + 1}`);
+  const requests = [];
+  const page = await openStudio(t, {
+    'studio.work': { result: { ...guideWork, handoff, steps } },
+    'studio.handoff.write': [{ result: { differs: true } }, { result: { path: handoff } }],
+    'studio.handoff.take': { result: { findings: [{ where: 'recipe.json', line: 4, kind: 'email address' }] } },
+  }, requests);
+  await page.getByRole('heading', { name: guideWork.title }).waitFor();
+  const recipe = page.getByRole('region', { name: 'Recipe file' });
+  assert.equal(await recipe.count(), 1);
+  assert.match(await recipe.innerText(), /\.studio\/handoff\/example\.com\/example-token\/recipe\.json/);
+  await recipe.getByRole('button', { name: 'Write out', exact: true }).click();
+  await recipe.getByText('The file in the work area differs from this recipe.').waitFor();
+  assert.equal(await recipe.getByRole('button', { name: 'Take in', exact: true }).count(), 1);
+  assert.equal(await recipe.getByRole('button', { name: 'Cancel', exact: true }).count(), 1);
+  await recipe.getByRole('button', { name: 'Replace the file' }).click();
+  const message = page.locator('#work-message');
+  await message.getByText(`Wrote the recipe to ${handoff}.`).waitFor();
+  assert.deepEqual(await page.evaluate(() => studioActions.find(r => r.body?.replace)), {
+    action: 'studio.handoff.write', body: { replace: true },
+  });
+  await recipe.getByRole('button', { name: 'Take in', exact: true }).click();
+  await message.getByText('recipe.json, line 4: email address.').waitFor();
+  await page.getByText('Step 40', { exact: true }).scrollIntoViewIfNeeded();
+  assert.ok((await message.boundingBox()).y >= 0);
+  assert.deepEqual([...new Set(requests)], [studioOrigin]);
+});
+
+test('work notices name the checkout and the version, including an unversioned base', async t => {
+  const work = { ...draftWork, openElsewhere: { checkout: '/fixture/other', pid: 5 }, base: { started: 7, checkout: 6, same: false } };
+  const page = await openPanel(t, [
+    { result: work },
+    { result: { ...work, base: { started: null, checkout: 8, same: false } } },
+  ]);
+  await page.getByRole('heading', { name: draftWork.name }).waitFor();
+  const notice = page.locator('#guide-file-change');
+  assert.match(await notice.innerText(), /another studio.*\/fixture\/other/);
+  assert.match(await notice.innerText(), /started from version 7.*This checkout has version 6/);
+  await page.evaluate(() => window.guidePanel.changed());
+  assert.match(await notice.innerText(), /unversioned copy.*This checkout has version 8/);
+});
+
+test('Write captures out reports what went out and what stayed in', async t => {
+  const page = await openStudio(t, {
+    'studio.work': { result: { kind: 'site', site, address } },
+    'studio.captures.write': { result: { written: 2, path: '.studio/handoff/example.com/_captures',
+      refused: [{ file: '003-settings.html', findings: [{ where: 'capture', line: 5, kind: 'personal value (login)' }] },
+        { file: '004-page.html', unreadable: true }] } },
+  });
+  await page.getByRole('heading', { name: site }).waitFor();
+  const button = page.getByRole('region', { name: 'Flow' }).getByRole('button', { name: 'Write captures out' });
+  assert.equal(await button.count(), 1);
+  await button.click();
+  const message = page.locator('#work-message');
+  assert.match(await message.innerText(), /Wrote 2 captures/);
+  assert.match(await message.innerText(), /003-settings\.html[\s\S]*line 5: personal value \(login\)/);
+  assert.match(await message.innerText(), /004-page\.html could not be read/);
 });
 
 test('a late reply from an earlier page cannot restore an old address', async t => {

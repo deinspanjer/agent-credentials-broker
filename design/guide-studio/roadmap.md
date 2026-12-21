@@ -14,7 +14,7 @@ This roadmap names the stages, their order, and what each carries. It is not a s
 2. The stage is built and tested, and ends with its automatic pass or its demo.
 3. Its change is archived, and this roadmap is corrected where building it taught something.
 
-Stage 1 is the change `add-studio-scaffold`, stage 2 is `add-studio-open-guide`, stage 3 is `add-studio-one-window`, stage 4 is `add-studio-capture-pages`, and stage 5 is `compile-studio-parts-out-of-app`.
+Stage 1 is the change `add-studio-scaffold`, stage 2 is `add-studio-open-guide`, stage 3 is `add-studio-one-window`, stage 4 is `add-studio-capture-pages`, stage 5 is `compile-studio-parts-out-of-app`, and stage 7 is `add-studio-drafts-that-last`.
 
 **The new studio replaces the old one in stage 1.** There is no time with two studios. From stage 1 until stage 14 the studio cannot author a guide; each stage's entry says what it can do by then. Stage 1 removes each requirement of `add-guide-studio` that the new studio does not meet yet, and requirements.md lists where each returns or what replaces it.
 

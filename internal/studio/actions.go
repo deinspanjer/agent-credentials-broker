@@ -246,6 +246,11 @@ func (s library) capturePage(json.RawMessage) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	end, err := s.windows.beginWrite(w)
+	if err != nil {
+		return nil, err
+	}
+	defer end()
 	p, err := pageCall(w.window, t.request(w, "capture"))
 	if err != nil {
 		return nil, err
@@ -253,7 +258,9 @@ func (s library) capturePage(json.RawMessage) (any, error) {
 	if err := t.merge(w.view.Site, p.Collected); err != nil {
 		return nil, err
 	}
-	c, findings, err := s.writeCapture(w.view.Site, p, t.request(w, "capture").Personal)
+	c, findings, err := s.storeCapture(w.view.Site, p, t.personal(w.view.Site), func() (*lockedStore, error) {
+		return s.windows.storeForWrite(w)
+	})
 	if err != nil {
 		return nil, err
 	}

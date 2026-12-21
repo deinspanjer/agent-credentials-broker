@@ -95,6 +95,13 @@ h3 {
   margin-top: 12px;
 }
 
+.recipe-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
 #work-message {
   position: sticky;
   top: 0;

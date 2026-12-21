@@ -3,7 +3,7 @@ import { element, showError, textField } from '../elements.js';
 export function showHome(screen, { clone, guides, drafts, sites, captureCounts = {} }, actions) {
   const path = element('code', clone);
   const checkout = section('Broker checkout', path);
-  checkout.append(element('p', 'The agent-credentials-broker checkout that the studio runs in. Written guides come from its guides/ folder. The studio writes nothing here. Drafts stay in your studio store.'));
+  checkout.append(element('p', 'The agent-credentials-broker checkout that the studio runs in. Written guides come from its guides/ folder. The studio writes only into the .studio/ work area, which Git ignores. Drafts stay in your studio store.'));
   screen.append(checkout);
 
   const rows = element('ul');

@@ -258,7 +258,7 @@ func (c capture) findings(values []Personal) []Finding {
 	return result
 }
 
-func (s library) writeCapture(site string, p pageAnswer, values []Personal) (capture, []Finding, error) {
+func (s library) storeCapture(site string, p pageAnswer, values []Personal, lockForWrite func() (*lockedStore, error)) (capture, []Finding, error) {
 	if origin, err := addressSite(p.Address); err != nil || origin != site || p.HTML == "" {
 		return capture{}, nil, errPageChanged
 	}
@@ -275,7 +275,7 @@ func (s library) writeCapture(site string, p pageAnswer, values []Personal) (cap
 	if len(findings) > 0 {
 		return capture{}, findings, nil
 	}
-	lock, err := lockStore(s.store, s.clone)
+	lock, err := lockForWrite()
 	if err != nil {
 		return capture{}, nil, err
 	}

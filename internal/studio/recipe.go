@@ -29,7 +29,12 @@ func parseRecipeFile(data []byte) (recipeFile, bool) {
 		file.failures = append(failures, guide.Failure{Path: "origin", Text: "an explicit port is a whole number from 1 to 65535"})
 		return file, true
 	}
-	file.site = canonicalSite(origin.Host)
+	site, err := addressSite(r.Origin)
+	if err != nil {
+		file.failures = append(failures, guide.Failure{Path: "origin", Text: errSite.Error()})
+		return file, true
+	}
+	file.site = site
 	return file, true
 }
 

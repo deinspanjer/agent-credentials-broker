@@ -176,7 +176,7 @@ func TestStartRefusesWhenStoreLinkChangesAfterLock(t *testing.T) {
 	if err := os.Symlink(original, alias); err != nil {
 		t.Fatal(err)
 	}
-	lock, err := lockStore(alias, clone)
+	lock, err := lockStore(alias, clone, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -223,7 +223,7 @@ func TestMixedCaseDraftKeysAreUnreadableAndReserveTheirNames(t *testing.T) {
 func TestInterruptedDraftIsUnlistedAndCanBeRetried(t *testing.T) {
 	const crash = "STUDIO_TEST_INTERRUPTED_STORE"
 	if store := os.Getenv(crash); store != "" {
-		lock, err := lockStore(store, os.Getenv("STUDIO_TEST_INTERRUPTED_CLONE"))
+		lock, err := lockStore(store, os.Getenv("STUDIO_TEST_INTERRUPTED_CLONE"), true)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -233,7 +233,7 @@ func TestInterruptedDraftIsUnlistedAndCanBeRetried(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer site.Close()
-		err = lock.writeDraft(store, site, "interrupted", exitDuringWrite{})
+		err = lock.writeDraft(store, site, "interrupted", exitDuringWrite{}, nil)
 		t.Fatalf("did not reach draft write: %v", err)
 	}
 

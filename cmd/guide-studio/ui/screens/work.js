@@ -12,8 +12,44 @@ function report(items) {
   return items.map(({kind, count}) => `${kind === 'session' ? 'session values' : kind} ×${count}`).join(', ');
 }
 
-export function showResult(message, result) {
-  if (result?.findings) {
+function findingList(findings) {
+  const list = element('ul');
+  for (const { where, line, kind } of findings) {
+    list.append(element('li', `${where}, line ${line}: ${kind}.`));
+  }
+  return list;
+}
+
+export function showResult(message, result, action) {
+  delete message.dataset.conflict;
+  if (action === 'studio.captures.write' && result) {
+    const { written, path, refused } = result;
+    message.replaceChildren(element('p', `Wrote ${written} ${written === 1 ? 'capture' : 'captures'} to ${path}.`));
+    if (refused.length) {
+      const list = element('ul');
+      for (const item of refused) {
+        const row = element('li', item.unreadable ? `${item.file} could not be read.` : item.file);
+        if (item.findings?.length) row.append(findingList(item.findings));
+        list.append(row);
+      }
+      message.append(list);
+    }
+  } else if (action.startsWith('studio.handoff.') && result) {
+    if (result.findings || result.failures) {
+      const list = result.findings ? findingList(result.findings) : failureList(result.failures);
+      list.setAttribute('role', 'alert');
+      message.replaceChildren(list);
+    } else if (result.differs) {
+      message.dataset.conflict = 'true';
+      message.replaceChildren(element('p', 'Choose what to do in Recipe file.'));
+    } else if (result.path) {
+      message.replaceChildren(element('p', `Wrote the recipe to ${result.path}.`));
+    } else if (result.unchanged) {
+      message.replaceChildren(element('p', 'The draft already holds this file.'));
+    } else if (result.kind === 'draft') {
+      message.replaceChildren(element('p', 'Took the file in as the draft.'));
+    }
+  } else if (result?.findings) {
     const list = element('ul');
     list.setAttribute('role', 'alert');
     for (const {where, line, kind} of result.findings) {
@@ -113,7 +149,6 @@ function failureList(failures) {
 }
 
 function showFileChange(notice, { name, fileChange }) {
-  notice.replaceChildren();
   if (!fileChange) return;
   const file = `guides/${name}.json`;
   const change = fileChange.applied ? 'changed and was applied.'
@@ -123,13 +158,62 @@ function showFileChange(notice, { name, fileChange }) {
   if (fileChange.failures?.length) notice.append(failureList(fileChange.failures));
 }
 
+function showNotices(notice, work) {
+  notice.replaceChildren();
+  if (work.openElsewhere) {
+    const { checkout } = work.openElsewhere;
+    notice.append(element('p', checkout
+      ? `This site is open in another studio in ${checkout}. You cannot change this site here until it closes there.`
+      : 'This site is open in another studio. You cannot change this site here until it closes there.'));
+  }
+  const base = work.base;
+  if (base && !base.same) {
+    const file = `guides/${work.name}.json`;
+    const started = base.started === null ? `an unversioned copy of ${file}` : `version ${base.started} of ${file}`;
+    const checkout = base.gone ? 'This checkout has no such file.'
+      : base.checkout === null ? 'This checkout has another file.'
+      : `This checkout has version ${base.checkout}.`;
+    notice.append(element('p', `The draft started from ${started}. ${checkout}`));
+  }
+  showFileChange(notice, work);
+}
+
+function recipePanel(path, message, actions) {
+  const controls = element('div');
+  controls.className = 'recipe-actions';
+  const panel = section('Recipe file', element('code', path));
+  const conflict = element('p', 'The file in the work area differs from this recipe.');
+  function showButtons(differs) {
+    controls.replaceChildren();
+    conflict.remove();
+    const take = button('Take in', () => actions.takeRecipe(result => {
+      if (result?.kind === 'draft' || result?.unchanged) showButtons(false);
+    }));
+    if (differs) {
+      panel.insertBefore(conflict, controls);
+      controls.append(take, button('Replace the file', () => write(true)), button('Cancel', () => {
+        if (message.dataset.conflict) message.replaceChildren();
+        showButtons(false);
+      }));
+    } else {
+      controls.append(button('Write out', () => write(false)), take);
+    }
+  }
+  function write(replace) {
+    actions.writeRecipe(replace, result => showButtons(result?.differs === true));
+  }
+  panel.append(controls);
+  showButtons(false);
+  return panel;
+}
+
 export function showWork(screen, work, suggested, actions) {
   const heading = document.querySelector('h1');
   const back = button('Back to Home', actions.back);
   const context = element('p');
   while (heading.nextElementSibling) heading.nextElementSibling.remove();
   heading.parentElement.append(back, context);
-  const message = element('div');
+  const message = screen.querySelector('#work-message') || element('div');
   message.id = 'work-message';
   message.setAttribute('aria-live', 'polite');
   const address = element('code');
@@ -148,10 +232,13 @@ export function showWork(screen, work, suggested, actions) {
   const whatIsLeft = section('What is left', failures);
   screen.replaceChildren(element('p', "Going back to Home ends this page's session. Drafts are saved as you work."),
     message, notice, page);
+  if (work.handoff) notice.after(recipePanel(work.handoff, message, actions));
   if (work.kind === 'site') screen.append(section('Start a guide', draftForm(work.site, suggested, actions.startDraft)));
   const values = element('div'), flow = element('div');
   const outline = element('div');
-  screen.append(section('Personal values', values), section('Flow', flow), section('Outline', outline));
+  const flowSection = section('Flow', flow);
+  if (work.site) flowSection.append(button('Write captures out', actions.writeCaptures));
+  screen.append(section('Personal values', values), flowSection, section('Outline', outline));
   return next => {
     const title = next.title || next.name || next.site;
     heading.textContent = title;
@@ -159,7 +246,7 @@ export function showWork(screen, work, suggested, actions) {
     context.textContent = [next.kind === 'site' ? 'exploring' : next.kind, next.site].filter(Boolean).join(' · ');
     address.textContent = next.site ? (next.address || 'Loading') : 'This guide has no site to load.';
     capture.hidden = picker.hidden = !next.site;
-    showFileChange(notice, next);
+    showNotices(notice, next);
     failures.replaceChildren();
     if (next.failures?.length) {
       if (!whatIsLeft.isConnected) notice.after(whatIsLeft);

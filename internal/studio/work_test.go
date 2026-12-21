@@ -18,13 +18,14 @@ import (
 )
 
 type fakeWindow struct {
-	reloaded     *guide.Recipe
-	reloadValues guide.Values
-	address      string
-	closed       atomic.Bool
-	revision     atomic.Uint64
-	onRevision   func()
-	run          func([]byte, func([]byte, bool))
+	reloaded      *guide.Recipe
+	reloadValues  guide.Values
+	address       string
+	closed        atomic.Bool
+	revision      atomic.Uint64
+	onRevision    func()
+	onPanelChange func()
+	run           func([]byte, func([]byte, bool))
 }
 
 func (w *fakeWindow) Address() string { return w.address }
@@ -44,7 +45,11 @@ func (w *fakeWindow) Run(_ string, input []byte, done func([]byte, bool)) {
 	}
 }
 func (w *fakeWindow) Reload(r *guide.Recipe, v guide.Values) { w.reloaded, w.reloadValues = r, v }
-func (w *fakeWindow) PanelChanged()                          {}
+func (w *fakeWindow) PanelChanged() {
+	if w.onPanelChange != nil {
+		w.onPanelChange()
+	}
+}
 
 type workRecorder struct {
 	work   Work
@@ -167,7 +172,9 @@ func TestADraftOpensOnTheRootOfItsSite(t *testing.T) {
 		Name: "example-token", Title: "example-token", Origin: "https://example.com", Open: "https://example.com/",
 	}}
 	want.failures = emptyDraftFailures()
-	if !reflect.DeepEqual(rec.work, want) {
+	got := rec.work
+	got.draftDigest = ""
+	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("draft work: %+v, recipe %+v", rec.work, rec.work.Recipe)
 	}
 }
@@ -366,7 +373,7 @@ func (w *observedSite) Closed() bool {
 }
 func TestContendedDraftStartLeavesTheWindowMenuAvailable(t *testing.T) {
 	clone, store := makeClone(t), filepath.Join(t.TempDir(), "store")
-	blocker, err := lockStore(store, clone)
+	blocker, err := lockStore(store, clone, true)
 	if err != nil {
 		t.Fatal(err)
 	}

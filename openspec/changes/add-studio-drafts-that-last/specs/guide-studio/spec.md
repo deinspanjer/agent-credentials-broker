@@ -62,7 +62,7 @@ The author SHALL be able to take `.studio/handoff/SITE/NAME/recipe.json` in as t
 
 
 ### Requirement: Taking in a written guide's file starts its draft
-With a written guide open that has no draft, taking its file in SHALL start the guide's draft, under the guide's name, from the file. The draft SHALL record as its base the version and the file of `guides/` that the author wrote out, even when the checkout's file changed since. The file in `guides/` SHALL stay as it was. With a written guide open that has a draft, taking a file in SHALL be refused.
+With a written guide open that has no draft, taking its file in SHALL start the guide's draft, under the guide's name, from the file. The draft SHALL record as its base the version, or `null` for an unversioned recipe, and the digest of the exact `guides/` file that the author wrote out. A changed digest SHALL show a notice even when the base has no version. The file in `guides/` SHALL stay as it was. With a written guide open that has a draft, taking a file in SHALL be refused.
 
 #### Scenario: A written guide's file
 - **WHEN** the author opens a written guide at version 7, writes it out, adds a step to the file, and takes it in
@@ -77,7 +77,7 @@ With a written guide open that has no draft, taking its file in SHALL start the 
 - **THEN** the studio says to open the draft to take a file in, and changes nothing
 
 ### Requirement: The site's captures go out to the work area on the author's action
-The author SHALL be able to write the site's captures out to `.studio/handoff/SITE/captures/`, with an index of those that go out. Each capture SHALL be checked with the session's personal values as it goes out. A capture that fails SHALL NOT go out, and the panel SHALL name it with each kind and line. After each write, the directory SHALL hold only the captures that passed that write. No action of the studio SHALL read the copies.
+The author SHALL be able to write the site's captures out to `.studio/handoff/SITE/_captures/`, with an index of those that go out. Each capture SHALL be checked with the session's personal values as it goes out. A capture that fails SHALL NOT go out, and the panel SHALL name it with each kind and line. After each write, the directory SHALL hold only the captures that passed that write. No action of the studio SHALL read the copies.
 
 #### Scenario: A capture that holds a value marked since
 - **WHEN** the author captured a page, then marked a value that the capture holds, and writes the site's captures out

@@ -33,6 +33,13 @@ func readRegular(dir *os.Root, name string) ([]byte, error) {
 		return nil, err
 	}
 	defer parent.Close()
+	return readRegularAt(parent, name, 0)
+}
+
+func readRegularAt(parent *os.File, name string, limit int64) ([]byte, error) {
+	if name == "." || name == ".." || name != filepath.Base(name) {
+		return nil, fs.ErrInvalid
+	}
 	// An editor can replace the file while we open it. Check the descriptor
 	// and don't wait for a pipe or follow a link in the last path segment.
 	fd, err := unix.Openat(int(parent.Fd()), name, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
@@ -47,6 +54,9 @@ func readRegular(dir *os.Root, name string) ([]byte, error) {
 	}
 	if !info.Mode().IsRegular() {
 		return nil, fs.ErrInvalid
+	}
+	if limit > 0 {
+		return io.ReadAll(io.LimitReader(file, limit+1))
 	}
 	return io.ReadAll(file)
 }
@@ -167,13 +177,28 @@ func (store *lockedStore) check(path string) error {
 
 // Lock the open store directory itself: all starts share the name namespace,
 // including starts on different sites or in different clones.
-func lockStore(path, clone string) (*lockedStore, error) {
+func lockStore(path, clone string, create bool) (*lockedStore, error) {
+	store, err := openStudioStore(path, clone, create)
+	if err != nil || store == nil {
+		return store, err
+	}
+	if err := syscall.Flock(int(store.dir.Fd()), syscall.LOCK_EX); err != nil {
+		store.close()
+		return nil, errStoreOpen
+	}
+	return store, nil
+}
+
+func openStudioStore(path, clone string, create bool) (*lockedStore, error) {
 	resolved, err := resolveOutsideClone(path, clone)
 	if err != nil {
 		return nil, err
 	}
 	info, err := os.Lstat(resolved)
 	if errors.Is(err, os.ErrNotExist) {
+		if !create {
+			return nil, nil
+		}
 		if err := os.MkdirAll(filepath.Dir(resolved), 0o755); err != nil {
 			return nil, errStoreOpen
 		}
@@ -199,10 +224,6 @@ func lockStore(path, clone string) (*lockedStore, error) {
 	if err != nil || !os.SameFile(info, opened) {
 		store.close()
 		return nil, errStoreChanged
-	}
-	if err := syscall.Flock(int(dir.Fd()), syscall.LOCK_EX); err != nil {
-		store.close()
-		return nil, errStoreOpen
 	}
 	return store, nil
 }

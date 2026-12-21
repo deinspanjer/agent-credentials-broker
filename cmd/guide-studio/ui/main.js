@@ -145,6 +145,9 @@ const actions = {
     proposal = undefined;
   }),
   capture: () => workAction('studio.page.capture'),
+  writeRecipe: (replace, apply) => workAction('studio.handoff.write', replace ? { replace: true } : undefined, apply),
+  takeRecipe: apply => workAction('studio.handoff.take', undefined, apply),
+  writeCaptures: () => workAction('studio.captures.write'),
   forget: placeholder => workAction('studio.values.forget', { placeholder }),
   cancel: () => workAction('studio.mark.cancel', undefined, () => setPick(null)),
   take: body => workAction('studio.mark.take', body, () => setPick(null)),
@@ -172,7 +175,7 @@ function setPick(next) {
 function workAction(action, body, apply) {
   const message = document.querySelector('#work-message');
   return run(message, action, body, result => {
-    showResult(message, result);
+    showResult(message, result, action);
     apply?.(result);
     return true;
   });

@@ -612,13 +612,17 @@ go run -tags studio ./cmd/guide-studio
 
 **Guide studio** opens one window. The 400-point left column starts on Home. The right side says **Nothing is open** until you open a guide, open a draft, or explore a site.
 
-**Broker checkout** shows the agent-credentials-broker checkout that the studio runs in. Written guides come from its `guides/` folder. The studio writes nothing here. Drafts stay in your studio store. Home lists these guides and drafts, and every site with a guide, draft, or capture. Each site row shows its capture count. **Explore** on that row opens the site’s root. Written guides show their service, version, and step count. Drafts show their site and step count. The list marks an unreadable draft or a guide that fails the recipe check.
+**Broker checkout** shows the agent-credentials-broker checkout that the studio runs in. Written guides come from its `guides/` folder. The studio writes only into the `.studio/` work area, which Git ignores. Drafts stay in your studio store. Home lists guides, drafts, and every site with a guide, draft, or capture. Each site row shows its capture count. **Explore** on that row opens the site’s root. Written guides show their service, version, and step count. Drafts show their site and step count. The list counts recipe failures and marks files that are not recipes.
 
 **Explore a site** takes an HTTPS address. **Explore** opens that address on the right and proposes a name based on the site's host. On the work screen, finish the name under **Start a guide** and press **Start guide**. The studio checks the draft for session values before saving it. The strip switches to the new guide without navigating or clearing cookies. A name uses lowercase letters and digits, in parts joined by single hyphens. It must be unused among the clone's guides and among drafts on all sites. New drafts omit the default HTTPS port (`443`) from the site key and origin and keep non-default ports. Existing drafts saved under an explicit default port still open. A new draft starts with no steps.
 
 **Open** on a draft opens the root of its site. **Open** on a written guide substitutes test values where the recipe references them: a token name of `guide-studio test YYYY-MM-DD` using the local date, seven days until expiry, read access for each permission, and selected repositories with none listed. Literal presets in the guide's opening address apply as written on page load. Check the provider's permissions and repository access before creating a token by hand.
 
 Each open starts a fresh, signed-out session. The guide’s strip sits above the provider’s page on the right. The work panel replaces Home on the left. It shows the page's current address under **This page** and identifies the draft, guide, or explored site. It lists a draft's steps, or shows a written guide's service, version, interruptions, and steps in order. **Fill this step** can press menu buttons and choices to set fields. The strip relays no next action, presses no submitting control, and reads no token.
+
+A draft or written guide can open even if its recipe has missing requirements. **What is left** lists the failures. The guide runs the complete steps when the recipe has a usable origin, routes, and languages. A recipe with no usable HTTPS origin opens for inspection without loading a site. A file that is not a recipe cannot open.
+
+While a written guide is open, the studio checks `guides/NAME.json` twice a second. It applies a saved recipe without reloading the page and reports the change. If the file disappears, is unreadable, or no longer describes the same guide and site, the studio reports the problem and keeps the running guide.
 
 **Capture this page** saves the current document on the open site, even without a draft. The page replaces personal values and credentials before sending its HTML, address, and title to the studio. Go checks the result independently. A refusal shows the finding’s kind, location, line, and next step. There is no override.
 
@@ -629,6 +633,28 @@ On GitHub, rules collect the signed-in login, name, organizations, token names a
 `STUDIO` is the studio store directory. It defaults to `~/.local/state/agent-credentials-broker-studio`. The `GUIDE_STUDIO_STATE` environment variable overrides that path and must name an absolute directory outside the clone.
 
 **Flow** lists each capture’s number, title, date, and replacement counts. `STUDIO/sites/SITE/NNN-NAME.html` holds the scrubbed page. Its name comes from the scrubbed path, or `home` at the root. `STUDIO/sites/SITE/captures.json` lists those files in capture order with the scrubbed address, title, date, and replacement report (kinds, placeholders, and counts). Capturing the same page again adds a file. Guides on the site share this flow.
+
+**Recipe file** shows the path `.studio/handoff/SITE/NAME/recipe.json`. **Write out** checks and copies the exact recipe bytes. If the work area already holds different bytes, the studio offers **Take in**, **Replace the file**, and **Cancel**. **Take in** checks the edited recipe and saves those bytes as the draft. It applies the runnable steps without reloading the page. The recipe check reports missing requirements separately from the privacy check, which gives the kind and line of each finding.
+
+For a written guide, **Write out** also writes `.studio/handoff/SITE/NAME/base.json`. **Take in** records that base at `STUDIO/drafts/SITE/NAME/base.json`. It holds the version, or `null` for an unversioned recipe, and the digest of the exact guide bytes that went out. The work panel reports when this checkout's `guides/NAME.json` differs or is missing. A draft without a base started from nothing.
+
+**Write captures out** under **Flow** checks the site's saved captures against the session's current personal values. It replaces `.studio/handoff/SITE/_captures/` with the captures that pass and their `captures.json` index. The result gives the count and names each refusal. The studio reads no captures back from this directory. `.studio/.gitignore` keeps these copies out of Git even if the checkout lacks its own rule.
+
+`STUDIO/sites/SITE/open` holds the checkout and process ID of the studio that has the site's lock. Another studio can view the work, mark personal values, and write out copies. **Start guide**, **Capture this page**, and **Take in** require the lock. When the first studio closes the work and its admitted writes finish, the second studio can take the lock on its next write attempt.
+
+| Handoff or site lock refusal | Message |
+| --- | --- |
+| No site is open for captures out | Open a site, draft, or guide first. |
+| No recipe is open | Open a draft or a guide first. |
+| The recipe file is missing | No file to take in. Write the recipe out first. |
+| The recipe exceeds 1 MiB | The file is larger than a recipe can be. |
+| The recipe has another name or origin | The file names another guide or site. |
+| The guide already has a draft | This guide has a draft. Open the draft to take a file in. |
+| Another studio has the site | This site is open in another studio. Go back to Home there, or quit it, first. |
+| The store was replaced while the site was open | The studio's store changed. Go back to Home, then open the site again. |
+| The guide's base is missing or invalid | Write the guide out first, then take the file in. |
+| A link or unexpected file type occupies a work area path | The work area holds something that the studio did not write. Remove .studio/ and try again. |
+| A work area write failed | The studio could not write into the work area. |
 
 | Capture, mark, or start refusal | Message |
 | --- | --- |

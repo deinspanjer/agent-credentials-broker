@@ -70,6 +70,11 @@ func (s library) startDraft(body json.RawMessage) (any, error) {
 		return nil, errExploreFirst
 	}
 	site, name := w.view.Site, request.Name
+	end, err := s.windows.beginWrite(w)
+	if err != nil {
+		return nil, err
+	}
+	defer end()
 	if err := s.checkWrittenName(name); err != nil {
 		return nil, err
 	}
@@ -77,12 +82,7 @@ func (s library) startDraft(body json.RawMessage) (any, error) {
 	// captured identifier. Use the same site-specific values that the
 	// panel shows as active and that the writer checks in the draft text.
 	personal := s.tools.personal(site)
-	var nameHits []Finding
-	for _, p := range personal {
-		if strings.Contains("-"+name+"-", "-"+strings.ToLower(p.Value)+"-") {
-			nameHits = append(nameHits, Finding{Where: "draft name", Line: 1, Kind: "personal value (" + p.Kind + ")"})
-		}
-	}
+	nameHits := draftNameFindings("draft name", 1, name, personal)
 	if len(nameHits) > 0 {
 		return map[string]any{"findings": nameHits}, nil
 	}
@@ -98,11 +98,12 @@ func (s library) startDraft(body json.RawMessage) (any, error) {
 	if hits := Leaks("draft", string(data), personal); len(hits) > 0 {
 		return map[string]any{"findings": hits}, nil
 	}
+	data = append(data, '\n')
 	file, ok := parseRecipeFile(data)
 	if !ok || file.site == "" {
 		return nil, errDraftWrite
 	}
-	lock, err := lockStore(s.store, s.clone)
+	lock, err := s.windows.storeForWrite(w)
 	if err != nil {
 		return nil, err
 	}
@@ -121,7 +122,9 @@ func (s library) startDraft(body json.RawMessage) (any, error) {
 		return nil, nil
 	}
 	w.view.Kind, w.view.outline, w.recipe = work.Kind, outline, work.Recipe
+	w.draftDigest = recipeDigest(data)
 	w.view.Failures, w.view.Runs = work.failures, len(work.Recipe.Steps) != 0
+	w.view.Handoff = recipeHandoffPath(site, name)
 	s.windows.mu.Unlock()
 	s.tools.clearMark()
 	w.window.Reload(work.Recipe, testValues())
@@ -150,7 +153,7 @@ func (s library) startDraftLocked(lock *lockedStore, site, name string, data []b
 		return err
 	}
 	defer dir.Close()
-	if err := lock.writeDraft(s.store, dir, name, bytes.NewReader(append(data, '\n'))); err != nil {
+	if err := lock.writeDraft(s.store, dir, name, bytes.NewReader(data), nil); err != nil {
 		return err
 	}
 	return nil
@@ -195,7 +198,7 @@ func draftSiteForWrite(store *os.Root, site string) (*os.Root, error) {
 	return siteDir, nil
 }
 
-func (store *lockedStore) writeDraft(configuredPath string, site *os.Root, name string, content io.Reader) error {
+func (store *lockedStore) writeDraft(configuredPath string, site *os.Root, name string, content io.Reader, base []byte) error {
 	dest, err := site.Open(".")
 	if err != nil {
 		return errDraftWrite
@@ -208,6 +211,7 @@ func (store *lockedStore) writeDraft(configuredPath string, site *os.Root, name 
 	}
 	recipe := filepath.Join(stage, "recipe.json")
 	defer func() {
+		store.root.Remove(filepath.Join(stage, "base.json"))
 		store.root.Remove(recipe)
 		store.root.Remove(stage)
 	}()
@@ -219,6 +223,16 @@ func (store *lockedStore) writeDraft(configuredPath string, site *os.Root, name 
 	closeErr := file.Close()
 	if writeErr != nil || closeErr != nil {
 		return errDraftWrite
+	}
+	if len(base) != 0 {
+		baseFile, err := store.root.OpenFile(filepath.Join(stage, "base.json"), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+		if err != nil {
+			return errDraftWrite
+		}
+		_, writeErr := baseFile.Write(base)
+		if closeErr := baseFile.Close(); writeErr != nil || closeErr != nil {
+			return errDraftWrite
+		}
 	}
 	if err := store.check(configuredPath); err != nil {
 		return err

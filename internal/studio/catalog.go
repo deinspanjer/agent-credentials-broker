@@ -172,7 +172,7 @@ func listSiteDrafts(dir *os.Root, site string) ([]entry, error) {
 		if site == strings.ToLower(site) && item.Name == strings.ToLower(item.Name) {
 			dir, err := openDirectory(siteDir, item.Name)
 			if err == nil {
-				file, err := readDraft(dir, site, item.Name)
+				file, _, err := readDraft(dir, site, item.Name)
 				dir.Close()
 				if err == nil {
 					item = file.entry(item.Name, canonicalSite(site))
@@ -203,7 +203,7 @@ func (s library) openGuide(body json.RawMessage) (any, error) {
 	}
 	work, outline := file.work("guide", request.Name)
 	return nil, s.windows.show(work, outline, func(stop <-chan struct{}, current *workWindow) {
-		s.watchGuide(stop, current, work.Name, work.Site, data)
+		s.watchGuide(stop, current, work.Name, work.Site, data, nil, nil)
 	})
 }
 
@@ -224,55 +224,69 @@ func (s library) openDraft(body json.RawMessage) (any, error) {
 	}
 	defer dir.Close()
 	site := canonicalSite(request.Site)
-	file, err := findDraft(dir, site, request.Name)
+	draftDir, key, err := findDraftDir(dir, site, request.Name)
+	if err != nil {
+		return nil, err
+	}
+	defer draftDir.Close()
+	file, draftData, err := readDraft(draftDir, key, request.Name)
 	if err != nil {
 		return nil, err
 	}
 	work, outline := file.work("draft", request.Name)
-	return nil, s.windows.show(work, outline, nil)
+	work.draftDigest = recipeDigest(draftData)
+	baseData, baseErr := readRegular(draftDir, "base.json")
+	base, ok := readBase(baseData)
+	if baseErr != nil || !ok {
+		return nil, s.windows.show(work, outline, nil)
+	}
+	data, err := s.readOpenGuide(work.Name)
+	work.base, work.baseNotice = base, compareBase(base, data, err)
+	return nil, s.windows.show(work, outline, func(stop <-chan struct{}, current *workWindow) {
+		s.watchGuide(stop, current, work.Name, work.Site, data, err, base)
+	})
 }
 
-func findDraft(dir *os.Root, site, name string) (recipeFile, error) {
-	file, err := readDraftAtSite(dir, site, name)
+func findDraftDir(dir *os.Root, site, name string) (*os.Root, string, error) {
+	draftDir, err := openDraftAtSite(dir, site, name)
 	if err != errMissing {
-		return file, err
+		return draftDir, site, err
 	}
 	// Stage 2 kept an explicit default port in the directory key and saved
 	// origin. Look up those keys without rewriting the store.
 	sites, err := fs.ReadDir(dir.FS(), ".")
 	if err != nil {
-		return recipeFile{}, errDrafts
+		return nil, "", errDrafts
 	}
 	for _, entry := range sites {
 		key := entry.Name()
 		if key == site || !entry.IsDir() || !sitePattern.MatchString(key) || canonicalSite(key) != site {
 			continue
 		}
-		if file, err := readDraftAtSite(dir, key, name); err != errMissing {
-			return file, err
+		if draftDir, err := openDraftAtSite(dir, key, name); err != errMissing {
+			return draftDir, key, err
 		}
 	}
-	return recipeFile{}, errMissing
+	return nil, "", errMissing
 }
 
-func readDraftAtSite(dir *os.Root, key, name string) (recipeFile, error) {
+func openDraftAtSite(dir *os.Root, key, name string) (*os.Root, error) {
 	site, err := openDraftKey(dir, key)
 	if errors.Is(err, os.ErrNotExist) {
-		return recipeFile{}, errMissing
+		return nil, errMissing
 	}
 	if err != nil {
-		return recipeFile{}, errDraftRead
+		return nil, errDraftRead
 	}
 	defer site.Close()
 	draftDir, err := openDraftKey(site, name)
 	if errors.Is(err, os.ErrNotExist) {
-		return recipeFile{}, errMissing
+		return nil, errMissing
 	}
 	if err != nil {
-		return recipeFile{}, errDraftRead
+		return nil, errDraftRead
 	}
-	defer draftDir.Close()
-	return readDraft(draftDir, key, name)
+	return draftDir, nil
 }
 
 func openCatalog(parent, name string) (*os.Root, error) {
@@ -319,14 +333,14 @@ func openDraftKey(dir *os.Root, key string) (*os.Root, error) {
 	return nil, os.ErrNotExist
 }
 
-func readDraft(draftDir *os.Root, site, name string) (recipeFile, error) {
+func readDraft(draftDir *os.Root, site, name string) (recipeFile, []byte, error) {
 	data, err := readRegular(draftDir, "recipe.json")
 	if err != nil {
-		return recipeFile{}, errDraftRead
+		return recipeFile{}, nil, errDraftRead
 	}
 	file, ok := parseRecipeFile(data)
-	if !ok || file.recipe.Name != name || (file.site != "" && file.recipe.Origin != "https://"+site) {
-		return recipeFile{}, errDraftRead
+	if !ok || file.recipe.Name != name || (file.site != "" && file.site != canonicalSite(site)) {
+		return recipeFile{}, nil, errDraftRead
 	}
-	return file, nil
+	return file, data, nil
 }
