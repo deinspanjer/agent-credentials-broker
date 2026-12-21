@@ -48,10 +48,12 @@ Names, texts, and shapes are those of design.md. Groups 1 to 4 are the first pul
 - [ ] 5.1 Add `RecipeLeaks` to `internal/studio`, as design.md says. Verify with Go tests:
   - `TestRecipesPassTheRecipeCheck`: each recipe of `testdata/guide-pages/` gives no finding with a session login of `fixturelogin`.
   - `TestTheRecipeCheckFindsEachKind`: a login in a by-hand sentence, an email address in a label, a GitHub token in a matcher's text, `access_token=` in the opening address, a user ID as a number, and a string that holds JSON with a `password` member are each found at their line, of their kind.
+  - `TestOnlyFixedRecipeKeysAreExempt`: a credential-named member of an author-supplied `options` map is a finding, even when its value has no known token form.
   - `TestARecipeFindingHoldsNoValue`: the JSON of each finding holds no part of the value. Assert each absence with `AssertFixtureAbsent`, and record it in `testdata/captureprobes/absent.golden`.
-- [ ] 5.2 Add the site's lock of design.md: `STUDIO/sites/SITE/open` under `flock`, taken at an open when the store exists and otherwise before the first write, and released when the work closes, `openElsewhere` in `studio.work`, the refusal of capture, **Start guide**, and **Take in** while another studio holds it, and the retry at each of them. Verify with Go tests:
+- [ ] 5.2 Add the site's lock of design.md: `STUDIO/sites/SITE/open` under `flock`, taken at an open when the store exists and otherwise before the first write. After the work closes, keep the lock until every admitted store write finishes or is cancelled. Add `openElsewhere` in `studio.work`, the refusal of capture, **Start guide**, and **Take in** while another studio holds it, and the retry at each of them. Verify with Go tests:
   - `TestTwoStudiosOnOneSite`: two `Controls` on one store and two clones; the second's `studio.work` names the first's clone; a capture and a start are refused with the text of design.md; no file of the store changes; a mark still works.
   - `TestTheSecondStudioTakesOver`: after the first closes its work, the second's next capture is written.
+  - `TestClosingKeepsTheLockThroughAnAdmittedWrite`: close the first window while its admitted capture waits to write. The window closes, and the second studio's capture is refused until the first write finishes or is cancelled.
   - `TestALockEndsWithItsProcess`: a helper process that holds the lock is killed, and the next open takes the lock at once.
   - `TestTheLockListsNoSite`: a site whose directory holds only `open` is not listed by `studio.state`, and the lock file is `0600`.
   - `TestOpeningCreatesNoStore`: exploring a site with no store creates none, and the existing tests that a refused capture or start creates no store pass unchanged.
@@ -63,6 +65,7 @@ Names, texts, and shapes are those of design.md. Groups 1 to 4 are the first pul
   - `TestTheWorkAreaIsIgnored`: after **Write out**, with and without the project's rule in the clone's `.gitignore`, `git status --porcelain` lists nothing of `.studio/`, and `--ignored` lists `.studio/`; a `.studio/.gitignore` that holds another rule is replaced with `*`.
   - `TestALinkInTheWorkAreaIsRefused`: a link at `.studio`, at `handoff`, at `SITE`, and at `NAME`, each pointing into the clone's `guides/`, refuses with the text of design.md and changes no file of the clone.
   - `TestWriteOutChecksTheRecipe`: a draft that holds a value that the session learned after it was saved is not written, and the finding names its line.
+  - `TestWriteOutChecksTheExactFile`: replace the open guide's file with half a recipe, a recipe of another name, or a recipe of another origin. **Write out** refuses those bytes, even with `replace`, and leaves the work area unchanged.
   - `TestWriteOutKeepsAChangedFile`: a file that differs is not replaced without `replace`, and is replaced with it.
   - `TestWriteOutChangesNoStore`: the store is byte for byte as before, also in a studio that does not hold the site's lock.
 - [ ] 6.2 Add **Take in**, `studio.handoff.take`, and the base, as design.md says. Verify with Go tests:
