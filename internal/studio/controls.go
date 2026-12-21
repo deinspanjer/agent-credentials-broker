@@ -37,22 +37,27 @@ func NewControls(dir, store string, selfCheck bool, after func(time.Duration) <-
 	if err := checkStore(resolved); err != nil {
 		return nil, err
 	}
-	studio := library{clone: dir, store: store, selfCheck: selfCheck, windows: &workWindows{open: open, after: after}, tools: &pageTools{next: map[string]int{}}}
+	studio := library{clone: dir, store: store, selfCheck: selfCheck,
+		windows: &workWindows{open: open, after: after, clone: dir, store: store},
+		tools:   &pageTools{next: map[string]int{}}}
 	actions := map[string]app.Handler{
-		"studio.state":         studio.readState,
-		"studio.explore":       studio.explore,
-		"studio.draft.start":   studio.startDraft,
-		"studio.guide.open":    studio.openGuide,
-		"studio.draft.open":    studio.openDraft,
-		"studio.work":          studio.describe,
-		"studio.page.collect":  studio.collect,
-		"studio.page.capture":  studio.capturePage,
-		"studio.mark.start":    studio.startMark,
-		"studio.mark.result":   studio.markResult,
-		"studio.mark.cancel":   studio.cancelMark,
-		"studio.mark.take":     studio.takeMark,
-		"studio.values.forget": studio.forget,
-		"studio.work.close":    studio.windows.closeSite,
+		"studio.state":          studio.readState,
+		"studio.explore":        studio.explore,
+		"studio.draft.start":    studio.startDraft,
+		"studio.guide.open":     studio.openGuide,
+		"studio.draft.open":     studio.openDraft,
+		"studio.handoff.write":  studio.writeRecipeOut,
+		"studio.handoff.take":   studio.takeRecipeIn,
+		"studio.captures.write": studio.writeCapturesOut,
+		"studio.work":           studio.describe,
+		"studio.page.collect":   studio.collect,
+		"studio.page.capture":   studio.capturePage,
+		"studio.mark.start":     studio.startMark,
+		"studio.mark.result":    studio.markResult,
+		"studio.mark.cancel":    studio.cancelMark,
+		"studio.mark.take":      studio.takeMark,
+		"studio.values.forget":  studio.forget,
+		"studio.work.close":     studio.windows.closeSite,
 	}
 	return &Controls{Actions: actions, BackToHome: studio.windows.backToHome}, nil
 }

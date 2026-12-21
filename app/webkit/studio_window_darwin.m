@@ -232,7 +232,10 @@ void studio_reply(void *handler, const void *bytes, size_t length) {
 - (void)pageAddressDidChange:(NSURL *)url {
     [super pageAddressDidChange:url];
     StudioWindow *studio = self.studio;
-    studio.window.title = [NSString stringWithFormat:@"%@ · %@ · %@", studio.title, self.title, url.host ?: @""];
+    NSString *host = url.host;
+    studio.window.title = host.length && [self.title caseInsensitiveCompare:host] != NSOrderedSame
+        ? [NSString stringWithFormat:@"%@ · %@ · %@", studio.title, self.title, host]
+        : [NSString stringWithFormat:@"%@ · %@", studio.title, self.title];
     [studio.column.view evaluateJavaScript:@"window.guidePanel?.navigated()" completionHandler:nil];
 }
 

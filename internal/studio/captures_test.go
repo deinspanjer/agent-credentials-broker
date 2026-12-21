@@ -10,6 +10,12 @@ import (
 	"github.com/deinspanjer/agent-credentials-broker/testdata/captureprobes"
 )
 
+func (s library) writeCapture(site string, p pageAnswer, values []Personal) (capture, []Finding, error) {
+	return s.storeCapture(site, p, values, func() (*lockedStore, error) {
+		return lockStore(s.store, s.clone, true)
+	})
+}
+
 func captureLibrary(t *testing.T) library {
 	return library{clone: makeClone(t), store: filepath.Join(t.TempDir(), "store")}
 }
@@ -81,6 +87,20 @@ func TestALoginInThePathNamesNoFile(t *testing.T) {
 	captureprobes.AssertFixtureAbsent(t, "login/capture-entry", string(b))
 	if c.File != "001-u-login-placeholder.html" || len(fs) > 0 || e != nil {
 		t.Fatal(c, fs, e)
+	}
+}
+
+func TestARecipeFindingHoldsNoValue(t *testing.T) {
+	for _, tc := range recipeLeakCases {
+		hits := RecipeLeaks("{\n  "+tc.field+"\n}", recipePersonal)
+		if len(hits) == 0 {
+			t.Fatalf("no finding for %s", tc.kind)
+		}
+		data, err := json.Marshal(hits)
+		if err != nil {
+			t.Fatal(err)
+		}
+		captureprobes.AssertFixtureAbsent(t, "recipe/findings", string(data))
 	}
 }
 

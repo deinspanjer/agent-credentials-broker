@@ -12,7 +12,21 @@ export function showOutline(card, outline) {
     card.append(element('h3', 'Interruptions'), labels('ul', outline.interruptions));
   }
   card.append(element('h3', 'Steps'));
-  card.append(outline.steps.length ? labels('ol', outline.steps) : element('p', 'No steps yet.'));
+  if (!outline.steps.length) {
+    card.append(element('p', 'No steps yet.'));
+    return;
+  }
+  const steps = labels('ol', outline.steps);
+  for (const { step, place, text } of outline.failures ?? []) {
+    if (!step) continue;
+    const description = place === 'by-hand sentence' && text === 'a required value is missing'
+      ? 'Add instructions for doing this step by hand.'
+      : `${place ? `${place}: ` : ''}${text}${text.endsWith('.') ? '' : '.'}`;
+    const note = element('p', description);
+    note.className = 'outline-failure';
+    steps.children[step - 1].append(note);
+  }
+  card.append(steps);
 }
 
 function labels(tag, items) {

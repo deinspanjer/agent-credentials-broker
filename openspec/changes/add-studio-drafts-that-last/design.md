@@ -91,7 +91,7 @@ The work screen lists each failure in words:
 - Its place inside that owner, with each key in words: `recognize` is "marker", `byHand` is "by-hand sentence", `done` is "Done condition", `fill` is "fill", `read` is "reading", `next` is "next action", `token` is "token field", `preset` is "preset", `added` is "added item", `open` is "opening address", `tokenForm` is "token form", `routes` is "routes", and `languages` is "languages". A key without words shows as written. An index counts from 1.
 - The failure's fixed text from `internal/guide`, such as "a required value is missing".
 
-So a step without its by-hand sentence reads "Step 2 “Name the token”, by-hand sentence: a required value is missing." The list is the first form of "what is left", which stage 10 completes. Its texts are the parse's fixed texts and the file's own labels and keys.
+For a step without its by-hand sentence, the step's row under **Outline** says "Add instructions for doing this step by hand." **What is left** points to step details and lists failures that belong to other parts of the recipe.
 
 Alternative: run nothing until the recipe passes. Lost: R4 asks that a failing recipe still opens, and an author repairs one step on its page while the others run.
 
@@ -124,7 +124,7 @@ Alternatives:
 - each string, key or value, decoded from its JSON escapes, with `inspectText` in its field mode: token forms, email addresses, credential-bearing text such as a query parameter named like a credential or a bearer value, the session's personal values, and every decoded layer that the check already reads;
 - each number, as its literal text, for the session's personal values, such as a user ID.
 
-The document check's rule for credential-named JSON members exempts only keys fixed by the recipe schema in that object. For example, `credential`, `tokenForm`, and `token` name parts of the guide in the objects that declare them. Author-supplied keys in maps such as `options` still follow the credential-member rule. A string that itself holds JSON or HTML is still checked as such, member names included. A finding names the kind and the file's line, never the value; its `where` is the file's name in the work area.
+The document check's rule for credential-named JSON members exempts only keys fixed by the recipe schema in that object. For example, `credential`, `tokenForm`, and `token` name parts of the guide in the objects that declare them. Author-supplied keys in maps such as `options` still follow the credential-member rule. The recipe name also gets the hyphen-delimited personal-value check used at **Start guide**, because that name becomes a directory. A string that itself holds JSON or HTML is still checked as such, member names included. A finding names the kind and the file's line, never the value; its `where` is the file's name in the work area.
 
 Decided: check a recipe file one JSON token at a time, with its place in the recipe schema. It keeps every kind of finding: token forms, email addresses, credential-bearing text, and the session's personal values. [ADR 8](../../../docs/architecture/0008-scrub-captured-pages-before-they-leave-webkit.md)'s decision holds unchanged: Go checks each draft independently against the session's values and refuses the whole write. So no ADR is needed for this. Stage 14's write reuses the same check.
 
@@ -144,11 +144,11 @@ The studio writes into the checkout only under `.studio/`:
 | `.studio/.gitignore` | `*`, so that Git ignores the work area in a clone whose `.gitignore` lacks the rule. |
 | `.studio/handoff/SITE/NAME/recipe.json` | The recipe of the open draft or guide, written out on **Write out**, and read back on **Take in**. |
 | `.studio/handoff/SITE/NAME/base.json` | For a written guide that goes out: its version and the digest of the file that went out, which **Take in** records as the draft's base. |
-| `.studio/handoff/SITE/captures/` | The site's captures and their `captures.json`, written on **Write captures out**. |
+| `.studio/handoff/SITE/_captures/` | The site's captures and their `captures.json`, written on **Write captures out**. The leading underscore cannot occur in a guide name, so replacing this directory cannot remove a guide's recipe file. |
 
 - Before it writes anything else there, the studio writes `.studio/.gitignore` with the content `*` and a line end, when it is missing or holds anything else.
 - The project's `.gitignore` gains `/.studio/`.
-- Every write goes through the clone's `os.Root`. No part of the path may be a link: `.studio`, `handoff`, `SITE`, `NAME`, and `captures` are each opened only when `Lstat` shows a directory, and a link or a file in their place refuses the write with "The work area holds something that the studio did not write. Remove .studio/ and try again." A file is staged beside its place and renamed into it.
+- Every write goes through the clone's `os.Root`. No part of the path may be a link: `.studio`, `handoff`, `SITE`, `NAME`, and `_captures` are each opened as directories without following links. A link or a file in their place refuses the write with "The work area holds something that the studio did not write. Remove .studio/ and try again." A file is staged beside its place and renamed into it.
 - Directories are made `0700` and files `0600`.
 - The studio runs no Git command. The tests run Git to prove what it ignores.
 
@@ -173,8 +173,8 @@ Alternative: always replace. Lost: one press would drop an agent's unsaved-in wo
 2. `ParseDraft`. Text that is not a recipe is refused, and the answer lists the parse's failures; the draft stays as it was. A file whose `name` is not the open work's name, or whose `origin` is not the site's, is refused with "The file names another guide or site."
 3. `RecipeLeaks` with the session's personal values for the site. A finding refuses the file; the answer lists each kind and line. The file stays in the work area as the other program left it, for that program to fix.
 4. Under the store's lock:
-   - **A draft is open.** When the bytes equal the draft's, nothing changes and the answer says so. Otherwise the bytes are staged and renamed over the draft's `recipe.json`.
-   - **A written guide is open, and it has no draft.** The studio reads `base.json` from the work area: a regular file, through no link, with a whole `version` from 1 and a `digest` of the form `sha256:` and 64 hex digits; when it is missing or malformed, the file is refused with "Write the guide out first, then take the file in." It refuses the name when a draft of any site has it, in any case, as `studio.draft.start` does; a written guide's own name is allowed (see the spec's name requirement), so this path does not call `checkWrittenName`. It then stages a draft directory with the bytes as `recipe.json` and that base as `base.json`, and links it in with `RENAME_EXCL`. The work becomes that draft.
+   - **A draft is open.** When the bytes equal the draft's, the store stays as it was and the answer says so. If the running draft still shows an earlier copy, such as after taking over from another studio, the studio applies the stored recipe. Otherwise, when the bytes differ, the studio stages and renames them over the draft's `recipe.json`.
+   - **A written guide is open, and it has no draft.** The studio reads `base.json` from the work area: a regular file, through no link, with a whole `version` from 1 or `null` and a `digest` of the form `sha256:` and 64 hex digits; when it is missing or malformed, the file is refused with "Write the guide out first, then take the file in." It refuses the name when a draft of any site has it, in any case, as `studio.draft.start` does; a written guide's own name is allowed (see the spec's name requirement), so this path does not call `checkWrittenName`. It then stages a draft directory with the bytes as `recipe.json` and that base as `base.json`, and links it in with `RENAME_EXCL`. The work becomes that draft.
    - **A written guide is open, and it has a draft.** Refused with "This guide has a draft. Open the draft to take a file in."
 5. The runnable recipe goes to `Window.Reload` with the studio's test values, and the answer carries the new outline and failures.
 
@@ -186,9 +186,9 @@ The draft keeps the file's bytes as they are, so a line that the panel names is 
 { "version": 7, "digest": "sha256:…" }
 ```
 
-`version` is the guide's version, and `digest` the SHA-256 of `guides/NAME.json` as it went out on **Write out**, not as it is at **Take in**: when the checkout's file changes between the two, by an editor or a branch switch, the draft's base still names what the agent worked on, and the base notice shows the change at once. A draft without `base.json` started from nothing.
+`version` is the guide's version, or `null` when the exported recipe has no valid version. `digest` is the SHA-256 of the exact `guides/NAME.json` bytes that went out on **Write out**. When the checkout's file changes before **Take in**, the base still identifies the file the agent worked on. An unversioned base still shows a notice when the digest differs or the checkout's file is gone. A draft without `base.json` started from nothing.
 
-The base comes back from the work area, so another program could change it. It decides only which notice the author sees, and stage 14 compares it with the checkout's file again before it writes. While such a draft is open, the work screen compares the base with this checkout's `guides/NAME.json`, at open and after each change that the poll sees:
+The base comes back from the work area, so another program could change it. Only the parsed version and digest enter the store. The base decides which notice the author sees, and stage 14 compares it with the checkout's file again before it writes. While such a draft is open, the work screen compares the base with this checkout's `guides/NAME.json`, at open and after each change that the poll sees:
 
 - the same digest: nothing to say;
 - another file: "The draft started from version 7 of guides/NAME.json. This checkout has version 6." with the version as the file has it, or "another file" where it has none;
@@ -207,8 +207,8 @@ Alternatives:
 
 1. It reads the site's flow and, for each capture in its order, the capture's file from the store.
 2. It checks each capture and its entry as the capture writer does, with the session's personal values for the site at that moment.
-3. It stages a directory beside `.studio/handoff/SITE/captures/` with each capture that passed and a `captures.json` that lists only those entries.
-4. It puts the staged directory in place of `captures/`, exchanging the two with `renameatx_np` and `RENAME_SWAP` relative to the opened parent directory, as the store's writes use `renameatx_np`, when `captures/` exists, and then removes the old one. So the directory holds exactly what passed this time: a capture that passed before and fails now leaves no copy behind.
+3. It stages a directory beside `.studio/handoff/SITE/_captures/` with each capture that passed and a `captures.json` that lists only those entries.
+4. It puts the staged directory in place of `_captures/`, exchanging the two with `renameatx_np` and `RENAME_SWAP` relative to the opened parent directory when `_captures/` exists. It then removes the old one. The parent directory's lock serializes exports to the same checkout and site. Each export cleans the same staging path before use, so a later successful export also removes any copy left by an interrupted swap.
 5. It answers how many went out, and each capture that did not, with its file name and each kind and line, or that its file could not be read.
 
 No action of the studio reads the copies. They are for another program, which reads them in the author's checkout; what that program writes back reaches the store only through **Take in**.
@@ -222,6 +222,7 @@ When the open work has a site key, the site's lock is the file `STUDIO/sites/SIT
 - **When.** At each open of a site, a draft, or a guide, when the store already exists; otherwise before the first action that writes to the store for the site, which creates the store anyway. So opening a site never creates the store, and a refused capture or start still leaves none. A studio that opened before any store existed learns of another studio at its first write, which is refused if the other took the lock first.
 - **It gets the lock.** It writes the clone's path and its process ID into the file and keeps the descriptor while the work is open. Closing stops admission of new store writes for that work. The studio keeps the lock until every admitted store write finishes or is cancelled. The window can close without waiting for those writes. The system releases the lock when the process ends in any way, so a lock never outlives its studio.
 - **Another studio holds it.** The open goes ahead, and the work screen says that the site is open in another studio, in the checkout that the file names, and that nothing of the site changes here. **Capture this page**, **Start guide**, and **Take in** are refused with "This site is open in another studio. Go back to Home there, or quit it, first." Each of them first tries the lock again, so once the other studio lets go, the next action takes the lock and goes ahead. Marking a personal value, **Write out**, and **Write captures out** change nothing of the site and stay available.
+- **The store has changed.** Before writing, the studio verifies that the store still holds the same `open` file as the retained lock. If the store was replaced, the author returns to Home and opens the work to acquire its new lock.
 
 The lock is per site because a site's guides share its captures, and from stage 13 its profile. `flowCounts` lists a site only for its captures, so the lock file alone lists no site. The checkout's path reaches the panel in `studio.work`, never inside an error.
 
@@ -234,16 +235,18 @@ Alternatives:
 
 The work screen of stage 4 gains, for a draft or a written guide:
 
-1. At the top, the notices: that another studio has the site open, and in which checkout; that the draft's base differs; that `guides/NAME.json` changed and was or was not applied.
-2. **What is left**: the failures in words, or nothing when the recipe passes. When no step runs, its first line says so.
-3. **Recipe file**: the path `.studio/handoff/SITE/NAME/recipe.json`, **Write out**, and **Take in**. When **Write out** finds that the file differs, the section says "The file in the work area differs from this recipe." with **Take in**, **Replace the file**, and **Cancel**.
+1. Below the title, the last action's result occupies its own space above the scrolling content. **Take in** names `recipe.json`, the step count, and the number of things left, then brings the outline into view. The result never covers a section heading.
+2. At the top of the scrollable content, the notices: that another studio has the site open, and in which checkout; that the draft's base differs; that `guides/NAME.json` changed and was or was not applied.
+3. **What is left**: failures outside steps and a pointer to marked steps. It is absent when the recipe passes. When no step runs, its first line says so. A longer list folds under a count so the outline stays in view. Missing recipe fields share one line in the expanded list.
+4. **Outline**: the steps, with each step's own failures shown on its row. It sits below **What is left** and before **Recipe file**.
+5. **Recipe file**: the path `.studio/handoff/SITE/NAME/recipe.json`, **Write out**, and **Take in**. When **Write out** finds that the file differs, the section says "The file in the work area differs from this recipe." with **Take in**, **Replace the file**, and **Cancel**.
 
-**Flow** gains **Write captures out** for any open work. The home screen's text about the checkout says that the studio writes only into the work area `.studio/`, which Git ignores; the guide and draft rows show their failures as "fails the recipe check: N failures", and a file that is not a recipe as "not a recipe".
+**Flow** gains **Write captures out** for any open work and sums each capture's replacements by kind in plain language. On a page outside the guide's routes but on its site, the shared strip says "Open the token page." The Studio window shows the host once when it is also the guide's title. The home screen's text about the checkout says that the studio writes only into the work area `.studio/`, which Git ignores; the guide and draft rows show their failures as "fails the recipe check: N failures", and a file that is not a recipe as "not a recipe".
 
 | Action | Body | Answer |
 | --- | --- | --- |
 | `studio.state` | none | as in stage 4; each guide and draft entry gains `failureCount`, and an entry that is not a recipe has the problem "This file is not a recipe." |
-| `studio.work` | none | as in stage 4, plus `failures` (each with `owner`, `place`, and `text`), `runs` (false when no step runs), `openElsewhere` (`checkout`, `pid`) when another studio holds the site, `base` (`started`, `checkout`, `same`) for a draft of a written guide, `fileChange` (`applied` or the parse's failures, or `gone`) after the poll sees a change, and `handoff`, the recipe file's path in the work area |
+| `studio.work` | none | as in stage 4, plus `failures` (each with `owner`, `place`, and `text`, and `step` from 1 for a step's failure), `runs` (false when no step runs), `openElsewhere` (`checkout`, `pid`) when another studio holds the site, `base` (`started`, `checkout`, `same`) for a draft of a written guide, `fileChange` (`applied` or the parse's failures, or `gone`) after the poll sees a change, and `handoff`, the recipe file's path in the work area |
 | `studio.handoff.write` | `replace` (optional, true) | `path`; or `differs: true`; or `failures` when the file is not a recipe; or `findings` |
 | `studio.handoff.take` | none | the new `studio.work`; or `unchanged: true`; or `failures` when the file is not a recipe; or `findings` |
 | `studio.captures.write` | none | `written` (a count), `path`, and `refused` (each with `file` and its `findings`, or `unreadable: true`) |
@@ -257,6 +260,7 @@ A refusal is fixed text. The new texts:
 | Another name or origin | The file names another guide or site. |
 | A guide with a draft | This guide has a draft. Open the draft to take a file in. |
 | Another studio has the site | This site is open in another studio. Go back to Home there, or quit it, first. |
+| The site's lock belongs to a replaced store | The studio's store changed. Go back to Home, then open the site again. |
 | A guide's file without its base | Write the guide out first, then take the file in. |
 | A link or a file in the work area's path | The work area holds something that the studio did not write. Remove .studio/ and try again. |
 | A write in the work area failed | The studio could not write into the work area. |

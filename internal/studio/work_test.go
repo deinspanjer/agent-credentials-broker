@@ -18,13 +18,14 @@ import (
 )
 
 type fakeWindow struct {
-	reloaded     *guide.Recipe
-	reloadValues guide.Values
-	address      string
-	closed       atomic.Bool
-	revision     atomic.Uint64
-	onRevision   func()
-	run          func([]byte, func([]byte, bool))
+	reloaded      *guide.Recipe
+	reloadValues  guide.Values
+	address       string
+	closed        atomic.Bool
+	revision      atomic.Uint64
+	onRevision    func()
+	onPanelChange func()
+	run           func([]byte, func([]byte, bool))
 }
 
 func (w *fakeWindow) Address() string { return w.address }
@@ -44,7 +45,11 @@ func (w *fakeWindow) Run(_ string, input []byte, done func([]byte, bool)) {
 	}
 }
 func (w *fakeWindow) Reload(r *guide.Recipe, v guide.Values) { w.reloaded, w.reloadValues = r, v }
-func (w *fakeWindow) PanelChanged()                          {}
+func (w *fakeWindow) PanelChanged() {
+	if w.onPanelChange != nil {
+		w.onPanelChange()
+	}
+}
 
 type workRecorder struct {
 	work   Work
@@ -131,7 +136,7 @@ type workReply struct {
 func emptyDraftFailures() []workFailure {
 	var result []workFailure
 	for _, place := range []string{"title", "version", "service", "credential", "routes", "languages", "opening address", "steps"} {
-		result = append(result, workFailure{"The recipe", place, "a required value is missing"})
+		result = append(result, workFailure{"The recipe", place, "a required value is missing", 0})
 	}
 	return result
 }
@@ -167,7 +172,9 @@ func TestADraftOpensOnTheRootOfItsSite(t *testing.T) {
 		Name: "example-token", Title: "example-token", Origin: "https://example.com", Open: "https://example.com/",
 	}}
 	want.failures = emptyDraftFailures()
-	if !reflect.DeepEqual(rec.work, want) {
+	got := rec.work
+	got.draftDigest = ""
+	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("draft work: %+v, recipe %+v", rec.work, rec.work.Recipe)
 	}
 }
@@ -333,8 +340,8 @@ func TestTheLeftColumnAsksWhatIsOpen(t *testing.T) {
 	}{
 		{func() { exploreTestSite(t, home, "https://example.com/settings") }, workReply{Kind: "site", Site: "example.com"}},
 		{func() { openTestDraft(t, home) }, workReply{Kind: "draft", Site: "example.com", outline: outline{Name: "example-token", Steps: []string{"A saved label"}},
-			Failures: append(emptyDraftFailures()[:7], workFailure{"Step 1 “A saved label”", "id", "a required value is missing"},
-				workFailure{"Step 1 “A saved label”", "marker", "a required value is missing"}, workFailure{"Step 1 “A saved label”", "by-hand sentence", "a required value is missing"})}},
+			Failures: append(emptyDraftFailures()[:7], workFailure{"Step 1 “A saved label”", "id", "a required value is missing", 1},
+				workFailure{"Step 1 “A saved label”", "marker", "a required value is missing", 1}, workFailure{"Step 1 “A saved label”", "by-hand sentence", "a required value is missing", 1})}},
 		{func() { openTestGuide(t, home) }, workReply{Kind: "guide", Site: "guide.test", Failures: []workFailure{}, Runs: true, outline: outline{
 			Name: "test-form", Title: "Test token guide", Service: "guide-test", Version: 1,
 			Interruptions: []string{"Sign in"}, Steps: []string{"Name and expiry", "Repository access", "Permissions"},
@@ -366,7 +373,7 @@ func (w *observedSite) Closed() bool {
 }
 func TestContendedDraftStartLeavesTheWindowMenuAvailable(t *testing.T) {
 	clone, store := makeClone(t), filepath.Join(t.TempDir(), "store")
-	blocker, err := lockStore(store, clone)
+	blocker, err := lockStore(store, clone, true)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -559,7 +559,10 @@ func TestActivationCollectsTheNewDocument(t *testing.T) {
 	webkit.EvalPage(w, `location.assign('/cases/tokens');return 1`)
 	webkit.WaitFor(t, "the activation callback to collect from the committed token list", func() bool { return host.Left("return window.collected===true") == "1" })
 	files, e := os.ReadDir(dir)
-	if e != nil || len(files) != 2 {
+	manifestAfter, manifestErr := os.ReadFile(filepath.Join(dir, "captures.json"))
+	htmlAfter, htmlErr := os.ReadFile(filepath.Join(dir, saved.Result.Capture.File))
+	if e != nil || len(files) != 3 || files[2].Name() != "open" ||
+		manifestErr != nil || string(manifestAfter) != string(data) || htmlErr != nil || string(htmlAfter) != string(html) {
 		t.Fatal("collect changed the flow")
 	}
 	webkit.EvalPage(w, `location.assign('/cases/privacy');return 1`)

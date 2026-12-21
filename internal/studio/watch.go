@@ -9,8 +9,18 @@ import (
 	"time"
 )
 
-func (s library) watchGuide(stop <-chan struct{}, current *workWindow, name, site string, previous []byte) {
-	var previousProblem string
+func guideReadProblem(err error) string {
+	if errors.Is(err, os.ErrNotExist) {
+		return "gone"
+	}
+	if err != nil {
+		return "unreadable"
+	}
+	return ""
+}
+
+func (s library) watchGuide(stop <-chan struct{}, current *workWindow, name, site string, previous []byte, initialError error, previousBase *recipeBase) {
+	previousProblem := guideReadProblem(initialError)
 	for {
 		select {
 		case <-stop:
@@ -29,44 +39,24 @@ func (s library) watchGuide(stop <-chan struct{}, current *workWindow, name, sit
 			return
 		}
 		data, err := s.readOpenGuide(name)
-		var problem string
-		switch {
-		case errors.Is(err, os.ErrNotExist):
-			problem = "gone"
-		case err != nil:
-			problem = "unreadable"
-		}
-		if problem == previousProblem && bytes.Equal(data, previous) {
-			continue
-		}
-		var work Work
-		var outline *outline
-		change := &fileChange{}
-		switch problem {
-		case "gone":
-			change.Gone = true
-		case "unreadable":
-			change.Failures = []workFailure{{Owner: "The recipe", Text: "The studio could not read the file as a regular file."}}
-		default:
-			file, ok := parseRecipeFile(data)
-			if !ok {
-				for _, failure := range file.failures {
-					change.Failures = append(change.Failures, workFailure{
-						Owner: "The recipe", Place: failurePlace(problemPath(failure.Path)), Text: failure.Text,
-					})
-				}
-			} else if file.recipe.Name != name || file.site != site {
-				change.Failures = []workFailure{{Owner: "The recipe", Text: "The file names another guide or site."}}
-			} else {
-				work, outline = file.work("guide", name)
-				change.Applied = true
-			}
-		}
-
-		// Read this change again on the next poll if a capture has the tools.
-		// The watch must remain cancellable while the capture finishes.
+		problem := guideReadProblem(err)
+		// The watch must remain cancellable while a page action finishes.
 		if !s.tools.mu.TryLock() {
 			continue
+		}
+		base := current.base
+		if base == previousBase && problem == previousProblem && bytes.Equal(data, previous) {
+			s.tools.mu.Unlock()
+			continue
+		}
+		var notice *baseView
+		var change *fileChange
+		var work Work
+		var outline *outline
+		if base != nil {
+			notice = compareBase(base, data, err)
+		} else {
+			change, work, outline = guideChange(name, site, problem, data)
 		}
 		s.windows.mu.Lock()
 		if s.windows.current() != current || current.closeRequested {
@@ -74,7 +64,14 @@ func (s library) watchGuide(stop <-chan struct{}, current *workWindow, name, sit
 			s.tools.mu.Unlock()
 			return
 		}
-		previous, previousProblem = data, problem
+		previous, previousProblem, previousBase = data, problem, base
+		if base != nil {
+			current.view.Base = notice
+			s.windows.mu.Unlock()
+			s.tools.mu.Unlock()
+			current.window.PanelChanged()
+			continue
+		}
 		current.view.FileChange = change
 		if change.Applied {
 			current.recipe = work.Recipe
@@ -89,6 +86,32 @@ func (s library) watchGuide(stop <-chan struct{}, current *workWindow, name, sit
 		s.tools.mu.Unlock()
 		current.window.PanelChanged()
 	}
+}
+
+func guideChange(name, site, problem string, data []byte) (*fileChange, Work, *outline) {
+	change := &fileChange{}
+	switch problem {
+	case "gone":
+		change.Gone = true
+	case "unreadable":
+		change.Failures = []workFailure{{Owner: "The recipe", Text: "The studio could not read the file as a regular file."}}
+	default:
+		file, ok := parseRecipeFile(data)
+		if !ok {
+			for _, failure := range file.failures {
+				change.Failures = append(change.Failures, workFailure{
+					Owner: "The recipe", Place: failurePlace(problemPath(failure.Path)), Text: failure.Text,
+				})
+			}
+		} else if file.recipe.Name != name || file.site != site {
+			change.Failures = []workFailure{{Owner: "The recipe", Text: "The file names another guide or site."}}
+		} else {
+			work, outline := file.work("guide", name)
+			change.Applied = true
+			return change, work, outline
+		}
+	}
+	return change, Work{}, nil
 }
 
 func (s library) readOpenGuide(name string) ([]byte, error) {

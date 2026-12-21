@@ -45,12 +45,12 @@ Names, texts, and shapes are those of design.md. Groups 1 to 4 are the first pul
 
 ## 5. The check and the site's lock
 
-- [ ] 5.1 Add `RecipeLeaks` to `internal/studio`, as design.md says. Verify with Go tests:
+- [x] 5.1 Add `RecipeLeaks` to `internal/studio`, as design.md says. Verify with Go tests:
   - `TestRecipesPassTheRecipeCheck`: each recipe of `testdata/guide-pages/` gives no finding with a session login of `fixturelogin`.
   - `TestTheRecipeCheckFindsEachKind`: a login in a by-hand sentence, an email address in a label, a GitHub token in a matcher's text, `access_token=` in the opening address, a user ID as a number, and a string that holds JSON with a `password` member are each found at their line, of their kind.
   - `TestOnlyFixedRecipeKeysAreExempt`: a credential-named member of an author-supplied `options` map is a finding, even when its value has no known token form.
   - `TestARecipeFindingHoldsNoValue`: the JSON of each finding holds no part of the value. Assert each absence with `AssertFixtureAbsent`, and record it in `testdata/captureprobes/absent.golden`.
-- [ ] 5.2 Add the site's lock of design.md: `STUDIO/sites/SITE/open` under `flock`, taken at an open when the store exists and otherwise before the first write. After the work closes, keep the lock until every admitted store write finishes or is cancelled. Add `openElsewhere` in `studio.work`, the refusal of capture, **Start guide**, and **Take in** while another studio holds it, and the retry at each of them. Verify with Go tests:
+- [x] 5.2 Add the site's lock of design.md: `STUDIO/sites/SITE/open` under `flock`, taken at an open when the store exists and otherwise before the first write. After the work closes, keep the lock until every admitted store write finishes or is cancelled. Add `openElsewhere` in `studio.work`, the refusal of capture, **Start guide**, and **Take in** while another studio holds it, and the retry at each of them. Verify with Go tests:
   - `TestTwoStudiosOnOneSite`: two `Controls` on one store and two clones; the second's `studio.work` names the first's clone; a capture and a start are refused with the text of design.md; no file of the store changes; a mark still works.
   - `TestTheSecondStudioTakesOver`: after the first closes its work, the second's next capture is written.
   - `TestClosingKeepsTheLockThroughAnAdmittedWrite`: close the first window while its admitted capture waits to write. The window closes, and the second studio's capture is refused until the first write finishes or is cancelled.
@@ -60,7 +60,7 @@ Names, texts, and shapes are those of design.md. Groups 1 to 4 are the first pul
 
 ## 6. The work area and the hand-off
 
-- [ ] 6.1 Add the work area and **Write out**: `.studio/.gitignore`, the path with no link, staging, modes, and `studio.handoff.write` with its `differs` answer and `replace`. Add `/.studio/` to the project's `.gitignore`. Verify with Go tests in a temporary clone after `git init`:
+- [x] 6.1 Add the work area and **Write out**: `.studio/.gitignore`, the path with no link, staging, modes, and `studio.handoff.write` with its `differs` answer and `replace`. Add `/.studio/` to the project's `.gitignore`. Verify with Go tests in a temporary clone after `git init`:
   - `TestWriteOutWritesTheRecipe`: a draft and a written guide each go out to their path byte for byte; the guide's `base.json` holds its version and the digest of those bytes, and a draft writes no `base.json`.
   - `TestTheWorkAreaIsIgnored`: after **Write out**, with and without the project's rule in the clone's `.gitignore`, `git status --porcelain` lists nothing of `.studio/`, and `--ignored` lists `.studio/`; a `.studio/.gitignore` that holds another rule is replaced with `*`.
   - `TestALinkInTheWorkAreaIsRefused`: a link at `.studio`, at `handoff`, at `SITE`, and at `NAME`, each pointing into the clone's `guides/`, refuses with the text of design.md and changes no file of the clone.
@@ -68,7 +68,7 @@ Names, texts, and shapes are those of design.md. Groups 1 to 4 are the first pul
   - `TestWriteOutChecksTheExactFile`: replace the open guide's file with half a recipe, a recipe of another name, or a recipe of another origin. **Write out** refuses those bytes, even with `replace`, and leaves the work area unchanged.
   - `TestWriteOutKeepsAChangedFile`: a file that differs is not replaced without `replace`, and is replaced with it.
   - `TestWriteOutChangesNoStore`: the store is byte for byte as before, also in a studio that does not hold the site's lock.
-- [ ] 6.2 Add **Take in**, `studio.handoff.take`, and the base, as design.md says. Verify with Go tests:
+- [x] 6.2 Add **Take in**, `studio.handoff.take`, and the base, as design.md says. Verify with Go tests:
   - `TestARoundTripChangesNothing`: write out and take in answer `unchanged`.
   - `TestTakeInMakesTheFileTheDraft`: a file with one more step becomes the draft byte for byte; `Reload` gets the runnable recipe; the answer's outline shows the step.
   - `TestTakeInRefusesAndKeepsTheDraft`: a login in a sentence, an email address, half a file, a file of another name or origin, a file over 1 MiB, a missing file, and a file through a link each leave the draft byte for byte and answer the failure, the findings, or the text of design.md.
@@ -79,8 +79,8 @@ Names, texts, and shapes are those of design.md. Groups 1 to 4 are the first pul
   - `TestAGuideDraftNameIsUnique`: a draft of that name on another site refuses the take-in with "A guide or a draft already has this name."
   - `TestADraftOutlivesItsCheckout`: a draft taken in from one clone opens from a second clone after the first is deleted, with its steps and its base.
   - `TestTakeInNeedsTheSiteLock`: in a studio that does not hold the site's lock, take-in is refused and nothing in the store changes.
-- [ ] 6.3 Show the base: compare a draft's `base.json` with this checkout's `guides/NAME.json` at open and after each change that the poll sees, and add `base` to `studio.work`. Verify with Go tests: `TestTheBaseIsTheCheckoutsFile` (no notice); `TestTheBaseNamesAnotherVersion` (version 7 against 6, and against a file that is not a recipe); `TestTheBaseNamesAMissingFile`; and that the poll never changes the draft.
-- [ ] 6.4 Add **Write captures out** and `studio.captures.write`, as design.md says. Verify with Go tests:
+- [x] 6.3 Show the base: compare a draft's `base.json` with this checkout's `guides/NAME.json` at open and after each change that the poll sees, and add `base` to `studio.work`. Verify with Go tests: `TestTheBaseIsTheCheckoutsFile` (no notice); `TestTheBaseNamesAnotherVersion` (version 7 against 6, and against a file that is not a recipe); `TestTheBaseNamesAMissingFile`; and that the poll never changes the draft.
+- [x] 6.4 Add **Write captures out** and `studio.captures.write`, as design.md says. Verify with Go tests:
   - `TestCapturesGoOutChecked`: each capture that passes has its copy and its entry in `captures.json`, in order.
   - `TestACaptureMarkedSinceStaysIn`: a capture that holds a value marked after it was taken is not written, is named with its kind and line, and its earlier copy is gone.
   - `TestNothingReadsTheCopies`: after the copies are replaced with other text, `studio.work`, a capture, **Write out**, and **Take in** answer as before.
@@ -88,22 +88,24 @@ Names, texts, and shapes are those of design.md. Groups 1 to 4 are the first pul
 
 ## 7. The left column
 
-- [ ] 7.1 In `cmd/guide-studio/ui`, add the notices of another studio and of the base, **Recipe file** with **Write out**, **Take in**, and the state for a file that differs, and **Write captures out** under **Flow**. Change the home screen's text about the checkout to say that the studio writes only into the work area `.studio/`, which Git ignores. Verify with interface tests in `test/studio-shell.test.js`, at 400 by 600 points, with a stub router:
+- [x] 7.1 In `cmd/guide-studio/ui`, add the notices of another studio and of the base, **Recipe file** with **Write out**, **Take in**, and the state for a file that differs, and **Write captures out** under **Flow**. Change the home screen's text about the checkout to say that the studio writes only into the work area `.studio/`, which Git ignores. Verify with interface tests in `test/studio-shell.test.js`, at 400 by 600 points, with a stub router:
   - Each result and refusal of the three actions shows in the message area without scrolling above a 40-step outline, with each finding's kind and line.
   - A `differs` answer shows **Take in**, **Replace the file**, and **Cancel**; **Replace the file** sends `studio.handoff.write` with `replace`.
   - The notice of another studio names its checkout, and the base notice names both versions.
   - **Write captures out** shows how many went out and each refused capture.
   - The home screen shows the new text about the checkout.
   - No request goes to another origin.
-- [ ] 7.2 Wire the actions in `cmd/guide-studio`. Verify with a tagged page test in `app/webkit` that runs the real router and opener in a hidden studio window, starts a draft on `guide.test`, sends `studio.handoff.write`, adds a step to the file, sends `studio.handoff.take`, and finds the strip showing that step on its page; and with `GUIDE_STUDIO_SELF_CHECK=1 GUIDE_STUDIO_STATE=$(mktemp -d) go run -tags studio ./cmd/guide-studio`, which exits 0.
+- [x] 7.2 Wire the actions in `cmd/guide-studio`. Verify with a tagged page test in `app/webkit` that runs the real router and opener in a hidden studio window, starts a draft on `guide.test`, sends `studio.handoff.write`, adds a step to the file, sends `studio.handoff.take`, and finds the strip showing that step on its page; and with `GUIDE_STUDIO_SELF_CHECK=1 GUIDE_STUDIO_STATE=$(mktemp -d) go run -tags studio ./cmd/guide-studio`, which exits 0.
 
 ## 8. Documentation, model, and demo
 
-- [ ] 8.1 Update the documentation, then verify with `node tools/check-doc-links.mjs`:
+- [x] 8.1 Update the documentation, then verify with `node tools/check-doc-links.mjs`:
   - **`docs/reference.md`, section `cmd/guide-studio`.** The work area and its files, **Write out**, **Take in**, **Write captures out**, a recipe that fails the check, the live apply of the open guide's file, another studio on the site, the base, `STUDIO/drafts/SITE/NAME/base.json`, `STUDIO/sites/SITE/open`, and each new refusal's text. Replace "The studio writes nothing here."
   - **`docs/design.md`, the guide studio section.** Add that the checkout gets only checked copies in a Git-ignored work area, written and taken in on the author's action, and that a recipe file is checked string by string, each with its lost alternatives.
   - **`design/guide-studio/requirements.md`.** Under stage 7, say that the change `add-studio-drafts-that-last` holds the wording as built. Move what this stage cannot do yet, each to the stage that holds the behavior: the verified state in "A draft outlives its checkout", and the unverifying of the steps that a taken-in file changes, to stage 12; the panel's words for a construct that it does not edit to stage 8; a change that the author makes in the studio applying to the running guide at once to stages 9 to 11; **Write guide**'s wait for the author's choice where the base differs to stage 14; the scenario "A draft built from scratch" to stage 10. Each moved part keeps its wording at its new stage, so that every standing requirement still sits under exactly one stage. Under stage 9, note that a written guide's draft already starts when its file is taken in.
   - **`design/guide-studio/roadmap.md`.** Name stage 7's change in the list of change names.
   - **`design/guide-studio/design-notes.md`.** Where this design settled a mechanism otherwise: the captures' directory replaced whole on each write, a draft without `base.json` started from nothing, the site's lock by `flock`, and the recipe file's check.
-- [ ] 8.2 In `docs/architecture/broker.c4`, add the relationship of design.md. Verify with `npx --yes likec4@1.61.1 validate docs/architecture --max-warnings 0` and `npx --yes likec4@1.61.1 format docs/architecture --check`.
-- [ ] 8.3 Run the owner's demo of design.md after the second pull request's checks pass. Before and after it, an agent runs `git status --porcelain` in the clone and confirms that it prints nothing. Report what the owner judges before the next stage starts.
+- [x] 8.2 In `docs/architecture/broker.c4`, add the relationship of design.md. Verify with `npx --yes likec4@1.61.1 validate docs/architecture --max-warnings 0` and `npx --yes likec4@1.61.1 format docs/architecture --check`.
+- [x] 8.3 Run the owner's demo of design.md after the second pull request's checks pass. Before and after it, an agent runs `git status --porcelain` in the clone and confirms that it prints nothing. Report what the owner judges before the next stage starts.
+  - Demo run 2026-12-21. **Take in**, **Write out**, and **Write captures out** worked. `git status --porcelain` was clean before and after.
+  - Findings 1–6 fixed in PR #42: Take in confirms the action with counts; the result does not cover content; Outline moves above Recipe file and marks failing steps; Flow groups replacement counts; the shared strip says “Open the token page”; the window title shows the host once.

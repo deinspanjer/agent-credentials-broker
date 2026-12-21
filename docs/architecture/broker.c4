@@ -83,6 +83,7 @@ model {
   owner -> broker.status 'Unlocks and locks isles'
   owner -> broker.configApp 'Sets up the broker, and unlocks and locks isles'
   owner -> broker.studio 'Opens guides and drafts from a checkout'
+  codingAgent -> broker.studio 'Reads the recipe files and captures that the author writes out, and changes a recipe for the author to take in' "Files in the checkout's .studio/ work area"
   broker.studio.window -> broker.studio.column 'Keeps the studio interface open'
   broker.studio.window -> broker.studio.guide 'Hosts one guide until the site closes'
   broker.studio.column -> broker.studio.pageTools 'Requests captures and marked values'

@@ -261,6 +261,56 @@ func TestAChangedLabelReachesTheStrip(t *testing.T) {
 	}
 }
 
+func TestATakenInStepReachesTheStrip(t *testing.T) {
+	clone, store := studioClone(t), filepath.Join(t.TempDir(), "store")
+	t.Setenv("GUIDE_STUDIO_STATE", store)
+	var host *webkit.TestStudio
+	var window *webkit.GuideWindow
+	controls, err := studio.NewControls(clone, store, false, time.After, studio.GuideOpener(func(g webkit.StudioGuide) *webkit.GuideWindow {
+		window = host.Open(g, webkit.NewRecorder())
+		return window
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	router := app.NewRouter(controls.Actions)
+	host = webkit.OpenStudioForTest(webkit.Studio{Title: "Guide studio", Page: "index.html",
+		Files:  fstest.MapFS{"index.html": {Data: []byte("<!doctype html><title>Fixture studio</title>")}},
+		Handle: router.Handle, BackToHome: controls.BackToHome}, t)
+	send := func(message string) string {
+		t.Helper()
+		reply := string(router.Handle([]byte(message)))
+		if !strings.HasPrefix(reply, `{"result":`) {
+			t.Fatalf("action failed: %s", reply)
+		}
+		return reply
+	}
+	send(`{"action":"studio.explore","body":{"address":"https://guide.test/tokens/new"}}`)
+	webkit.WaitFor(t, "the token fixture", func() bool {
+		return window.DocumentRevision() != 0 && window.Address() == "https://guide.test/tokens/new"
+	})
+	webkit.EvalPage(window, `document.cookie = "studio_handoff=present; Path=/"; window.fixtureBeforeTake = true; return 1`)
+	send(`{"action":"studio.draft.start","body":{"name":"fixture-draft"}}`)
+	reply := send(`{"action":"studio.handoff.write"}`)
+	if !strings.Contains(reply, `.studio/handoff/guide.test/fixture-draft/recipe.json`) {
+		t.Fatalf("write out reply: %s", reply)
+	}
+	path := filepath.Join(clone, ".studio", "handoff", "guide.test", "fixture-draft", "recipe.json")
+	data := []byte(`{"name":"fixture-draft","origin":"https://guide.test","routes":["/tokens/new"],"languages":["en"],` +
+		`"steps":[{"id":"name","label":"Choose a fixture name","recognize":{"role":"heading","text":"Name and expiry"},"byHand":"Choose a name on the page."}]}`)
+	if err := os.WriteFile(path, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	send(`{"action":"studio.handoff.take"}`)
+	waitForStrip(t, window, "1. Choose a fixture name|")
+	if got := window.Address(); got != "https://guide.test/tokens/new" {
+		t.Fatalf("take in changed the page to %q", got)
+	}
+	if got := webkit.EvalPage(window, `return document.cookie + "|" + window.fixtureBeforeTake`); got != "studio_handoff=present|true" {
+		t.Fatalf("take in changed the document or session: %q", got)
+	}
+}
+
 func TestTheWorkWindowRelaysNoClick(t *testing.T) {
 	recorder := webkit.NewRecorder()
 	window := studioWindow(t, webkit.StudioGuide{Guide: fixtureWindow(t, "form.json")}, recorder)

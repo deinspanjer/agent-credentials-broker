@@ -261,38 +261,28 @@ Stage 6, privacy evidence, was removed on 2026-12-05. Its two requirements are u
 
 ## Stage 7: Drafts that last
 
-### New: A draft outlives its checkout
-A draft and the captures of its site SHALL belong to the site and the guide's name, not to a checkout, and the studio SHALL find them from any clone or worktree of the project. Only the studio SHALL write them. A step that was verified SHALL still be verified in another checkout.
+The OpenSpec change `add-studio-drafts-that-last` holds the wording as built.
 
-- Scenario: A removed worktree
-  - **WHEN** the author verifies two steps of a draft in one worktree, removes that worktree, and starts the studio in another
-  - **THEN** the home screen lists the draft, and it opens with both steps verified
+### New: A draft outlives its checkout
+A draft and the captures of its site SHALL belong to the site and the guide's name, not to a checkout, and the studio SHALL find them from any clone or worktree of the project. Only the studio SHALL write them.
 
 - Scenario: A site explored in a worktree that is gone
   - **WHEN** the author captured five pages of a site in a worktree that was removed
   - **THEN** the site's flow lists the five captures in the next checkout
 
 ### New: Two checkouts do not write over each other's work
-One studio at a time SHALL change the drafts and the captures of a site: a second studio SHALL say in which checkout that site is open and SHALL change nothing of it. Where the checkout's written guide is not the one that the draft started from, the studio SHALL say so, and **Write guide** SHALL wait until the author chooses to write over that checkout's files.
+One studio at a time SHALL change the drafts and the captures of a site: a second studio SHALL say in which checkout that site is open and SHALL change nothing of it. Where the checkout's written guide is not the one that the draft started from, the studio SHALL say so.
 
 - Scenario: Two studios on one site
   - **WHEN** a studio in a second clone opens a guide of a site that a running studio has open
   - **THEN** the second says in which checkout the site is open and changes neither that site's drafts nor its captures
 
-- Scenario: A checkout with another version
-  - **WHEN** a draft started from version 7 of a guide opens in a checkout whose `guides/` holds version 6
-  - **THEN** the panel says so, and **Write guide** is not available until the author chooses to write over that checkout's file
-
 ### New: A draft goes out to a file and comes back in on the author's action
-The author SHALL be able to write the open draft, and the site's captures, out to the checkout's work area, and to take a draft back in from that file. Each capture SHALL be checked with the session's personal values as it goes out; a capture that fails the check SHALL NOT go out, and the panel SHALL name it with each kind and line. A file that comes in SHALL be checked as the studio checks its own writes; where it is not a recipe, or holds a token form, an email address, or a personal value, the draft SHALL stay as it was. The steps that a taken-in file changes SHALL be unverified. Captures are an aid for another program to read; no action of the studio reads them back.
+The author SHALL be able to write the open draft, and the site's captures, out to the checkout's work area, and to take a draft back in from that file. Each capture SHALL be checked with the session's personal values as it goes out; a capture that fails the check SHALL NOT go out, and the panel SHALL name it with each kind and line. A file that comes in SHALL be checked as the studio checks its own writes; where it is not a recipe, or holds a token form, an email address, or a personal value, the draft SHALL stay as it was. Captures are an aid for another program to read; no action of the studio reads them back.
 
 - Scenario: A capture that holds a value marked since
   - **WHEN** the author captured a page, then marked a value that the capture holds, and writes the site's captures out
   - **THEN** that capture does not go out, the panel names it with the kind and line, and the other captures go out
-
-- Scenario: A construct that the panel does not edit
-  - **WHEN** the author writes the draft out, adds a condition to a next action in the file with an editor, and takes the file in
-  - **THEN** the draft has the condition, the panel describes it in words, and that step is unverified
 
 - Scenario: A file with a login
   - **WHEN** the file that the author takes in holds the author's login in a by-hand sentence
@@ -307,14 +297,14 @@ The studio SHALL open a draft, and a guide in `guides/`, that fails the recipe c
 
 - Scenario: A step without a by-hand sentence
   - **WHEN** a draft's second step has no by-hand sentence
-  - **THEN** the draft opens, the list of what is left names the missing sentence, and the first step runs on its page
+  - **THEN** the draft opens, the second step's row in **Outline** names the missing sentence, and the first step runs on its page
 
 - Scenario: A guide file that fails the check
   - **WHEN** a file in `guides/` has a step without a Done condition
-  - **THEN** the home screen lists the guide with that failure, and opening it shows the failure in the list of what is left
+  - **THEN** the home screen lists the guide with that failure, and opening it shows the failure on the step's row in **Outline**
 
 ### Returns, with this wording: The studio runs recipes from the clone's files and reloads them live
-The studio SHALL read and run, at run time, the guides in the clone's `guides/` directory and the drafts in its store, and SHALL run a draft before the guide is first written. A change that the author makes in the studio SHALL apply to the running guide at once. A change of the open guide's file on disk SHALL apply without a restart and without reloading the page. A changed file that is not a recipe SHALL leave the guide running as it was, and one that is a recipe with a failing step SHALL run its complete steps.
+The studio SHALL read and run, at run time, the guides in the clone's `guides/` directory and the drafts in its store, and SHALL run a draft before the guide is first written. A change of the open guide's file on disk SHALL apply without a restart and without reloading the page. A changed file that is not a recipe SHALL leave the guide running as it was, and one that is a recipe with a failing step SHALL run its complete steps.
 
 - Scenario: A hand edit of the open guide
   - **WHEN** the author changes a step's label in the open guide's file in `guides/` with an editor and saves the file
@@ -323,10 +313,6 @@ The studio SHALL read and run, at run time, the guides in the clone's `guides/` 
 - Scenario: A broken edit
   - **WHEN** an editor saves the open guide's file as text that is not a recipe, such as half a file
   - **THEN** the studio names the failure and keeps running the guide as it was
-
-- Scenario: A draft built from scratch
-  - **WHEN** the author starts a guide and answers that the page in the window is one the guide works on
-  - **THEN** the studio shows the step as found on the page, before anything is written to `guides/`
 
 ### Changes a requirement that exists then: The work area stays out of the repository
 In the clone the studio SHALL keep only the files that the author wrote out, in a work area that Git ignores by the project's rule and by the directory's own.
@@ -393,6 +379,10 @@ A draft MAY hold constructs that the panel has no control for: a locator scoped 
   - **WHEN** a draft's step offers Regenerate only when the expiry is within 7 days
   - **THEN** the panel says so in words and shows whether the condition holds on the page
 
+- Scenario: A construct that the panel does not edit
+  - **WHEN** the author writes the draft out, adds a condition to a next action in the file with an editor, and takes the file in
+  - **THEN** the draft has the condition and the panel describes it in words
+
 ### Changes a requirement that exists then: The scaffold submits nothing on the provider
 The studio SHALL NOT press any page button, submit a form, or relay a next action. Only a click that the developer makes on the page outside pick mode SHALL move the page on. Where the guide would relay a next action, the studio SHALL show the one element that the relay would click and how many elements match it.
 
@@ -407,6 +397,9 @@ The studio SHALL NOT press any page button, submit a form, or relay a next actio
 
 
 ## Stage 9: Repair by pointing
+
+### Returns: Edits in the studio apply live
+A change that the author makes in the studio SHALL apply to the running guide at once. This covers repairs in stage 9, page edits in stage 10, and changes to parts in stage 11.
 
 ### New: A repair re-points one part and keeps what it means
 The author SHALL be able to point at an element of the page as the new place of a part, the step's marker included, where the play reports that it no longer matches or that the step should show on this page. The part SHALL keep its kind, its value, its options, and its place in the step's Done condition, and the panel SHALL show at once whether the step passes. A repair of one part SHALL NOT make another step unverified. The recipe SHALL keep only the locators of the parts that its steps use.
@@ -456,6 +449,8 @@ In pick mode, a click on the page SHALL select an element for the studio and SHA
   - **THEN** the studio chooses the element around the menu and its date field by its own id, `#token-expiration`, which finds exactly one element
 
 ### Changes a requirement that exists then: A draft is kept outside the recipe directory as it is made
+A written guide's draft already starts when its file is taken in at stage 7.
+
 - Scenario: A written guide that is changed
   - **WHEN** the author changes a step of a guide that `guides/` holds
   - **THEN** the change is in the draft, and the file in `guides/` is as it was
@@ -477,6 +472,10 @@ On a page of the site where the guide sees no step and no interruption, the pane
 - Scenario: A page the guide works on
   - **WHEN** the author answers that the page is one the guide works on
   - **THEN** the draft gains a step that the page shows, with a marker that finds exactly one element
+
+- Scenario: A draft built from scratch
+  - **WHEN** the author starts a guide and answers that the page in the window is one the guide works on
+  - **THEN** the studio shows the step as found on the page, before anything is written to `guides/`
 
 ### New: The panel names the next action and what is left
 While a draft is open, the panel SHALL name one next action for the author on the page in the window and SHALL list everything that keeps the guide from being written: each failure of the recipe check, each step that is not verified, and each failing part.
@@ -605,6 +604,16 @@ The studio SHALL build the recipe's opening address from its preset fields: the 
 
 
 ## Stage 12: Verify a step
+
+### Changes a requirement that exists then: A draft outlives its checkout
+A step that was verified SHALL still be verified in another checkout.
+
+- Scenario: A removed worktree
+  - **WHEN** the author verifies two steps of a draft in one worktree, removes that worktree, and starts the studio in another
+  - **THEN** the home screen lists the draft, and it opens with both steps verified
+
+### Changes a requirement that exists then: A taken-in recipe invalidates verification
+The steps that a taken-in file changes SHALL be unverified.
 
 ### New: A step is verified on its live page
 A step SHALL count as verified only when the studio has seen it pass on a live page of the provider: the guide shows it there, finds its parts, reads its readings, and, where it has fields to set, each of its fills ran because the guide called for it and set its field, and the guide then called for no further fill of the step. The studio SHALL record the date and SHALL take no capture for it. A step of a written guide that the draft does not change SHALL count as verified, with the date on which that guide was last verified.
@@ -801,6 +810,13 @@ The guide SHALL run its page script only when the page's address has the exact o
 
 
 ## Stage 14: Write guide
+
+### Changes a requirement that exists then: A checkout with another base
+Where the checkout's written guide is not the one that the draft started from, **Write guide** SHALL wait until the author chooses to write over that checkout's files.
+
+- Scenario: A checkout with another version
+  - **WHEN** a draft started from version 7 of a guide opens in a checkout whose `guides/` holds version 6
+  - **THEN** the panel says so, and **Write guide** is not available until the author chooses to write over that checkout's file
 
 ### New: A guide is written once, when every step is verified
 **Write guide** SHALL be available only when the draft passes the recipe check and every step is verified on a live page. The panel SHALL name each condition that is not met.

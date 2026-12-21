@@ -372,10 +372,21 @@ func TestSignInAndOtherPagesOfferNoFill(t *testing.T) {
 		t.Fatalf("sign-in strip: %+v", strip)
 	}
 	s.visit("/settings")
-	strip = s.waitStrip("the elsewhere strip", func(strip guide.Strip) bool { return strings.HasPrefix(strip.Status, "Go back to the token page") })
-	if strip.Button != "" {
+	strip = s.waitStrip("the elsewhere strip", func(strip guide.Strip) bool {
+		return strings.Contains(strip.Status, "The guide fills nothing on this page.")
+	})
+	if strip.Button != "" || strip.Status != "Open the token page. The guide fills nothing on this page." {
 		t.Fatalf("elsewhere strip: %+v", strip)
 	}
+	waitFor(t, "the rendered elsewhere strip", func() bool {
+		select {
+		case got := <-evalStrip(s.win, `return document.getElementById("status").textContent`):
+			return got == strip.Status
+		case <-time.After(10 * time.Second):
+			t.Fatal("strip eval timed out")
+			return false
+		}
+	})
 }
 
 func TestAPageInAnotherLanguageIsGuidedByHand(t *testing.T) {
@@ -522,7 +533,9 @@ func TestANavigationDuringAFillDiscardsItsResult(t *testing.T) {
 	s.waitStep(1, guide.ButtonFill)
 	mark := s.rec.mark()
 	s.press()
-	s.waitStrip("the page elsewhere", func(strip guide.Strip) bool { return strings.HasPrefix(strip.Status, "Go back") })
+	s.waitStrip("the page elsewhere", func(strip guide.Strip) bool {
+		return strings.Contains(strip.Status, "The guide fills nothing on this page.")
+	})
 	time.Sleep(500 * time.Millisecond)
 	if got := s.rec.fills(mark); !slices.Equal(got, []string{"name"}) {
 		t.Fatalf("fills %v", got)

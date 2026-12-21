@@ -44,6 +44,15 @@ The author SHALL be able to take `.studio/handoff/SITE/NAME/recipe.json` in as t
 - **WHEN** the author writes a draft out, adds a step to the file with an editor, and takes the file in
 - **THEN** the draft's outline shows the step, and the draft holds the file byte for byte
 
+#### Scenario: A taken-in draft with something left
+- **WHEN** the author takes in a recipe with two steps and one recipe-check failure
+- **THEN** the action result names `recipe.json`, two steps, and one thing left
+- **AND** the result stays visible while scrolling without covering content
+
+#### Scenario: Several missing recipe fields
+- **WHEN** the author takes in a recipe with several missing fields outside its steps
+- **THEN** **What is left** offers a counted list the author can expand, and the refreshed **Outline** receives focus
+
 #### Scenario: A construct that the panel does not edit
 - **WHEN** the author writes the draft out, adds a condition to a next action in the file with an editor, and takes the file in
 - **THEN** the draft holds the condition, and the guide runs that step with it
@@ -62,7 +71,7 @@ The author SHALL be able to take `.studio/handoff/SITE/NAME/recipe.json` in as t
 
 
 ### Requirement: Taking in a written guide's file starts its draft
-With a written guide open that has no draft, taking its file in SHALL start the guide's draft, under the guide's name, from the file. The draft SHALL record as its base the version and the file of `guides/` that the author wrote out, even when the checkout's file changed since. The file in `guides/` SHALL stay as it was. With a written guide open that has a draft, taking a file in SHALL be refused.
+With a written guide open that has no draft, taking its file in SHALL start the guide's draft, under the guide's name, from the file. The draft SHALL record as its base the version, or `null` for an unversioned recipe, and the digest of the exact `guides/` file that the author wrote out. A changed digest SHALL show a notice even when the base has no version. The file in `guides/` SHALL stay as it was. With a written guide open that has a draft, taking a file in SHALL be refused.
 
 #### Scenario: A written guide's file
 - **WHEN** the author opens a written guide at version 7, writes it out, adds a step to the file, and takes it in
@@ -77,7 +86,7 @@ With a written guide open that has no draft, taking its file in SHALL start the 
 - **THEN** the studio says to open the draft to take a file in, and changes nothing
 
 ### Requirement: The site's captures go out to the work area on the author's action
-The author SHALL be able to write the site's captures out to `.studio/handoff/SITE/captures/`, with an index of those that go out. Each capture SHALL be checked with the session's personal values as it goes out. A capture that fails SHALL NOT go out, and the panel SHALL name it with each kind and line. After each write, the directory SHALL hold only the captures that passed that write. No action of the studio SHALL read the copies.
+The author SHALL be able to write the site's captures out to `.studio/handoff/SITE/_captures/`, with an index of those that go out. Each capture SHALL be checked with the session's personal values as it goes out. A capture that fails SHALL NOT go out, and the panel SHALL name it with each kind and line. After each write, the directory SHALL hold only the captures that passed that write. No action of the studio SHALL read the copies.
 
 #### Scenario: A capture that holds a value marked since
 - **WHEN** the author captured a page, then marked a value that the capture holds, and writes the site's captures out
@@ -87,16 +96,21 @@ The author SHALL be able to write the site's captures out to `.studio/handoff/SI
 - **WHEN** a capture went out, the author then marks a value that it holds, and writes the site's captures out again
 - **THEN** the work area holds no copy of that capture
 
+#### Scenario: A capture replaced values of the same kind
+- **WHEN** a capture replaced two distinct token names, once each
+- **THEN** **Flow** shows “token names ×2” on the capture's row
+
 ### Requirement: A draft that fails the recipe check still opens
-The studio SHALL open a draft, and a guide in `guides/`, that is a recipe but fails the recipe check. It SHALL list each failure in words, with the step, interruption, or scrub rule that it belongs to, and SHALL run the steps and interruptions that have none. Where the recipe's origin, routes, or page languages fail the check, it SHALL run no step and say so. Text that is not a recipe SHALL NOT open.
+The studio SHALL open a draft, and a guide in `guides/`, that is a recipe but fails the recipe check. It SHALL list each failure in words, with the step, interruption, or scrub rule that it belongs to, and SHALL run the steps and interruptions that have none. Where the recipe's origin, routes, or page languages fail the check, the studio SHALL run no step and say so. Text that is not a recipe SHALL NOT open.
 
 #### Scenario: A step without a by-hand sentence
 - **WHEN** a draft's second step has no by-hand sentence
-- **THEN** the draft opens, the list of what is left names the missing by-hand sentence of the second step, and the first step runs on its page
+- **THEN** the draft opens, the second step's row in **Outline** names its missing by-hand sentence, and the first step runs on its page
+- **AND** **What is left** points to the marked step in **Outline**, which follows it and precedes **Recipe file**
 
 #### Scenario: A guide file that fails the check
 - **WHEN** a file in `guides/` has a step without its marker
-- **THEN** the home screen lists the guide with one failure, and opening it shows the step's missing marker in the list of what is left
+- **THEN** the home screen lists the guide with one failure, and opening it shows the missing marker on the step's row in **Outline**
 
 #### Scenario: A draft without routes
 - **WHEN** a draft has steps and no routes

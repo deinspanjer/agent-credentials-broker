@@ -21,7 +21,7 @@ func TestCaptureAbsentGolden(t *testing.T) {
 	const root = "../.."
 	const golden = "testdata/captureprobes/absent.golden"
 	const corpus = "testdata/captureprobes/corpus.jsonl"
-	fixtureTests := []string{"app/webkit/capture_studio_test.go", "internal/studio/captures_test.go"}
+	fixtureTests := []string{"app/webkit/capture_studio_test.go", "internal/studio/captures_test.go", "internal/studio/handoff_test.go"}
 	git := func(args ...string) string {
 		t.Helper()
 		cmd := exec.Command("git", args...)
@@ -94,6 +94,9 @@ func TestCaptureAbsentGolden(t *testing.T) {
 		// A fixture asserts its golden values directly on its output. Verify
 		// the call sites too, so deleting a whole assertion isn't silent.
 		for _, path := range fixtureTests {
+			if rev != "worktree" && git("ls-tree", rev, "--", path) == "" {
+				continue
+			}
 			f, err := parser.ParseFile(token.NewFileSet(), path, read(path), 0)
 			if err != nil {
 				t.Fatal(err)

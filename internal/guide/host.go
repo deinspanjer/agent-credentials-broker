@@ -585,7 +585,7 @@ type Item struct {
 const (
 	textLoading      = "Reading the page…"
 	textOutside      = "The guide runs nothing on this page. It continues when the page returns to "
-	textElsewhere    = "Go back to the token page. The guide fills nothing on this page."
+	textElsewhere    = "Open the token page. The guide fills nothing on this page."
 	textMismatch     = "The page does not match the guide."
 	textNoStep       = "The page shows no open step of the guide."
 	textPageLanguage = "The guide cannot fill this page in this language"

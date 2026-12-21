@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"net/url"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -60,7 +62,10 @@ type Work struct {
 	Recipe *guide.Recipe
 	Values guide.Values
 
-	failures []workFailure
+	failures    []workFailure
+	base        *recipeBase
+	baseNotice  *baseView
+	draftDigest string
 }
 
 // Window represents one site's session in the studio.
@@ -78,12 +83,15 @@ type Window interface {
 type Opener func(work Work, closed func()) Window
 
 type workView struct {
-	Kind       string        `json:"kind"`
-	Site       string        `json:"site"`
-	Address    string        `json:"address"`
-	Failures   []workFailure `json:"failures"`
-	Runs       bool          `json:"runs"`
-	FileChange *fileChange   `json:"fileChange,omitempty"`
+	Kind          string        `json:"kind"`
+	Site          string        `json:"site"`
+	Address       string        `json:"address"`
+	Failures      []workFailure `json:"failures"`
+	Runs          bool          `json:"runs"`
+	FileChange    *fileChange   `json:"fileChange,omitempty"`
+	OpenElsewhere *siteOwner    `json:"openElsewhere,omitempty"`
+	Base          *baseView     `json:"base,omitempty"`
+	Handoff       string        `json:"handoff,omitempty"`
 	*outline
 }
 
@@ -91,6 +99,26 @@ type fileChange struct {
 	Applied  bool          `json:"applied,omitempty"`
 	Gone     bool          `json:"gone,omitempty"`
 	Failures []workFailure `json:"failures,omitempty"`
+}
+
+type recipeBase struct {
+	Version *int   `json:"version"`
+	Digest  string `json:"digest"`
+}
+
+type baseView struct {
+	Started  *int `json:"started"`
+	Checkout *int `json:"checkout"`
+	Same     bool `json:"same"`
+	Gone     bool `json:"gone,omitempty"`
+}
+
+func recipeHandoffParts(site, name string) []string {
+	return []string{".studio", "handoff", site, name}
+}
+
+func recipeHandoffPath(site, name string) string {
+	return filepath.Join(append(recipeHandoffParts(site, name), "recipe.json")...)
 }
 
 type outline struct {
@@ -106,6 +134,7 @@ type workFailure struct {
 	Owner string `json:"owner"`
 	Place string `json:"place"`
 	Text  string `json:"text"`
+	Step  int    `json:"step,omitempty"`
 }
 
 type workWindow struct {
@@ -116,13 +145,18 @@ type workWindow struct {
 	closeRequested bool // protected by workWindows.mu
 	stopWatch      context.CancelFunc
 	watchDone      chan struct{}
+	siteLock       *os.File
+	writing        bool
+	base           *recipeBase
+	draftDigest    string
 }
 
 type workWindows struct {
-	mu     sync.Mutex
-	open   Opener
-	active *workWindow
-	after  func(time.Duration) <-chan time.Time
+	mu           sync.Mutex
+	open         Opener
+	active       *workWindow
+	after        func(time.Duration) <-chan time.Time
+	clone, store string
 }
 
 // Called with mu held. A nil window reserves the site while open is running.
@@ -137,6 +171,9 @@ func (w *workWindows) current() *workWindow {
 func (w *workWindows) clearCurrent() {
 	if w.active.stopWatch != nil {
 		w.active.stopWatch()
+	}
+	if !w.active.writing {
+		w.active.releaseSite()
 	}
 	w.active = nil
 }
@@ -155,11 +192,17 @@ func (w *workWindows) explored() *workWindow {
 
 func (w *workWindows) show(work Work, outline *outline, watch func(<-chan struct{}, *workWindow)) error {
 	current := &workWindow{
-		recipe: work.Recipe,
+		recipe:      work.Recipe,
+		base:        work.base,
+		draftDigest: work.draftDigest,
 		view: workView{
 			Kind: work.Kind, Site: work.Site, Failures: work.failures, Runs: work.Recipe != nil && len(work.Recipe.Steps) != 0, outline: outline,
 		},
 		ready: make(chan struct{}),
+	}
+	current.view.Base = work.baseNotice
+	if work.Site != "" && work.Name != "" {
+		current.view.Handoff = recipeHandoffPath(work.Site, work.Name)
 	}
 	w.mu.Lock()
 	if w.current() != nil {
@@ -172,6 +215,17 @@ func (w *workWindows) show(work Work, outline *outline, watch func(<-chan struct
 		current.watchDone = make(chan struct{})
 	}
 	w.active = current
+	w.mu.Unlock()
+
+	siteLock, owner, err := w.lockSite(work.Site, false)
+	w.mu.Lock()
+	if err != nil {
+		w.clearCurrent()
+		close(current.ready)
+		w.mu.Unlock()
+		return err
+	}
+	current.siteLock, current.view.OpenElsewhere = siteLock, owner
 	w.mu.Unlock()
 
 	window := w.open(work, func() {
@@ -265,6 +319,9 @@ func (w *workWindows) closeWindow(current *workWindow, toClose Window) error {
 	case <-deadline:
 		return errCloseTimeout
 	}
+	if current.window == nil {
+		return nil
+	}
 	// Native teardown sets Closed before it schedules the Go callback.
 	// Observe that flag even when the callback has not yet run.
 	tick := time.NewTicker(10 * time.Millisecond)
@@ -285,6 +342,9 @@ func (w *workWindows) closeWindow(current *workWindow, toClose Window) error {
 			return errCloseTimeout
 		}
 	}
+	w.mu.Lock()
+	w.current()
+	w.mu.Unlock()
 	return nil
 }
 
