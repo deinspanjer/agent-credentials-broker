@@ -37,8 +37,8 @@ type Recipe struct {
 	TokenForm string   `json:"tokenForm,omitempty"`
 	States    []*State `json:"states,omitempty"`
 	Steps     []*Step  `json:"steps"`
-	// Scrub is for the guide studio's fixtures; the configuration app
-	// ignores it.
+	// Scrub names personal values on pages the guide studio captures; the
+	// configuration app ignores it.
 	Scrub *Scrub `json:"scrub,omitempty"`
 }
 
@@ -183,8 +183,8 @@ type Added struct {
 	Reading string `json:"reading"`
 }
 
-// Scrub names the personal values on the service's pages that the guide
-// studio replaces in fixtures.
+// Scrub names personal values on pages the guide studio captures; the
+// configuration app ignores it.
 type Scrub struct {
 	Collect []*Collect `json:"collect"`
 }
