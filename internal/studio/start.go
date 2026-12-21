@@ -44,7 +44,7 @@ func (s library) explore(body json.RawMessage) (any, error) {
 	if err := s.windows.show(Work{
 		Kind: "site", Site: site,
 		Recipe: &guide.Recipe{Title: site, Origin: "https://" + site, Open: request.Address},
-	}, nil); err != nil {
+	}, nil, nil); err != nil {
 		return nil, err
 	}
 	host, _, _ := strings.Cut(site, ":")
@@ -98,7 +98,10 @@ func (s library) startDraft(body json.RawMessage) (any, error) {
 	if hits := Leaks("draft", string(data), personal); len(hits) > 0 {
 		return map[string]any{"findings": hits}, nil
 	}
-	recipe, failures, _ := guide.ParseDraft(data)
+	file, ok := parseRecipeFile(data)
+	if !ok || file.site == "" {
+		return nil, errDraftWrite
+	}
 	lock, err := lockStore(s.store, s.clone)
 	if err != nil {
 		return nil, err
@@ -110,7 +113,7 @@ func (s library) startDraft(body json.RawMessage) (any, error) {
 	if err := s.startDraftLocked(lock, site, name, data); err != nil {
 		return nil, err
 	}
-	work, outline := (recipeFile{recipe, failures}).work("draft", name)
+	work, outline := file.work("draft", name)
 	s.windows.mu.Lock()
 	if s.windows.current() != w || w.closeRequested {
 		// The draft was saved, but the author has since left this window.

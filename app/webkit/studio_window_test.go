@@ -214,6 +214,23 @@ func TestTheLeftColumnFollowsThePagesAddress(t *testing.T) {
 	}
 }
 
+func TestPanelChangedReachesTheLeftColumnOnly(t *testing.T) {
+	t.Setenv("GUIDE_STUDIO_STATE", t.TempDir())
+	f := newStudioFixture(t, nil)
+	s := f.open()
+	f.left(`window.changes = 0; window.guidePanel = {changed() { window.changes++ }}; return 1`)
+	s.win.PanelChanged()
+	if got := f.left(`return window.changes`); got != "1" {
+		t.Errorf("left column notifications: %q", got)
+	}
+	if got := s.eval(`return typeof window.guidePanel`); got != "undefined" {
+		t.Errorf("provider page has guidePanel: %q", got)
+	}
+	if got := studioResult(t, evalStrip(s.win, `return typeof window.guidePanel`)); got != "undefined" {
+		t.Errorf("guide strip has guidePanel: %q", got)
+	}
+}
+
 func awaitGuideClose(t *testing.T, s *session) {
 	t.Helper()
 	select {

@@ -44,6 +44,7 @@ func (w *fakeWindow) Run(_ string, input []byte, done func([]byte, bool)) {
 	}
 }
 func (w *fakeWindow) Reload(r *guide.Recipe, v guide.Values) { w.reloaded, w.reloadValues = r, v }
+func (w *fakeWindow) PanelChanged()                          {}
 
 type workRecorder struct {
 	work   Work
@@ -73,9 +74,9 @@ func TestClosingWaitsForThePage(t *testing.T) {
 				},
 				after: func(d time.Duration) <-chan time.Time { waiting <- d; return deadline },
 			}
-			go w.show(Work{}, nil)
+			go w.show(Work{}, nil, nil)
 			<-opening
-			if err := w.show(Work{}, nil); err != errWorkOpen {
+			if err := w.show(Work{}, nil, nil); err != errWorkOpen {
 				t.Fatalf("second open before first returns: %v", err)
 			}
 			done := make(chan error, 2)
@@ -303,9 +304,9 @@ func TestEarlyCloseCallbackDoesNotFreeAPendingOpen(t *testing.T) {
 		return page
 	}}
 	done := make(chan error, 1)
-	go func() { done <- w.show(Work{}, nil) }()
+	go func() { done <- w.show(Work{}, nil, nil) }()
 	<-called
-	second := w.show(Work{Name: "second"}, nil)
+	second := w.show(Work{Name: "second"}, nil, nil)
 	close(release)
 	if err := <-done; err != nil {
 		t.Fatal(err)

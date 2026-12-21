@@ -205,7 +205,7 @@ void studio_reply(void *handler, const void *bytes, size_t length) {
     self.studio.guide = self;
     // The left column can inspect a recipe that has no usable site.
     // Keep the right side empty and retain the guide for its close callback.
-    if (!url.host.length) {
+    if (![url.scheme.lowercaseString isEqualToString:@"https"] || !url.host.length) {
         return;
     }
     [super openURL:url visible:visible proxyPort:proxyPort];
@@ -241,6 +241,10 @@ void studio_reply(void *handler, const void *bytes, size_t length) {
     [self.studio.column.view evaluateJavaScript:@"window.guidePanel?.navigated()" completionHandler:nil];
 }
 
+- (void)panelChanged {
+    [self.studio.column.view evaluateJavaScript:@"window.guidePanel?.changed()" completionHandler:nil];
+}
+
 - (void)dismiss {
     if (self.closed) {
         return;
@@ -255,6 +259,15 @@ void studio_reply(void *handler, const void *bytes, size_t length) {
     [studio.column.view evaluateJavaScript:@"window.guidePanel?.closed()" completionHandler:nil];
 }
 @end
+
+void studio_panel_changed(uint64_t ident) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        GuideWindow *guide = guideFor(ident);
+        if ([guide isKindOfClass:StudioGuideWindow.class]) {
+            [(StudioGuideWindow *)guide panelChanged];
+        }
+    });
+}
 
 static StudioWindow *runningStudio;
 

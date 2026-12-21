@@ -2,6 +2,7 @@ package studio
 
 import (
 	"errors"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -9,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/deinspanjer/agent-credentials-broker/app"
+	"golang.org/x/sys/unix"
 )
 
 func openDirectory(root *os.Root, name string) (*os.Root, error) {
@@ -23,14 +25,30 @@ func openDirectory(root *os.Root, name string) (*os.Root, error) {
 }
 
 func readRegular(dir *os.Root, name string) ([]byte, error) {
-	info, err := dir.Lstat(name)
+	if name == "." || name == ".." || name != filepath.Base(name) {
+		return nil, fs.ErrInvalid
+	}
+	parent, err := dir.Open(".")
+	if err != nil {
+		return nil, err
+	}
+	defer parent.Close()
+	// An editor can replace the file while we open it. Check the descriptor
+	// and don't wait for a pipe or follow a link in the last path segment.
+	fd, err := unix.Openat(int(parent.Fd()), name, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return nil, err
+	}
+	file := os.NewFile(uintptr(fd), name)
+	defer file.Close()
+	info, err := file.Stat()
 	if err != nil {
 		return nil, err
 	}
 	if !info.Mode().IsRegular() {
 		return nil, fs.ErrInvalid
 	}
-	return fs.ReadFile(dir.FS(), filepath.ToSlash(name))
+	return io.ReadAll(file)
 }
 
 const (

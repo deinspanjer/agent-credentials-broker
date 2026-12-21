@@ -31,14 +31,14 @@ Names, texts, and shapes are those of design.md. Groups 1 to 4 are the first pul
 
 ## 4. The open guide's file applied live
 
-- [ ] 4.1 Add `panelChanged` to `StudioGuideWindow` and `GuideWindow.PanelChanged()` in the tagged files of `app/webkit`, and `PanelChanged()` to `studio.Window`. Add `guidePanel?.changed` to the markers of `test/signed-build.bun.js`. Verify with a tagged page test, `TestPanelChangedReachesTheLeftColumnOnly`: after `PanelChanged()`, the left view's `guidePanel.changed` has run once, and the page's and the strip's worlds have no `guidePanel`.
-- [ ] 4.2 Poll the open guide's file and apply a change, as design.md says, with the `after` function of `NewControls`; add `fileChange` to `studio.work` and call `PanelChanged` after each change. Verify with Go tests that drive the poll with a test clock:
+- [x] 4.1 Add `panelChanged` to `StudioGuideWindow` and `GuideWindow.PanelChanged()` in the tagged files of `app/webkit`, and `PanelChanged()` to `studio.Window`. Add `guidePanel?.changed` to the markers of `test/signed-build.bun.js`. Verify with a tagged page test, `TestPanelChangedReachesTheLeftColumnOnly`: after `PanelChanged()`, the left view's `guidePanel.changed` has run once, and the page's and the strip's worlds have no `guidePanel`.
+- [x] 4.2 Poll the open guide's file and apply a change, as design.md says, with the `after` function of `NewControls`; add `fileChange` to `studio.work` and call `PanelChanged` after each change. Verify with Go tests that drive the poll with a test clock:
   - `TestASavedGuideIsApplied`: a save by rename and a save in place each give one `Reload` with the new recipe and one `PanelChanged`; an unchanged file gives none.
   - `TestABrokenSaveKeepsTheGuide`: half a file, and a file with another name, give no `Reload`, and `fileChange` holds the failure; the next good save is applied.
   - `TestARemovedGuideFileKeepsTheGuide`: `fileChange` says that the file is gone, and no `Reload` follows.
   - `TestTheWatchEndsWithTheWork`: after the work closes, a save gives no `Reload`, and the poll's goroutine has ended.
   - A tagged page test in `app/webkit`, `TestAChangedLabelReachesTheStrip`: the real router and opener in a hidden studio window open a test guide written into a temporary clone's `guides/`; after the file's first step label changes and the test clock ticks, the strip shows the new label, `Address()` is unchanged, and a cookie set before is still set.
-- [ ] 4.3 In `cmd/guide-studio/ui`, add **What is left** to the work screen, the notice of a changed guide file, the column's `guidePanel.changed()`, which asks `studio.work` again, and the home rows' failure counts and "not a recipe". Verify with interface tests in `test/studio-shell.test.js`, at 400 by 600 points, with a stub router:
+- [x] 4.3 In `cmd/guide-studio/ui`, add **What is left** to the work screen, the notice of a changed guide file, the column's `guidePanel.changed()`, which asks `studio.work` again, and the home rows' failure counts and "not a recipe". Verify with interface tests in `test/studio-shell.test.js`, at 400 by 600 points, with a stub router:
   - **What is left** lists each failure in words above a 40-step outline, and says when no step runs.
   - `guidePanel.changed()` sends `studio.work` and redraws, and keeps a typed name and a chosen mark part.
   - A home row shows "fails the recipe check: 2 failures" with **Open**, and a file that is not a recipe shows "not a recipe" with no **Open**.

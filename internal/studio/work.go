@@ -1,9 +1,11 @@
 package studio
 
 import (
+	"context"
 	"encoding/json"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -31,10 +33,19 @@ func addressSite(address string) (string, error) {
 		return "", errSite
 	}
 	site := strings.ToLower(parsed.Host)
-	if !sitePattern.MatchString(site) {
+	if !sitePattern.MatchString(site) || !validSitePort(parsed) {
 		return "", errSite
 	}
 	return canonicalSite(site), nil
+}
+
+func validSitePort(address *url.URL) bool {
+	port := address.Port()
+	if port == "" {
+		return !strings.HasSuffix(address.Host, ":")
+	}
+	number, err := strconv.ParseUint(port, 10, 16)
+	return err == nil && number != 0
 }
 
 func canonicalSite(site string) string {
@@ -56,6 +67,7 @@ type Work struct {
 type Window interface {
 	Run(string, []byte, func([]byte, bool))
 	Reload(*guide.Recipe, guide.Values)
+	PanelChanged()
 	DocumentRevision() uint64
 	Address() string
 	Closed() bool
@@ -66,12 +78,19 @@ type Window interface {
 type Opener func(work Work, closed func()) Window
 
 type workView struct {
-	Kind     string        `json:"kind"`
-	Site     string        `json:"site"`
-	Address  string        `json:"address"`
-	Failures []workFailure `json:"failures"`
-	Runs     bool          `json:"runs"`
+	Kind       string        `json:"kind"`
+	Site       string        `json:"site"`
+	Address    string        `json:"address"`
+	Failures   []workFailure `json:"failures"`
+	Runs       bool          `json:"runs"`
+	FileChange *fileChange   `json:"fileChange,omitempty"`
 	*outline
+}
+
+type fileChange struct {
+	Applied  bool          `json:"applied,omitempty"`
+	Gone     bool          `json:"gone,omitempty"`
+	Failures []workFailure `json:"failures,omitempty"`
 }
 
 type outline struct {
@@ -95,6 +114,8 @@ type workWindow struct {
 	window         Window
 	ready          chan struct{}
 	closeRequested bool // protected by workWindows.mu
+	stopWatch      context.CancelFunc
+	watchDone      chan struct{}
 }
 
 type workWindows struct {
@@ -107,9 +128,17 @@ type workWindows struct {
 // Called with mu held. A nil window reserves the site while open is running.
 func (w *workWindows) current() *workWindow {
 	if w.active != nil && w.active.window != nil && w.active.window.Closed() {
-		w.active = nil
+		w.clearCurrent()
 	}
 	return w.active
+}
+
+// The caller holds mu.
+func (w *workWindows) clearCurrent() {
+	if w.active.stopWatch != nil {
+		w.active.stopWatch()
+	}
+	w.active = nil
 }
 
 // AppKit takes mu for Window-menu validation. Never hold it while waiting
@@ -124,7 +153,7 @@ func (w *workWindows) explored() *workWindow {
 	return current
 }
 
-func (w *workWindows) show(work Work, outline *outline) error {
+func (w *workWindows) show(work Work, outline *outline, watch func(<-chan struct{}, *workWindow)) error {
 	current := &workWindow{
 		recipe: work.Recipe,
 		view: workView{
@@ -137,6 +166,11 @@ func (w *workWindows) show(work Work, outline *outline) error {
 		w.mu.Unlock()
 		return errWorkOpen
 	}
+	var watchContext context.Context
+	if watch != nil {
+		watchContext, current.stopWatch = context.WithCancel(context.Background())
+		current.watchDone = make(chan struct{})
+	}
 	w.active = current
 	w.mu.Unlock()
 
@@ -146,14 +180,23 @@ func (w *workWindows) show(work Work, outline *outline) error {
 		// Keep the reservation until the opener returns. If native teardown
 		// ran first, the returned window already reports Closed().
 		if w.active == current && current.window != nil {
-			w.active = nil
+			w.clearCurrent()
 		}
 	})
 	w.mu.Lock()
 	current.window = window
 	closeOnOpen := current.closeRequested
+	if window.Closed() {
+		w.clearCurrent()
+	}
 	close(current.ready)
 	w.mu.Unlock()
+	if watch != nil {
+		go func() {
+			defer close(current.watchDone)
+			watch(watchContext.Done(), current)
+		}()
+	}
 	if closeOnOpen && !window.Closed() {
 		window.Close()
 	}
@@ -187,6 +230,9 @@ func (w *workWindows) currentSite(requestClose bool) (site *workWindow, toClose 
 	current := w.current()
 	if requestClose && current != nil && !current.closeRequested {
 		current.closeRequested = true
+		if current.stopWatch != nil {
+			current.stopWatch()
+		}
 		return current, current.window
 	}
 	return current, nil
@@ -230,6 +276,13 @@ func (w *workWindows) closeWindow(current *workWindow, toClose Window) error {
 			if !current.window.Closed() {
 				return errCloseTimeout
 			}
+		}
+	}
+	if current.watchDone != nil {
+		select {
+		case <-current.watchDone:
+		case <-deadline:
+			return errCloseTimeout
 		}
 	}
 	return nil

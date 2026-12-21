@@ -225,6 +225,42 @@ func TestAGuideWithNoOriginLoadsNoProviderPage(t *testing.T) {
 	}
 }
 
+func TestAChangedLabelReachesTheStrip(t *testing.T) {
+	clone, store := studioClone(t), filepath.Join(t.TempDir(), "store")
+	write := func(label string) {
+		writeStudioGuide(t, clone, func(recipe map[string]any) {
+			recipe["open"] = "https://guide.test/tokens/new"
+			steps := recipe["steps"].([]any)
+			steps[0].(map[string]any)["label"] = label
+			delete(steps[0].(map[string]any), "preset")
+			delete(steps[2].(map[string]any), "preset")
+		})
+	}
+	write("Name and expiry")
+	ticks := make(chan time.Time, 1)
+	host, window := openStudioGuideFile(t, clone, store, func(delay time.Duration) <-chan time.Time {
+		if delay == 500*time.Millisecond {
+			return ticks
+		}
+		return time.After(delay)
+	})
+	waitForStrip(t, window, "1. Name and expiry|Fill this step")
+	address := window.Address()
+	host.Left(`window.changes = 0; window.guidePanel = {changed() { window.changes++ }}; return 1`)
+	webkit.EvalPage(window, `document.cookie = "studio_session=present; Path=/"; window.fixtureBeforeSave = true; return 1`)
+
+	write("Set name and expiry")
+	ticks <- time.Now()
+	waitForStrip(t, window, "1. Set name and expiry|Fill this step")
+	webkit.WaitFor(t, "the left column's change notification", func() bool { return host.Left(`return window.changes`) == "1" })
+	if got := window.Address(); got != address {
+		t.Errorf("reload addressed %q, want %q", got, address)
+	}
+	if got := webkit.EvalPage(window, `return document.cookie + "|" + window.fixtureBeforeSave`); got != "studio_session=present|true" {
+		t.Errorf("the page's cookie or loaded document changed: %q", got)
+	}
+}
+
 func TestTheWorkWindowRelaysNoClick(t *testing.T) {
 	recorder := webkit.NewRecorder()
 	window := studioWindow(t, webkit.StudioGuide{Guide: fixtureWindow(t, "form.json")}, recorder)

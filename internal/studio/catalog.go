@@ -13,7 +13,6 @@ import (
 	"strings"
 
 	"github.com/deinspanjer/agent-credentials-broker/app"
-	"github.com/deinspanjer/agent-credentials-broker/internal/guide"
 )
 
 var (
@@ -114,12 +113,12 @@ func (s library) listGuides() ([]entry, error) {
 			continue
 		}
 		name := strings.TrimSuffix(file.Name(), ".json")
-		file, err := readGuide(dir, name)
+		file, _, err := readGuide(dir, name)
 		if err != nil {
 			guides = append(guides, entry{Name: name, Problem: errNotRecipe})
 			continue
 		}
-		guides = append(guides, file.entry(name, file.site()))
+		guides = append(guides, file.entry(name, file.site))
 	}
 	return guides, nil
 }
@@ -198,12 +197,14 @@ func (s library) openGuide(body json.RawMessage) (any, error) {
 		return nil, errGuides
 	}
 	defer dir.Close()
-	file, err := readGuide(dir, request.Name)
+	file, data, err := readGuide(dir, request.Name)
 	if err != nil {
 		return nil, err
 	}
 	work, outline := file.work("guide", request.Name)
-	return nil, s.windows.show(work, outline)
+	return nil, s.windows.show(work, outline, func(stop <-chan struct{}, current *workWindow) {
+		s.watchGuide(stop, current, work.Name, work.Site, data)
+	})
 }
 
 func (s library) openDraft(body json.RawMessage) (any, error) {
@@ -228,7 +229,7 @@ func (s library) openDraft(body json.RawMessage) (any, error) {
 		return nil, err
 	}
 	work, outline := file.work("draft", request.Name)
-	return nil, s.windows.show(work, outline)
+	return nil, s.windows.show(work, outline, nil)
 }
 
 func findDraft(dir *os.Root, site, name string) (recipeFile, error) {
@@ -283,19 +284,19 @@ func openCatalog(parent, name string) (*os.Root, error) {
 	return openDirectory(root, name)
 }
 
-func readGuide(dir *os.Root, name string) (recipeFile, error) {
+func readGuide(dir *os.Root, name string) (recipeFile, []byte, error) {
 	data, err := readRegular(dir, name+".json")
 	if errors.Is(err, os.ErrNotExist) {
-		return recipeFile{}, errMissing
+		return recipeFile{}, nil, errMissing
 	}
 	if err != nil {
-		return recipeFile{}, errNotRecipe
+		return recipeFile{}, nil, errNotRecipe
 	}
-	recipe, failures, ok := guide.ParseDraft(data)
-	if !ok || (recipe.Name != "" && recipe.Name != name) {
-		return recipeFile{}, errNotRecipe
+	file, ok := parseRecipeFile(data)
+	if !ok || (file.recipe.Name != "" && file.recipe.Name != name) {
+		return recipeFile{}, nil, errNotRecipe
 	}
-	return recipeFile{recipe, failures}, nil
+	return file, data, nil
 }
 
 // An exact name wins even on a volume that supports both spellings. A
@@ -323,9 +324,8 @@ func readDraft(draftDir *os.Root, site, name string) (recipeFile, error) {
 	if err != nil {
 		return recipeFile{}, errDraftRead
 	}
-	recipe, failures, ok := guide.ParseDraft(data)
-	file := recipeFile{recipe, failures}
-	if !ok || recipe.Name != name || (file.site() != "" && recipe.Origin != "https://"+site) {
+	file, ok := parseRecipeFile(data)
+	if !ok || file.recipe.Name != name || (file.site != "" && file.recipe.Origin != "https://"+site) {
 		return recipeFile{}, errDraftRead
 	}
 	return file, nil

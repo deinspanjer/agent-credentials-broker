@@ -187,5 +187,6 @@ window.guidePanel = {
     return nativeChange();
   },
   closed: nativeChange,
+  changed: nativeChange,
 };
 await refresh();

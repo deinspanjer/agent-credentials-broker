@@ -175,7 +175,9 @@ func routerWithOpener(t *testing.T, clone, store string, open Opener) *app.Route
 	if err != nil {
 		t.Fatal(err)
 	}
-	return app.NewRouter(controls.Actions)
+	router := app.NewRouter(controls.Actions)
+	t.Cleanup(func() { callStudio(t, router, "studio.work.close", nil) })
+	return router
 }
 
 func callStudio(t *testing.T, router *app.Router, action string, body any) studioReply {

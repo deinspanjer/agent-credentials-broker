@@ -33,6 +33,20 @@ func TestARecipeWithoutStepsSaysSo(t *testing.T) {
 	}
 }
 
+func TestAnInterruptionStillRunsWithoutCompleteSteps(t *testing.T) {
+	r, failures := Parse(readRecipe(t, "form.json"))
+	if len(failures) != 0 {
+		t.Fatal(failures)
+	}
+	r.Steps = nil
+	h := NewHost(r, testValues())
+	h.NoRelay()
+	reply(t, h, "https://guide.test/login", `{"page":"ok","lang":"en","states":["sign-in"],"steps":{}}`)
+	if strip := h.Strip(); strip.Title != "Sign in" || strip.Status != r.States[0].ByHand || strip.Button != "" {
+		t.Fatalf("the strip did not show the complete interruption: %+v", strip)
+	}
+}
+
 func TestAnExploredAddressDoesNotExpandTemplates(t *testing.T) {
 	const address = "https://guide.test/settings?filter={tokenName}"
 	h := NewHost(&Recipe{Origin: "https://guide.test", Open: address}, testValues())

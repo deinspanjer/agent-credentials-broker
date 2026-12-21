@@ -165,7 +165,9 @@ func TestARecipeWithoutAnOriginOpensWithoutASite(t *testing.T) {
 	}{
 		{"guide missing origin", nil, false},
 		{"guide HTTP origin", "http://guide.test", false},
+		{"guide port out of range", "https://guide.test:84433", false},
 		{"draft unparseable origin", "https://%invalid", true},
+		{"draft port out of range", "https://example.com:84433", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			clone, store := makeClone(t), filepath.Join(t.TempDir(), "store")

@@ -285,7 +285,7 @@ func (s *shape) conditions(f map[string]*node, p path, key string, required bool
 
 // decode retains the recipe even if its shape has problems. A draft may
 // keep missing required values but cannot keep a structural error.
-func decode(data []byte) (recipe *Recipe, problems []Failure, completeShape bool) {
+func decode(data []byte) (recipe *Recipe, problems []Failure, validShape bool) {
 	root, problems := readTree(data)
 	if root == nil {
 		return nil, problems, false

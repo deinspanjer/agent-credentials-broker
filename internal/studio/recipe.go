@@ -4,6 +4,7 @@ package studio
 
 import (
 	"fmt"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -14,13 +15,22 @@ import (
 type recipeFile struct {
 	recipe   *guide.Recipe
 	failures []guide.Failure
+	site     string
 }
 
-func (file recipeFile) site() string {
-	if slices.ContainsFunc(file.failures, func(f guide.Failure) bool { return f.Path == "origin" }) {
-		return ""
+func parseRecipeFile(data []byte) (recipeFile, bool) {
+	r, failures, ok := guide.ParseDraft(data)
+	file := recipeFile{recipe: r, failures: failures}
+	if !ok || slices.ContainsFunc(failures, func(f guide.Failure) bool { return f.Path == "origin" }) {
+		return file, ok
 	}
-	return canonicalSite(strings.TrimPrefix(file.recipe.Origin, "https://"))
+	origin, _ := url.Parse(r.Origin) // An origin with no failure is a parsed HTTPS origin.
+	if !validSitePort(origin) {
+		file.failures = append(failures, guide.Failure{Path: "origin", Text: "an explicit port is a whole number from 1 to 65535"})
+		return file, true
+	}
+	file.site = canonicalSite(origin.Host)
+	return file, true
 }
 
 func (file recipeFile) entry(name, site string) entry {
@@ -31,7 +41,7 @@ func (file recipeFile) entry(name, site string) entry {
 
 func (file recipeFile) work(kind, name string) (Work, *outline) {
 	r := file.recipe
-	site := file.site()
+	site := file.site
 	runnable := *r
 	if runnable.Title == "" {
 		runnable.Title = name
@@ -136,6 +146,9 @@ func partOwner(kind string, index int, label string) string {
 
 // The guide quotes a key containing spaces, dots, or other punctuation.
 func problemPath(path string) []string {
+	if path == "." {
+		return []string{""}
+	}
 	var parts []string
 	for {
 		if strings.HasPrefix(path, `"`) {
