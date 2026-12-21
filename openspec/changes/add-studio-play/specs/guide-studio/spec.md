@@ -84,7 +84,7 @@ Where the guide shows a step later than the one that the play expects, the panel
 - **THEN** the guide shows the fourth step, and the panel says that the guide passed over the third because its marker was not found
 
 ### Requirement: A failure says what is missing
-For a part of a shown step that the guide does not find, or finds more than once, the panel SHALL say in words what the guide looked for and how many elements it found, SHALL outline each element found on the page, and SHALL say that the part's locator is changed in the recipe file.
+For a part of a shown step that the guide requires to find exactly one element, and that finds none or more than one, the panel SHALL say in words what the guide looked for and how many elements it found, SHALL outline each element found on the page, and SHALL say that the part's locator is changed in the recipe file.
 
 #### Scenario: A renamed field
 - **WHEN** the provider renames the token name field's `name` in its form
@@ -94,8 +94,12 @@ For a part of a shown step that the guide does not find, or finds more than once
 - **WHEN** a part's locator finds two buttons
 - **THEN** the panel says that two were found and outlines both on the page
 
+#### Scenario: A list that finds several items
+- **WHEN** a step reads a list of repositories whose locator finds three items, and its Done condition holds
+- **THEN** the panel lists the reading as as wanted, outlines nothing, and reports no failure
+
 ### Requirement: The panel describes a locator by what it names
-The panel SHALL describe a locator in words: a field by its `name` within its form, a choice by its group's `name` and its value, an element by its id or test id, a link by its target, a form by its action, a label or text as such, and any other CSS selector as written by hand. Where a link target or a form action is matched exactly and holds an all-digit segment, the panel SHALL say that the locator names one account or token.
+The panel SHALL describe a locator in words: a field by its `name` within its form, a choice by its group's `name` and its value, an element by its id or test id, a link by its target, a form by its action, a label or text as such, and any other CSS selector as written by hand. Where a locator holds an account's or a token's number, such as an all-digit segment of a link target or a form action that a prefix does not stop before, the panel SHALL say that the locator names one account or token.
 
 #### Scenario: A field by its name
 - **WHEN** a fill's locator is the field named `token_name` within the form that posts to `/settings/tokens`
@@ -139,8 +143,8 @@ The studio SHALL NOT relay a next action, press a submitting control, or submit 
 
 #### Scenario: The next action outlined
 - **WHEN** the current step's fields are done and its next action is **Generate token**
-- **THEN** the panel names the page's **Generate token** button with a match count of one, and the page outlines it
-- **AND** the button receives no click until the developer clicks it on the page
+- **THEN** the panel names the page's **Generate token** button with a match count of one, and the page outlines it, also when the button is inside an open modal dialog
+- **AND** the button receives no click until the developer clicks it on the page, and that click reaches the button through the outline
 
 #### Scenario: A fill uses a custom menu
 - **WHEN** the developer presses **Fill this step** on a step that sets a value through a custom menu

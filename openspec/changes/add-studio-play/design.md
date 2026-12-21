@@ -98,7 +98,8 @@ type Discard struct {
 
 - `Seen` copies under the host's lock what `current`, `done`, `holds`, and `NextAction` already compute. It adds no rule.
 - `parseRead`, in the untagged `reply.go`, returns a reason beside its result: `discardShape` (not the reply's JSON shape, or an unknown member), `discardLanguage`, `discardState` (an interruption that the recipe lacks, or one named twice), `discardStep` (a step that the recipe lacks), `discardReading` (a reading that its step lacks), and `discardValue` (a value that is not of its reading's kind). `Result` adds `discardFailed` when the call failed in the page. These are integers; the untagged host passes them to `noteRead`, a hook that `host_unstudio.go` stubs and `host_studio.go` keeps with `Reads`. The configuration app's behavior, strip, and failures stay as they are.
-- `app/webkit`'s tagged `guide_studio_darwin.go` adds `GuideWindow.Seen()`, which returns `w.host.Seen()`. `studio.Window` gains `Seen() guide.Seen`.
+- `app/webkit`'s tagged `guide_studio_darwin.go` adds `GuideWindow.Seen()`, which returns `w.host.Seen()`.
+- `studio.Window`, declared in the untagged `work.go`, stays as it is, so that `internal/studio` still builds without the tag. A tagged file of `internal/studio` declares `pageWindow`: `Window` plus `Seen() guide.Seen`. The tagged opener's windows and `fakeWindow` satisfy it, and the page watch, which tagged code passes to `show` as stage 7's file poll is passed, asserts it. The inspect call, the words, the page report, the watch, and the play are all in tagged files of `internal/studio`.
 - The signed-build test's markers gain `guide.(*Host).Seen`.
 
 Alternatives:
@@ -128,8 +129,9 @@ Alternatives:
 
 - `count` is the number of elements found, at most 100. `ambiguous` is the matcher's own flag for a scope that does not find exactly one element.
 - `words` lists, for at most the first three elements found, the element's `role` and `accessibleName` from `guideMatcher`, each name normalized and scrubbed with the capture's `scrub` and the session's values, then cut to 80 characters. A probe with `words: false` gets none. The studio sends `words: false` for the token field.
+- A probe with `whole: true` searches as the capture's `collectRules` does: a CSS locator without a scope over the whole document, unrendered elements included, and any other locator with `find(…, {all: true})`. The studio sends it for each scrub rule's control, which often names an unrendered element such as a `meta` tag.
 - `accessibleName` reads a label, `aria-label`, `aria-labelledby`, a legend, an image's `alt`, a button input's label, or the text of an element whose role takes its name from its content. It never reads a text field's value.
-- For each probe that `outline` names, the call draws a box around each element found, at most ten in all, as an element marked `data-guide-studio="play"` positioned in the document's coordinates. It first removes every box that it drew before. An `outline` of `[]` removes them all. A capture leaves out every `data-guide-studio` element, as it does today.
+- For each probe that `outline` names, the call draws a box around each element found, at most ten in all, as an element marked `data-guide-studio="play"` with `pointer-events:none`, so that the author's click reaches the element under it. A box for an element inside an open modal dialog is appended to that dialog, because a modal dialog sits in the browser's top layer above every other element of the page; any other box is appended to the root element. Each box is positioned so that it stays on its element when the page scrolls. The call first removes every box that it drew before. An `outline` of `[]` removes them all. A capture leaves out every `data-guide-studio` element, as it does today.
 - On a page outside the origin, `Window.Run` refuses the call, and the studio reports the page as on another site.
 
 Go checks each name of the reply with `inspectText` in its `contentField` mode and the session's personal values, as it checks a capture's fields. A name with a finding is replaced with "(hidden)". A role outside the set that the studio has words for is shown as "element". The reply is parsed strictly; a reply that does not parse leaves the parts without counts, and the panel says "The studio could not read this page." with no failure of the guide.
@@ -147,13 +149,13 @@ After each read of the host, the studio sends one `inspect` with:
 - each interruption's marker, and each step's marker, so that a step's marker on any page of the origin, off the routes included, has a count;
 - for the shown step (see "The page report"), each distinct locator of its fills, readings, next action, token field, and the scope of each scoped locator;
 - with a play running, each distinct locator of the expected step when it differs from the shown step;
-- `outline`: the next action's locator when `Seen.Offers` is set, and each shown step's locator that finds more than one element.
+- `outline`: the next action's locator when `Seen.Offers` is set, and each of the shown step's locators that the guide requires to find one element and that finds more than one.
 
 Locators are distinct by their JSON. A recipe has a few dozen at most.
 
 ### The page watch
 
-`internal/studio` runs a page watch for each open draft or guide, in its own goroutine, which ends when the work closes, as the file poll of stage 7 does. Every 500 milliseconds, through `after`, it reads `Seen()`, `Address()`, and `DocumentRevision()`. When `Reads`, the address, or the revision changed since its last inspect, or the recipe or the play changed, it sends one `inspect`, with at most one in flight. From the reply it builds the page report and the play's view. When either differs from what `studio.work` last returned, it stores them and calls `PanelChanged()`.
+`internal/studio` runs a page watch for each open draft or guide, in its own goroutine, which ends when the work closes, as the file poll of stage 7 does. Every 500 milliseconds, through `after`, it reads `Seen()`, `Address()`, and `DocumentRevision()`. When `Reads`, the address, or the revision changed since its last inspect, or the recipe or the play changed, it sends one `inspect`, with at most one in flight. Each call in flight belongs to the address and revision that it was sent for. WebKit need not deliver the result of a call whose document is replaced, as `markResult` in `actions.go` already allows for, so when the address or the revision changes, the watch forgets the call in flight, ignores its reply if one comes, and sends a new one. From the reply it builds the page report and the play's view. When either differs from what `studio.work` last returned, it stores them and calls `PanelChanged()`.
 
 While no step runs, the watch sends no call. On a page outside the origin it sends none, and the report says that the page is on another site.
 
@@ -186,7 +188,7 @@ The shapes are matched whole with fixed patterns; quotes may be single or double
 
 Two notes follow a locator's words:
 
-- **It names one account or token.** A link target or form action matched exactly (`=`), not by prefix, whose path holds an all-digit segment: "This locator names one account or token by its number. Match the part before the number in the recipe file." D17 keeps no such id in a locator.
+- **It names one account or token.** A link target or a form action whose path holds an all-digit segment, whether matched exactly or by a prefix that reaches past the number; or an id, a test id, a `name`, or a value that holds a run of four or more digits as a whole part between `/`, `_`, `-`, `.`, `:`, `[`, or `]`: "This locator names one account or token by its number. Match the part before the number in the recipe file." A prefix that stops before the number is not noted. D17 keeps no such id in a locator.
 - **It holds a value of your session.** A locator whose text holds a personal value of the session, by the same check as the recipe file's: "This locator holds a value of your session." The recipe check refuses such a draft on **Write out** and **Take in**; a written guide opened from `guides/` has not passed through either.
 
 Alternative: show the locator's JSON. Lost: the requirement keeps the author from reading a locator, and D17's shapes each have a plain meaning.
@@ -251,7 +253,8 @@ The **shown step** is the current step, or, when every recognized step is done, 
 - `kind`: field, menu, list, choice, checkbox, button, link, heading, group, form, or element, from the found element's role, else from the part.
 - `found`: the count, with the scope's count when a scope does not find exactly one.
 - `read` and `wants` in words, as above.
-- `verdict`: `ok` (found once, and as wanted or read only), `differs`, `none`, or `many`.
+- `verdict`: `ok` (found as the guide requires, and as wanted or read only), `differs`, `none`, or `many`.
+- Whether a count is a failure follows what the guide requires of the locator. A marker, a fill's control, a reading of a single value (`set`, `date`, `selection`, or a text `match`), the next action, and the token field must find exactly one element: 0 is `none`, and more than one is `many`. A `count` reading and a list `match` take any number: the number is what the guide reads, and the row is judged only by its Done conditions from `Seen`. A scrub rule's control, probed whole, is listed as found or not found on this page, never as a failure, because a rule applies only on the pages that hold its value.
 - `lookedFor`: the locator's words, present when the verdict is `none` or `many`, and on the marker of an expected step that the page does not show. Its line ends "Its locator is changed in the recipe file."
 - `notes`: the locator's notes, and each construct that only the file edits (see below).
 
@@ -358,7 +361,7 @@ The new fixed texts are those of the tables above, and:
 | The play follows the author. | Go tests of the walk: each scenario of the spec, the earlier step shown, a recipe change kept by id, end and start over, and leaving the site. A tagged page test on `wizard.json`: after the first step passes and the author's click moves the page, the play expects the second step and lists its parts. |
 | The interface. | Interface tests in Playwright's WebKit with a stub router, with screenshots for the visual review. |
 
-**The visual review.** Before any owner look, an agent renders each new panel state at 400 by 600 points from the interface tests, with `STUDIO_SCREENSHOTS` set, and checks each image against [docs/ui-review.md](../../../docs/ui-review.md): a step that passes; a part that differs; a part not found, with what it looked for; two matches; a discarded reply; the next action outlined; an interruption; a page off the routes; a play on a page in between; a play with a step passed over; a play whose expected marker shows off the routes; a row with a conditional next action; a 40-step outline with play marks, scrolled, with the last action's result in view; and the state with no step that runs. It also renders `tokens/new` of `testdata/guide-pages/` with an `inspect` outline at 1000 by 700 in Playwright's WebKit, to judge the outline on a page. It fixes each finding, renders again, and attaches the final images to the pull request.
+**The visual review.** Before any owner look, an agent renders each new panel state at 400 by 600 points from the interface tests, with `STUDIO_SCREENSHOTS` set, and checks each image against [docs/ui-review.md](../../../docs/ui-review.md): a step that passes; a part that differs; a part not found, with what it looked for; two matches; a discarded reply; the next action outlined; an interruption; a page off the routes; a play on a page in between; a play with a step passed over; a play whose expected marker shows off the routes; a row with a conditional next action; a 40-step outline with play marks, scrolled, with the last action's result in view; and the state with no step that runs. It also renders, at 1000 by 700 in Playwright's WebKit, `tokens/new` of `testdata/guide-pages/` with an `inspect` outline, and `cases/menus` with its confirm dialog open and the outline on its Generate token, to judge the outline on a page. It fixes each finding, renders again, and attaches the final images to the pull request.
 
 **The owner's demo** holds only what tests cannot prove. Every other check above, and `git status --porcelain` before and after, is run by an agent. The demo creates no token.
 

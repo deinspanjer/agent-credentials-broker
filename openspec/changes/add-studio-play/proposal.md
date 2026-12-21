@@ -44,7 +44,7 @@ None.
 
 ## Impact
 
-- **Program:** `internal/guide` gains `Seen` and the reason words in tagged files. Its untagged check of a read reply returns a reason code. `internal/studio` gains the page call's input and reply, locators and readings in words, the page report, the play, a page watch that follows each read of the host, `studio.play.start` and `studio.play.end`, and `page` and `play` in `studio.work`. `studio.Window` gains `Seen`. `internal/studio/page/capture.js` gains the `inspect` call. `app/webkit` gains `GuideWindow.Seen` in a tagged file. `cmd/guide-studio`'s interface gains **This page**, **Play**, **Play again**, **End play**, and the play's marks in **Outline**.
+- **Program:** `internal/guide` gains `Seen` and the reason words in tagged files. Its untagged check of a read reply returns a reason code. `internal/studio` gains the page call's input and reply, locators and readings in words, the page report, the play, a page watch that follows each read of the host, `studio.play.start` and `studio.play.end`, and `page` and `play` in `studio.work`. A tagged interface beside `studio.Window` adds `Seen`, and the new parts of `internal/studio` are in tagged files. `internal/studio/page/capture.js` gains the `inspect` call. `app/webkit` gains `GuideWindow.Seen` in a tagged file. `cmd/guide-studio`'s interface gains **This page**, **Play**, **Play again**, **End play**, and the play's marks in **Outline**.
 - **Configuration app:** no change of behavior. Its host discards the same replies and shows the same strip.
 - **Files:** none. Nothing of the play or the page report is written.
 - **Credentials:** none of the broker's. The studio reads no token; the page call returns no words for the token field.
