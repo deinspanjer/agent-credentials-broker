@@ -1,0 +1,393 @@
+# Design
+
+## Context
+
+See proposal.md, Why. As stage 7 left the studio:
+
+- **The guide's host.** `internal/guide`'s `Host` decides which page-script calls to make, checks each reply, and keeps the last accepted reading of the page as a `snapshot`: the interruptions and steps whose `recognize` marker finds exactly one element, and each recognized step's readings. A reading is `null` in the reply when its control does not find exactly one element; the host keeps it as not known. `current()` is the first recognized step whose Done conditions do not all hold. The host reads the page when a document commits and again each second (`Tick`), and discards a reply whole when `parseRead` finds anything that the recipe does not allow. It then shows "The page does not match the guide." and keeps no reason. Readings never return a field's text: `set`, `count`, `date`, `selection` (an option key), and `match` (`equal`, or the missing items of a list).
+- **The studio's mode of the host.** `host_studio.go`, tagged `studio`, adds `NoRelay`, `Reload`, `NextAction` (the index of the current step when the guide would offer its next action now, or -1), and `OnOrigin`. `host_unstudio.go` holds the untagged stubs of the hooks that the shared host calls.
+- **The page script's matcher.** `internal/guide/script/matcher.js` defines `guideMatcher.find`, which both the guide's page script and the studio's page calls load. It finds only rendered elements, only inside an open modal dialog when one is open, and marks a scoped result as ambiguous when the scope does not find exactly one element.
+- **The studio's page calls.** `internal/studio/page.go` builds one call body from the matcher, `listen.js`, `decoded.js`, and `capture.js`. `Window.Run` runs it in the guide's content world on any page of the recipe's origin. `capture.js`'s `guideStudioPage` serves `collect`, `pick`, `take`, `capture`, and `cancel`. It collects personal values with the site's scrub rules before every call but `pick` and `cancel`, and scrubs text with the session's values. Marking outlines the hovered element with a `data-guide-studio="pick"` box in the page's document, which a capture leaves out.
+- **The work.** `internal/studio`'s `workWindow` holds the open work's recipe and its `workView`, which `studio.work` returns. A written guide's file is polled every 500 milliseconds through the `after` function of `NewControls`, and `Window.PanelChanged` tells the left column to ask `studio.work` again. `studio.Window` has `Run`, `Reload`, `PanelChanged`, `DocumentRevision`, `Address`, `Closed`, and `Close`; the tests of `internal/studio` use `fakeWindow` in `work_test.go`.
+- **The work screen.** In order: the last action's result, the notices, **What is left**, **Outline**, **Recipe file**, and **Flow**. Interface tests in `test/studio-shell.test.js` run the left column in Playwright's WebKit at 400 by 600 points with a stub router, and write screenshots where `STUDIO_SCREENSHOTS` names a directory.
+- **Recipes as written.** The recipes of `testdata/guide-pages/` locate parts by label and by role and text, which predate D17. GitHub's pages, as `design/guide-studio/roadmap.md` records, locate fields best by `name` within their form. The recipe format already holds each of D17's locators: `named` scoped `within` a form, or `css` for a `name` and value, a link target, a form's action, an id, or a test id.
+
+## Goals / Non-Goals
+
+**Goals:**
+
+- On any page of the open site, the panel says what the guide sees there, part by part, in the page's words, from the guide's own host and matcher.
+- A part that does not match says what the guide looked for, in words, and how many elements it found, and the page outlines them.
+- The author plays a guide in order. The panel names the step that the play expects, tells a page in between from a broken step without calling either a failure, and names a step that the guide passed over.
+- What only the recipe file can express is described and verified, so that a construct that the panel will never edit is still visible.
+
+**Non-Goals:**
+
+- Repair. Stage 9 adds **Point at it** and "this page should show it". Here the panel says that the locator is changed in the recipe file, and the author repairs it through **Write out** and **Take in**.
+- Choosing a locator. Stage 9 chooses one by D17 from a pick. Here the panel only describes the locators that the recipe holds, in D17's terms.
+- A record of a play. The play lives in memory for the open site. Stage 15 keeps a run's verdicts in the store; stage 17 writes them to the status file.
+- Verified steps. Stage 12. A step that passes in a play is not marked verified.
+
+## Decisions
+
+### Two pull requests under one change
+
+1. **The panel reads the page.** Task groups 1 to 2: the archive of stage 7, `Seen` and the discard reasons, the page call, locators and readings in words, the page report with the next action, the page watch, and **This page** in the panel.
+2. **The author plays the guide.** Task groups 3 to 4: the play, its actions and marks, the expected step's marker on any page, the documentation, the visual review, and the owner's demo.
+
+Each pull request leaves the studio working end to end, and the first is useful alone: it already names what does not match on the page in the window. The change is archived after the second merges, as the first task of the next stage.
+
+Alternative: the engine for both in the first pull request and the interface for both in the second. Lost: the first would add `studio.work` fields that nothing shows, and its review could not judge the words that the author reads.
+
+### Stage 7 is archived first
+
+`add-studio-drafts-that-last` has every task done. Task 1.1 archives it before anything else, as stage 7 archived stage 5: it judges that change's two candidate ADRs by the bar under "Decision records" in `AGENTS.md`, writes an ADR only for one that clears it, runs `openspec archive add-studio-drafts-that-last --yes`, and commits; a following commit deletes the archived directory. This change's spec delta modifies only "The scaffold submits nothing on the provider", which stage 7 does not touch.
+
+### The page report runs whenever steps run; the play adds the expectation
+
+The page report is on for any open draft or guide whose recipe runs a step, with or without a play. It answers "what does the guide see here", which the author needs while taking a file in or reading a page, not only while playing. The play adds one thing on top: the step that the author expects next, and what the steps before it did.
+
+Alternative: report only during a play. Lost: the author would press **Play** only to learn why the strip shows no step, and the play's place would then mean nothing.
+
+### The verdicts come from the guide's host; the page call only counts and names
+
+Every judgment in the panel is the guide's own: which steps the page shows, which is current, what each reading holds, and whether each condition holds. The studio takes them from the host that runs the strip. The page call adds only what the host does not keep: how many elements each locator finds, and what the page calls them.
+
+`internal/guide/seen_studio.go`, tagged `studio`, adds:
+
+```go
+// Seen returns what the guide read on the loaded page, for the studio's
+// panel. It holds no field's text and no token.
+func (h *Host) Seen() Seen
+
+type Seen struct {
+	Reads     uint64              // rises with each reply that the host takes or discards
+	Place     string              // "loading", "outside", "elsewhere", or "page"
+	Discarded *Discard            // why the last reply was discarded, when it was
+	Lang      string              // the page's language, as the last reply named it
+	Supported bool                // the recipe lists that language
+	States    []string            // the interruptions whose marker the page shows
+	Steps     map[string]StepSeen // the steps whose marker the page shows once
+	Current   int                 // the current step's index, or -1
+	Offers    bool                // the guide would offer the current step's next action now
+}
+
+type StepSeen struct {
+	Done      bool
+	Readings  map[string]ReadingSeen
+	DoneHolds []bool // one per Done condition, in the recipe's order
+	WhenHolds []bool // one per condition of the next action
+}
+
+type ReadingSeen struct {
+	Known     bool // false when its control did not find exactly one element
+	Set       bool
+	Count     int
+	Date      string // YYYY-MM-DD
+	Selection string // an option key of the recipe, or ""
+	Equal     bool
+	Missing   []string
+}
+
+type Discard struct {
+	Reason  int    // one of the reasons below
+	Step    string // the step's id, where the reason concerns one
+	Reading string // the reading's name, where the reason concerns one
+}
+```
+
+- `Seen` copies under the host's lock what `current`, `done`, `holds`, and `NextAction` already compute. It adds no rule.
+- `parseRead`, in the untagged `reply.go`, returns a reason beside its result: `discardShape` (not the reply's JSON shape, or an unknown member), `discardLanguage`, `discardState` (an interruption that the recipe lacks, or one named twice), `discardStep` (a step that the recipe lacks), `discardReading` (a reading that its step lacks), and `discardValue` (a value that is not of its reading's kind). `Result` adds `discardFailed` when the call failed in the page. These are integers; the untagged host passes them to `noteRead`, a hook that `host_unstudio.go` stubs and `host_studio.go` keeps with `Reads`. The configuration app's behavior, strip, and failures stay as they are.
+- `app/webkit`'s tagged `guide_studio_darwin.go` adds `GuideWindow.Seen()`, which returns `w.host.Seen()`. `studio.Window` gains `Seen() guide.Seen`.
+- The signed-build test's markers gain `guide.(*Host).Seen`.
+
+Alternatives:
+
+- **The studio's own reading of the page**, a second engine that walks the recipe in the page call. Lost: two engines would disagree on what a step is, and the panel would report the studio's judgment, not the guide's that the user runs.
+- **Reasons as text in the untagged host.** Lost: the signed app would carry studio-only text, against D10.
+
+### The page call counts and names in the page, and scrubs the names there
+
+`capture.js`'s `guideStudioPage` gains the call `inspect`. It skips the pass of the site's scrub rules that collects personal values, so that a call each second costs no such pass, and scrubs with the session's values that its input carries, after the patterns for them are built. Its input:
+
+```json
+{
+  "call": "inspect",
+  "origin": "https://SITE",
+  "personal": [{"kind": "login", "value": "…", "placeholder": "login-placeholder"}],
+  "probes": [{"id": "p1", "matcher": {"named": "user_programmatic_access[name]"}, "words": true}],
+  "outline": ["p7"]
+}
+```
+
+`personal` is the session's personal values for the site, as a capture gets them. For each probe, the call runs `guideMatcher.find(matcher)` and answers:
+
+```json
+{"page": "ok", "probes": {"p1": {"count": 1, "ambiguous": false, "words": [{"role": "textbox", "name": "Token name"}]}}}
+```
+
+- `count` is the number of elements found, at most 100. `ambiguous` is the matcher's own flag for a scope that does not find exactly one element.
+- `words` lists, for at most the first three elements found, the element's `role` and `accessibleName` from `guideMatcher`, each name normalized and scrubbed with the capture's `scrub` and the session's values, then cut to 80 characters. A probe with `words: false` gets none. The studio sends `words: false` for the token field.
+- `accessibleName` reads a label, `aria-label`, `aria-labelledby`, a legend, an image's `alt`, a button input's label, or the text of an element whose role takes its name from its content. It never reads a text field's value.
+- For each probe that `outline` names, the call draws a box around each element found, at most ten in all, as an element marked `data-guide-studio="play"` positioned in the document's coordinates. It first removes every box that it drew before. An `outline` of `[]` removes them all. A capture leaves out every `data-guide-studio` element, as it does today.
+- On a page outside the origin, `Window.Run` refuses the call, and the studio reports the page as on another site.
+
+Go checks each name of the reply with `inspectText` in its `contentField` mode and the session's personal values, as it checks a capture's fields. A name with a finding is replaced with "(hidden)". A role outside the set that the studio has words for is shown as "element". The reply is parsed strictly; a reply that does not parse leaves the parts without counts, and the panel says "The studio could not read this page." with no failure of the guide.
+
+Alternatives:
+
+- **Raw names to Go, scrubbed there.** Lost: [ADR 8](../../../docs/architecture/0008-scrub-captured-pages-before-they-leave-webkit.md) puts the scrub in the page so that a value never leaves WebKit unscrubbed; a name is a small piece of the page and follows the same rule.
+- **A separate call body for `inspect`.** Lost: it needs the capture's scrub and its personal-value patterns, which live in `capture.js`; a second body would copy them.
+- **Outlines in an overlay outside the page, drawn by the native view.** Lost: the native view does not know where the page's elements are without a page call anyway, and marking already draws in the page's document.
+
+### Which locators the studio probes
+
+After each read of the host, the studio sends one `inspect` with:
+
+- each interruption's marker, and each step's marker, so that a step's marker on any page of the origin, off the routes included, has a count;
+- for the shown step (see "The page report"), each distinct locator of its fills, readings, next action, token field, and the scope of each scoped locator;
+- with a play running, each distinct locator of the expected step when it differs from the shown step;
+- `outline`: the next action's locator when `Seen.Offers` is set, and each shown step's locator that finds more than one element.
+
+Locators are distinct by their JSON. A recipe has a few dozen at most.
+
+### The page watch
+
+`internal/studio` runs a page watch for each open draft or guide, in its own goroutine, which ends when the work closes, as the file poll of stage 7 does. Every 500 milliseconds, through `after`, it reads `Seen()`, `Address()`, and `DocumentRevision()`. When `Reads`, the address, or the revision changed since its last inspect, or the recipe or the play changed, it sends one `inspect`, with at most one in flight. From the reply it builds the page report and the play's view. When either differs from what `studio.work` last returned, it stores them and calls `PanelChanged()`.
+
+While no step runs, the watch sends no call. On a page outside the origin it sends none, and the report says that the page is on another site.
+
+Alternatives:
+
+- **A hook that the host calls after each read.** Lost: it would call into the studio from inside the host's result handling, under or beside its lock, and add a callback to a shared path; a poll of a copied view follows the stage 7 file poll and its test clock.
+- **The left column polls `studio.work`.** Lost: stage 7 rejected it; a change would show late, and an unchanged page would cost a redraw.
+
+### Locators in words
+
+`internal/studio` describes each `guide.Matcher` by D17's shapes, in D17's order:
+
+| Locator | Words |
+| --- | --- |
+| `named: N` | the field named `N` |
+| `named: N` within `css: form[action="A"]` | the field named `N` in the form that posts to A |
+| `css: [name="N"][value="V"]`, optionally after `input` | the choice `V` of the group named `N` |
+| `css: #ID` | the element with id `ID` |
+| `css: [data-testid="T"]`, `[data-test-id="T"]`, or `[data-test="T"]` | the element with test id `T` |
+| `css: a[href="P"]` or `[href="P"]` | the link to P |
+| `css: a[href^="P"]` | a link whose target starts with P |
+| `css: form[action="A"]` | the form that posts to A |
+| `css: form[action^="A"]` | the form whose action starts with A |
+| `label: L` | the field labelled “L” |
+| `role: R, text: T` | the R “T”, with R in words: the heading “Name and expiry”, the button “Generate token” |
+| `css` of any other shape | the elements that the CSS selector `S` finds, written by hand |
+| any locator with `within` | its words, then "inside" and the scope's words |
+
+The shapes are matched whole with fixed patterns; quotes may be single or double. A role without words, such as `menuitemradio`, shows as "the element with role menuitemradio “T”".
+
+Two notes follow a locator's words:
+
+- **It names one account or token.** A link target or form action matched exactly (`=`), not by prefix, whose path holds an all-digit segment: "This locator names one account or token by its number. Match the part before the number in the recipe file." D17 keeps no such id in a locator.
+- **It holds a value of your session.** A locator whose text holds a personal value of the session, by the same check as the recipe file's: "This locator holds a value of your session." The recipe check refuses such a draft on **Write out** and **Take in**; a written guide opened from `guides/` has not passed through either.
+
+Alternative: show the locator's JSON. Lost: the requirement keeps the author from reading a locator, and D17's shapes each have a plain meaning.
+
+### Readings and wants in words
+
+A part's reading comes from `Seen`, its want from the step's Done conditions on that reading, with the studio's test values:
+
+| Reading | Read as |
+| --- | --- |
+| not known | not read: the control did not find exactly one element |
+| `set` | set, or not set |
+| `count` | the number, or none |
+| `date` | the date, YYYY-MM-DD |
+| `selection` | the option's label in the recipe, or none of its options |
+| `match` of a text | the value that the guide wants, or another value |
+| `match` of a list | all of them, or missing and the items |
+
+| Condition | Wants |
+| --- | --- |
+| `set` | set |
+| `equals` with an app value | the test value, such as “guide-studio test 2026-12-21”, or its option's label |
+| `equals` with a fixed value | the value, or its option's label |
+| `includesAll` | all of the items |
+| `atLeast` | at least the number |
+| `before` | before the date that the days give |
+| any with `not` | "not", then its words |
+
+A part is **as wanted** when every Done condition on its reading holds, and **differs** otherwise; a reading with no Done condition is listed with what was read and no want. A text field's value never appears: a text `match` says only whether it is the value that the guide wants.
+
+### The page report
+
+`studio.work` gains `page` while a draft or guide whose steps run is open. Its first line comes from `Seen`:
+
+| Condition | First line |
+| --- | --- |
+| no reply yet | Reading the page… |
+| another origin | This page is on another site. The guide reads nothing here. |
+| the origin, off the routes | This page is not on the guide's routes. |
+| a discarded reply | The guide discarded the page's reply: REASON |
+| an unlisted language | The guide cannot read this page in this language: LANG. |
+| an interruption shows | This page is the interruption “LABEL”. |
+| a current step | The guide shows step N “LABEL”. |
+| recognized steps, all done | The guide shows step N “LABEL”, and it is done. (N is the last recognized step) |
+| no step | The guide shows no step on this page. |
+
+The reasons, with the step's number from 1 and the reading's name where they concern one:
+
+| Reason | Text |
+| --- | --- |
+| `discardShape` | The reply is not in the form that the guide reads. |
+| `discardFailed` | The page script failed on this page. |
+| `discardLanguage` | The reply names no valid language. |
+| `discardState` | The reply names an interruption that the recipe lacks, or one twice. |
+| `discardStep` | The reply names a step that the recipe lacks. |
+| `discardReading` | The reply gives step N a reading that the step lacks: NAME. |
+| `discardValue` | The reply gives step N a value of the wrong kind for its reading NAME. |
+
+The **shown step** is the current step, or, when every recognized step is done, the last recognized one. For it, `page.parts` lists one row per distinct locator of the step, in this order: the marker, the fills in the recipe's order, the readings that no fill names, what the page adds, the next action, and the token field. Each row has:
+
+- `name`: the element's name in the page's words when exactly one is found, else the recipe's own label for the part (the fill's label, the next action's label), else the reading's name. A row that several fills or readings share names each of them.
+- `kind`: field, menu, list, choice, checkbox, button, link, heading, group, form, or element, from the found element's role, else from the part.
+- `found`: the count, with the scope's count when a scope does not find exactly one.
+- `read` and `wants` in words, as above.
+- `verdict`: `ok` (found once, and as wanted or read only), `differs`, `none`, or `many`.
+- `lookedFor`: the locator's words, present when the verdict is `none` or `many`, and on the marker of an expected step that the page does not show. Its line ends "Its locator is changed in the recipe file."
+- `notes`: the locator's notes, and each construct that only the file edits (see below).
+
+The **next action** row says, when `Seen.Offers` is set: "Press LABEL on the page. The studio does not press it." with the count, and the page outlines each element found. A count other than one adds "The guide relays only a click on exactly one element." When the guide would not offer it yet, the row says when it will: after the step's fields are done, only when its conditions hold, or only after a fill.
+
+The **token field** row gives the count only, and says "The studio reads no token."
+
+### What only the file edits
+
+Each of these is described on the row it belongs to, with "Edited in the recipe file." and verified on the page as the rest of its row:
+
+| Construct | Words | Verified by |
+| --- | --- | --- |
+| a scoped locator | the scope's words after "inside" | the scope's count |
+| a CSS selector of another shape | "written by hand", with the selector | its count |
+| a date fill with an option | "chooses OPTION, then types the date" | its control's count |
+| a next action with conditions | "offered only when" and each condition in words | each condition's result from `WhenHolds` |
+| a next action after a fill | "offered only after the guide fills a field on this page" | — |
+| what the page adds | "the page adds LABEL by itself" | whether its reading is set |
+| a Done condition on a fixed value or a count | its words, as in the table above | its result from `DoneHolds` |
+| a preset | "the opening address sets LABEL with its parameter P" | — |
+| a scrub rule's pattern | under the step, "scrub rule N collects KIND from LOCATOR with a pattern" | its control's count, probed with the step's locators |
+
+A construct that cannot be verified on the page says so in its words, and no verdict is shown for it.
+
+### The play
+
+`studio.play.start` starts a play of the open work, or starts it over; `studio.play.end` ends it. Both answer the new `studio.work`. A play needs an open draft or guide whose steps run; otherwise `studio.play.start` refuses with "No step of this guide runs yet." or, with nothing open, "Open a draft or a guide first."
+
+A play is kept on the `workWindow`, in memory:
+
+- `passed` and `passedOver`: step ids, each with its index at the time.
+- `seen`: the step ids whose marker the play has seen the page show, in any read.
+- `expected`: the index of the first step that is neither passed nor passed over; equal to the number of steps when every step is.
+
+After each accepted read on a guide page, with no interruption showing and a supported language, the studio adds the recognized steps to `seen` and advances from `expected`:
+
+1. A step that the page shows and whose Done holds is **passed**.
+2. A step that the page shows and whose Done does not hold stops the walk: it is the step that the page shows for the play.
+3. A step that the page does not show, while the page shows a later step, is **passed** when it is in `seen`: the page showed it before, and the author moved on. It is **passed over** when it is not in `seen`: the guide showed a later step, and the play never saw this one's marker.
+4. A step that the page does not show, with no later step shown, stops the walk.
+
+A read that shows only steps before `expected` changes nothing: the panel lists that step's parts and says that the play has seen it pass. A recipe that changes on **Take in** or on a save of the guide's file keeps `passed`, `passedOver`, and `seen` by step id, drops ids that the recipe no longer has, and recomputes `expected`. A play ends when the author ends it, starts it again, or leaves the site; navigation keeps it.
+
+`studio.work` gains `play` while one runs:
+
+| Field | Meaning |
+| --- | --- |
+| `expects` | the expected step's number from 1, or 0 when every step passed or was passed over |
+| `shown` | true when the page shows the expected step |
+| `steps` | one entry per step of the outline: `passed`, `passedOver`, `expected`, or empty |
+| `passedOver` | each step passed over in the last read: its number, label, its marker's words, and its count here |
+| `marker` | when the page does not show the expected step: its marker's words, its count on this page, and `offRoute` when it finds one element on a page off the guide's routes |
+
+The panel's play line:
+
+| Condition | Line |
+| --- | --- |
+| the page shows the expected step | The play expects step N “LABEL”. This page shows it. |
+| it does not | The play expects step N “LABEL”. This page does not show it. |
+| its marker finds one element off the routes | …and "This page shows its marker, but the page is not on the guide's routes." |
+| a step passed over | Passed over step N “LABEL”: its marker was not found. |
+| every step passed | The play has seen every step pass. |
+
+Under a line that says the page does not show the step, the marker's row says what it looked for and how many it found, and "If this page should show it, its marker is changed in the recipe file." None of these lines is a failure: the panel shows no alert, and **What is left** is unchanged.
+
+Alternatives:
+
+- **A step passes only when its Done is seen holding.** Lost: a step with no Done condition, which stays open while the page shows it, would never pass, and a step whose fields the author set and left within one second would be called passed over.
+- **Follow the author back.** When the page shows an earlier step, the play would move its expectation back. Lost: the author goes back to look as often as to redo, and **Play again** starts over in one press.
+- **End the play on a recipe change.** Lost: the requirement keeps the play until the author ends it, and an author who repairs a step's locator wants to stay on that step.
+
+### The work screen
+
+The work screen of stage 7 gains, for a draft or a guide whose steps run:
+
+1. **This page**, after the notices and before **What is left**. Its header holds **Play**, or **Play again** and **End play** while a play runs. The play's lines come first, then the page report's first line, then one row per part. A row shows its name, its kind, and its verdict in words: "as wanted", "differs: shows X, wants Y", "not found", or "found N". A row with `lookedFor` shows it on a second line. Notes show under the row, muted. The section shows at most the shown step's parts and the expected step's marker, so it stays short; a step of 20 parts folds after 8 under a count.
+2. **Outline** rows gain the play's mark: "passed", "passed over", or "expected", as a word beside the label, never only a color.
+
+With no step that runs, **This page** is absent, and **What is left** says why, as in stage 7. The section never repeats a failure that **What is left** lists.
+
+| Action | Body | Answer |
+| --- | --- | --- |
+| `studio.work` | none | as in stage 7, plus `page` (`line`, `parts`, and `discarded` when a reply was discarded) and `play` (above) |
+| `studio.play.start` | none | the new `studio.work` |
+| `studio.play.end` | none | the new `studio.work` |
+
+The new fixed texts are those of the tables above, and:
+
+| Refusal | Text |
+| --- | --- |
+| No step runs | No step of this guide runs yet. |
+| Nothing open that has a recipe | Open a draft or a guide first. (stage 7's text) |
+
+### The stage is proven by tests and a demo
+
+| Claim | Proof |
+| --- | --- |
+| `Seen` is the host's own view, and the app is unchanged. | Tagged Go tests of `internal/guide` with recorded replies: `Seen` agrees with `Strip` and `Steps` on the current step, each reading, each condition, and `Offers`; each discarded reply gives its reason, step, and reading. The untagged tests pass unchanged. The signed-build test finds no `guide.(*Host).Seen` in the app. |
+| The page call counts as the guide counts, and keeps values in the page. | Tagged page tests in `app/webkit` on `testdata/guide-pages/`: counts agree with the guide's recognition on `form.json`, `cases/two` (two controls), `cases/shared` (a scope), and a modal on `cases/menus`; no text field's value appears in a reply; the token field gets no words; a name that holds a marked login arrives scrubbed; outlines appear, are replaced, and are removed; a capture after an `inspect` holds no outline; the page world finds no handler. |
+| Locators and readings read in words. | Go table tests of every shape above, the two notes, and every reading and condition kind. |
+| The page report is right on each kind of page. | Go tests with `fakeWindow`, a scripted `Seen`, and scripted replies: each first line, each verdict, the shown step when all are done, the next action outlined only when offered, the token row without words, a name with a finding hidden, each construct described. |
+| The panel follows the page. | Go tests with a test clock: a new read gives one `inspect` and one `PanelChanged`; an unchanged view gives none; one `inspect` at a time; the watch ends with the work. A tagged page test runs the real router and opener on `form.json`: the panel lists the name step's parts as found and as wanted; after the file's name field is relabelled “Token title” and the file is taken in, the row says that the field labelled “Token title” was not found. |
+| The play follows the author. | Go tests of the walk: each scenario of the spec, the earlier step shown, a recipe change kept by id, end and start over, and leaving the site. A tagged page test on `wizard.json`: after the first step passes and the author's click moves the page, the play expects the second step and lists its parts. |
+| The interface. | Interface tests in Playwright's WebKit with a stub router, with screenshots for the visual review. |
+
+**The visual review.** Before any owner look, an agent renders each new panel state at 400 by 600 points from the interface tests, with `STUDIO_SCREENSHOTS` set, and checks each image against [docs/ui-review.md](../../../docs/ui-review.md): a step that passes; a part that differs; a part not found, with what it looked for; two matches; a discarded reply; the next action outlined; an interruption; a page off the routes; a play on a page in between; a play with a step passed over; a play whose expected marker shows off the routes; a row with a conditional next action; a 40-step outline with play marks, scrolled, with the last action's result in view; and the state with no step that runs. It also renders `tokens/new` of `testdata/guide-pages/` with an `inspect` outline at 1000 by 700 in Playwright's WebKit, to judge the outline on a page. It fixes each finding, renders again, and attaches the final images to the pull request.
+
+**The owner's demo** holds only what tests cannot prove. Every other check above, and `git status --porcelain` before and after, is run by an agent. The demo creates no token.
+
+1. Run `go run -tags studio ./cmd/guide-studio`. Explore `https://github.com/`, start a guide named `demo-play`, and press **Write out**. An agent replaces `.studio/handoff/github.com/demo-play/recipe.json` with a draft of GitHub's fine-grained token form whose fields are located by D17, and the owner presses **Take in**.
+2. Press **Play**, sign in, and walk to the new fine-grained token form. Judge whether the lines on the pages in between and the rows on the form read clearly in GitHub's words. *Needs the owner: a live sign-in with the owner's own account, and GitHub's real page words, which no hand-made page holds.*
+3. An agent changes the token name field's locator in the work area's file so that it no longer matches; press **Take in**. Judge whether the failure, its outline, and what it looked for read clearly beside GitHub's form. *Needs the owner: a judgment of look and feel on the live page. The tests already prove the behavior.*
+4. Leave the form without pressing **Generate token**. Afterwards an agent removes `STUDIO/drafts/github.com/demo-play/` once the owner agrees.
+
+### Architecture model
+
+No element or relationship changes. The studio already acts on the page through the open guide; the page call is one more of those calls.
+
+## Risks / Trade-offs
+
+- **An `inspect` each second on a guide page.** It runs a few dozen `find` calls, as the guide's own read does each second, and draws at most ten boxes. → One in flight at a time; none on a page off the origin or while no step runs.
+- **The page report and the host's read are a moment apart.** A count can describe a page one read later than `Seen`. → Each read triggers its own `inspect`, so a disagreement lasts one read; the guide's decision always comes from `Seen`.
+- **A page sees the outline boxes.** They are elements of its document. → They hold only a style and the studio's attribute, no handler and no value; marking already draws one. The provider's page still finds no handler of the studio.
+- **A name from the page can hold a value that the session does not know.** → It is scrubbed in the page with the capture's rules, checked in Go, kept in memory only, and shown only in the author's own panel.
+- **"Passed over" for a step that sits on a page the author skipped.** → It is a line, not a failure, and names the marker that was not found; stage 20 adds steps that are meant to be passed over.
+- **A recipe of label and role locators.** The panel describes them as text locators, which D17 puts last. → Stage 9 re-points them by D17; stage 8 only describes.
+
+## Migration Plan
+
+None. No file changes shape, and nothing is stored.
+
+## Open Questions
+
+None. No accepted ADR is replaced: ADR 4, ADR 7, and ADR 8 hold as the proposal's "Rules this change touches" explains.
+
+## Candidate ADRs
+
+- **The studio judges a page with the guide's own host and matcher; its page call only counts and names.** A second engine in the studio lost; stages 12 and 15 build verification and test runs on the same view.
