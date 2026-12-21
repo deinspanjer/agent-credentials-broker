@@ -10,11 +10,13 @@ Names, texts, and shapes are those of design.md. Groups 1 to 4 are the first pul
 
 ## 2. The lenient parse
 
-- [ ] 2.1 Add `ParseDraft` in `internal/guide/parse_studio.go`, tagged `studio`, as design.md describes. Add `guide.ParseDraft` to the markers of `test/signed-build.bun.js`. Verify with tagged Go tests in `internal/guide`:
+- [ ] 2.1 Make the untagged `decode` return the recipe it built beside its problems, with `Parse` still returning nil on any problem. Add `ParseDraft` in `internal/guide/parse_studio.go`, tagged `studio`, as design.md describes. Add `guide.ParseDraft` to the markers of `test/signed-build.bun.js`. Verify with tagged Go tests in `internal/guide`:
   - `TestParseDraftAgreesWithParse`: each recipe of `testdata/guide-pages/` gives the recipe that `Parse` gives, no failure, and `ok`.
   - `TestParseDraftKeepsWhatIsMissing`: for each required value of a recipe, a step, a state, a fill, a reading, a next action, and a scrub rule, removing it gives `ok`, a recipe that keeps the step or part, and a failure at its path; none panics.
   - `TestParseDraftRefusesWhatIsNotARecipe`: an unknown key, a repeated key, a wrong type, a step that is a string, and half a file each give no recipe and `ok == false`, with the strict parse's failure.
-  - `TestAStageTwoDraftParses`: `{"name", "origin", "steps": []}` gives `ok`, no step, and failures only outside `steps`.
+  - `TestAStageTwoDraftParses`: `{"name", "origin", "steps": []}` gives `ok`, no step, and no failure at any `steps.N`.
+  - `TestAnEmptyOptionLabelIsAFailure`: an empty option label gives `ok` and a failure at its path.
+  - The untagged tests of `internal/guide` pass unchanged: `Parse` and `Check` report what they reported before.
   - `TestStudioFilesAreOnlyInTheStudioBuild` finds `parse_studio.go` in the studio build only, and the signed-build test fails when the marker is misspelled.
 
 ## 3. A recipe that fails the check opens
@@ -24,8 +26,8 @@ Names, texts, and shapes are those of design.md. Groups 1 to 4 are the first pul
   - `TestADraftWithoutRoutesRunsNoStep`: a draft with steps and a failure at `routes`, and one at `languages`, each give a recipe with no step, `runs == false`, and the failure.
   - `TestAFailingScrubRuleReachesNoPage`: a draft with a valid and an invalid scrub rule sends only the valid one in a capture's page call.
   - `TestFailuresReadInWords`: a failure of an interruption, a nested fill control, and the recipe's `tokenForm` each read as design.md's words, with indexes from 1.
-  - The existing tests of stage 2 to 4 drafts pass unchanged, and a draft that is not a recipe, or whose name or origin differs, is still listed as unreadable and refused at open.
-- [ ] 3.2 Open a guide in `guides/` that is a recipe and fails the check, on its opening address or the root of its site as design.md says, and list it with `failureCount`; list a file that is not a recipe with the problem "This file is not a recipe." and refuse its open. Verify with Go tests: `TestAFailingGuideOpens` (a guide with a fill and no Done condition opens on its opening address, with one failure, and its other steps run); `TestAFailingOpeningAddressOpensTheRoot`; `TestAFileThatIsNotARecipeDoesNotOpen`. Verify with a tagged page test in `app/webkit`, `TestAFailingRecipeShowsItsFirstStep`: a copy of `form.json` whose second step lacks its by-hand sentence, run as the studio runs it, shows the first step on `/tokens/new`.
+  - The existing tests of stage 2 to 4 drafts pass with their assertions unchanged but for the new fields: tests that compare a whole `entry` or `studio.work` answer, such as those of `catalog_test.go`, `start_test.go`, and `work_test.go`, gain `failureCount`, `failures`, and `runs` as a stage 2 draft has them. A draft that is not a recipe, or whose name or origin differs, is still listed as unreadable and refused at open.
+- [ ] 3.2 Open a guide in `guides/` that is a recipe and fails the check, on its opening address or the root of its site as design.md says, and list it with `failureCount`; list a file that is not a recipe with the problem "This file is not a recipe." and refuse its open. Verify with Go tests: `TestAFailingGuideOpens` (a guide whose second step lacks its marker opens on its opening address, with that one failure, and its other steps run); `TestAFailingOpeningAddressOpensTheRoot`; `TestAFileThatIsNotARecipeDoesNotOpen`. Verify with a tagged page test in `app/webkit`, `TestAFailingRecipeShowsItsFirstStep`: a copy of `form.json` whose second step lacks its by-hand sentence, run as the studio runs it, shows the first step on `/tokens/new`.
 
 ## 4. The open guide's file applied live
 
@@ -47,16 +49,17 @@ Names, texts, and shapes are those of design.md. Groups 1 to 4 are the first pul
   - `TestRecipesPassTheRecipeCheck`: each recipe of `testdata/guide-pages/` gives no finding with a session login of `fixturelogin`.
   - `TestTheRecipeCheckFindsEachKind`: a login in a by-hand sentence, an email address in a label, a GitHub token in a matcher's text, `access_token=` in the opening address, a user ID as a number, and a string that holds JSON with a `password` member are each found at their line, of their kind.
   - `TestARecipeFindingHoldsNoValue`: the JSON of each finding holds no part of the value.
-- [ ] 5.2 Add the site's lock of design.md: `STUDIO/sites/SITE/open` under `flock`, taken at each open and released when the work closes, `openElsewhere` in `studio.work`, the refusal of capture, **Start guide**, and **Take in** while another studio holds it, and the retry at each of them. Verify with Go tests:
+- [ ] 5.2 Add the site's lock of design.md: `STUDIO/sites/SITE/open` under `flock`, taken at an open when the store exists and otherwise before the first write, and released when the work closes, `openElsewhere` in `studio.work`, the refusal of capture, **Start guide**, and **Take in** while another studio holds it, and the retry at each of them. Verify with Go tests:
   - `TestTwoStudiosOnOneSite`: two `Controls` on one store and two clones; the second's `studio.work` names the first's clone; a capture and a start are refused with the text of design.md; no file of the store changes; a mark still works.
   - `TestTheSecondStudioTakesOver`: after the first closes its work, the second's next capture is written.
   - `TestALockEndsWithItsProcess`: a helper process that holds the lock is killed, and the next open takes the lock at once.
   - `TestTheLockListsNoSite`: a site whose directory holds only `open` is not listed by `studio.state`, and the lock file is `0600`.
+  - `TestOpeningCreatesNoStore`: exploring a site with no store creates none, and the existing tests that a refused capture or start creates no store pass unchanged.
 
 ## 6. The work area and the hand-off
 
 - [ ] 6.1 Add the work area and **Write out**: `.studio/.gitignore`, the path with no link, staging, modes, and `studio.handoff.write` with its `differs` answer and `replace`. Add `/.studio/` to the project's `.gitignore`. Verify with Go tests in a temporary clone after `git init`:
-  - `TestWriteOutWritesTheRecipe`: a draft and a written guide each go out to their path byte for byte.
+  - `TestWriteOutWritesTheRecipe`: a draft and a written guide each go out to their path byte for byte; the guide's `base.json` holds its version and the digest of those bytes, and a draft writes no `base.json`.
   - `TestTheWorkAreaIsIgnored`: after **Write out**, with and without the project's rule in the clone's `.gitignore`, `git status --porcelain` lists nothing of `.studio/`, and `--ignored` lists `.studio/`; a `.studio/.gitignore` that holds another rule is replaced with `*`.
   - `TestALinkInTheWorkAreaIsRefused`: a link at `.studio`, at `handoff`, at `SITE`, and at `NAME`, each pointing into the clone's `guides/`, refuses with the text of design.md and changes no file of the clone.
   - `TestWriteOutChecksTheRecipe`: a draft that holds a value that the session learned after it was saved is not written, and the finding names its line.
@@ -66,7 +69,10 @@ Names, texts, and shapes are those of design.md. Groups 1 to 4 are the first pul
   - `TestARoundTripChangesNothing`: write out and take in answer `unchanged`.
   - `TestTakeInMakesTheFileTheDraft`: a file with one more step becomes the draft byte for byte; `Reload` gets the runnable recipe; the answer's outline shows the step.
   - `TestTakeInRefusesAndKeepsTheDraft`: a login in a sentence, an email address, half a file, a file of another name or origin, a file over 1 MiB, a missing file, and a file through a link each leave the draft byte for byte and answer the failure, the findings, or the text of design.md.
-  - `TestTakingInAGuideStartsItsDraft`: with a written guide at version 7 open, a file with one more step makes the draft with `base.json` of version 7 and the file's digest; `guides/` is unchanged; a second take-in with the guide open is refused.
+  - `TestTakingInAGuideStartsItsDraft`: with a written guide at version 7 open, a file with one more step makes the draft, under the guide's name, with the base that **Write out** wrote; `guides/` is unchanged; a second take-in with the guide open is refused.
+  - `TestTheBaseIsWhatWentOut`: after the guide goes out at version 7 and the checkout's file changes to version 8, take-in records version 7, and `base` in `studio.work` names version 8 for this checkout.
+  - `TestAGuideTakeInNeedsItsBase`: a missing, malformed, or linked `base.json` refuses with the text of design.md.
+  - `TestAGuideDraftNameIsUnique`: a draft of that name on another site refuses the take-in with "A guide or a draft already has this name."
   - `TestADraftOutlivesItsCheckout`: a draft taken in from one clone opens from a second clone after the first is deleted, with its steps and its base.
   - `TestTakeInNeedsTheSiteLock`: in a studio that does not hold the site's lock, take-in is refused and nothing in the store changes.
 - [ ] 6.3 Show the base: compare a draft's `base.json` with this checkout's `guides/NAME.json` at open and after each change that the poll sees, and add `base` to `studio.work`. Verify with Go tests: `TestTheBaseIsTheCheckoutsFile` (no notice); `TestTheBaseNamesAnotherVersion` (version 7 against 6, and against a file that is not a recipe); `TestTheBaseNamesAMissingFile`; and that the poll never changes the draft.
@@ -92,7 +98,7 @@ Names, texts, and shapes are those of design.md. Groups 1 to 4 are the first pul
 - [ ] 8.1 Update the documentation, then verify with `node tools/check-doc-links.mjs`:
   - **`docs/reference.md`, section `cmd/guide-studio`.** The work area and its files, **Write out**, **Take in**, **Write captures out**, a recipe that fails the check, the live apply of the open guide's file, another studio on the site, the base, `STUDIO/drafts/SITE/NAME/base.json`, `STUDIO/sites/SITE/open`, and each new refusal's text. Replace "The studio writes nothing here."
   - **`docs/design.md`, the guide studio section.** Add that the checkout gets only checked copies in a Git-ignored work area, written and taken in on the author's action, and that a recipe file is checked string by string, each with its lost alternatives.
-  - **`design/guide-studio/requirements.md`.** Under stage 7, say that the change `add-studio-drafts-that-last` holds the wording as built. Move what this stage cannot do yet: the verified state in "A draft outlives its checkout" to stage 12; **Write guide**'s wait for the author's choice where the base differs to stage 14; the scenario "A draft built from scratch" to stage 10. Under stage 9, note that a written guide's draft already starts when its file is taken in.
+  - **`design/guide-studio/requirements.md`.** Under stage 7, say that the change `add-studio-drafts-that-last` holds the wording as built. Move what this stage cannot do yet, each to the stage that holds the behavior: the verified state in "A draft outlives its checkout", and the unverifying of the steps that a taken-in file changes, to stage 12; the panel's words for a construct that it does not edit to stage 8; a change that the author makes in the studio applying to the running guide at once to stages 9 to 11; **Write guide**'s wait for the author's choice where the base differs to stage 14; the scenario "A draft built from scratch" to stage 10. Each moved part keeps its wording at its new stage, so that every standing requirement still sits under exactly one stage. Under stage 9, note that a written guide's draft already starts when its file is taken in.
   - **`design/guide-studio/roadmap.md`.** Name stage 7's change in the list of change names.
   - **`design/guide-studio/design-notes.md`.** Where this design settled a mechanism otherwise: the captures' directory replaced whole on each write, a draft without `base.json` started from nothing, the site's lock by `flock`, and the recipe file's check.
 - [ ] 8.2 In `docs/architecture/broker.c4`, add the relationship of design.md. Verify with `npx --yes likec4@1.61.1 validate docs/architecture --max-warnings 0` and `npx --yes likec4@1.61.1 format docs/architecture --check`.

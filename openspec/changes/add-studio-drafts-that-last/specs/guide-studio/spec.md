@@ -62,11 +62,15 @@ The author SHALL be able to take `.studio/handoff/SITE/NAME/recipe.json` in as t
 
 
 ### Requirement: Taking in a written guide's file starts its draft
-With a written guide open that has no draft, taking its file in SHALL start the guide's draft from the file, and the draft SHALL record the version and the file of `guides/` that it started from. The file in `guides/` SHALL stay as it was. With a written guide open that has a draft, taking a file in SHALL be refused.
+With a written guide open that has no draft, taking its file in SHALL start the guide's draft, under the guide's name, from the file. The draft SHALL record as its base the version and the file of `guides/` that the author wrote out, even when the checkout's file changed since. The file in `guides/` SHALL stay as it was. With a written guide open that has a draft, taking a file in SHALL be refused.
 
 #### Scenario: A written guide's file
 - **WHEN** the author opens a written guide at version 7, writes it out, adds a step to the file, and takes it in
 - **THEN** the work screen shows a draft of the guide with the new step, the draft records that it started from version 7, and `guides/` is as it was
+
+#### Scenario: The guide's file changes before the take-in
+- **WHEN** the author writes out a written guide at version 7, `guides/` then changes to version 8 on a branch switch, and the author takes the file in
+- **THEN** the draft records that it started from version 7, and the work screen says that this checkout has version 8
 
 #### Scenario: A guide that has a draft
 - **WHEN** the author opens a written guide that has a draft and presses **Take in**
@@ -91,8 +95,8 @@ The studio SHALL open a draft, and a guide in `guides/`, that is a recipe but fa
 - **THEN** the draft opens, the list of what is left names the missing by-hand sentence of the second step, and the first step runs on its page
 
 #### Scenario: A guide file that fails the check
-- **WHEN** a file in `guides/` has a step with a fill and no Done condition
-- **THEN** the home screen lists the guide with one failure, and opening it shows the failure in the list of what is left
+- **WHEN** a file in `guides/` has a step without its marker
+- **THEN** the home screen lists the guide with one failure, and opening it shows the step's missing marker in the list of what is left
 
 #### Scenario: A draft without routes
 - **WHEN** a draft has steps and no routes
@@ -118,6 +122,30 @@ The studio SHALL run, at run time, the guides in the clone's `guides/` and the d
 - **THEN** the strip shows the step that the page shows, and `guides/` holds no file of the guide
 
 ## MODIFIED Requirements
+
+### Requirement: A new guide's name follows the rule and is not in use
+The studio SHALL start a draft only under a name of lowercase letters and digits, in parts joined by single hyphens, that no guide in `guides/` and no other draft has, on any site. It SHALL refuse any other name, say why, and start no draft. The one exception is the draft of a written guide, which starts when the author takes that guide's file in: it has the guide's name, and no other draft on any site may have that name.
+
+#### Scenario: A name as proposed
+- **WHEN** the author confirms the proposed name `example-` without finishing it
+- **THEN** the studio says that the name breaks the rule and starts no draft
+
+#### Scenario: A written guide's name
+- **WHEN** the author gives a new guide the name of a file in `guides/`
+- **THEN** the studio says that the name is in use and starts no draft
+
+#### Scenario: A draft's name on another site
+- **WHEN** a draft named `example-new-token` exists for `example.com`, and the author starts a guide of that name for `example.org`
+- **THEN** the studio says that the name is in use and starts no draft
+
+#### Scenario: A written guide's own draft
+- **WHEN** the author takes in the file of the written guide `example-token`, which has no draft
+- **THEN** the draft `example-token` starts for the guide's site
+
+#### Scenario: A written guide whose name another site's draft has
+- **WHEN** a draft named `example-token` exists for `example.org`, and the author takes in the file of the written guide `example-token` of `example.com`
+- **THEN** the studio says that the name is in use and starts no draft
+
 
 ### Requirement: The home screen lists recipes and starts new ones
 When nothing is open, the home screen SHALL list guides in `guides/` with service, version, and step count, drafts in the store with site and step count, and sites with guides, drafts, or captures, with capture counts. A guide or a draft that fails the recipe check SHALL be listed with its number of failures, and a file that is not a recipe SHALL be listed by its name as not a recipe. **Explore a site** SHALL ask only for an HTTPS address and load it on the right for sign-in. While exploring, the left column SHALL propose a name based on the site and start a draft with the confirmed name on the open page.
