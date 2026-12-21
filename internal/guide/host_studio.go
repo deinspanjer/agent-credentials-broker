@@ -62,6 +62,9 @@ func (h *Host) studioEmptyStrip() (Strip, bool) {
 	if !h.noRelay || len(h.recipe.Steps) != 0 || (h.place != placeElsewhere && h.place != placePage) {
 		return Strip{}, false
 	}
+	if h.place == placePage && len(h.recipe.States) != 0 {
+		return Strip{}, false // The page can still show a complete interruption.
+	}
 	status := "This guide has no steps yet."
 	if h.recipe.Name == "" {
 		status = "No guide yet."

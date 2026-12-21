@@ -72,6 +72,22 @@ test('the home screen lists guides and drafts, and only opens readable rows', as
   assert.deepEqual(await page.getByRole('region', { name: 'Sites' }).getByRole('listitem').allTextContents(), ['example.com0 capturesExplore']);
 });
 
+test('the home screen offers failing recipes and labels other files', async t => {
+  const page = await openStudio(t, {
+    'studio.state': { result: {
+      ...home,
+      guides: [{ ...guide, failureCount: 2 }, { name: 'half-a-file', problem: 'This file is not a recipe.' }],
+    } },
+  });
+  const guideRow = page.getByRole('listitem').filter({ hasText: guide.title });
+  await guideRow.waitFor();
+  assert.match(await guideRow.innerText(), /example\.com · fails the recipe check: 2 failures/);
+  assert.equal(await guideRow.getByRole('button', { name: `Open ${guide.title}` }).count(), 1);
+  const broken = page.getByRole('listitem').filter({ hasText: 'half-a-file' });
+  assert.equal(await broken.getByRole('alert').textContent(), 'not a recipe');
+  assert.equal(await broken.getByRole('button').count(), 0);
+});
+
 test('explore and draft start show refusals beside their fields and keep typed input', async t => {
   const addressError = 'The address must be an HTTPS address.';
   const nameError = "A guide's name has lowercase letters and digits, in parts joined by single hyphens.";
@@ -170,6 +186,63 @@ test('a page change refreshes the address from studio.work', async t => {
   await page.evaluate(() => window.guidePanel.navigated());
   assert.equal(await thisPage.getByText(address, { exact: true }).count(), 1);
   assert.deepEqual(await page.evaluate(() => window.studioActions), [{ action: 'studio.work' }, { action: 'studio.page.collect' }, { action: 'studio.work' }]);
+});
+
+test('What is left shows failures and a file change above a 40-step outline', async t => {
+  const steps = Array.from({ length: 40 }, (_, index) => `Step ${index + 1}`);
+  const failures = [
+    { owner: 'The recipe', place: 'routes', text: 'a required value is missing' },
+    { owner: 'Step 2 “Set access”', place: 'marker', text: 'a required value is missing' },
+  ];
+  const work = { ...guideWork, steps, failures, runs: false };
+  const page = await openPanel(t, [
+    { result: { ...work, fileChange: { applied: true } } },
+    { result: { ...work, fileChange: { failures: [{ owner: 'The recipe', text: 'the recipe is not one JSON object' }] } } },
+    { result: { ...work, fileChange: { gone: true } } },
+  ]);
+  await page.getByRole('heading', { name: guideWork.title }).waitFor();
+  const left = page.getByRole('region', { name: 'What is left' });
+  assert.equal(await left.count(), 1);
+  assert.match(await left.innerText(), /No step runs until the origin, routes, and languages pass the recipe check/);
+  assert.deepEqual(await left.getByRole('listitem').allTextContents(), [
+    'The recipe, routes: a required value is missing.',
+    'Step 2 “Set access”, marker: a required value is missing.',
+  ]);
+  const note = page.locator('#guide-file-change');
+  assert.match(await note.innerText(), /guides\/example-token\.json changed and was applied/);
+  const outline = page.getByRole('region', { name: 'Outline' });
+  assert.deepEqual(await outline.locator('ol li').allTextContents(), steps);
+  assert.ok((await note.boundingBox()).y < (await left.boundingBox()).y);
+  assert.ok((await left.boundingBox()).y < (await outline.boundingBox()).y);
+
+  await page.evaluate(() => window.guidePanel.changed());
+  assert.match(await note.innerText(), /changed and was not applied[\s\S]*the recipe is not one JSON object/);
+  await page.evaluate(() => window.guidePanel.changed());
+  assert.match(await note.innerText(), /guides\/example-token\.json is gone/);
+  assert.deepEqual(await outline.locator('ol li').allTextContents(), steps);
+});
+
+test('a studio work change redraws without losing a typed name or mark part', async t => {
+  const explored = { kind: 'site', site, address };
+  const page = await openStudio(t, {
+    'studio.explore': { result: { site, name: 'example-' } },
+    'studio.work': [{ result: null }, { result: explored }, { result: explored },
+      { result: { ...explored, address: `${address}/edited` } }],
+    'studio.mark.start': { result: null },
+    'studio.mark.result': { result: { sources: [{ from: 'text', value: 'Signed in as Sam', parts: ['Signed', 'in', 'as', 'Sam'] }] } },
+  });
+  await page.getByLabel('HTTPS address').fill(address);
+  await page.getByRole('button', { name: 'Explore', exact: true }).click();
+  const name = page.getByLabel('Guide name');
+  await name.fill('unfinished-guide');
+  await page.getByRole('button', { name: 'Mark a personal value' }).click();
+  const part = page.getByLabel('Part', { exact: true });
+  await part.selectOption('Sam');
+  await page.evaluate(() => window.guidePanel.changed());
+  assert.equal(await page.locator('#page-address').textContent(), `${address}/edited`);
+  assert.equal(await name.inputValue(), 'unfinished-guide');
+  assert.equal(await part.inputValue(), 'Sam');
+  assert.equal(await page.evaluate(() => studioActions.at(-1).action), 'studio.work');
 });
 
 test('a late reply from an earlier page cannot restore an old address', async t => {

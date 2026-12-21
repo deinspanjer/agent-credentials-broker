@@ -27,6 +27,7 @@ func (w *workWindow) Closed() bool                                    { return w
 func (w *workWindow) DocumentRevision() uint64                        { return 1 }
 func (w *workWindow) Run(_ string, _ []byte, done func([]byte, bool)) { done(nil, false) }
 func (w *workWindow) Reload(*guide.Recipe, guide.Values)              {}
+func (w *workWindow) PanelChanged()                                   {}
 
 func TestTheStudioOpensTheConfigurationAppsGuide(t *testing.T) {
 	dir, store := t.TempDir(), filepath.Join(t.TempDir(), "store")

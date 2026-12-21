@@ -9,11 +9,13 @@ export function showHome(screen, { clone, guides, drafts, sites, captureCounts =
   const rows = element('ul');
   rows.className = 'guide-list';
   for (const guide of guides) {
-    const details = `${guide.service} · Version ${guide.version} · ${stepCount(guide.stepCount)}`;
+    const details = [guide.service, guide.version && `Version ${guide.version}`,
+      stepCount(guide.stepCount), guide.site];
     rows.append(guideRow('guide', guide, details, actions.openGuide));
   }
   for (const draft of drafts) {
-    const details = `${draft.site} · new · ${draft.stepCount ? stepCount(draft.stepCount) : 'no steps yet'}`;
+    const details = [draft.site, draft.version ? `Version ${draft.version}` : 'new',
+      draft.stepCount ? stepCount(draft.stepCount) : 'no steps yet'];
     rows.append(guideRow('draft', draft, details, actions.openDraft));
   }
   screen.append(section('Guides', rows.childElementCount ? rows : element('p', 'No guides or drafts yet.')));
@@ -56,10 +58,14 @@ function guideRow(kind, item, details, open) {
   const title = item.title || item.name;
   row.append(element('strong', title));
   if (item.problem) {
-    showError(row, item.problem);
+    showError(row, item.problem === 'This file is not a recipe.' ? 'not a recipe' : item.problem);
     return row;
   }
-  row.append(element('p', details));
+  if (item.failureCount) {
+    const count = item.failureCount;
+    details.push(`fails the recipe check: ${count} ${count === 1 ? 'failure' : 'failures'}`);
+  }
+  row.append(element('p', details.filter(Boolean).join(' · ')));
   const button = element('button', 'Open');
   button.type = 'button';
   button.dataset.name = item.name;

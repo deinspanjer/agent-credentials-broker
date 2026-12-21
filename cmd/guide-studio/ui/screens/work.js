@@ -103,14 +103,32 @@ function showValues(root, values, forget) {
   root.append(details);
 }
 
+function failureList(failures) {
+  const list = element('ul');
+  for (const { owner, place, text } of failures) {
+    const subject = [owner, place].filter(Boolean).join(', ');
+    list.append(element('li', `${subject}: ${text}${text.endsWith('.') ? '' : '.'}`));
+  }
+  return list;
+}
+
+function showFileChange(notice, { name, fileChange }) {
+  notice.replaceChildren();
+  if (!fileChange) return;
+  const file = `guides/${name}.json`;
+  const change = fileChange.applied ? 'changed and was applied.'
+    : fileChange.gone ? 'is gone. The guide is still running as before.'
+    : 'changed and was not applied.';
+  notice.append(element('p', `${file} ${change}`));
+  if (fileChange.failures?.length) notice.append(failureList(fileChange.failures));
+}
+
 export function showWork(screen, work, suggested, actions) {
-  const title = work.title || work.name || work.site;
   const heading = document.querySelector('h1');
-  heading.textContent = title;
   const back = button('Back to Home', actions.back);
-  back.setAttribute('aria-label', `Leave ${title} and go back to Home`);
+  const context = element('p');
   while (heading.nextElementSibling) heading.nextElementSibling.remove();
-  heading.parentElement.append(back, element('p', `${work.kind === 'site' ? 'exploring' : work.kind} · ${work.site}`));
+  heading.parentElement.append(back, context);
   const message = element('div');
   message.id = 'work-message';
   message.setAttribute('aria-live', 'polite');
@@ -123,14 +141,41 @@ export function showWork(screen, work, suggested, actions) {
   const capture = button('Capture this page', actions.capture);
   capture.className = 'primary';
   page.append(capture, picker);
-  screen.replaceChildren(element('p', "Going back to Home ends this page's session. Drafts are saved as you work."), message, page);
+  const notice = element('div');
+  notice.id = 'guide-file-change';
+  notice.setAttribute('aria-live', 'polite');
+  const failures = element('div');
+  const whatIsLeft = section('What is left', failures);
+  screen.replaceChildren(element('p', "Going back to Home ends this page's session. Drafts are saved as you work."),
+    message, notice, page);
   if (work.kind === 'site') screen.append(section('Start a guide', draftForm(work.site, suggested, actions.startDraft)));
   const values = element('div'), flow = element('div');
-  const outline = section('Outline');
-  showOutline(outline, work);
-  screen.append(section('Personal values', values), section('Flow', flow), outline);
+  const outline = element('div');
+  screen.append(section('Personal values', values), section('Flow', flow), section('Outline', outline));
   return next => {
-    address.textContent = next.address || 'Loading';
+    const title = next.title || next.name || next.site;
+    heading.textContent = title;
+    back.setAttribute('aria-label', `Leave ${title} and go back to Home`);
+    context.textContent = [next.kind === 'site' ? 'exploring' : next.kind, next.site].filter(Boolean).join(' · ');
+    address.textContent = next.site ? (next.address || 'Loading') : 'This guide has no site to load.';
+    capture.hidden = picker.hidden = !next.site;
+    showFileChange(notice, next);
+    failures.replaceChildren();
+    if (next.failures?.length) {
+      if (!whatIsLeft.isConnected) notice.after(whatIsLeft);
+      if (!next.runs && next.steps?.length) {
+        const placement = next.failures.some(({ owner, place }) =>
+          owner === 'The recipe' && /^(origin|routes|languages)( |$)/.test(place));
+        failures.append(element('p', placement
+          ? 'No step runs until the origin, routes, and languages pass the recipe check.'
+          : 'No step runs until a step passes the recipe check.'));
+      }
+      failures.append(failureList(next.failures));
+    } else {
+      whatIsLeft.remove();
+    }
+    outline.replaceChildren();
+    showOutline(outline, next);
     showValues(values, next.values || [], actions.forget);
     const list = element('ol');
     for (const item of next.captures || []) {

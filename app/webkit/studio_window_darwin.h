@@ -13,6 +13,7 @@ void studio_reply(void *handler, const void *bytes, size_t length);
 // with the argument named input, for the guide studio. The result reaches
 // goGuideRun with token, or a failure when the document is no longer active.
 void guide_run(uint64_t id, uint64_t token, uint64_t page, const char *body, const char *input);
+void studio_panel_changed(uint64_t id);
 
 void studio_test_open(uintptr_t handle, const char *title, const char *page, int proxyPort);
 void studio_test_guide(uintptr_t handle, guide_open_options options, const char *start);

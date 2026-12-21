@@ -28,7 +28,7 @@ func TestStudioFilesAreOnlyInTheStudioBuild(t *testing.T) {
 		{
 			name:   "guide",
 			dir:    "../../internal/guide",
-			studio: []string{"host_studio.go"},
+			studio: []string{"host_studio.go", "parse_studio.go"},
 			app:    []string{"host_unstudio.go"},
 		},
 	} {

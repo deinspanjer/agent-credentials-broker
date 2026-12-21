@@ -75,7 +75,10 @@ func (s library) describe(raw json.RawMessage) (any, error) {
 		return v, err
 	}
 	view := v.(workView)
-	f, err := siteFlow(s.store, view.Site)
+	f, err := readFlow(nil)
+	if view.Site != "" {
+		f, err = siteFlow(s.store, view.Site)
+	}
 	if err != nil {
 		return nil, err
 	}

@@ -45,6 +45,11 @@ func (w *GuideWindow) Reload(recipe *guide.Recipe, values guide.Values) {
 	w.apply(w.host.Reload(recipe, values))
 }
 
+// PanelChanged asks the studio's left column to refresh its work.
+func (w *GuideWindow) PanelChanged() {
+	C.studio_panel_changed(C.uint64_t(w.id))
+}
+
 var (
 	runsMu   sync.Mutex
 	runsLast uint64

@@ -4,8 +4,7 @@
 // that checks every reply of the page script and holds a read token.
 //
 // A recipe is data. The configuration app runs only recipes embedded at
-// build time; the guide studio reads and writes recipe files. Both parse
-// them with Parse, which runs the same check.
+// build time; the guide studio can also read and check an unfinished recipe.
 package guide
 
 import (
@@ -202,7 +201,7 @@ type Collect struct {
 // Parse decodes and checks a recipe. It returns the recipe only when the
 // check finds no failure.
 func Parse(data []byte) (*Recipe, []Failure) {
-	recipe, failures := decode(data)
+	recipe, failures, _ := decode(data)
 	if len(failures) > 0 {
 		return nil, failures
 	}

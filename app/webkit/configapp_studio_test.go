@@ -148,6 +148,119 @@ func TestTheStudioOpensAGuideWithAnExplicitDefaultPort(t *testing.T) {
 	}
 }
 
+func writeStudioGuide(t *testing.T, clone string, edit func(map[string]any)) {
+	t.Helper()
+	data, err := os.ReadFile("../../testdata/guide-pages/form.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var recipe map[string]any
+	if err := json.Unmarshal(data, &recipe); err != nil {
+		t.Fatal(err)
+	}
+	edit(recipe)
+	data, err = json.Marshal(recipe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	guides := filepath.Join(clone, "guides")
+	if err := os.MkdirAll(guides, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(guides, "test-form.json"), data, 0600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func openStudioGuideFile(t *testing.T, clone, store string, after func(time.Duration) <-chan time.Time) (*webkit.TestStudio, *webkit.GuideWindow) {
+	t.Helper()
+	t.Setenv("GUIDE_STUDIO_STATE", store)
+	var host *webkit.TestStudio
+	var window *webkit.GuideWindow
+	opener := studio.GuideOpener(func(g webkit.StudioGuide) *webkit.GuideWindow {
+		window = host.Open(g, webkit.NewRecorder())
+		return window
+	})
+	controls, err := studio.NewControls(clone, store, false, after, opener)
+	if err != nil {
+		t.Fatal(err)
+	}
+	router := app.NewRouter(controls.Actions)
+	host = webkit.OpenStudioForTest(webkit.Studio{Title: "Guide studio", Page: "index.html",
+		Files:  fstest.MapFS{"index.html": {Data: []byte("<!doctype html><title>Fixture studio</title>")}},
+		Handle: router.Handle, BackToHome: controls.BackToHome}, t)
+	answer := router.Handle([]byte(`{"action":"studio.guide.open","body":{"name":"test-form"}}`))
+	if string(answer) != `{"result":null}` || window == nil {
+		t.Fatalf("open: %s", answer)
+	}
+	t.Cleanup(window.Close)
+	return host, window
+}
+
+func TestAFailingRecipeShowsItsFirstStep(t *testing.T) {
+	clone, store := studioClone(t), filepath.Join(t.TempDir(), "store")
+	writeStudioGuide(t, clone, func(recipe map[string]any) {
+		delete(recipe["steps"].([]any)[1].(map[string]any), "byHand")
+		// Leave the first step to do on the token page rather than prefill it.
+		recipe["open"] = "https://guide.test/tokens/new"
+		delete(recipe["steps"].([]any)[0].(map[string]any), "preset")
+		delete(recipe["steps"].([]any)[2].(map[string]any), "preset")
+	})
+	_, window := openStudioGuideFile(t, clone, store, time.After)
+	waitForStrip(t, window, "1. Name and expiry|Fill this step")
+	if got := window.Address(); got != "https://guide.test/tokens/new" {
+		t.Fatalf("guide opened %q", got)
+	}
+}
+
+func TestAGuideWithNoOriginLoadsNoProviderPage(t *testing.T) {
+	clone, store := studioClone(t), filepath.Join(t.TempDir(), "store")
+	writeStudioGuide(t, clone, func(recipe map[string]any) { delete(recipe, "origin") })
+	host, window := openStudioGuideFile(t, clone, store, time.After)
+	if right := host.Right(); !strings.HasPrefix(right, "0|Nothing is open|") || window.Address() != "" || window.DocumentRevision() != 0 {
+		t.Errorf("right side: %q, address: %q, document: %d", right, window.Address(), window.DocumentRevision())
+	}
+	if _, err := os.Stat(store); !os.IsNotExist(err) {
+		t.Errorf("opening made a store: %v", err)
+	}
+}
+
+func TestAChangedLabelReachesTheStrip(t *testing.T) {
+	clone, store := studioClone(t), filepath.Join(t.TempDir(), "store")
+	write := func(label string) {
+		writeStudioGuide(t, clone, func(recipe map[string]any) {
+			recipe["open"] = "https://guide.test/tokens/new"
+			steps := recipe["steps"].([]any)
+			steps[0].(map[string]any)["label"] = label
+			delete(steps[0].(map[string]any), "preset")
+			delete(steps[2].(map[string]any), "preset")
+		})
+	}
+	write("Name and expiry")
+	ticks := make(chan time.Time, 1)
+	host, window := openStudioGuideFile(t, clone, store, func(delay time.Duration) <-chan time.Time {
+		if delay == 500*time.Millisecond {
+			return ticks
+		}
+		return time.After(delay)
+	})
+	waitForStrip(t, window, "1. Name and expiry|Fill this step")
+	address := window.Address()
+	host.Left(`window.changes = 0; window.guidePanel = {changed() { window.changes++ }}; return 1`)
+	webkit.EvalPage(window, `document.cookie = "studio_session=present; Path=/"; window.fixtureBeforeSave = true; return 1`)
+
+	write("Set name and expiry")
+	ticks <- time.Now()
+	waitForStrip(t, window, "1. Set name and expiry|Fill this step")
+	webkit.WaitFor(t, "the left column's change notification", func() bool { return host.Left(`return window.changes`) == "1" })
+	if got := window.Address(); got != address {
+		t.Errorf("reload addressed %q, want %q", got, address)
+	}
+	if got := webkit.EvalPage(window, `return document.cookie + "|" + window.fixtureBeforeSave`); got != "studio_session=present|true" {
+		t.Errorf("the page's cookie or loaded document changed: %q", got)
+	}
+}
+
 func TestTheWorkWindowRelaysNoClick(t *testing.T) {
 	recorder := webkit.NewRecorder()
 	window := studioWindow(t, webkit.StudioGuide{Guide: fixtureWindow(t, "form.json")}, recorder)

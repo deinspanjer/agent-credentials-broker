@@ -67,7 +67,7 @@ func ParseDraft(data []byte) (recipe *Recipe, failures []Failure, ok bool)
 - It then runs `check` on that recipe and adds its failures. `check` already tolerates a nil matcher; the tests remove each required value in turn and prove that nothing panics.
 - `Parse` is unchanged. The configuration app has only the strict parse.
 
-`internal/studio` reads every draft with `ParseDraft`, and checks that its `name` is the draft's directory name and its `origin` is `https://SITE`, as `readDraft` does today. A draft that is not a recipe, or whose name or origin differs, is listed as unreadable, as today, and does not open.
+`internal/studio` reads every draft with `ParseDraft`, and checks that its `name` is the draft's directory name and its usable origin is `https://SITE`. A draft that is not a recipe, whose name differs, or that names another HTTPS site is listed as unreadable and does not open. A draft with no usable origin opens for inspection, as described below.
 
 Alternatives:
 
@@ -83,6 +83,7 @@ From a parsed recipe and its failures, `internal/studio` builds the recipe that 
 - A failure at `origin`, `routes`, or `languages` keeps every step from running: the host cannot place a page without the origin and the routes, and it reads a page whose language the recipe does not list as unsupported. The work screen then says that no step runs until those pass. A fresh draft has its origin, lacks routes and languages, and has no steps, so it shows "This guide has no steps yet" as today.
 - Failures at the recipe's other values, such as `title`, `version`, `service`, `credential`, `open`, and `tokenForm`, keep nothing from running: the studio runs the guide with its own opening address, shows the name where the title is missing, and reads no token.
 - A draft opens on the root of its site, as today. A written guide opens on its opening address, with the studio's test values, when `open` has no failure, and on the root of its site when it has one.
+- A draft or written guide with no usable HTTPS origin opens its outline and failures, with the origin failure first. The right side has no page, and the open work has no site key. It takes no site lock and changes nothing in the store.
 
 The work screen lists each failure in words:
 
@@ -123,9 +124,9 @@ Alternatives:
 - each string, key or value, decoded from its JSON escapes, with `inspectText` in its field mode: token forms, email addresses, credential-bearing text such as a query parameter named like a credential or a bearer value, the session's personal values, and every decoded layer that the check already reads;
 - each number, as its literal text, for the session's personal values, such as a user ID.
 
-The document check's rule that a JSON member named like a credential holds a secret is not applied to the recipe's own keys. The schema fixes those keys, the lenient parse refuses any other, and `credential`, `tokenForm`, and `token` name parts of the guide, not secrets. A string that itself holds JSON or HTML is still checked as such, member names included. A finding names the kind and the file's line, never the value; its `where` is the file's name in the work area.
+The document check's rule for credential-named JSON members exempts only keys fixed by the recipe schema in that object. For example, `credential`, `tokenForm`, and `token` name parts of the guide in the objects that declare them. Author-supplied keys in maps such as `options` still follow the credential-member rule. A string that itself holds JSON or HTML is still checked as such, member names included. A finding names the kind and the file's line, never the value; its `where` is the file's name in the work area.
 
-Decided: check a recipe file one JSON string at a time. It keeps every kind of finding: token forms, email addresses, credential-bearing text, and the session's personal values. Only the recipe format's own fixed keys stop reading as credential fields. [ADR 8](../../../docs/architecture/0008-scrub-captured-pages-before-they-leave-webkit.md)'s decision holds unchanged: Go checks each draft independently against the session's values and refuses the whole write. So no ADR is needed for this. Stage 14's write reuses the same check.
+Decided: check a recipe file one JSON token at a time, with its place in the recipe schema. It keeps every kind of finding: token forms, email addresses, credential-bearing text, and the session's personal values. [ADR 8](../../../docs/architecture/0008-scrub-captured-pages-before-they-leave-webkit.md)'s decision holds unchanged: Go checks each draft independently against the session's values and refuses the whole write. So no ADR is needed for this. Stage 14's write reuses the same check.
 
 Every file of this change that holds a recipe goes through it: a draft that goes out, a guide that goes out, and a file that comes in. `studio.draft.start` keeps its check. Captures keep the document check.
 
@@ -157,7 +158,7 @@ The studio writes into the checkout only under `.studio/`:
 
 **Write out** works with a draft or a written guide open, in any studio, also one that does not hold the site's lock: it changes nothing in the store.
 
-1. It reads the recipe: the draft's `recipe.json` from the store, or the guide's `guides/NAME.json` from the checkout, as bytes.
+1. It reads the recipe as bytes: the draft's `recipe.json` from the store, or the guide's `guides/NAME.json` from the checkout. It applies `ParseDraft` to those exact bytes. If the file is not a recipe, it names the failures and writes nothing. If the recipe's name or origin differs from the open work's, it refuses the write. The check, base, and write use the same bytes, even if the file on disk changes again.
 2. It runs `RecipeLeaks` with the session's personal values for the site. A finding refuses the write; the panel lists each kind and line. Where a value that the session learned since makes a draft fail, the author can forget a marked value or ignore a collected one, as stage 4 allows, and write out again.
 3. When the file in the work area exists and differs from the bytes to write, and the request does not ask to replace it, nothing is written. The answer says that the file differs, and the panel offers **Take in** and **Replace the file**. The file in the work area may hold an agent's work that nothing else holds.
 4. Otherwise it writes the bytes, staged and renamed into place, and answers the path. For a written guide, it first writes `base.json` beside them, with the guide's version and the SHA-256 of the bytes that go out.
@@ -216,10 +217,10 @@ Alternative: write each capture over its earlier copy and leave the others. Lost
 
 ### One studio per site
 
-The site's lock is the file `STUDIO/sites/SITE/open`. A studio opens that file through the store's `os.Root`, with no link, mode `0600`, and takes `flock` with `LOCK_EX | LOCK_NB`:
+When the open work has a site key, the site's lock is the file `STUDIO/sites/SITE/open`. A studio opens that file through the store's `os.Root`, with no link, mode `0600`, and takes `flock` with `LOCK_EX | LOCK_NB`:
 
 - **When.** At each open of a site, a draft, or a guide, when the store already exists; otherwise before the first action that writes to the store for the site, which creates the store anyway. So opening a site never creates the store, and a refused capture or start still leaves none. A studio that opened before any store existed learns of another studio at its first write, which is refused if the other took the lock first.
-- **It gets the lock.** It writes the clone's path and its process ID into the file, keeps the descriptor for as long as the work is open, and closes it when the work closes. The system releases the lock when the process ends in any way, so a lock never outlives its studio.
+- **It gets the lock.** It writes the clone's path and its process ID into the file and keeps the descriptor while the work is open. Closing stops admission of new store writes for that work. The studio keeps the lock until every admitted store write finishes or is cancelled. The window can close without waiting for those writes. The system releases the lock when the process ends in any way, so a lock never outlives its studio.
 - **Another studio holds it.** The open goes ahead, and the work screen says that the site is open in another studio, in the checkout that the file names, and that nothing of the site changes here. **Capture this page**, **Start guide**, and **Take in** are refused with "This site is open in another studio. Go back to Home there, or quit it, first." Each of them first tries the lock again, so once the other studio lets go, the next action takes the lock and goes ahead. Marking a personal value, **Write out**, and **Write captures out** change nothing of the site and stay available.
 
 The lock is per site because a site's guides share its captures, and from stage 13 its profile. `flowCounts` lists a site only for its captures, so the lock file alone lists no site. The checkout's path reaches the panel in `studio.work`, never inside an error.
@@ -243,7 +244,7 @@ The work screen of stage 4 gains, for a draft or a written guide:
 | --- | --- | --- |
 | `studio.state` | none | as in stage 4; each guide and draft entry gains `failureCount`, and an entry that is not a recipe has the problem "This file is not a recipe." |
 | `studio.work` | none | as in stage 4, plus `failures` (each with `owner`, `place`, and `text`), `runs` (false when no step runs), `openElsewhere` (`checkout`, `pid`) when another studio holds the site, `base` (`started`, `checkout`, `same`) for a draft of a written guide, `fileChange` (`applied` or the parse's failures, or `gone`) after the poll sees a change, and `handoff`, the recipe file's path in the work area |
-| `studio.handoff.write` | `replace` (optional, true) | `path`; or `differs: true`; or `findings` |
+| `studio.handoff.write` | `replace` (optional, true) | `path`; or `differs: true`; or `failures` when the file is not a recipe; or `findings` |
 | `studio.handoff.take` | none | the new `studio.work`; or `unchanged: true`; or `failures` when the file is not a recipe; or `findings` |
 | `studio.captures.write` | none | `written` (a count), `path`, and `refused` (each with `file` and its `findings`, or `unreadable: true`) |
 
