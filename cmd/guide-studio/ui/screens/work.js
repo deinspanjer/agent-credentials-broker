@@ -1,6 +1,7 @@
 import { element } from '../elements.js';
 import { draftForm, section } from './home.js';
 import { showOutline } from './outline.js';
+import { pageReport } from './page.js';
 
 function button(label, click) {
   const node = element('button', label);
@@ -245,16 +246,19 @@ export function showWork(screen, work, suggested, actions) {
   screen.before(message);
   const address = element('code');
   address.id = 'page-address';
-  const page = section('This page', address);
+  const capturePanel = section('Capture and mark', address);
   const picker = element('div');
   picker.id = 'picker';
   drawPicker(picker, null, actions);
   const capture = button('Capture this page', actions.capture);
   capture.className = 'primary';
-  page.append(capture, picker);
+  capturePanel.append(capture, picker);
   const notice = element('div');
   notice.id = 'guide-file-change';
   notice.setAttribute('aria-live', 'polite');
+  const reportContent = element('div');
+  const reportSection = section('This page', reportContent);
+  const showReport = pageReport(reportSection, reportContent);
   const failures = element('div');
   const whatIsLeft = section('What is left', failures);
   const details = element('details');
@@ -266,10 +270,10 @@ export function showWork(screen, work, suggested, actions) {
   const outline = element('div');
   const outlineSection = section('Outline', outline);
   screen.replaceChildren(element('p', "Going back to Home ends this page's session. Drafts are saved as you work."),
-    notice, whatIsLeft);
+    notice, reportSection, whatIsLeft);
   if (work.kind !== 'site') screen.append(outlineSection);
   if (work.handoff) screen.append(recipePanel(work.handoff, message, actions));
-  screen.append(page);
+  screen.append(capturePanel);
   if (work.kind === 'site') screen.append(section('Start a guide', draftForm(work.site, suggested, actions.startDraft)));
   const values = element('div'), flow = element('div');
   const flowSection = section('Flow', flow);
@@ -277,6 +281,7 @@ export function showWork(screen, work, suggested, actions) {
   screen.append(section('Personal values', values), flowSection);
   if (work.kind === 'site') screen.append(outlineSection);
   return next => {
+    const scroll = screen.scrollTop;
     const title = next.title || next.name || next.site;
     heading.textContent = title;
     back.setAttribute('aria-label', `Leave ${title} and go back to Home`);
@@ -284,6 +289,7 @@ export function showWork(screen, work, suggested, actions) {
     address.textContent = next.site ? (next.address || 'Loading') : 'This guide has no site to load.';
     capture.hidden = picker.hidden = !next.site;
     showNotices(notice, next);
+    showReport(next.runs ? next.page : undefined);
     failures.replaceChildren();
     details.hidden = true;
     detailList.replaceChildren();
@@ -319,5 +325,6 @@ export function showWork(screen, work, suggested, actions) {
       list.append(row);
     }
     flow.replaceChildren(list.childElementCount ? list : element('p', 'No captures yet.'));
+    screen.scrollTop = scroll;
   };
 }

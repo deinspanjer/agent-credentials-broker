@@ -1,6 +1,6 @@
 // Runs only in the guide content world. Only a capture serializes the document.
 async function guideStudioPage(input) {
-  const { find, norm, textOf } = guideMatcher;
+  const { accessibleName, find, norm, role, textOf } = guideMatcher;
   if (location.protocol !== 'https:' || location.origin !== input.origin) return { page: 'outside' };
   const state = guideStudioListen();
   const mark = 'data-guide-studio';
@@ -472,6 +472,15 @@ async function guideStudioPage(input) {
     });
   }
 
+  function findWhole(matcher) {
+    try {
+      if (matcher.css && !matcher.within) return [...document.querySelectorAll(matcher.css)];
+      return find(matcher, document, { all: true });
+    } catch {
+      return [];
+    }
+  }
+
   // collectRules returns the values that the recipe's scrub rules name on
   // this page, each with its rule's kind, except a token form. A rule's CSS
   // matcher also finds elements that are not rendered, such as a meta tag,
@@ -480,10 +489,9 @@ async function guideStudioPage(input) {
   function collectRules(rules) {
     const out = [];
     for (const rule of rules ?? []) {
-      let found;
+      let found = findWhole(rule.control);
       let pattern = null;
       try {
-        found = rule.control.css && !rule.control.within ? [...document.querySelectorAll(rule.control.css)] : find(rule.control, document, { all: true });
         if (rule.pattern) pattern = new RegExp(rule.pattern);
       } catch {
         found = [];
@@ -524,7 +532,17 @@ async function guideStudioPage(input) {
   async function collect() {
     const next = new Map(Object.entries(input.next ?? {}));
     const known = new Set(personal.map(p => p.value.toLowerCase()));
-    for (const {kind, value} of collectRules(input.collect)) {
+    // Like a guide read, a scrub-rule lookup uses the provider's child
+    // order. A capture dropping the boxes from its clone is too late.
+    const playOutline = state.playOutline;
+    playOutline?.detach();
+    let values;
+    try {
+      values = collectRules(input.collect);
+    } finally {
+      if (!state.guideCalls) playOutline?.attach();
+    }
+    for (const {kind, value} of values) {
       const key = value.toLowerCase();
       if (known.has(key)) continue;
       if (ignored.size) {
@@ -577,18 +595,147 @@ async function guideStudioPage(input) {
     return textOf(el);
   }
 
+  function drawPlayOutlines(elements) {
+    if (elements.size === 0) return;
+    const boxes = [];
+    for (const el of elements) {
+      const host = document.createElement('span');
+      host.setAttribute(mark, 'play');
+      host.style.cssText = 'display:contents !important;pointer-events:none !important';
+      const box = document.createElement('div');
+      box.style.cssText = 'position:fixed;pointer-events:none;z-index:2147483647;box-sizing:border-box;' +
+        'border:2px solid #236975;border-radius:4px;box-shadow:0 0 0 1px white';
+      host.attachShadow({ mode: 'closed' }).append(box);
+      boxes.push({el, host, box});
+    }
+    function position() {
+      for (const {el, host, box} of boxes) {
+        if (!host.isConnected) continue;
+        const rect = el.getBoundingClientRect();
+        box.hidden = !el.isConnected || el.getClientRects().length === 0;
+        box.style.left = '0px';
+        box.style.top = '0px';
+        const base = box.getBoundingClientRect();
+        box.style.left = `${rect.left - base.left - 3}px`;
+        box.style.top = `${rect.top - base.top - 3}px`;
+        box.style.width = `${rect.width + 6}px`;
+        box.style.height = `${rect.height + 6}px`;
+      }
+    }
+    addEventListener('scroll', position, true);
+    addEventListener('resize', position);
+    state.playOutline = {
+      revision: input.revision,
+      attach() {
+        for (const {el, host} of boxes) {
+          if (!el.isConnected) continue;
+          const modal = el.closest('dialog:modal,dialog[open][aria-modal=true],[role=dialog][aria-modal=true],[role=alertdialog][aria-modal=true]');
+          (modal ?? document.documentElement).append(host);
+        }
+        position();
+      },
+      detach() {
+        for (const {host} of boxes) host.remove();
+      },
+      clear() {
+        this.detach();
+        removeEventListener('scroll', position, true);
+        removeEventListener('resize', position);
+        state.playOutline = null;
+      },
+    };
+    if (!state.guideCalls) state.playOutline.attach();
+  }
+
+  function inspect() {
+    const address = typeof documentURL === 'string' ? documentURL : location.href;
+    if (input.address && address !== input.address) return { page: 'changed' };
+    state.playOutline?.clear();
+    const outline = new Set(input.outline);
+    const elements = new Set();
+    const privateText = new Set();
+    const privateName = new Set();
+    const matches = input.probes.map(probe => {
+      const found = probe.whole ? findWhole(probe.matcher) : find(probe.matcher);
+      if (!probe.words) {
+        for (const el of found) {
+          for (const attribute of probe.privateSources ?? ['']) {
+            if (attribute === '' || (attribute === 'value' && el.matches('textarea, option'))) {
+              privateText.add(el);
+            } else if (['aria-label', 'alt', 'title'].includes(attribute) ||
+                       (attribute === 'value' && el.matches('input:is([type=button],[type=submit],[type=reset])'))) {
+              privateName.add(el);
+            }
+          }
+        }
+      }
+      if (outline.has(probe.id) && (!probe.outlineMany || found.length > 1 || found.ambiguous)) {
+        for (const el of found) {
+          if (elements.size === 10) break;
+          elements.add(el);
+        }
+      }
+      return found;
+    });
+    // An explicit ARIA role is an arbitrary string from the page.
+    const roles = new Set(['textbox', 'combobox', 'menu', 'listbox', 'list', 'listitem', 'option', 'radio',
+      'menuitemradio', 'menuitemcheckbox', 'checkbox', 'switch', 'button', 'link', 'heading', 'group',
+      'form', 'dialog', 'alertdialog', 'region', 'tab', 'menuitem', 'cell', 'row', 'img']);
+
+    function protectedName(el) {
+      if (privateName.has(el)) return true;
+      const refs = norm(el.getAttribute('aria-labelledby')).split(' ').filter(Boolean);
+      const sources = [el, ...(el.labels ?? []), ...refs.map(id => document.getElementById(id)).filter(Boolean)];
+      const protectedOption = option => option instanceof HTMLOptionElement && protects(credentialCarrier(option), option.value);
+      if (sources.some(source => protectedOption(source) || [...source.querySelectorAll('option')].some(protectedOption))) {
+        return true;
+      }
+      for (const protectedElement of privateText) {
+        if (sources.some(source => protectedElement.contains(source) || source.contains(protectedElement))) return true;
+      }
+      return false;
+    }
+
+    const probes = Object.create(null);
+    for (const [i, {id, words}] of input.probes.entries()) {
+      const found = matches[i];
+      const names = [];
+      if (words) for (const el of found.slice(0, 3)) {
+        if (protectedName(el)) continue;
+        const tally = Object.create(null);
+        let clean = '';
+        const buttonValue = el instanceof HTMLInputElement && ['button', 'submit', 'reset'].includes(el.type);
+        if (!buttonValue || !(state.isPassword(el) || credentialCarrier(el))) {
+          clean = scrub(norm(accessibleName(el)), personal, tally);
+        }
+        const hidden = [...new Set([
+          ...personal.filter(p => tally[p.placeholder]).map(p => p.kind),
+          ...Object.keys(placeholder).filter(kind => tally[kind]),
+        ])];
+        const elementRole = role(el);
+        names.push({ role: roles.has(elementRole) ? elementRole : '', name: Array.from(clean).slice(0, 80).join(''), hidden });
+      }
+      probes[id] = { count: Math.min(100, found.length), ambiguous: !!found.ambiguous, words: names };
+    }
+    drawPlayOutlines(elements);
+    return { page: 'ok', probes };
+  }
+
   if (input.call === 'cancel') {
     finishPick(null);
     state.selection = null;
     return { page: 'ok' };
   }
+  const inspectEpoch = state.inspectEpoch;
   if (document.readyState === 'loading') {
     await new Promise(resolve => document.addEventListener('DOMContentLoaded', resolve, { once: true }));
   }
-  if (input.call !== 'pick') await collect();
+  if (input.call === 'inspect' && state.inspectEpoch !== inspectEpoch) return { page: 'changed' };
+  if (input.call !== 'pick' && input.call !== 'inspect') await collect();
   personal.sort((a, b) => b.value.length - a.value.length);
   for (const p of personal) personalPatterns.set(p, patternFor(p.value));
   switch (input.call) {
+    case 'inspect': return inspect();
     case 'collect': return { page: 'ok', collected };
     case 'pick': return pick(personal);
     case 'take': {

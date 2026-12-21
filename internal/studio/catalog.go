@@ -202,7 +202,7 @@ func (s library) openGuide(body json.RawMessage) (any, error) {
 		return nil, err
 	}
 	work, outline := file.work("guide", request.Name)
-	return nil, s.windows.show(work, outline, func(stop <-chan struct{}, current *workWindow) {
+	return nil, s.show(work, outline, func(stop <-chan struct{}, current *workWindow) {
 		s.watchGuide(stop, current, work.Name, work.Site, data, nil, nil)
 	})
 }
@@ -238,11 +238,11 @@ func (s library) openDraft(body json.RawMessage) (any, error) {
 	baseData, baseErr := readRegular(draftDir, "base.json")
 	base, ok := readBase(baseData)
 	if baseErr != nil || !ok {
-		return nil, s.windows.show(work, outline, nil)
+		return nil, s.show(work, outline, nil)
 	}
 	data, err := s.readOpenGuide(work.Name)
 	work.base, work.baseNotice = base, compareBase(base, data, err)
-	return nil, s.windows.show(work, outline, func(stop <-chan struct{}, current *workWindow) {
+	return nil, s.show(work, outline, func(stop <-chan struct{}, current *workWindow) {
 		s.watchGuide(stop, current, work.Name, work.Site, data, err, base)
 	})
 }

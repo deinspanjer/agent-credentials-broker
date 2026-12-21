@@ -1,0 +1,293 @@
+//go:build studio
+
+package studio
+
+import (
+	"encoding/json"
+	"os"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/deinspanjer/agent-credentials-broker/internal/guide"
+	"github.com/deinspanjer/agent-credentials-broker/testdata/captureprobes"
+)
+
+func reportRecipe(t *testing.T, name string) *guide.Recipe {
+	t.Helper()
+	data, err := os.ReadFile("../../testdata/guide-pages/" + name + ".json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	recipe, failures := guide.Parse(data)
+	if len(failures) > 0 {
+		t.Fatal(failures)
+	}
+	return recipe
+}
+
+func TestThePageReportsFirstLine(t *testing.T) {
+	recipe := reportRecipe(t, "form")
+	for _, tc := range []struct {
+		seen guide.Seen
+		want string
+	}{
+		{guide.Seen{Place: "loading"}, pageLoading},
+		{guide.Seen{Place: "outside"}, pageOutside},
+		{guide.Seen{Place: "elsewhere"}, "This page is not on the guide's routes."},
+		{guide.Seen{Place: "page", Lang: "fr"}, "The guide cannot read this page in this language: fr."},
+		{guide.Seen{Place: "page", Supported: true, States: []string{"sign-in"}}, "This page is the interruption “Sign in”."},
+		{guide.Seen{Place: "page", Supported: true, Current: 0}, "The guide shows step 1 “Name and expiry”."},
+		{guide.Seen{Place: "page", Supported: true, Current: -1}, "The guide shows no step on this page."},
+	} {
+		if line, _ := pageLine(recipe, tc.seen); line != tc.want {
+			t.Errorf("%+v: %q, want %q", tc.seen, line, tc.want)
+		}
+	}
+	for _, tc := range []struct {
+		reason int
+		text   string
+	}{
+		{guide.DiscardShape, "The reply is not in the form that the guide reads."},
+		{guide.DiscardFailed, "The page script failed on this page."},
+		{guide.DiscardLanguage, "The reply names no valid language."},
+		{guide.DiscardState, "The reply names an interruption that the recipe lacks, or one twice."},
+		{guide.DiscardStep, "The reply names a step that the recipe lacks."},
+		{guide.DiscardReading, "The reply gives step 1 a reading that the step lacks."},
+		{guide.DiscardValue, "The reply gives step 1 a value of the wrong kind for its reading expiry."},
+	} {
+		seen := guide.Seen{Place: "page", Discarded: &guide.Discard{Reason: tc.reason, Step: "name-expiry", Reading: "expiry"}}
+		if line, _ := pageLine(recipe, seen); line != "The guide discarded the page's reply: "+tc.text {
+			t.Errorf("reason %d: %q", tc.reason, line)
+		}
+	}
+}
+
+func formSeen() guide.Seen {
+	return guide.Seen{Reads: 1, Place: "page", Supported: true, Current: 0, Steps: map[string]guide.StepSeen{
+		"name-expiry": {DoneHolds: []bool{true, true}, Readings: map[string]guide.ReadingSeen{
+			"named": {Known: true, Set: true}, "name": {Known: true, Equal: true}, "expiry": {Known: true, Selection: "7"},
+		}},
+	}}
+}
+
+func probeReplies(probes []*pageProbe, count func(*pageProbe) int) map[string]probeReply {
+	result := make(map[string]probeReply, len(probes))
+	for _, probe := range probes {
+		n, ambiguous := count(probe), false
+		result[probe.ID] = probeReply{Count: &n, Ambiguous: &ambiguous, Words: []wordReply{}}
+	}
+	return result
+}
+
+func reportPart(t *testing.T, report *pageReport, name string) pagePart {
+	t.Helper()
+	for _, part := range report.Parts {
+		if part.Name == name {
+			return part
+		}
+	}
+	t.Fatalf("no %q part in %+v", name, report)
+	return pagePart{}
+}
+
+func TestAPartsVerdict(t *testing.T) {
+	recipe := reportRecipe(t, "form")
+	for _, tc := range []struct {
+		count int
+		same  bool
+		want  string
+	}{
+		{1, true, "ok"}, {1, false, "differs"}, {0, false, "none"}, {2, false, "many"},
+	} {
+		seen := formSeen()
+		if !tc.same {
+			step := seen.Steps["name-expiry"]
+			step.Readings["expiry"] = guide.ReadingSeen{Known: true, Selection: "30"}
+			step.DoneHolds[1] = false
+		}
+		plan := planPage(recipe, seen, testValues(), nil)
+		probe := plan.byLocator[matcherKey(recipe.Steps[0].Fill[1].Control, false)]
+		parts := probeReplies(plan.probes, func(p *pageProbe) int {
+			if p == probe {
+				return tc.count
+			}
+			return 1
+		})
+		got := reportPart(t, plan.report(parts, nil), "Expiry")
+		if got.Found == nil || *got.Found != tc.count || got.Verdict != tc.want || (got.LookedFor != "") != (tc.count != 1) {
+			t.Errorf("count %d, same %t: %+v", tc.count, tc.same, got)
+		}
+		if tc.want == "differs" && (got.Read != "30 days" || got.Wants != "7 days") {
+			t.Errorf("expiry options: %+v", got)
+		}
+		if tc.count == 2 && (!slices.Contains(plan.outline, probe.ID) || !probe.OutlineMany) {
+			t.Error("the probe does not outline several matches")
+		}
+	}
+}
+
+func TestCountsThatAreNoFailure(t *testing.T) {
+	for _, tc := range []struct {
+		recipe, step, name string
+		count              int
+		reading            string
+	}{
+		{"review", "repositories", "listed", 3, "listed"},
+		{"menus", "permissions", "Metadata: Read-only, added by the page", 0, "metadata"},
+	} {
+		recipe := reportRecipe(t, tc.recipe)
+		i := slices.IndexFunc(recipe.Steps, func(step *guide.Step) bool { return step.ID == tc.step })
+		if i < 0 {
+			t.Fatalf("no %s step on %s", tc.step, tc.recipe)
+		}
+		step := recipe.Steps[i]
+		recipe.Scrub = &guide.Scrub{Collect: []*guide.Collect{
+			{Kind: "login", Control: &guide.Matcher{CSS: "meta[name=user]"}, Pattern: "(.*)"},
+			{Kind: "name", Control: &guide.Matcher{CSS: "meta[name=display]"}},
+		}}
+		seen := guide.Seen{Place: "page", Supported: true, Current: i, Steps: map[string]guide.StepSeen{
+			step.ID: {Readings: map[string]guide.ReadingSeen{tc.reading: {Known: true, Count: tc.count}}, DoneHolds: []bool{true, true, true}},
+		}}
+		p := planPage(recipe, seen, testValues(), nil)
+		probe := p.byLocator[matcherKey(step.Read[tc.reading].Control, false)]
+		reply := probeReplies(p.probes, func(n *pageProbe) int {
+			switch {
+			case n == probe:
+				return tc.count
+			case n.Matcher.CSS == "meta[name=display]":
+				return 0
+			default:
+				return 1
+			}
+		})
+		report := p.report(reply, nil)
+		if got := reportPart(t, report, tc.name); got.Verdict != "ok" || got.LookedFor != "" || slices.Contains(p.outline, probe.ID) {
+			t.Errorf("count reading treated as an exact match: %+v", got)
+		}
+		for i, rule := range recipe.Scrub.Collect {
+			probe := p.byLocator[matcherKey(rule.Control, true)]
+			part := reportPart(t, report, []string{"Scrub rule 1", "Scrub rule 2"}[i])
+			if !probe.Whole || probe.Words || *part.Found != 1-i || part.LookedFor != "" || part.Verdict != "ok" {
+				t.Errorf("scrub rule count: %+v", part)
+			}
+		}
+	}
+}
+
+func TestTheShownStepWhenAllAreDone(t *testing.T) {
+	recipe := reportRecipe(t, "form")
+	seen := formSeen()
+	seen.Current = -1
+	seen.Steps["name-expiry"] = guide.StepSeen{Done: true}
+	seen.Steps["permissions"] = guide.StepSeen{Done: true}
+	p := planPage(recipe, seen, testValues(), nil)
+	got := p.report(probeReplies(p.probes, func(*pageProbe) int { return 1 }), nil)
+	if got.Line != "The guide shows step 3 “Permissions”, and it is done." || len(got.Parts) < 2 || got.Parts[0].Name != "Permissions" {
+		t.Fatalf("wrong completed step: %+v", got)
+	}
+}
+
+func TestTheNextActionIsOutlinedWhenOffered(t *testing.T) {
+	recipe := reportRecipe(t, "form")
+	for _, offers := range []bool{false, true} {
+		seen := guide.Seen{Place: "page", Supported: true, Current: 3, Offers: offers}
+		p := planPage(recipe, seen, testValues(), nil)
+		probe := p.byLocator[matcherKey(recipe.Steps[3].Next.Control, false)]
+		got := p.report(probeReplies(p.probes, func(*pageProbe) int { return 1 }), nil)
+		index := slices.IndexFunc(got.Parts, func(part pagePart) bool { return part.Action != "" })
+		if index < 0 {
+			t.Fatalf("no next action: %+v", got)
+		}
+		part := got.Parts[index]
+		if !slices.Contains(p.outline, probe.ID) || probe.OutlineMany == offers || strings.HasPrefix(part.Action, "Press ") != offers {
+			t.Errorf("offers %t: probe %+v, part %+v", offers, probe, part)
+		}
+	}
+}
+
+func TestTheTokenRowHasNoWords(t *testing.T) {
+	recipe := reportRecipe(t, "form")
+	seen := guide.Seen{Place: "page", Supported: true, Current: 4}
+	p := planPage(recipe, seen, testValues(), nil)
+	tokenProbe := p.byLocator[matcherKey(recipe.Steps[4].Token, false)]
+	report := p.report(probeReplies(p.probes, func(*pageProbe) int { return 1 }), nil)
+	token := reportPart(t, report, "Token field")
+	if tokenProbe.Words || *token.Found != 1 || token.Action != "The studio reads no token." || token.Read != "" || token.Wants != "" {
+		t.Fatalf("token probe %+v, part %+v", tokenProbe, token)
+	}
+}
+
+func TestAHiddenName(t *testing.T) {
+	personal := []Personal{{Kind: "login", Value: "fixture-marked-login", Placeholder: "login-placeholder"}}
+	p := planPage(reportRecipe(t, "form"), formSeen(), testValues(), personal)
+	for _, tc := range []struct {
+		name, want string
+		hidden     []string
+	}{
+		{"fixture-marked-login", "(hidden)", nil},
+		{"fixture@example.org", "(hidden)", nil},
+		{"ghp_" + strings.Repeat("0", 36), "(hidden)", nil},
+		{"Signed in as login-placeholder", "(hidden: login)", []string{"login"}},
+		{"login-placeholder", "(hidden)", nil},
+		{"Renamed field", "Renamed field", nil},
+	} {
+		probe := p.byLocator[matcherKey(&guide.Matcher{Label: "Token name"}, false)]
+		reply := probeReplies(p.probes, func(*pageProbe) int { return 1 })
+		found := reply[probe.ID]
+		role := "textbox"
+		found.Words = []wordReply{{Role: &role, Name: &tc.name, Hidden: tc.hidden}}
+		reply[probe.ID] = found
+		data, _ := json.Marshal(map[string]any{"page": "ok", "probes": reply})
+		checked := inspectReply(data, p.probes, personal)
+		got := p.report(checked, personal)
+		if strings.HasPrefix(tc.want, "(hidden") {
+			if part := reportPart(t, got, "Name"); part.Hidden != tc.want {
+				t.Errorf("redaction status %q, want %q", part.Hidden, tc.want)
+			}
+		} else {
+			reportPart(t, got, tc.want)
+		}
+		encoded, _ := json.Marshal(got)
+		captureprobes.AssertFixtureAbsent(t, "inspect/panel-name", string(encoded))
+	}
+}
+
+func TestFileOnlyConstructs(t *testing.T) {
+	for _, tc := range []struct {
+		recipe, step string
+		notes        []string
+	}{
+		{"review", "expiry", []string{"Offered only when the reading “expires” is before", "does not hold"}},
+		{"review", "repositories", []string{"inside the list", "written by hand"}},
+		{"menus", "expiry", []string{"Chooses “Custom”, then types the date"}},
+		{"menus", "permissions", []string{"The page adds Metadata: Read-only by itself"}},
+		{"form", "name-expiry", []string{"The opening address sets Name with its parameter name", "This cannot be checked on the page"}},
+	} {
+		r := reportRecipe(t, tc.recipe)
+		i := slices.IndexFunc(r.Steps, func(step *guide.Step) bool { return step.ID == tc.step })
+		step := r.Steps[i]
+		var readings []string
+		for name, rule := range step.Read {
+			if rule.Kind == guide.ReadCount {
+				readings = append(readings, name)
+			}
+		}
+		if len(readings) > 0 {
+			slices.Sort(readings)
+			step.Done = append(step.Done, &guide.Condition{Reading: readings[0], Op: guide.OpAtLeast, Value: 1})
+			tc.notes = append(tc.notes, "at least 1")
+		}
+		p := planPage(r, guide.Seen{Place: "page", Supported: true, Current: i}, testValues(), nil)
+		report := p.report(probeReplies(p.probes, func(*pageProbe) int { return 1 }), nil)
+		var notes []string
+		for _, part := range report.Parts {
+			notes = append(notes, part.Notes...)
+		}
+		for _, want := range tc.notes {
+			if !slices.ContainsFunc(notes, func(note string) bool { return strings.Contains(note, want) && strings.Contains(note, fileEdit) }) {
+				t.Errorf("%s/%s: no %q in %v", tc.recipe, tc.step, want, notes)
+			}
+		}
+	}
+}

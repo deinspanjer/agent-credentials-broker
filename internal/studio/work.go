@@ -92,6 +92,7 @@ type workView struct {
 	OpenElsewhere *siteOwner    `json:"openElsewhere,omitempty"`
 	Base          *baseView     `json:"base,omitempty"`
 	Handoff       string        `json:"handoff,omitempty"`
+	pageView
 	*outline
 }
 
@@ -138,6 +139,7 @@ type workFailure struct {
 }
 
 type workWindow struct {
+	pageWatchState
 	recipe         *guide.Recipe
 	view           workView
 	window         Window
@@ -201,6 +203,7 @@ func (w *workWindows) show(work Work, outline *outline, watch func(<-chan struct
 		ready: make(chan struct{}),
 	}
 	current.view.Base = work.baseNotice
+	current.setPageValues(work.Values)
 	if work.Site != "" && work.Name != "" {
 		current.view.Handoff = recipeHandoffPath(work.Site, work.Name)
 	}
@@ -268,6 +271,7 @@ func (w *workWindows) describe(json.RawMessage) (any, error) {
 		if current.window != nil {
 			view := current.view
 			view.Address = current.window.Address()
+			view.pageView = current.pageAt(view.Address)
 			w.mu.Unlock()
 			return view, nil
 		}

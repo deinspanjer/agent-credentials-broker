@@ -172,6 +172,8 @@ func writeStudioGuide(t *testing.T, clone string, edit func(map[string]any)) {
 	}
 }
 
+type fileOnlyWindow struct{ studio.Window }
+
 func openStudioGuideFile(t *testing.T, clone, store string, after func(time.Duration) <-chan time.Time) (*webkit.TestStudio, *webkit.GuideWindow) {
 	t.Helper()
 	t.Setenv("GUIDE_STUDIO_STATE", store)
@@ -181,7 +183,9 @@ func openStudioGuideFile(t *testing.T, clone, store string, after func(time.Dura
 		window = host.Open(g, webkit.NewRecorder())
 		return window
 	})
-	controls, err := studio.NewControls(clone, store, false, after, opener)
+	controls, err := studio.NewControls(clone, store, false, after, func(work studio.Work, closed func()) studio.Window {
+		return fileOnlyWindow{opener(work, closed)}
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -308,6 +312,94 @@ func TestATakenInStepReachesTheStrip(t *testing.T) {
 	}
 	if got := webkit.EvalPage(window, `return document.cookie + "|" + window.fixtureBeforeTake`); got != "studio_handoff=present|true" {
 		t.Fatalf("take in changed the document or session: %q", got)
+	}
+}
+
+func TestThePanelNamesAFieldThatNoLongerMatches(t *testing.T) {
+	clone, store := studioClone(t), filepath.Join(t.TempDir(), "store")
+	t.Setenv("GUIDE_STUDIO_STATE", store)
+	var host *webkit.TestStudio
+	var window *webkit.GuideWindow
+	controls, err := studio.NewControls(clone, store, false, time.After, studio.GuideOpener(func(g webkit.StudioGuide) *webkit.GuideWindow {
+		window = host.Open(g, webkit.NewRecorder())
+		return window
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	router := app.NewRouter(controls.Actions)
+	send := func(message string) []byte {
+		t.Helper()
+		reply := router.Handle([]byte(message))
+		if !strings.HasPrefix(string(reply), `{"result":`) {
+			t.Fatalf("action failed: %s", reply)
+		}
+		return reply
+	}
+	host = webkit.OpenStudioForTest(webkit.Studio{Title: "Guide studio", Page: "index.html",
+		Files:  fstest.MapFS{"index.html": {Data: []byte("<!doctype html><title>Fixture studio</title>")}},
+		Handle: router.Handle, BackToHome: controls.BackToHome}, t)
+	send(`{"action":"studio.explore","body":{"address":"https://guide.test/tokens/new"}}`)
+	webkit.WaitFor(t, "the token form", func() bool {
+		return window.DocumentRevision() != 0 && webkit.EvalPage(window, `return document.readyState`) == "complete"
+	})
+	send(`{"action":"studio.draft.start","body":{"name":"fixture-draft"}}`)
+	send(`{"action":"studio.handoff.write"}`)
+	path := filepath.Join(clone, ".studio", "handoff", "guide.test", "fixture-draft", "recipe.json")
+	data, err := os.ReadFile("../../testdata/guide-pages/form.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	recipe := strings.Replace(string(data), `"name": "test-form"`, `"name": "fixture-draft"`, 1)
+	takeIn := func(text string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(text), 0600); err != nil {
+			t.Fatal(err)
+		}
+		reply := send(`{"action":"studio.handoff.take"}`)
+		if !strings.Contains(string(reply), `"kind":"draft"`) {
+			t.Fatalf("take-in did not apply: %s", reply)
+		}
+	}
+	name, _ := json.Marshal("guide-studio test " + time.Now().Format(time.DateOnly))
+	webkit.EvalPage(window, `document.getElementById("name").value = `+string(name)+`;
+		document.querySelector('select').value = '30'; return 1`)
+	takeIn(recipe)
+	type row struct {
+		Name, Read, Wants, Verdict, LookedFor string
+		Found                                 *int
+	}
+	hasRow := func(matches func(row) bool) bool {
+		var work struct {
+			Result struct {
+				Page struct{ Parts []row }
+			}
+		}
+		if err := json.Unmarshal(send(`{"action":"studio.work"}`), &work); err != nil {
+			t.Fatal(err)
+		}
+		for _, part := range work.Result.Page.Parts {
+			if matches(part) {
+				return true
+			}
+		}
+		return false
+	}
+	webkit.WaitFor(t, "Token name found once and as wanted in studio.work", func() bool {
+		return hasRow(func(part row) bool {
+			return part.Name == "Token name" && part.Found != nil && *part.Found == 1 &&
+				part.Verdict == "ok" && strings.Contains(part.Read, "the value that the guide wants") && part.Wants != ""
+		})
+	})
+	takeIn(strings.ReplaceAll(recipe, `"Token name"`, `"Token title"`))
+	webkit.WaitFor(t, "missing Token title in studio.work", func() bool {
+		return hasRow(func(part row) bool {
+			return part.Found != nil && *part.Found == 0 && part.Verdict == "none" &&
+				strings.Contains(part.LookedFor, "the field labelled “Token title”")
+		})
+	})
+	if got := webkit.EvalPage(window, `return window.clicks.join(",")`); got != "" {
+		t.Fatalf("the page received a click: %q", got)
 	}
 }
 

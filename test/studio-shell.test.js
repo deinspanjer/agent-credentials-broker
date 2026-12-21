@@ -157,13 +157,103 @@ function openPanel(t, replies, requests) {
   return studioPage(t, browser, { width: 400, height: 600 }, 'index.html', { 'studio.page.collect': {result: {values: []}}, 'studio.work': replies }, requests);
 }
 
+const pageStep = 'The guide shows step 1 “Choose a name”.';
+const asWanted = { name: 'Token name', kind: 'field', found: 1, read: 'the value that the guide wants', wants: 'guide-studio test 2026-12-21', verdict: 'ok' };
+const missing = { name: 'Token name', kind: 'field', found: 0, verdict: 'none',
+  lookedFor: 'Looked for the field labelled “Token title”. Its locator is changed in the recipe file.' };
+
+async function studioScreenshot(page, name) {
+  const directory = process.env.STUDIO_SCREENSHOTS ?? '';
+  if (isAbsolute(directory)) {
+    await mkdir(directory, { recursive: true });
+    await page.screenshot({ path: join(directory, `${name}.png`) });
+  }
+}
+
+test('the page report shows the guide’s reading in the page’s words', async t => {
+  const expected = 'The guide shows step 2 “Set access”.';
+  for (const [state, report, words] of [
+    ['step-as-wanted', { line: pageStep, parts: [asWanted] }, /Token name[\s\S]*as wanted/],
+    ['part-differs', { line: pageStep, parts: [{ name: 'Expiration', kind: 'menu', found: 1, read: '30 days', wants: '7 days', verdict: 'differs' }] }, /differs: shows 30 days, wants 7 days/],
+    ['part-not-found', { line: pageStep, parts: [missing] }, /not found[\s\S]*labelled “Token title”[\s\S]*its locator is changed/i],
+    ['two-matches', { line: expected, parts: [{ ...missing, name: 'Confirm', kind: 'button', found: 2, verdict: 'many', lookedFor: 'Looked for the button “Confirm”. Its locator is changed in the recipe file.' }] }, /found 2[\s\S]*the button “Confirm”[\s\S]*its locator is changed/i],
+    ['ambiguous-scope', { line: expected, parts: [{ ...missing, name: 'Access', kind: 'menu', found: 2, scope: 2, verdict: 'many',
+      lookedFor: 'Looked for the field labelled “Access” inside the form that posts to /settings. Its locator is changed in the recipe file.' }] }, /found 2 · 2 matching containers[\s\S]*the form that posts to/],
+    ['discarded-reply', { line: "The guide discarded the page's reply: The reply gives step 1 a reading that the step lacks.", discarded: true }, /discarded the page's reply/],
+    ['next-action', { line: expected, parts: [{ name: 'Generate token', kind: 'button', found: 1, verdict: 'ok', action: 'Press Generate token on the page. The studio does not press it.' }] }, /found once[\s\S]*Press Generate token on the page/],
+    ['interruption', { line: 'This page is the interruption “Sign in”.' }, /interruption “Sign in”/],
+    ['off-route', { line: "This page is not on the guide's routes." }, /not on the guide's routes/],
+    ['other-origin', { line: 'This page is on another site. The guide reads nothing here.' }, /on another site/],
+    ['loading', { line: 'Reading the page…' }, /Reading the page…/],
+    ['no-match', { line: 'The guide shows no step on this page.' }, /shows no step/],
+    ['unlisted-language', { line: 'The guide cannot read this page in this language: fr.' }, /cannot read this page in this language: fr/],
+    ['could-not-read', { line: pageStep, notice: 'The studio could not read this page.', parts: [{ name: 'Token name', kind: 'field' }] }, /could not read this page/],
+    ['all-done', { line: 'The guide shows step 3 “Copy the token”, and it is done.', parts: [{ name: 'Token field', kind: 'field', found: 1, verdict: 'ok', action: 'The studio reads no token.' }] }, /and it is done[\s\S]*reads no token/],
+    ['conditional-next-action', { line: expected, parts: [{ name: 'Regenerate', kind: 'button', found: 1, verdict: 'ok',
+      notes: ['Offered only when the reading “expires” is before 2026-12-28 (does not hold). Edited in the recipe file.'] }] }, /Offered only when[\s\S]*before 2026-12-28[\s\S]*Edited in the recipe file/],
+    ['hidden-login', { line: expected, parts: [{ name: 'Account menu', kind: 'button', hidden: '(hidden: login)', found: 1, verdict: 'ok' }] }, /Account menu[\s\S]*Page name \(hidden: login\)/],
+  ]) {
+    await t.test(state, async t => {
+      const requests = [];
+      const currentAddress = state === 'other-origin' ? 'https://signin.example.test/auth' : address;
+      const page = await openPanel(t, { result: { ...guideWork, address: currentAddress, runs: true, page: report } }, requests);
+      await page.getByRole('heading', { name: guideWork.title }).waitFor();
+      const region = page.getByRole('region', { name: 'This page' });
+      assert.match(await region.innerText({ timeout: 1000 }), words);
+      assert.deepEqual([...new Set(requests)], [studioOrigin]);
+      await studioScreenshot(page, `page-${state}`);
+    });
+  }
+});
+
+test('the page report is absent when no step runs and separate from the recipe check', async t => {
+  const failure = { owner: 'The recipe', place: 'routes', text: 'a required value is missing' };
+  const work = { ...guideWork, runs: false, failures: [failure] };
+  const page = await openPanel(t, [{ result: work }, {
+    result: { ...work, runs: true, page: { line: pageStep, parts: [missing] } },
+  }]);
+  await page.getByRole('heading', { name: guideWork.title }).waitFor();
+  const report = page.getByRole('region', { name: 'This page' });
+  const left = page.getByRole('region', { name: 'What is left' });
+  assert.equal(await report.count(), 0);
+  await studioScreenshot(page, 'page-no-steps-run');
+  await page.evaluate(() => window.guidePanel.changed());
+  assert.doesNotMatch(await report.innerText(), /a required value is missing/);
+  assert.doesNotMatch(await left.innerText(), /the field labelled “Token title”/);
+  assert.ok((await report.boundingBox()).y < (await left.boundingBox()).y);
+});
+
+test('the page report keeps the scroll position and expanded parts on refresh', async t => {
+  const report = { line: pageStep, parts: Array.from({ length: 20 }, (_, i) => ({ ...asWanted, name: `Field ${i + 1}` })) };
+  const work = { ...guideWork, runs: true, page: report };
+  const page = await openPanel(t, [
+    { result: work },
+    { result: { ...work, page: { ...report, line: 'The guide shows step 1 “Choose a name”, and it is done.' } } },
+  ]);
+  await page.getByRole('heading', { name: guideWork.title }).waitFor();
+  const region = page.getByRole('region', { name: 'This page' });
+  assert.equal(await region.getByRole('listitem').count(), 8);
+  await region.getByText('12 more parts', { exact: true }).scrollIntoViewIfNeeded();
+  await studioScreenshot(page, 'page-many-parts-folded');
+  await region.getByText('12 more parts', { exact: true }).click();
+  await region.getByText('Field 20', { exact: true }).scrollIntoViewIfNeeded();
+  await studioScreenshot(page, 'page-many-parts-open');
+  const screen = page.locator('#screen');
+  const scroll = await screen.evaluate(node => node.scrollTop);
+  assert.ok(scroll > 0);
+  await page.evaluate(() => window.guidePanel.changed());
+  assert.match(await region.innerText(), /and it is done/);
+  assert.equal(await region.getByRole('listitem').count(), 20);
+  assert.equal(await screen.evaluate(node => node.scrollTop), scroll);
+});
+
 test('the panel shows a read-only outline for each kind of work', async t => {
   for (const work of [draftWork, guideWork, { kind: 'site', site, address }]) {
     await t.test(work.kind, async t => {
       const page = await openPanel(t, { result: work });
       await page.getByRole('heading', { name: work.title || work.name || site, exact: true }).waitFor();
       assert.equal(await page.getByText(work.kind === 'site' ? 'exploring' : `${work.kind} · ${site}`, { exact: true }).count(), 1);
-      const thisPage = page.getByRole('region', { name: 'This page' });
+      const thisPage = page.getByRole('region', { name: 'Capture and mark' });
       assert.equal(await thisPage.getByText(address, { exact: true }).count(), 1);
       const outline = page.getByRole('region', { name: 'Outline' });
       if (work.kind === 'guide') {
@@ -181,7 +271,7 @@ test('the panel shows a read-only outline for each kind of work', async t => {
 test('a page change refreshes the address from studio.work', async t => {
   const page = await openPanel(t, [{ result: { ...draftWork, address: '' } }, { result: draftWork }]);
   await page.getByRole('heading', { name: draftWork.name }).waitFor();
-  const thisPage = page.getByRole('region', { name: 'This page' });
+  const thisPage = page.getByRole('region', { name: 'Capture and mark' });
   assert.equal(await thisPage.getByText('Loading', { exact: true }).count(), 1);
   await page.evaluate(() => window.guidePanel.navigated());
   assert.equal(await thisPage.getByText(address, { exact: true }).count(), 1);
@@ -305,6 +395,20 @@ test('Take in confirms the number of steps and things left', async t => {
   assert.match(await page.getByRole('region', { name: 'What is left' }).innerText(), /See Outline for step details/);
 });
 
+test('the page report keeps the Take in result visible while scrolling the outline', async t => {
+  const page = await takeInDraft(t, {
+    ...importedDraft,
+    steps: [...importedDraft.steps, ...Array.from({ length: 38 }, (_, i) => `Step ${i + 3}`)],
+    page: { line: 'The guide shows step 1 “Choose an expiration date”.', parts: [asWanted] },
+  });
+  const message = page.locator('#work-message');
+  await message.getByText('Took in recipe.json: 40 steps, 1 thing left.').waitFor();
+  await page.getByText('Step 40', { exact: true }).scrollIntoViewIfNeeded();
+  const bounds = await message.boundingBox();
+  assert.ok(bounds.y >= 0 && bounds.y + bounds.height <= 600);
+  await studioScreenshot(page, 'page-scrolled-take-in-result');
+});
+
 test('Take in reveals and focuses the outline below a long failure list', async t => {
   const failures = ['title', 'version', 'service', 'credential', 'routes', 'languages', 'opening address']
     .map(place => ({ owner: 'The recipe', place, text: 'a required value is missing' }));
@@ -356,7 +460,7 @@ test('a native refresh still reveals the imported outline when it supersedes Tak
 test('the taken-in outline appears before the recipe file and marks the failed step', async t => {
   const page = await takeInDraft(t);
   assert.deepEqual(await page.locator('#screen h2:visible').allTextContents(),
-    ['What is left', 'Outline', 'Recipe file', 'This page', 'Personal values', 'Flow']);
+    ['What is left', 'Outline', 'Recipe file', 'Capture and mark', 'Personal values', 'Flow']);
   const outline = page.getByRole('region', { name: 'Outline' });
   const steps = outline.locator('ol > li');
   assert.doesNotMatch(await steps.nth(0).innerText(), /required value is missing/);
@@ -365,7 +469,7 @@ test('the taken-in outline appears before the recipe file and marks the failed s
   assert.ok(heading.y >= 0 && heading.y + heading.height <= 600);
 });
 
-test('the visible action result does not cover This page when scrolling', async t => {
+test('the visible action result does not cover Capture and mark when scrolling', async t => {
   const work = { ...guideWork, handoff: importedDraft.handoff };
   const page = await openStudio(t, {
     'studio.work': { result: work },
@@ -374,11 +478,11 @@ test('the visible action result does not cover This page when scrolling', async 
   await page.getByRole('button', { name: 'Write out' }).click();
   const message = page.locator('#work-message');
   await message.getByText(/Wrote the recipe/).waitFor();
-  const heading = page.getByRole('heading', { name: 'This page', exact: true });
+  const heading = page.getByRole('heading', { name: 'Capture and mark', exact: true });
   await heading.evaluate(node => node.scrollIntoView({ block: 'start' }));
   const [resultBox, headingBox] = await Promise.all([message.boundingBox(), heading.boundingBox()]);
   assert.ok(resultBox.y >= 0 && resultBox.y + resultBox.height <= headingBox.y, 'the result must end before the heading');
-  assert.ok(headingBox.y + headingBox.height <= 600, 'This page remains in the viewport');
+  assert.ok(headingBox.y + headingBox.height <= 600, 'Capture and mark remains in the viewport');
 });
 
 test('Flow sums replacement counts by kind without listing placeholders', async t => {
@@ -445,7 +549,7 @@ test('a late reply from an earlier page cannot restore an old address', async t 
     answerFirst('https://example.com/earlier');
     await earlier;
   }, { draftWork, latest });
-  assert.equal(await page.getByRole('region', { name: 'This page' }).getByText(latest, { exact: true }).count(), 1);
+  assert.equal(await page.getByRole('region', { name: 'Capture and mark' }).getByText(latest, { exact: true }).count(), 1);
 });
 
 test('a refusal is visible above a long outline without losing the scroll position', async t => {
@@ -464,7 +568,7 @@ test('a refusal is visible above a long outline without losing the scroll positi
   assert.ok(bounds && bounds.y >= 0 && bounds.y + bounds.height <= 600, 'the refusal stays in the viewport');
   assert.ok(await page.locator('#screen').evaluate(node => node.scrollTop) >= before);
   assert.deepEqual(await page.locator('ol li').allTextContents(), steps);
-  assert.equal(await page.getByRole('region', { name: 'This page' }).getByText(address, { exact: true }).count(), 1);
+  assert.equal(await page.getByRole('region', { name: 'Capture and mark' }).getByText(address, { exact: true }).count(), 1);
 });
 
 test('the panel requests nothing from another origin', async t => {
@@ -740,7 +844,7 @@ test('an explored site keeps Start guide in view ahead of 200 collected values',
   await row.getByRole('button',{name:`Explore ${site}`}).click();
   assert.deepEqual(await page.evaluate(()=>studioActions.find(r=>r.action==='studio.explore').body),{address:`https://${site}/`});
   const start=page.getByRole('button',{name:'Start guide'});const rect=await start.boundingBox();assert.ok(rect.y>=0 && rect.y+rect.height<=600);
-  assert.deepEqual(await page.locator('h2:visible').allTextContents(),['This page','Start a guide','Personal values','Flow','Outline']);
+  assert.deepEqual(await page.locator('h2:visible').allTextContents(),['Capture and mark','Start a guide','Personal values','Flow','Outline']);
   await page.getByText('login: example → login-placeholder · not used on this site').waitFor();
   const ignore=page.getByRole('button',{name:'Ignore'});assert.equal(await ignore.count(),0);
   await page.getByRole('button',{name:'Forget'}).click();await page.getByText('collected: repository 200').click();assert.equal(await ignore.count(),200);

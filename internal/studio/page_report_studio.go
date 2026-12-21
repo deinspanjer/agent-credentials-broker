@@ -1,0 +1,520 @@
+//go:build studio
+
+package studio
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"io"
+	"maps"
+	"slices"
+	"strconv"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/deinspanjer/agent-credentials-broker/internal/guide"
+)
+
+type pageWindow interface {
+	Window
+	Seen() guide.Seen
+}
+
+type pageView struct {
+	Page *pageReport `json:"page,omitempty"`
+}
+
+type pageReport struct {
+	Line      string     `json:"line"`
+	Parts     []pagePart `json:"parts,omitempty"`
+	Discarded bool       `json:"discarded,omitempty"`
+	Notice    string     `json:"notice,omitempty"`
+}
+
+type pagePart struct {
+	Name      string   `json:"name"`
+	Kind      string   `json:"kind"`
+	Hidden    string   `json:"hidden,omitempty"`
+	Found     *int     `json:"found,omitempty"`
+	Scope     *int     `json:"scope,omitempty"`
+	Read      string   `json:"read,omitempty"`
+	Wants     string   `json:"wants,omitempty"`
+	Verdict   string   `json:"verdict,omitempty"`
+	LookedFor string   `json:"lookedFor,omitempty"`
+	Notes     []string `json:"notes,omitempty"`
+	Action    string   `json:"action,omitempty"`
+	Names     []string `json:"names,omitempty"`
+}
+
+type inspectRequest struct {
+	Call     string       `json:"call"`
+	Origin   string       `json:"origin"`
+	Address  string       `json:"address"`
+	Revision string       `json:"revision"`
+	Personal []Personal   `json:"personal,omitempty"`
+	Probes   []*pageProbe `json:"probes"`
+	Outline  []string     `json:"outline"`
+}
+
+type pageProbe struct {
+	ID             string         `json:"id"`
+	Matcher        *guide.Matcher `json:"matcher"`
+	Words          bool           `json:"words"`
+	Whole          bool           `json:"whole,omitempty"`
+	OutlineMany    bool           `json:"outlineMany,omitempty"`
+	PrivateSources []string       `json:"privateSources,omitempty"`
+}
+
+type partPlan struct {
+	probe *pageProbe
+	view  pagePart
+	one   bool
+	token bool
+}
+
+type probeKey struct {
+	json  string
+	whole bool
+}
+
+type pagePlan struct {
+	line      string
+	discarded bool
+	probes    []*pageProbe
+	byLocator map[probeKey]*pageProbe
+	outline   []string
+	parts     []*partPlan
+}
+
+const (
+	pageLoading = "Reading the page…"
+	pageOutside = "This page is on another site. The guide reads nothing here."
+	pageUnread  = "The studio could not read this page."
+)
+
+func pageLine(recipe *guide.Recipe, seen guide.Seen) (string, int) {
+	switch {
+	case seen.Place == "outside":
+		return pageOutside, -1
+	case seen.Place == "elsewhere":
+		return "This page is not on the guide's routes.", -1
+	case seen.Discarded != nil:
+		return "The guide discarded the page's reply: " + discardWords(recipe, seen.Discarded), -1
+	case seen.Place != "page":
+		return pageLoading, -1
+	case !seen.Supported:
+		if seen.Lang == "" {
+			return "The guide cannot read this page in this language.", -1
+		}
+		return "The guide cannot read this page in this language: " + seen.Lang + ".", -1
+	}
+	for _, state := range recipe.States {
+		if slices.Contains(seen.States, state.ID) {
+			return "This page is the interruption “" + state.Label + "”.", -1
+		}
+	}
+	if i := seen.Current; i >= 0 && i < len(recipe.Steps) {
+		return fmt.Sprintf("The guide shows step %d “%s”.", i+1, recipe.Steps[i].Label), i
+	}
+	for i := len(recipe.Steps) - 1; i >= 0; i-- {
+		if _, recognized := seen.Steps[recipe.Steps[i].ID]; recognized {
+			return fmt.Sprintf("The guide shows step %d “%s”, and it is done.", i+1, recipe.Steps[i].Label), i
+		}
+	}
+	return "The guide shows no step on this page.", -1
+}
+
+func discardWords(recipe *guide.Recipe, discard *guide.Discard) string {
+	switch discard.Reason {
+	case guide.DiscardFailed:
+		return "The page script failed on this page."
+	case guide.DiscardLanguage:
+		return "The reply names no valid language."
+	case guide.DiscardState:
+		return "The reply names an interruption that the recipe lacks, or one twice."
+	case guide.DiscardStep:
+		return "The reply names a step that the recipe lacks."
+	case guide.DiscardReading, guide.DiscardValue:
+		i := slices.IndexFunc(recipe.Steps, func(step *guide.Step) bool { return step.ID == discard.Step })
+		if i >= 0 {
+			if discard.Reason == guide.DiscardReading {
+				return fmt.Sprintf("The reply gives step %d a reading that the step lacks.", i+1)
+			}
+			if _, known := recipe.Steps[i].Read[discard.Reading]; known {
+				return fmt.Sprintf("The reply gives step %d a value of the wrong kind for its reading %s.", i+1, discard.Reading)
+			}
+		}
+	}
+	return "The reply is not in the form that the guide reads."
+}
+
+func matcherKey(m *guide.Matcher, whole bool) probeKey {
+	data, _ := json.Marshal(m)
+	return probeKey{string(data), whole}
+}
+
+func (p *pagePlan) probe(m *guide.Matcher, words, whole bool) *pageProbe {
+	key := matcherKey(m, whole)
+	if probe := p.byLocator[key]; probe != nil {
+		probe.Words = probe.Words && words
+		return probe
+	}
+	probe := &pageProbe{ID: "p" + strconv.Itoa(len(p.probes)+1), Matcher: m, Words: words, Whole: whole}
+	p.probes = append(p.probes, probe)
+	p.byLocator[key] = probe
+	if m.Within != nil && !whole {
+		p.probe(m.Within, true, false)
+	}
+	return probe
+}
+
+func (p *pagePlan) protect(rule *guide.Collect) {
+	probe := p.probe(rule.Control, false, true)
+	attribute := strings.ToLower(rule.Attribute)
+	if !slices.Contains(probe.PrivateSources, attribute) {
+		probe.PrivateSources = append(probe.PrivateSources, attribute)
+	}
+}
+
+func planPage(recipe *guide.Recipe, seen guide.Seen, values guide.Values, personal []Personal) pagePlan {
+	line, index := pageLine(recipe, seen)
+	p := pagePlan{line: line, discarded: seen.Discarded != nil, byLocator: make(map[probeKey]*pageProbe)}
+	for _, state := range recipe.States {
+		p.probe(state.Recognize, true, false)
+	}
+	for _, step := range recipe.Steps {
+		p.probe(step.Recognize, true, false)
+		if step.Token != nil {
+			p.probe(step.Token, false, false)
+		}
+	}
+	for _, rule := range SiteRules(strings.TrimPrefix(recipe.Origin, "https://")) {
+		p.protect(rule)
+	}
+	if recipe.Scrub != nil {
+		for _, rule := range recipe.Scrub.Collect {
+			p.protect(rule)
+		}
+	}
+	if index < 0 {
+		return p
+	}
+
+	step := recipe.Steps[index]
+	seenStep := seen.Steps[step.ID]
+	parts := map[string]*partPlan{}
+	add := func(locator *guide.Matcher, name, kind string, one, whole bool) *partPlan {
+		probe := p.probe(locator, true, whole)
+		part := parts[probe.ID]
+		if part == nil {
+			part = &partPlan{probe: probe, view: pagePart{Name: name, Kind: kind, Notes: locatorNotes(locator, personal)}}
+			parts[probe.ID] = part
+			p.parts = append(p.parts, part)
+		} else if !strings.EqualFold(name, part.view.Name) && !slices.Contains(part.view.Names, name) {
+			part.view.Names = append(part.view.Names, name)
+		}
+		part.one = part.one || one
+		return part
+	}
+	alreadyRead := map[string]bool{}
+	addReading := func(part *partPlan, name string) {
+		if alreadyRead[name] {
+			return
+		}
+		alreadyRead[name] = true
+		rule := step.Read[name]
+		read := seenStep.Readings[name]
+		part.view.Read = joinParts(part.view.Read, readingWords(rule, read, values))
+		for i, condition := range step.Done {
+			if condition.Reading != name {
+				continue
+			}
+			wanted := conditionWords(rule, condition, values)
+			part.view.Wants = joinParts(part.view.Wants, wanted)
+			holds := i < len(seenStep.DoneHolds) && seenStep.DoneHolds[i]
+			if !holds {
+				part.view.Verdict = "differs"
+			}
+			if condition.Value != nil || rule.Kind == guide.ReadCount {
+				part.view.Notes = append(part.view.Notes, "Done when "+name+" shows "+wanted+" ("+holdsWords(holds)+"). "+fileEdit)
+			}
+		}
+	}
+	add(step.Recognize, step.Label, matcherKind(step.Recognize, "element"), true, false)
+	for _, fill := range step.Fill {
+		kind := "field"
+		switch fill.Set {
+		case guide.SetOption:
+			kind = "menu"
+		case guide.SetCheck:
+			kind = "checkbox"
+		}
+		part := add(fill.Control, fill.Label, matcherKind(fill.Control, kind), true, false)
+		if matcherKey(fill.Control, false) == matcherKey(step.Read[fill.Reading].Control, false) {
+			addReading(part, fill.Reading)
+		}
+		if fill.Set == guide.SetDate && fill.Option != "" {
+			part.view.Notes = append(part.view.Notes, "Chooses “"+fill.Option+"”, then types the date. "+fileEdit)
+		}
+		for _, preset := range step.Preset {
+			if preset.Fill == fill.Field {
+				part.view.Notes = append(part.view.Notes, fmt.Sprintf("The opening address sets %s with its parameter %s. This cannot be checked on the page. %s",
+					fill.Label, preset.Parameter, fileEdit))
+			}
+		}
+	}
+	added := map[string]bool{}
+	for _, item := range step.Added {
+		added[item.Reading] = true
+	}
+	for _, name := range slices.Sorted(maps.Keys(step.Read)) {
+		if alreadyRead[name] || added[name] {
+			continue
+		}
+		rule := step.Read[name]
+		_, list := values.StudioValue(rule.App).([]string)
+		part := add(rule.Control, name, matcherKind(rule.Control, "element"), rule.Kind != guide.ReadCount && !list, false)
+		addReading(part, name)
+	}
+	for _, item := range step.Added {
+		rule := step.Read[item.Reading]
+		part := add(rule.Control, item.Label, matcherKind(rule.Control, "field"), rule.Kind != guide.ReadCount, false)
+		addReading(part, item.Reading)
+		label := strings.TrimSuffix(item.Label, ", added by the page")
+		part.view.Notes = append(part.view.Notes, "The page adds "+label+" by itself. "+fileEdit)
+	}
+
+	var offered string
+	if next := step.Next; next != nil {
+		part := add(next.Control, next.Label, matcherKind(next.Control, "button"), true, false)
+		for i, condition := range next.When {
+			want := conditionWords(step.Read[condition.Reading], condition, values)
+			holds := i < len(seenStep.WhenHolds) && seenStep.WhenHolds[i]
+			part.view.Notes = append(part.view.Notes, "Offered only when the reading “"+condition.Reading+"” is "+want+" ("+holdsWords(holds)+"). "+fileEdit)
+		}
+		if next.AfterFill {
+			part.view.Notes = append(part.view.Notes, "Offered only after the guide fills a field on this page. This cannot be checked on the page. "+fileEdit)
+		}
+		switch {
+		case seen.Offers && seen.Current == index:
+			offered = part.probe.ID
+			part.view.Action = "Press " + next.Label + " on the page. The studio does not press it."
+		case len(next.When) == 0 && !next.AfterFill:
+			part.view.Action = "The guide offers this action after the step's fields are done."
+		}
+	}
+	if step.Token != nil {
+		part := add(step.Token, "Token field", "field", true, false)
+		part.probe.Words = false
+		part.token = true
+		part.view = pagePart{Name: "Token field", Kind: "field", Action: "The studio reads no token."}
+	}
+	if recipe.Scrub != nil {
+		for i, rule := range recipe.Scrub.Collect {
+			part := add(rule.Control, fmt.Sprintf("Scrub rule %d", i+1), "element", false, true)
+			from := safePageText(locatorWords(rule.Control), personal)
+			pattern := ""
+			if rule.Pattern != "" {
+				pattern = " with a pattern"
+			}
+			part.view.Notes = []string{fmt.Sprintf("Scrub rule %d collects %s from %s%s. %s",
+				i+1, kindWords(rule.Kind), from, pattern, fileEdit)}
+		}
+	}
+	for _, part := range p.parts {
+		if part.probe.ID == offered || part.one {
+			part.probe.OutlineMany = part.probe.ID != offered
+			p.outline = append(p.outline, part.probe.ID)
+		}
+	}
+	return p
+}
+
+func joinParts(first, next string) string {
+	if first == "" {
+		return next
+	}
+	return first + "; " + next
+}
+
+func holdsWords(holds bool) string {
+	if holds {
+		return "holds"
+	}
+	return "does not hold"
+}
+
+func matcherKind(m *guide.Matcher, fallback string) string {
+	if kind := roleKind(m.Role); kind != "element" {
+		return kind
+	}
+	return fallback
+}
+
+func roleKind(role string) string {
+	switch role {
+	case "textbox":
+		return "field"
+	case "combobox", "menu":
+		return "menu"
+	case "list", "listbox":
+		return "list"
+	case "option", "radio", "menuitemradio", "menuitem", "tab":
+		return "choice"
+	case "checkbox", "switch", "menuitemcheckbox":
+		return "checkbox"
+	case "button", "link", "heading", "group", "form":
+		return role
+	case "dialog", "alertdialog", "region":
+		return "group"
+	}
+	return "element"
+}
+
+func kindWords(kind string) string {
+	switch kind {
+	case "login", "name", "repository", "token":
+		return kind
+	case "org":
+		return "organization"
+	case "id":
+		return "ID"
+	case "tokenname":
+		return "token name"
+	case "tokendescription":
+		return "token description"
+	case "email":
+		return "email address"
+	case "ip":
+		return "IP address"
+	case "session":
+		return "session value"
+	default:
+		return "personal value"
+	}
+}
+
+type probeReply struct {
+	Count     *int        `json:"count"`
+	Ambiguous *bool       `json:"ambiguous"`
+	Words     []wordReply `json:"words"`
+}
+
+type wordReply struct {
+	Role      *string  `json:"role"`
+	Name      *string  `json:"name"`
+	Hidden    []string `json:"hidden"`
+	redaction string
+}
+
+func inspectReply(data []byte, probes []*pageProbe, personal []Personal) map[string]probeReply {
+	var reply struct {
+		Page   string                `json:"page"`
+		Probes map[string]probeReply `json:"probes"`
+	}
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	if dec.Decode(&reply) != nil || dec.Decode(&struct{}{}) != io.EOF || reply.Page != "ok" || len(reply.Probes) != len(probes) {
+		return nil
+	}
+	for _, probe := range probes {
+		result := reply.Probes[probe.ID]
+		if result.Count == nil || *result.Count < 0 || *result.Count > 100 || result.Ambiguous == nil ||
+			result.Words == nil || len(result.Words) > min(3, *result.Count) || !probe.Words && len(result.Words) > 0 {
+			return nil
+		}
+		for i := range result.Words {
+			word := &result.Words[i]
+			if word.Name == nil || word.Role == nil || utf8.RuneCountInString(*word.Name) > 80 {
+				return nil
+			}
+			if len(inspectText("", *word.Name, personal, contentField)) > 0 {
+				word.redaction = "(hidden)"
+			} else if len(word.Hidden) > 0 {
+				var kinds []string
+				for _, kind := range word.Hidden {
+					label := kindWords(kind)
+					if !slices.Contains(kinds, label) {
+						kinds = append(kinds, label)
+					}
+				}
+				word.redaction = "(hidden: " + strings.Join(kinds, ", ") + ")"
+			} else if placeholderPattern.MatchString(*word.Name) {
+				word.redaction = "(hidden)"
+			}
+			if word.redaction != "" {
+				*word.Name = ""
+			}
+		}
+	}
+	return reply.Probes
+}
+
+func (p pagePlan) report(probes map[string]probeReply, personal []Personal) *pageReport {
+	report := &pageReport{Line: p.line, Discarded: p.discarded}
+	if probes == nil {
+		report.Notice = pageUnread
+	}
+	for _, part := range p.parts {
+		view := part.view
+		if probes == nil {
+			view.Verdict = ""
+		} else {
+			found := probes[part.probe.ID]
+			view.Found = found.Count
+			for scope := part.probe.Matcher.Within; scope != nil; scope = scope.Within {
+				if probe := p.byLocator[matcherKey(scope, false)]; probe != nil {
+					result := probes[probe.ID]
+					if *result.Count != 1 || *result.Ambiguous {
+						view.Scope = result.Count
+					}
+				}
+			}
+			if *found.Count == 1 && !*found.Ambiguous && len(found.Words) > 0 && !part.token {
+				word := found.Words[0]
+				view.Hidden = word.redaction
+				if *word.Name != "" {
+					view.Name = *word.Name
+				}
+				view.Kind = roleKind(*word.Role)
+			}
+			switch {
+			case part.one && (view.Scope != nil && *view.Scope > 1 || *found.Ambiguous || *found.Count > 1):
+				view.Verdict = "many"
+			case part.one && *found.Count == 0:
+				view.Verdict = "none"
+			case view.Verdict == "":
+				view.Verdict = "ok"
+			}
+			if view.Verdict == "none" || view.Verdict == "many" {
+				locator := "the token field"
+				if !part.token {
+					locator = safePageText(locatorWords(part.probe.Matcher), personal)
+				}
+				view.LookedFor = "Looked for " + locator + ". Its locator is changed in the recipe file."
+				if strings.HasPrefix(view.Action, "Press ") {
+					view.Action += " The guide relays only a click on exactly one element."
+				}
+			}
+		}
+		// Already-scrubbed page names are checked by inspectReply. The
+		// fallback words can come from a file opened directly from guides/.
+		view.Name = safePageText(view.Name, personal)
+		view.Read = safePageText(view.Read, personal)
+		view.Wants = safePageText(view.Wants, personal)
+		view.Action = safePageText(view.Action, personal)
+		view.Names = safePartTexts(view.Names, personal)
+		view.Notes = safePartTexts(view.Notes, personal)
+		report.Parts = append(report.Parts, view)
+	}
+	return report
+}
+
+func safePartTexts(texts []string, personal []Personal) []string {
+	result := slices.Clone(texts)
+	for i, text := range result {
+		result[i] = safePageText(text, personal)
+	}
+	return result
+}

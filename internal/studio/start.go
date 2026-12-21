@@ -41,7 +41,7 @@ func (s library) explore(body json.RawMessage) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := s.windows.show(Work{
+	if err := s.show(Work{
 		Kind: "site", Site: site,
 		Recipe: &guide.Recipe{Title: site, Origin: "https://" + site, Open: request.Address},
 	}, nil, nil); err != nil {
@@ -122,6 +122,7 @@ func (s library) startDraft(body json.RawMessage) (any, error) {
 		return nil, nil
 	}
 	w.view.Kind, w.view.outline, w.recipe = work.Kind, outline, work.Recipe
+	w.setPageValues(work.Values)
 	w.draftDigest = recipeDigest(data)
 	w.view.Failures, w.view.Runs = work.failures, len(work.Recipe.Steps) != 0
 	w.view.Handoff = recipeHandoffPath(site, name)

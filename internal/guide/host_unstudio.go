@@ -4,6 +4,8 @@ package guide
 
 type studioMode struct{}
 
+func (*Host) noteRead(readDiscard) {}
+
 func (*Host) studioOpenAddress() (string, bool) { return "", false }
 
 func (*Host) studioEmptyStrip() (Strip, bool) { return Strip{}, false }

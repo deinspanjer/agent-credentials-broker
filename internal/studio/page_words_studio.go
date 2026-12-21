@@ -1,0 +1,237 @@
+//go:build studio
+
+package studio
+
+import (
+	"fmt"
+	"net/url"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/deinspanjer/agent-credentials-broker/internal/guide"
+)
+
+const (
+	numberLocatorNote   = "This locator names one account or token by its number. Match the part before the number in the recipe file."
+	personalLocatorNote = "This locator holds a value of your session."
+	fileEdit            = "Edited in the recipe file."
+)
+
+// The fixed shapes describe the whole selector. Other selectors remain
+// hand-written CSS, even if they contain one of these shapes.
+const quotedCSS = `("[^"]*"|'[^']*')`
+
+var (
+	cssChoice    = regexp.MustCompile(`^(?:input)?\[name=` + quotedCSS + `\]\[value=` + quotedCSS + `\]$`)
+	cssID        = regexp.MustCompile(`^#((?:[a-zA-Z0-9_-]|\\[.:])+)$`)
+	cssTestID    = regexp.MustCompile(`^\[data-(?:testid|test-id|test)=` + quotedCSS + `\]$`)
+	cssLink      = regexp.MustCompile(`^(?:a)?\[href(=|\^=)` + quotedCSS + `\]$`)
+	cssForm      = regexp.MustCompile(`^form\[action(=|\^=)` + quotedCSS + `\]$`)
+	numberedPart = regexp.MustCompile(`(?:^|[/_.:\[\]-])[0-9]{4,}(?:$|[/_.:\[\]-])`)
+	digitSegment = regexp.MustCompile(`^[0-9]+$`)
+)
+
+func cssArgument(match string) string { return match[1 : len(match)-1] }
+
+func literal(s string) string { return "`" + s + "`" }
+
+func locatorWords(m *guide.Matcher) string {
+	var words string
+	switch {
+	case m.Named != "":
+		words = "the field named " + literal(m.Named)
+		if m.Within != nil && m.Within.Within == nil {
+			if form := cssForm.FindStringSubmatch(m.Within.CSS); form != nil && form[1] == "=" {
+				return words + " in the form that posts to " + cssArgument(form[2])
+			}
+		}
+	case m.Label != "":
+		words = "the field labelled “" + m.Label + "”"
+	case m.Role != "":
+		role := locatorRole(m.Role)
+		words = "the " + role + " “" + m.Text + "”"
+	default:
+		words, _, _, _ = cssWords(m.CSS)
+	}
+	if m.Within != nil {
+		words += " inside " + locatorWords(m.Within)
+	}
+	return words
+}
+
+func locatorRole(role string) string {
+	switch role {
+	case "textbox":
+		return "field"
+	case "combobox", "menu":
+		return "menu"
+	case "list", "listbox":
+		return "list"
+	case "option", "radio":
+		return "choice"
+	case "checkbox", "button", "link", "heading", "group", "form", "dialog":
+		return role
+	default:
+		return "element with role " + role
+	}
+}
+
+// cssWords also identifies the arguments with meanings in D17. Numeric
+// diagnosis uses those meanings instead of guessing from arbitrary CSS.
+func cssWords(css string) (words, path string, ids []string, manual bool) {
+	switch {
+	case cssChoice.MatchString(css):
+		m := cssChoice.FindStringSubmatch(css)
+		name, value := cssArgument(m[1]), cssArgument(m[2])
+		return "the choice " + literal(value) + " of the group named " + literal(name), "", []string{name, value}, false
+	case cssID.MatchString(css):
+		id := strings.NewReplacer(`\.`, ".", `\:`, ":").Replace(css[1:])
+		return "the element with id " + literal(id), "", []string{id}, false
+	case cssTestID.MatchString(css):
+		id := cssArgument(cssTestID.FindStringSubmatch(css)[1])
+		return "the element with test id " + literal(id), "", []string{id}, false
+	case cssLink.MatchString(css):
+		m := cssLink.FindStringSubmatch(css)
+		path = cssArgument(m[2])
+		if m[1] == "^=" {
+			return "a link whose target starts with " + path, path, nil, false
+		}
+		return "the link to " + path, path, nil, false
+	case cssForm.MatchString(css):
+		m := cssForm.FindStringSubmatch(css)
+		path = cssArgument(m[2])
+		if m[1] == "^=" {
+			return "the form whose action starts with " + path, path, nil, false
+		}
+		return "the form that posts to " + path, path, nil, false
+	default:
+		return "the elements that the CSS selector " + literal(css) + " finds, written by hand", "", nil, true
+	}
+}
+
+func locatorNotes(m *guide.Matcher, personal []Personal) []string {
+	var notes []string
+	var numbered, holdsPersonal bool
+	for at := m; at != nil; at = at.Within {
+		var path string
+		var ids []string
+		if at.CSS != "" {
+			var manual bool
+			_, path, ids, manual = cssWords(at.CSS)
+			if manual {
+				notes = append(notes, safePageText(locatorWords(&guide.Matcher{CSS: at.CSS}), personal)+". "+fileEdit)
+			}
+		} else if at.Named != "" {
+			ids = []string{at.Named}
+		}
+		if u, err := url.Parse(path); err == nil {
+			for _, part := range strings.Split(u.Path, "/") {
+				numbered = numbered || digitSegment.MatchString(part)
+			}
+		}
+		for _, id := range ids {
+			numbered = numbered || numberedPart.MatchString(id)
+		}
+		for _, value := range []string{at.CSS, at.Named, at.Label, at.Text, at.Role} {
+			holdsPersonal = holdsPersonal || len(inspectText("", value, personal, contentField)) != 0
+		}
+	}
+	if m.Within != nil {
+		notes = append(notes, "Looks for "+safePageText(locatorWords(m), personal)+". "+fileEdit)
+	}
+	if numbered {
+		notes = append(notes, numberLocatorNote)
+	}
+	if holdsPersonal {
+		notes = append(notes, personalLocatorNote)
+	}
+	return notes
+}
+
+func readingWords(rule *guide.Reading, read guide.ReadingSeen, values guide.Values) string {
+	if !read.Known {
+		return "not read: the control did not find exactly one element"
+	}
+	switch rule.Kind {
+	case guide.ReadSet:
+		if read.Set {
+			return "set"
+		}
+		return "not set"
+	case guide.ReadCount:
+		if read.Count == 0 {
+			return "none"
+		}
+		return strconv.Itoa(read.Count)
+	case guide.ReadDate:
+		return read.Date
+	case guide.ReadSelection:
+		if read.Selection == "" {
+			return "none of its options"
+		}
+		return rule.Options[read.Selection]
+	case guide.ReadMatch:
+		if _, list := values.StudioValue(rule.App).([]string); list {
+			if len(read.Missing) == 0 {
+				return "all of them"
+			}
+			return "missing " + strings.Join(read.Missing, ", ")
+		}
+		if read.Equal {
+			return "the value that the guide wants"
+		}
+		return "another value"
+	}
+	return ""
+}
+
+func conditionWords(rule *guide.Reading, condition *guide.Condition, values guide.Values) string {
+	var words string
+	value := condition.Value
+	if condition.App != "" {
+		value = values.StudioValue(condition.App)
+	}
+	switch condition.Op {
+	case guide.OpSet:
+		words = "set"
+	case guide.OpEquals:
+		if rule.Kind == guide.ReadMatch {
+			value = values.StudioValue(rule.App)
+		}
+		words = fmt.Sprint(value)
+		if rule.Kind == guide.ReadSelection {
+			words = rule.Options[words]
+		}
+	case guide.OpIncludesAll:
+		list, _ := values.StudioValue(rule.App).([]string)
+		words = "all of them"
+		if len(list) > 0 {
+			words = "all of " + strings.Join(list, ", ")
+		}
+	case guide.OpAtLeast:
+		words = fmt.Sprintf("at least %v", value)
+	case guide.OpBefore:
+		days, _ := strconv.Atoi(fmt.Sprint(value))
+		if condition.Days != nil {
+			days = *condition.Days
+		}
+		today := values.Today
+		if today.IsZero() {
+			today = time.Now()
+		}
+		words = "before " + today.AddDate(0, 0, days).Format(time.DateOnly)
+	}
+	if condition.Not {
+		return "not " + words
+	}
+	return words
+}
+
+func safePageText(text string, personal []Personal) string {
+	if len(inspectText("", text, personal, contentField)) != 0 {
+		return "(hidden)"
+	}
+	return text
+}

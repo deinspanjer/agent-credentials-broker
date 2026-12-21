@@ -33,6 +33,22 @@ type reading struct {
 
 var langPattern = regexp.MustCompile(`^[a-z]{0,8}$`)
 
+const (
+	discardShape = iota + 1
+	discardLanguage
+	discardState
+	discardStep
+	discardReading
+	discardValue
+	discardFailed
+)
+
+type readDiscard struct {
+	Reason  int
+	Step    string
+	Reading string
+}
+
 func strict(data []byte, v any) bool {
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
@@ -42,7 +58,7 @@ func strict(data []byte, v any) bool {
 // parseRead checks a read reply against the recipe: every state and step
 // must be the recipe's, every reading one that its step allows, and every
 // value of its reading's kind. Any other reply is discarded whole.
-func (h *Host) parseRead(data []byte) (*snapshot, bool) {
+func (h *Host) parseRead(data []byte) (*snapshot, readDiscard) {
 	var reply struct {
 		Page   string                                `json:"page"`
 		Lang   *string                               `json:"lang"`
@@ -50,42 +66,44 @@ func (h *Host) parseRead(data []byte) (*snapshot, bool) {
 		Steps  map[string]map[string]json.RawMessage `json:"steps"`
 	}
 	if !strict(data, &reply) {
-		return nil, false
+		return nil, readDiscard{Reason: discardShape}
 	}
 	if reply.Page == "outside" && reply.Lang == nil && reply.States == nil && reply.Steps == nil {
-		return &snapshot{outside: true}, true
+		return &snapshot{outside: true}, readDiscard{}
 	}
-	if reply.Page != "ok" || reply.Lang == nil || !langPattern.MatchString(*reply.Lang) ||
-		reply.States == nil || reply.Steps == nil {
-		return nil, false
+	if reply.Page != "ok" || reply.States == nil || reply.Steps == nil {
+		return nil, readDiscard{Reason: discardShape}
+	}
+	if reply.Lang == nil || !langPattern.MatchString(*reply.Lang) {
+		return nil, readDiscard{Reason: discardLanguage}
 	}
 	s := &snapshot{lang: *reply.Lang, steps: map[string]map[string]reading{}}
 	for _, id := range reply.States {
 		if !slices.ContainsFunc(h.recipe.States, func(state *State) bool { return state.ID == id }) || slices.Contains(s.states, id) {
-			return nil, false
+			return nil, readDiscard{Reason: discardState}
 		}
 		s.states = append(s.states, id)
 	}
 	for id, values := range reply.Steps {
 		step := h.recipe.Step(id)
 		if step == nil {
-			return nil, false
+			return nil, readDiscard{Reason: discardStep}
 		}
 		readings := map[string]reading{}
 		for name, raw := range values {
 			r, ok := step.Read[name]
 			if !ok {
-				return nil, false
+				return nil, readDiscard{Reason: discardReading, Step: step.ID}
 			}
 			value, ok := h.parseReading(r, raw)
 			if !ok {
-				return nil, false
+				return nil, readDiscard{Reason: discardValue, Step: step.ID, Reading: name}
 			}
 			readings[name] = value
 		}
 		s.steps[id] = readings
 	}
-	return s, true
+	return s, readDiscard{}
 }
 
 func (h *Host) parseReading(r *Reading, raw json.RawMessage) (reading, bool) {
