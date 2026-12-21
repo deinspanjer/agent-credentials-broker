@@ -125,6 +125,8 @@ Alternatives:
 
 The document check's rule that a JSON member named like a credential holds a secret is not applied to the recipe's own keys. The schema fixes those keys, the lenient parse refuses any other, and `credential`, `tokenForm`, and `token` name parts of the guide, not secrets. A string that itself holds JSON or HTML is still checked as such, member names included. A finding names the kind and the file's line, never the value; its `where` is the file's name in the work area.
 
+Decided: check a recipe file one JSON string at a time. It keeps every kind of finding: token forms, email addresses, credential-bearing text, and the session's personal values. Only the recipe format's own fixed keys stop reading as credential fields. [ADR 8](../../../docs/architecture/0008-scrub-captured-pages-before-they-leave-webkit.md)'s decision holds unchanged: Go checks each draft independently against the session's values and refuses the whole write. So no ADR is needed for this. Stage 14's write reuses the same check.
+
 Every file of this change that holds a recipe goes through it: a draft that goes out, a guide that goes out, and a file that comes in. `studio.draft.start` keeps its check. Captures keep the document check.
 
 Alternatives:
@@ -298,10 +300,9 @@ None. Drafts that stages 2 to 4 wrote read as recipes with no steps, and need no
 
 ## Open Questions
 
-- **The check of a recipe file reads each JSON string apart** (see "The recipe file's check"). This narrows the check for recipe files compared with captures: a JSON member named like a credential, such as `credential` or `token`, is not taken to hold a secret where the recipe's schema fixes it. Without it, the check refuses every ordinary recipe, so no file could come in or go out. Options: (a) check each string apart, as designed; (b) check the whole text and except three key names; (c) skip the check for a file of `guides/`. Recommended: (a). It keeps every kind that the check finds, and stage 14's write needs the same check.
+None.
 
 ## Candidate ADRs
 
 - **A draft is a recipe file that only the studio's build parses leniently.** A studio-only draft format lost, and so did a loosened strict parse; every later stage edits this file.
 - **The checkout gets checked copies in a Git-ignored work area, written and taken in on the author's action.** A link into the store and drafts in the checkout lost; stage 17 builds the watched copy on it.
-- **A recipe file is checked string by string.** The document check lost because it refuses every recipe; stage 14's write follows it.

@@ -48,7 +48,7 @@ Names, texts, and shapes are those of design.md. Groups 1 to 4 are the first pul
 - [ ] 5.1 Add `RecipeLeaks` to `internal/studio`, as design.md says. Verify with Go tests:
   - `TestRecipesPassTheRecipeCheck`: each recipe of `testdata/guide-pages/` gives no finding with a session login of `fixturelogin`.
   - `TestTheRecipeCheckFindsEachKind`: a login in a by-hand sentence, an email address in a label, a GitHub token in a matcher's text, `access_token=` in the opening address, a user ID as a number, and a string that holds JSON with a `password` member are each found at their line, of their kind.
-  - `TestARecipeFindingHoldsNoValue`: the JSON of each finding holds no part of the value.
+  - `TestARecipeFindingHoldsNoValue`: the JSON of each finding holds no part of the value. Assert each absence with `AssertFixtureAbsent`, and record it in `testdata/captureprobes/absent.golden`.
 - [ ] 5.2 Add the site's lock of design.md: `STUDIO/sites/SITE/open` under `flock`, taken at an open when the store exists and otherwise before the first write, and released when the work closes, `openElsewhere` in `studio.work`, the refusal of capture, **Start guide**, and **Take in** while another studio holds it, and the retry at each of them. Verify with Go tests:
   - `TestTwoStudiosOnOneSite`: two `Controls` on one store and two clones; the second's `studio.work` names the first's clone; a capture and a start are refused with the text of design.md; no file of the store changes; a mark still works.
   - `TestTheSecondStudioTakesOver`: after the first closes its work, the second's next capture is written.
@@ -71,6 +71,7 @@ Names, texts, and shapes are those of design.md. Groups 1 to 4 are the first pul
   - `TestTakeInRefusesAndKeepsTheDraft`: a login in a sentence, an email address, half a file, a file of another name or origin, a file over 1 MiB, a missing file, and a file through a link each leave the draft byte for byte and answer the failure, the findings, or the text of design.md.
   - `TestTakingInAGuideStartsItsDraft`: with a written guide at version 7 open, a file with one more step makes the draft, under the guide's name, with the base that **Write out** wrote; `guides/` is unchanged; a second take-in with the guide open is refused.
   - `TestTheBaseIsWhatWentOut`: after the guide goes out at version 7 and the checkout's file changes to version 8, take-in records version 7, and `base` in `studio.work` names version 8 for this checkout.
+  - `TestTheRecipeCheckRefusesEachKind`: a recipe with a GitHub token in a label, an email address in a by-hand sentence, `access_token=` in the opening address, and the session's login in a matcher's text, each alone, is refused whole by **Write out** and by **Take in**. Nothing is written to the work area or the store.
   - `TestAGuideTakeInNeedsItsBase`: a missing, malformed, or linked `base.json` refuses with the text of design.md.
   - `TestAGuideDraftNameIsUnique`: a draft of that name on another site refuses the take-in with "A guide or a draft already has this name."
   - `TestADraftOutlivesItsCheckout`: a draft taken in from one clone opens from a second clone after the first is deleted, with its steps and its base.
