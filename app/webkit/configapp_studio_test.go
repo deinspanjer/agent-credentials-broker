@@ -520,7 +520,7 @@ func TestTheWorkWindowRelaysNoClick(t *testing.T) {
 	waitForStrip(t, window, "2. Repository access|Fill this step")
 	webkit.EvalStrip(window, `document.getElementById("button").click(); return 1`)
 	waitForStrip(t, window, "4. Generate token|")
-	if got := webkit.EvalStrip(window, `return document.getElementById("status").textContent`); got != "Press Generate token on the page. The studio relays no click." {
+	if got := webkit.EvalStrip(window, `return document.getElementById("status").textContent`); got != "Press Generate token on the page. The studio leaves this click to you." {
 		t.Fatalf("next action: %q", got)
 	}
 	webkit.PressStripForTest(window)
@@ -611,7 +611,7 @@ func TestTheStudioWindowLoadsItsInterface(t *testing.T) {
 	if got := host.Focus(); got != "page" {
 		t.Fatalf("first responder with work screen shown: %s", got)
 	}
-	host.Left(`document.querySelector('button[aria-label="Leave guide.test and go back to Home"]').click(); return 1`)
+	host.Left(`document.querySelector('header button').click(); return 1`)
 	webkit.WaitFor(t, "Back to Home", func() bool { return host.Left(`return document.activeElement.id`) == "address" && window.Closed() })
 	if got := host.Right(); !strings.HasPrefix(got, "0|Nothing is open|") {
 		t.Fatalf("right side: %s", got)

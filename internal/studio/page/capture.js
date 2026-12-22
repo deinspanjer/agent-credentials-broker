@@ -604,7 +604,7 @@ async function guideStudioPage(input) {
       host.style.cssText = 'display:contents !important;pointer-events:none !important';
       const box = document.createElement('div');
       box.style.cssText = 'position:fixed;pointer-events:none;z-index:2147483647;box-sizing:border-box;' +
-        'border:2px solid #236975;border-radius:4px;box-shadow:0 0 0 1px white';
+        'border:2px dashed #236975;border-radius:4px;box-shadow:0 0 0 1px white';
       host.attachShadow({ mode: 'closed' }).append(box);
       boxes.push({el, host, box});
     }

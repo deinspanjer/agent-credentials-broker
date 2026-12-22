@@ -131,7 +131,7 @@ func (h *Host) studioEmptyStrip() (Strip, bool) {
 }
 
 const (
-	textNoRelay = "The studio relays no click."
+	textNoRelay = "The studio leaves this click to you."
 	textNoToken = "The studio reads no token. Delete the token at the provider when the recipe is saved."
 )
 

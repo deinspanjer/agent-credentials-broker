@@ -2,13 +2,13 @@ import { element } from '../elements.js';
 
 export function showOutline(card, outline) {
   if (outline.kind === 'site') {
-    card.append(element('p', 'No guide yet.'));
+    card.append(element('p', 'Start a guide to see its recipe here.'));
     return;
   }
-  if (outline.service) {
-    card.append(element('p', `${outline.service} · Version ${outline.version}`));
-  }
-  if (outline.play) card.append(element('p', 'Marks show what the play has seen so far.'));
+  const provider = { github: 'GitHub', bitbucket: 'Bitbucket', atlassian: 'Atlassian' };
+  const name = Object.hasOwn(provider, outline.service) ? provider[outline.service] : outline.service;
+  const metadata = [name && `Provider: ${name}`, outline.version && `Version ${outline.version}`].filter(Boolean);
+  if (metadata.length) card.append(element('p', metadata.join(' · ')));
   if (outline.interruptions?.length) {
     card.append(element('h3', 'Interruptions'), labels('ul', outline.interruptions));
   }
@@ -17,6 +17,7 @@ export function showOutline(card, outline) {
     card.append(element('p', 'No steps yet.'));
     return;
   }
+  card.append(element('p', outline.play ? 'The recipe’s steps, in order. Marks show what happened in this play.' : 'The recipe’s steps, in order.'));
   const steps = labels('ol', outline.steps);
   const marks = { passed: 'passed earlier', passedOver: 'passed over', expected: 'expected' };
   for (const [i, mark] of (outline.play?.steps ?? []).entries()) {
