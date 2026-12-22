@@ -66,6 +66,9 @@ func TestStudioPlayVisualWalk(t *testing.T) {
 	shot := func(name, wantPanel, wantGuide string) {
 		t.Helper()
 		waitPanel(wantPanel)
+		webkit.WaitFor(t, "the play controls to settle", func() bool {
+			return left(`return String(!!document.querySelector('.play-header button:not([hidden]):enabled'))`) == "true"
+		})
 		webkit.WaitFor(t, wantGuide, func() bool {
 			return strings.Contains(webkit.EvalStrip(window, `return document.body.innerText`), wantGuide)
 		})
@@ -110,9 +113,10 @@ func TestStudioPlayVisualWalk(t *testing.T) {
 		waitPanel("Took in recipe.json")
 	}
 	take()
-	shot("signed-out", "Page: /play/sign-in", "Sign in to Orchard")
+	shot("signed-out", "This page is the interruption “Sign in to Orchard”.", "Sign in to Orchard")
 	click("Play")
-	shot("interruption", "The play expects step 1 “Token name”.", "Continue from the sign-in page.")
+	waitPanel("The play expects step 1 “Token name”.")
+	shot("interruption", "This page is the interruption “Sign in to Orchard”.", "Continue from the sign-in page.")
 	goTo("https://idp.test/play/authorize")
 	shot("other-origin", "This page is on another site.", "It continues when the page returns to guide.test")
 	goTo("https://guide.test/play/settings")
@@ -124,6 +128,9 @@ func TestStudioPlayVisualWalk(t *testing.T) {
 	shot("between-expanded", "Found no field named `token_name`", "The page shows no open step")
 	goTo("/play/two-markers")
 	shot("ambiguous-marker", "found 2", "The page shows no open step")
+	if got := strings.Count(panel(), "the field named `token_name`"); got != 1 {
+		t.Fatalf("the marker locator appeared %d times in its diagnosis", got)
+	}
 	marker := recipe.Steps[0].Recognize
 	marker.Within = &guide.Matcher{CSS: "form"}
 	webkit.EvalPage(window, `document.querySelectorAll('input')[1].name = 'other'; return 1`)
@@ -151,6 +158,11 @@ func TestStudioPlayVisualWalk(t *testing.T) {
 	if !strings.Contains(panel(), "Marker: Token name field · found once") || strings.Contains(panel(), "Token name *") {
 		t.Fatalf("the marker was lost or the name was not cleaned: %s", panel())
 	}
+	if got := left(`const row = document.querySelector('#outline').closest('section').querySelector('ol > li'); row.scrollIntoView({block: 'center'}); return row.innerText`); got != "Token name expected" {
+		t.Fatalf("the edited step's outline did not clear its pass: %s", got)
+	}
+	shot("take-in-outline", "Took in recipe.json: 2 steps, 0 things left.", "0 of 1 set")
+	left(`document.querySelector('#screen').scrollTop = 0; return 1`)
 	step.Read["name"].Control.Named = "token_name"
 	step.Fill[0].Control.Named = "token_name"
 	take()
@@ -158,12 +170,18 @@ func TestStudioPlayVisualWalk(t *testing.T) {
 	goTo("/play/both")
 	shot("earlier-incomplete", "Step 1 no longer passes on this page.", "0 of 1 set")
 	goTo("/play/access")
-	shot("next-step", "This page shows it.", "2. Repository access")
+	shot("next-step", "Fills, Reads: Repository access menu", "2. Repository access")
+	if strings.Contains(panel(), "Repository access Public repositories") || strings.Contains(panel(), "Fixture hidden label text") {
+		t.Fatal("the select's name included its options or hidden text")
+	}
 	webkit.PressStripForTest(window)
 	shot("complete", "The play has seen every step pass.", "The page shows no open step")
 	click("Play again")
 	shot("restarted", "Passed over step 1 “Token name”", "The page shows no open step")
 	click("End play")
+	webkit.WaitFor(t, "End play to restore the Play button and clear progress", func() bool {
+		return left(`return String([...document.querySelectorAll('.play-header button')].some(b => b.textContent === 'Play' && !b.disabled) && !document.querySelector('.play-mark'))`) == "true"
+	})
 	shot("ended", "Step 2 “Repository access” is done on this page.", "The page shows no open step")
 }
 
@@ -185,7 +203,7 @@ const playVisualRecipe = `{
 
 func playVisualPage(w http.ResponseWriter, r *http.Request) bool {
 	const field = `<label>Token name * <input name="token_name" required></label>`
-	const access = `<h2>Repository access</h2><p><label for="access">Repository access</label> <select id="access" name="repository_access"><option value="public">Public repositories</option><option value="all">All repositories</option></select></p>`
+	const access = `<h2>Repository access</h2><label id="access-label">Repository access <select name="repository_access" aria-labelledby="access-label"><option value="public">Public repositories</option><option value="all">All repositories</option></select><span hidden>Fixture hidden label text</span></label>`
 	const accessLink = `<p><a href="/play/access">Repository access</a></p>`
 	pages := map[string]string{
 		"/play/sign-in":     `<h1>Sign in to Orchard</h1><p>You are signed out.</p><a href="https://idp.test/play/authorize">Continue to sign in</a>`,

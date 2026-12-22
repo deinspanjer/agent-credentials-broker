@@ -8,6 +8,7 @@ export function showOutline(card, outline) {
   if (outline.service) {
     card.append(element('p', `${outline.service} · Version ${outline.version}`));
   }
+  if (outline.play) card.append(element('p', 'Marks show what the play has seen so far.'));
   if (outline.interruptions?.length) {
     card.append(element('h3', 'Interruptions'), labels('ul', outline.interruptions));
   }

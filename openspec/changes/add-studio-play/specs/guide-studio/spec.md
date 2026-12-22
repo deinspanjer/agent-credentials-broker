@@ -66,7 +66,7 @@ The play SHALL keep progress for unchanged steps when the recipe changes. On **T
 - **AND** a read of the later step's page does not pass it over before it is seen again
 
 ### Requirement: A play names the step it expects
-The panel SHALL name the step the play expects and mark steps in the outline as **passed earlier**, **passed over**, or **expected**. If the guide shows the expected step, the panel SHALL list its parts. Between steps, the panel SHALL tell the author to go on to the page that shows the expected step. No saved page SHALL determine which step is expected or missing.
+The panel SHALL name the step the play expects and mark steps in the outline as **passed earlier**, **passed over**, or **expected**. If the guide shows the expected step, the panel SHALL list its parts. Between steps with no marker match or ambiguity, the panel SHALL tell the author to go on to the page that shows the expected step. No saved page SHALL determine which step is expected or missing.
 
 #### Scenario: A page in between
 - **WHEN** a play expects the token form's first step and the author passes through the site's settings page
@@ -77,7 +77,7 @@ The panel SHALL name the step the play expects and mark steps in the outline as 
 - **THEN** the panel expects the second step and lists its parts where the guide shows it
 
 ### Requirement: Marker diagnostics are under a disclosure
-**If this page should show it** SHALL describe the expected step's marker and its match count and tell the author where to fix it. The disclosure SHALL start closed unless the marker has multiple matches or the page is off the routes.
+**If this page should show it** SHALL describe the expected step's marker and its match count and tell the author where to fix it. When the marker or a container matches multiple elements, or the page is off the routes, the disclosure SHALL start open and the panel SHALL omit the instruction to go on. Otherwise the disclosure SHALL start closed.
 
 #### Scenario: A renamed heading
 - **WHEN** the provider renames the heading that marks the step that the play expects, and the window shows that step's page
@@ -87,6 +87,10 @@ The panel SHALL name the step the play expects and mark steps in the outline as 
 #### Scenario: A marker with multiple matches
 - **WHEN** the expected step's marker finds two headings on a page on the routes
 - **THEN** the disclosure starts open and reports that the marker found two
+
+#### Scenario: A marker in an ambiguous container
+- **WHEN** the marker's container finds two elements, even if the marker itself finds none or one
+- **THEN** the disclosure starts open, reports the marker and container counts, and says to narrow the container
 
 #### Scenario: A marker on a page off the routes
 - **WHEN** the play expects a step whose marker finds one element on a page that none of the guide's routes matches

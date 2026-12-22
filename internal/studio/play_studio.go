@@ -246,10 +246,9 @@ func (p *playState) view(recipe *guide.Recipe, outline []*guide.Step, read *play
 		case v.Shown:
 			v.Line += " This page shows it."
 		case read.ahead:
-			v.Line += " Its marker is here, but the guide above the page shows an earlier step."
+			v.Line += " Finish the earlier step on this page first."
 		case read.between:
 			v.Between = true
-			v.Line += " Go on to the page that shows it."
 		}
 		if marker, ok := markers[next]; ok && !v.Shown &&
 			(v.Between || marker.Ambiguous || marker.Found != nil && *marker.Found >= 2) {
@@ -257,12 +256,15 @@ func (p *playState) view(recipe *guide.Recipe, outline []*guide.Step, read *play
 			switch {
 			case marker.OffRoute:
 				marker.Advice = "Check the guide's routes in the recipe file, then press Take in."
-			case marker.Ambiguous && marker.Found != nil && *marker.Found == 0:
-				marker.Advice = "To fix it, check the marker and narrow its container in the recipe file, then press Take in."
 			case marker.Ambiguous:
-				marker.Advice = "To fix it, narrow the marker's container in the recipe file, then press Take in."
+				marker.Advice = containerRepair(marker.Found != nil && *marker.Found == 0)
+			case marker.Found != nil && *marker.Found == 0:
+				marker.Advice = locatorRepair(marker.LookedFor, true)
 			default:
-				marker.Advice = locatorRepair(marker.LookedFor, marker.Found != nil && *marker.Found == 0)
+				marker.Advice = locatorEditAdvice
+			}
+			if v.Between && !marker.OffRoute && !marker.Ambiguous && marker.Found != nil && *marker.Found == 0 {
+				v.Line += " Go on to the page that shows it."
 			}
 			v.Marker = &marker
 		}

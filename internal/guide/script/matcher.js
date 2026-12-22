@@ -23,10 +23,10 @@ const guideMatcher = (() => {
     return norm(typeof el.innerText === 'string' ? el.innerText : el.textContent);
   }
 
-  function labelledBy(el) {
+  function labelledBy(el, labelText = textOf) {
     const ids = norm(el.getAttribute('aria-labelledby'));
     if (!ids) return '';
-    return norm(ids.split(' ').map(id => document.getElementById(id)).filter(Boolean).map(textOf).join(' '));
+    return norm(ids.split(' ').map(id => document.getElementById(id)).filter(Boolean).map(labelText).join(' '));
   }
 
   // labelTexts returns each text that labels a form control.
@@ -72,12 +72,12 @@ const guideMatcher = (() => {
     return '';
   }
 
-  function accessibleName(el) {
+  function accessibleName(el, labelText = textOf) {
     const aria = norm(el.getAttribute('aria-label'));
     if (aria) return aria;
-    const by = labelledBy(el);
+    const by = labelledBy(el, labelText);
     if (by) return by;
-    if (el.labels && el.labels.length > 0) return norm([...el.labels].map(textOf).join(' '));
+    if (el.labels && el.labels.length > 0) return norm([...el.labels].map(labelText).join(' '));
     if (el.localName === 'fieldset') {
       const legend = el.querySelector(':scope > legend');
       if (legend) return textOf(legend);

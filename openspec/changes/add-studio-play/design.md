@@ -322,14 +322,15 @@ The panel's play line:
 | Condition | Line |
 | --- | --- |
 | the page shows the expected step | The play expects step N “LABEL”. This page shows it. |
-| it recognizes the expected marker but shows an earlier step | The play expects step N “LABEL”. Its marker is here, but the guide above the page shows an earlier step. |
-| a page between steps or off the routes | The play expects step N “LABEL”. Go on to the page that shows it. |
+| it recognizes the expected marker but shows an earlier step | The play expects step N “LABEL”. Finish the earlier step on this page first. |
+| a page between steps with no marker match | The play expects step N “LABEL”. Go on to the page that shows it. |
+| multiple marker matches, or a page off the routes | The play expects step N “LABEL”, with the diagnosis visible below. |
 | a step passed over | Passed over step N “LABEL”: its marker was not found. |
 | every step passed | The play has seen every step pass. |
 | every runnable step passed, with incomplete steps in the outline | The play has seen every runnable step pass. |
 | no step remains expected and at least one was passed over | The play reached the end of the guide. |
 
-Between steps, **If this page should show it** holds the marker count and repair advice. The disclosure starts closed except for multiple matches or a page off the routes. Off the routes, it points to the routes in the recipe file; a single match says the page shows the marker although it is off the routes. **What is left** is unchanged.
+Between steps, **If this page should show it** holds the marker count and repair advice. The disclosure starts closed except for multiple matches or a page off the routes. In those cases, the open diagnosis gives the marker count and the recipe change to make instead of telling the author to go on. **What is left** is unchanged.
 
 If an earlier step becomes incomplete again while the expected marker is visible, keep the play's expectation and the guide's report for the earlier step. The latter tells the author why the strip returned there.
 

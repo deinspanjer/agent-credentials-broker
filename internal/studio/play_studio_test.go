@@ -251,7 +251,7 @@ func TestTheExpectedMarkerIsProbedEverywhere(t *testing.T) {
 	awaitPage(t, f.changes, "play and page report")
 	play := currentPlay(t, f)
 	if play == nil || play.Expects != 1 || play.Shown || play.Marker == nil || !play.Marker.OffRoute ||
-		play.Marker.Found == nil || *play.Marker.Found != 1 {
+		play.Marker.Found == nil || *play.Marker.Found != 1 || strings.Contains(play.Line, "Go on") {
 		t.Fatalf("off-route marker: %+v", play)
 	}
 }
@@ -302,7 +302,7 @@ func TestAnEarlierIncompleteStepKeepsItsPageReport(t *testing.T) {
 	earlier.Reads, earlier.Current = 2, 0
 	p.observe(source, earlier, nil)
 	view := p.view(r, r.Steps, &p.read, nil)
-	if view.Expects != 2 || view.Shown || view.Line != "The play expects step 2 “Access”. Its marker is here, but the guide above the page shows an earlier step." {
+	if view.Expects != 2 || view.Shown || view.Line != "The play expects step 2 “Access”. Finish the earlier step on this page first." {
 		t.Fatalf("play lost the distinction between expected and current: %+v", view)
 	}
 	plan := planPage(r, earlier, testValues(), nil, r.Steps[1])
@@ -406,20 +406,24 @@ func TestAnObsoleteReadCannotRestoreARemovedStepsPass(t *testing.T) {
 
 func TestPlayLines(t *testing.T) {
 	r := playRecipe("Name", "Access")
+	none, two := 0, 2
 	for _, tc := range []struct {
 		name, line string
 		read       playObservation
 		seen       guide.Seen
+		found      *int
 	}{
-		{"between", "The play expects step 1 “Name”. Go on to the page that shows it.", playObservation{place: "page", between: true}, guide.Seen{}},
-		{"shown", "The play expects step 1 “Name”. This page shows it.", playObservation{place: "page", shown: true}, guide.Seen{}},
-		{"complete", "The play has seen every step pass.", playObservation{}, playSeen(nil, []string{"Name", "Access"})},
-		{"complete with a skip", "The play reached the end of the guide.", playObservation{}, playSeen(nil, []string{"Access"})},
+		{"between", "The play expects step 1 “Name”. Go on to the page that shows it.", playObservation{place: "page", between: true}, guide.Seen{}, &none},
+		{"ambiguous", "The play expects step 1 “Name”.", playObservation{place: "page", between: true}, guide.Seen{}, &two},
+		{"shown", "The play expects step 1 “Name”. This page shows it.", playObservation{place: "page", shown: true}, guide.Seen{}, nil},
+		{"complete", "The play has seen every step pass.", playObservation{}, playSeen(nil, []string{"Name", "Access"}), nil},
+		{"complete with a skip", "The play reached the end of the guide.", playObservation{}, playSeen(nil, []string{"Access"}), nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			p := newPlay()
 			p.walk(r, tc.seen)
-			if got := p.view(r, r.Steps, &tc.read, nil).Line; got != tc.line {
+			markers := map[*guide.Step]playMarker{r.Steps[0]: {Found: tc.found}}
+			if got := p.view(r, r.Steps, &tc.read, markers).Line; got != tc.line {
 				t.Fatalf("got %q, want %q", got, tc.line)
 			}
 		})
@@ -506,8 +510,30 @@ func TestAnAmbiguousExpectedMarkerIsReportedBesideALaterStep(t *testing.T) {
 	*match.Ambiguous = true
 	view := p.view(r, r.Steps, &p.read, plan.playMarkers(r, counts, nil))
 	if view.Expects != 1 || view.Marker == nil || !view.Marker.Ambiguous ||
-		view.Marker.Scope == nil || *view.Marker.Scope != 2 || !strings.Contains(view.Marker.Advice, "narrow the marker's container") {
+		view.Marker.Scope == nil || *view.Marker.Scope != 2 || !strings.Contains(view.Marker.Advice, "narrow this locator's container") {
 		t.Fatalf("the later page hid why the expected marker was ambiguous: %+v", view)
+	}
+}
+
+func TestAnAmbiguousOuterContainerDoesNotSendTheAuthorOn(t *testing.T) {
+	r := reportRecipe(t, "wizard")
+	step := r.Steps[0]
+	step.Recognize.Within = &guide.Matcher{CSS: "fieldset", Within: &guide.Matcher{CSS: "form"}}
+	seen := playSeen(nil, nil)
+	seen.Current = -1
+	p := newPlay()
+	p.observe(pageSource{pageDocument{"https://guide.test/wizard/1", 1}, r, p}, seen, nil)
+	plan := planPage(r, seen, testValues(), nil, step)
+	counts := probeReplies(plan.probes, func(probe *pageProbe) int {
+		if probe.Matcher.CSS == "form" {
+			return 2
+		}
+		return 0
+	})
+	view := p.view(r, r.Steps, &p.read, plan.playMarkers(r, counts, nil))
+	if strings.Contains(view.Line, "Go on") || view.Marker == nil || !view.Marker.Ambiguous ||
+		view.Marker.Found == nil || *view.Marker.Found != 0 || !strings.Contains(view.Marker.Advice, "narrow its container") {
+		t.Fatalf("ambiguous outer container was treated as a page between steps: %+v", view)
 	}
 }
 

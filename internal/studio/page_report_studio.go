@@ -397,11 +397,12 @@ func (p pagePlan) playMarkers(recipe *guide.Recipe, probes map[string]probeReply
 	for _, step := range recipe.Steps {
 		probe := p.byLocator[matcherKey(step.Recognize, false)]
 		result := probes[probe.ID]
+		scope := p.scopeCount(step.Recognize, probes)
 		markers[step] = playMarker{
 			LookedFor: safePageText(locatorWords(step.Recognize), personal),
 			Found:     result.Count,
-			Scope:     p.scopeCount(step.Recognize, probes),
-			Ambiguous: result.Ambiguous != nil && *result.Ambiguous,
+			Scope:     scope,
+			Ambiguous: scope != nil && *scope > 1 || result.Ambiguous != nil && *result.Ambiguous,
 		}
 	}
 	return markers
@@ -560,7 +561,8 @@ func (p pagePlan) report(probes map[string]probeReply, personal []Personal) *pag
 			found := probes[part.probe.ID]
 			view.Found = found.Count
 			view.Scope = p.scopeCount(part.probe.Matcher, probes)
-			if *found.Count == 1 && !*found.Ambiguous && len(found.Words) > 0 && !part.token {
+			ambiguous := *found.Ambiguous || view.Scope != nil && *view.Scope > 1
+			if *found.Count == 1 && !ambiguous && len(found.Words) > 0 && !part.token {
 				word := found.Words[0]
 				view.Hidden = word.redaction
 				if *word.Name != "" {
@@ -569,7 +571,7 @@ func (p pagePlan) report(probes map[string]probeReply, personal []Personal) *pag
 				view.Kind = roleKind(*word.Role)
 			}
 			switch {
-			case part.one && (view.Scope != nil && *view.Scope > 1 || *found.Ambiguous || *found.Count > 1):
+			case part.one && (ambiguous || *found.Count > 1):
 				view.Verdict = "many"
 			case part.one && *found.Count == 0:
 				view.Verdict = "none"
@@ -581,7 +583,11 @@ func (p pagePlan) report(probes map[string]probeReply, personal []Personal) *pag
 				if !part.token {
 					locator = safePageText(locatorWords(part.probe.Matcher), personal)
 				}
-				view.LookedFor = locatorRepair(locator, view.Verdict == "none")
+				if ambiguous {
+					view.LookedFor = "Looked for " + locator + ". " + containerRepair(*found.Count == 0)
+				} else {
+					view.LookedFor = locatorRepair(locator, view.Verdict == "none")
+				}
 				if strings.HasPrefix(view.Action, "Press ") {
 					view.Action += " The guide relays only a click on exactly one element."
 				}

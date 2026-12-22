@@ -9,7 +9,7 @@ function showPart(part) {
   title.append(element('strong', `${roles ? `${roles}: ` : ''}${part.name}${hasKind ? '' : ` ${part.kind}`}`));
 
   const facts = [];
-  if (part.found != null) {
+  if (part.found != null && !(part.verdict === 'none' && part.lookedFor)) {
     const validEmptyReading = part.found === 0 && part.read && part.verdict !== 'none' && part.verdict !== 'many';
     const count = validEmptyReading ? 'found 0' : markerCount(part.found);
     facts.push(part.verdict === 'many' && part.found >= 2 && part.roles?.includes('Reads')
@@ -70,14 +70,12 @@ function showPlayDetails(content, play, markerOpen) {
     if (offRoute || found >= 2 || ambiguous) fold.dataset.openForDiagnosis = '';
     fold.open = Object.hasOwn(fold.dataset, 'openForDiagnosis') || markerOpen;
     fold.append(element('summary', 'If this page should show it'));
-    if (offRoute) {
-      fold.append(element('p', found === 1 && !ambiguous
-        ? "This page shows its marker, but the page is not on the guide's routes."
-        : "This page is not on the guide's routes."));
+    if (offRoute) fold.append(element('p', "This page is not on the guide's routes."));
+    if (found !== 0 || offRoute || ambiguous || !advice) {
+      const facts = [markerCount(found)];
+      if (ambiguous) facts.push(scope >= 2 ? `${scope} matching containers` : 'the container is ambiguous');
+      fold.append(element('p', `Marker: ${lookedFor} · ${facts.join(' · ')}.`));
     }
-    const facts = [markerCount(found)];
-    if (ambiguous) facts.push(scope >= 2 ? `${scope} matching containers` : 'the container is ambiguous');
-    fold.append(element('p', `Marker: ${lookedFor} · ${facts.join(' · ')}.`));
     if (advice) fold.append(element('p', advice));
     content.append(fold);
   }
@@ -106,7 +104,7 @@ export function pageReport(section, content) {
       location.className = 'page-path';
       content.append(location);
     }
-    const intro = element('p', 'See the current step and its matches.');
+    const intro = element('p', 'See what matched and what the guide read.');
     intro.className = 'page-part-note';
     content.append(intro);
     if (play) {

@@ -177,10 +177,10 @@ test('the page report shows the guide’s reading in the page’s words', async 
   for (const [state, report, words] of [
     ['step-as-wanted', { line: pageStep, parts: [asWanted] }, /Token name[\s\S]*as wanted/],
     ['part-differs', { line: pageStep, parts: [{ name: 'Expiration', kind: 'menu', roles: ['Fills', 'Reads'], found: 1, read: '30 days', wants: '7 days', verdict: 'differs' }] }, /differs: shows 30 days, wants 7 days/],
-    ['part-not-found', { line: pageStep, parts: [missing] }, /not found[\s\S]*labelled “Token title”[\s\S]*change this locator/i],
+    ['part-not-found', { line: pageStep, parts: [missing] }, /Found no field labelled “Token title”[\s\S]*change this locator/],
     ['two-matches', { line: expected, parts: [{ ...missing, name: 'Confirm', kind: 'button', roles: ['Next'], found: 2, verdict: 'many', lookedFor: `Looked for the button “Confirm”. ${repairLocator}` }] }, /found 2[\s\S]*the button “Confirm”[\s\S]*change this locator/i],
     ['ambiguous-scope', { line: expected, parts: [{ ...missing, name: 'Access', kind: 'menu', found: 2, scope: 2, verdict: 'many',
-      lookedFor: `Looked for the field labelled “Access” inside the form that posts to /settings. ${repairLocator}` }] }, /found 2 · 2 matching containers[\s\S]*the form that posts to/],
+      lookedFor: "Looked for the field labelled “Access” inside the form that posts to /settings. To fix it, narrow this locator's container in the recipe file, then press Take in." }] }, /found 2 · 2 matching containers[\s\S]*narrow this locator's container/],
     ['discarded-reply', { line: "The guide discarded the page's reply: The reply gives step 1 a reading that the step lacks.", discarded: true }, /discarded the page's reply/],
     ['next-action', { line: expected, parts: [{ name: 'Generate token', kind: 'button', roles: ['Next'], found: 1, verdict: 'ok', action: 'Press Generate token on the page. The studio does not press it.' }] }, /found once[\s\S]*Press Generate token on the page/],
     ['interruption', { line: 'This page is the interruption “Sign in”.' }, /interruption “Sign in”/],
@@ -191,8 +191,8 @@ test('the page report shows the guide’s reading in the page’s words', async 
     ['unlisted-language', { line: 'The guide cannot read this page in this language: fr.' }, /cannot read this page in this language: fr/],
     ['could-not-read', { line: pageStep, notice: 'The studio could not read this page.', parts: [{ name: 'Token name', kind: 'field' }] }, /could not read this page/],
     ['all-done', { line: 'Step 3 “Copy the token” is done on this page.', parts: [{ name: 'Token field', kind: 'field', roles: ['Token'], found: 1, verdict: 'ok', action: 'The studio reads no token.' }] }, /is done on this page[\s\S]*reads no token/],
-    ['conditional-next-action', { line: expected, parts: [{ name: 'Regenerate', kind: 'button', found: 1, verdict: 'ok',
-      notes: ['Offered only when the reading “expires” is before 2026-12-28 (does not hold). Edited in the recipe file.'] }] }, /Offered only when[\s\S]*before 2026-12-28[\s\S]*Edited in the recipe file/],
+    ['conditional-next-action', { line: expected, parts: [{ name: 'Regenerate', kind: 'button', roles: ['Next'], found: 1, verdict: 'ok',
+      notes: ['Offered only when the reading “expires” is before 2026-12-28 (does not hold). Edited in the recipe file.'] }] }, /Next: Regenerate button[\s\S]*Offered only when[\s\S]*before 2026-12-28[\s\S]*Edited in the recipe file/],
     ['hidden-login', { line: expected, parts: [{ name: 'Account menu', kind: 'button', hidden: '(hidden: login)', found: 1, verdict: 'ok' }] }, /Account menu[\s\S]*Page name \(hidden: login\)/],
   ]) {
     await t.test(state, async t => {
@@ -236,13 +236,14 @@ const secondPlay = {
 };
 
 test('a play hides ordinary marker repair until asked and opens it for exceptions', async t => {
-  const line = 'The play expects step 1 “Choose a name”. Go on to the page that shows it.';
+  const expects = 'The play expects step 1 “Choose a name”.';
+  const line = `${expects} Go on to the page that shows it.`;
   const makeWork = (path, found, offRoute = false) => ({
     result: {
       ...playWork, address: `https://${site}${path}`,
       pagePath: path,
       page: { line: offRoute ? "This page is not on the guide's routes." : 'The guide above the page shows no open step.' },
-      play: { ...firstPlay, line, shown: false, between: true, marker: {
+      play: { ...firstPlay, line: offRoute || found >= 2 ? expects : line, shown: false, between: true, marker: {
         lookedFor: 'the heading “Choose a name”', found, offRoute,
         advice: offRoute ? "Check the guide's routes in the recipe file, then press Take in." : repairLocator,
       } },
@@ -272,7 +273,8 @@ test('a failed reading does not repeat the match count as a reading', async t =>
   const page = await openPanel(t, { result: { ...playWork, page: { line: pageStep, parts } } });
   const region = page.getByRole('region', { name: reportTitle });
   const rows = await region.getByRole('listitem').allInnerTexts();
-  assert.match(rows[0], /Fills, Reads: Token name field · not found/);
+  assert.match(rows[0], /Fills, Reads: Token name field[\s\S]*Found no field labelled “Token title”/);
+  assert.doesNotMatch(rows[0], /not found/);
   assert.match(rows[1], /Can’t read it: found 2/);
   assert.doesNotMatch(rows.join('\n'), /not read|exactly one element/i);
 });
@@ -305,7 +307,6 @@ test('play starts, starts over, and ends from the page report', async t => {
   await region.getByText(secondPlay.line, { exact: true }).waitFor();
   await region.getByRole('button', { name: 'Play again' }).click();
   await region.getByText(firstPlay.line, { exact: true }).waitFor();
-  await studioScreenshot(page, 'play-restarted');
   await region.getByRole('button', { name: 'End play' }).press('Enter');
   await region.getByRole('button', { name: 'Play', exact: true }).waitFor();
   await page.locator('button:focus', { hasText: /^Play$/ }).waitFor();
@@ -322,9 +323,9 @@ test('play names what is shown and what was skipped without a failure', async t 
   for (const [name, play, report, words] of [
     ['between', { ...between, marker: { ...marker, advice: repairLocator } },
       { line: 'The guide above the page shows no open step.' }, /Go on to the page that shows it/],
-    ['off-route', { ...between, marker: { ...marker, found: 1, offRoute: true,
+    ['off-route', { ...notShown, between: true, marker: { ...marker, found: 1, offRoute: true,
       advice: "Check the guide's routes in the recipe file, then press Take in." } },
-      { line: "This page is not on the guide's routes." }, /shows its marker, but the page is not on the guide's routes/],
+      { line: "This page is not on the guide's routes." }, /not on the guide's routes[\s\S]*found once/],
     ['other-origin', { ...firstPlay, shown: false, line: 'The play expects step 1 “Choose a name”.' },
       { line: 'This page is on another site. The guide reads nothing here.' }, /expects step 1[\s\S]*on another site/],
     ['interruption', notShown,
@@ -336,10 +337,10 @@ test('play names what is shown and what was skipped without a failure', async t 
       line: 'The play expects step 2 “Set access”.' },
       { ...playWork.page, line: 'Step 1 “Choose a name” is done on this page.' }, /Step 1 “Choose a name” is done on this page/],
     ['earlier-incomplete', { ...secondPlay, shown: false,
-      line: 'The play expects step 2 “Set access”. Its marker is here, but the guide above the page shows an earlier step.',
+      line: 'The play expects step 2 “Set access”. Finish the earlier step on this page first.',
       earlier: 'Step 1 no longer passes on this page.' },
       { line: pageStep, parts: [{ ...asWanted, read: 'another value',
-        wants: 'the test token name', verdict: 'differs' }] }, /shows an earlier step[\s\S]*shows step 1[\s\S]*no longer passes[\s\S]*differs: shows another value/],
+        wants: 'the test token name', verdict: 'differs' }] }, /Finish the earlier step[\s\S]*shows step 1[\s\S]*no longer passes[\s\S]*differs: shows another value/],
     ['complete', { expects: 0, shown: false, steps: ['passed', 'passed', 'passed'], line: 'The play has seen every step pass.' },
       { line: 'Step 3 “Copy the token” is done on this page.' }, /seen every step pass/],
   ]) {

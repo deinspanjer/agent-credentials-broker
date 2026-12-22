@@ -706,7 +706,18 @@ async function guideStudioPage(input) {
         let clean = '';
         const buttonValue = el instanceof HTMLInputElement && ['button', 'submit', 'reset'].includes(el.type);
         if (!buttonValue || !(state.isPassword(el) || credentialCarrier(el))) {
-          clean = scrub(norm(accessibleName(el)), personal, tally);
+          const name = accessibleName(el, label => {
+            const text = textOf(label);
+            if (!(el instanceof HTMLSelectElement) || !label.contains(el)) return text;
+            // A wrapped select's options are not part of its displayed label.
+            // Only subtract from the rendered text; reading raw label text
+            // could add content WebKit excludes from the visible name.
+            const options = textOf(el);
+            const offset = text.indexOf(options);
+            if (!options || offset < 0 || offset !== text.lastIndexOf(options)) return text;
+            return norm(text.slice(0, offset) + ' ' + text.slice(offset + options.length));
+          });
+          clean = scrub(norm(name), personal, tally);
         }
         const hidden = [...new Set([
           ...personal.filter(p => tally[p.placeholder]).map(p => p.kind),
