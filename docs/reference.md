@@ -624,9 +624,9 @@ Each open starts a fresh, signed-out session. The guide sits above the provider�
 
 - “Reading the page…”
 - “This page is on another site. The guide reads nothing here.”
-- “This page is not on the guide's routes.”
+- “Open the token page.” On the guide's site, no step runs on a page off the routes.
 - “This page is in French, which the recipe does not support.” If a reported language has no display name, the panel says “The recipe does not support this page’s language.” If the page has not declared a language, it says “The page did not say what language it uses.”
-- “This page is the interruption ‘LABEL’.”
+- “This page shows ‘LABEL’.” The guide has recognized a named state such as sign-in.
 - “The guide above the page shows step N ‘LABEL’.” If every recognized step is done, it names the last one: “Step N ‘LABEL’ is done on this page.”
 - “The guide above the page shows no open step.”
 - “The guide discarded the page's reply:” followed by a fixed reason.
@@ -655,7 +655,9 @@ The report contains no text field value. Its token row shows the match count and
 
 **Play** in **What the guide sees on this page** starts at the first runnable step. **Play again** clears progress and starts over. **End play** clears the play and its marks from **Outline**. A play survives navigation in the open window, including sign-in redirects. **Back to Home** closes the session and ends the play. When you press **Take in**, a step that passed is checked again if you changed its marker, fills, readings, Done conditions, or next action. Changing only a label or by-hand sentence keeps its pass.
 
-Between steps without a marker match or ambiguity, the play tells you to go on to the page that shows the expected step. **If this page should show it** shows the marker and its match count. On a page of the guide's routes, **Point at its marker** is available there and on each step passed over on the page. When a finished step is still shown, the disclosure starts closed. A repair makes the play expect the repaired step. When a marker is also a field or another part, the advice names the part to click. If the marker or its container finds multiple matches, or the page is off the routes, the disclosure opens and shows the diagnosis instead of telling you to go on. Off the routes it directs you to edit the routes in the recipe file, then press **Take in**. Missing and passed-over markers do not add anything to **What is left**.
+Between steps without a marker match or ambiguity, the play tells you to go on to the page that shows the expected step. It also tells you to go on when you are on the guide's site but off its routes, even if the marker matches something there. **If this page should show it** starts closed. Off the routes, opening it shows the marker count and advice for checking the recipe's routes if you expected the step on this page.
+
+On the routes, the disclosure opens by itself if the marker or its container finds multiple matches on a page the guide checks for steps. It shows the diagnosis in place of the instruction to go on. **Point at its marker** is available there and on each step passed over on the page. A repair makes the play expect the repaired step. When a marker is also a field or another part, the advice names the part to click. Missing and passed-over markers do not add anything to **What is left**.
 
 **Outline** marks each step **expected**, **passed earlier**, or **passed over** when applicable. A shown step passes when its Done conditions hold, or when it disappears and the page shows a later step. If the current page shows a completed step and the play expects another, the panel says to continue until the next step appears. A step the play has never seen is passed over when the page shows a later step. Its marker entry stays on that document across edits until the step is removed, reopens, or its marker is recognized. A step reopened by **Take in** waits until the play sees it again. An interruption, an unsupported language, or a discarded read does not advance the play. If no step runs, the **Play** control is absent; a request to start returns “No step of this guide runs yet.”
 

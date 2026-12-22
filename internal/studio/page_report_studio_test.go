@@ -34,10 +34,10 @@ func TestThePageReportsFirstLine(t *testing.T) {
 	}{
 		{guide.Seen{Place: "loading"}, pageLoading},
 		{guide.Seen{Place: "outside"}, pageOutside},
-		{guide.Seen{Place: "elsewhere"}, "This page is not on the guide's routes."},
+		{guide.Seen{Place: "elsewhere"}, "Open the token page."},
 		{guide.Seen{Place: "page"}, "The page did not say what language it uses."},
 		{guide.Seen{Place: "page", Lang: "fr"}, "This page is in French, which the recipe does not support."},
-		{guide.Seen{Place: "page", Supported: true, States: []string{"sign-in"}}, "This page is the interruption “Sign in”."},
+		{guide.Seen{Place: "page", Supported: true, States: []string{"sign-in"}}, "This page shows “Sign in”."},
 		{guide.Seen{Place: "page", Supported: true, Current: 0}, "The guide above the page shows step 1 “Name and expiry”."},
 		{guide.Seen{Place: "page", Supported: true, Current: -1}, "The guide above the page shows no open step."},
 	} {

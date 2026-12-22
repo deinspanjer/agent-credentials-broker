@@ -251,7 +251,7 @@ func TestTheExpectedMarkerIsProbedEverywhere(t *testing.T) {
 	awaitPage(t, f.changes, "play and page report")
 	play := currentPlay(t, f)
 	if play == nil || play.Expects != 1 || play.Shown || play.Marker == nil || !play.Marker.OffRoute ||
-		play.Marker.Found == nil || *play.Marker.Found != 1 || strings.Contains(play.Line, "Go on") {
+		play.Marker.Found == nil || *play.Marker.Found != 1 || !strings.HasSuffix(play.Line, "Go on to the page that shows it.") {
 		t.Fatalf("off-route marker: %+v", play)
 	}
 }
@@ -357,10 +357,13 @@ func TestPlayNotifiesThePanelOfAnInterruptionWithoutNavigation(t *testing.T) {
 		d.seen.States = []string{"sign-in"}
 	})
 	f.poll(t)
-	awaitPage(t, f.calls, "inspect of the interruption").reply(t, 0)
+	awaitPage(t, f.calls, "inspect of the interruption").reply(t, 2)
 	awaitPage(t, f.changes, "the interruption notification")
-	if got := f.view(t).Line; got != "This page is the interruption “Sign in”." {
+	if got := f.view(t).Line; got != "This page shows “Sign in”." {
 		t.Fatalf("interruption line: %q", got)
+	}
+	if got := currentPlay(t, f); got == nil || got.Marker != nil {
+		t.Fatalf("the play diagnosed a step marker during sign-in: %+v", got)
 	}
 }
 

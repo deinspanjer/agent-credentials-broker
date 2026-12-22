@@ -243,8 +243,46 @@ For a part of a shown step that must match exactly once but finds none or more t
 - **WHEN** a step reads a list of repositories whose locator finds three items, and its Done condition holds
 - **THEN** the panel lists the reading as as wanted, outlines nothing, reports no failure, and offers no pointing
 
+### Requirement: The panel reports the current page in the page's words
+While a draft or a guide whose steps run is open, **What the guide sees on this page** SHALL identify the current page by its scrubbed path and say which step is open in the guide above the page, or why none is open. For each part of the shown step, the panel SHALL name the part by its job and by what the page shows, such as a field's label or a button's text. It SHALL report the match and reading together without repeating a missing match as a reading. Each judgment SHALL be the guide's own.
+
+#### Scenario: A step that passes
+- **WHEN** the page shows the name step with the token name that the guide wants
+- **THEN** the panel says that the step is done on this page, and lists the field labelled Token name as found and as wanted
+
+#### Scenario: A field that differs
+- **WHEN** the page shows another expiry than the guide wants
+- **THEN** the panel lists the expiry as found, says what it shows and what the guide wants, and says that it differs
+
+#### Scenario: A page with no step
+- **WHEN** the window shows a page of the guide's routes on which no step's marker is found
+- **THEN** the panel says that the guide shows no step on this page
+
+#### Scenario: A page off the guide's routes
+- **WHEN** no play is active and the window shows a page of the guide's site that none of its routes matches
+- **THEN** the panel says “Open the token page.”, as the guide above the page does, without showing repair advice
+
+#### Scenario: A page on another origin
+- **WHEN** the window shows a page on another origin, such as an account sign-in redirect
+- **THEN** the panel says that the guide reads nothing on this site, without showing a failure or repair advice
+
+#### Scenario: An interruption
+- **WHEN** the page shows the guide's sign-in interruption
+- **THEN** the panel names the sign-in state and shows no marker diagnosis or failure
+
+### Requirement: A play names the step it expects
+The panel SHALL name the step the play expects and mark steps in the outline as **passed earlier**, **passed over**, or **expected**. If the guide shows the expected step, the panel SHALL list its parts. Between steps with no marker match or ambiguity, the panel SHALL tell the author to go on to the page that shows the expected step. On the guide's origin but off its routes, the panel SHALL give that instruction regardless of the marker's match count. No saved page SHALL determine which step is expected or missing.
+
+#### Scenario: A page in between
+- **WHEN** a play expects the token form's first step and the author passes through the site's settings page outside the recipe's routes
+- **THEN** the panel names the expected step and tells the author to go on to the page that shows it, without visible failure or repair text
+
+#### Scenario: A wizard's second page
+- **WHEN** a play has seen a wizard's first step pass and the author clicks the page's Next
+- **THEN** the panel expects the second step and lists its parts where the guide shows it
+
 ### Requirement: Marker diagnostics are under a disclosure
-**If this page should show it** SHALL describe the expected step's marker and its match count. On a page of the guide's routes it SHALL offer **Point at its marker**, unless the open guide has a draft. Off the routes it SHALL say to check the guide's routes in the recipe file. When the marker or a container matches multiple elements, or the page is off the routes, the disclosure SHALL start open and the panel SHALL omit the instruction to go on. Otherwise it SHALL start closed.
+**If this page should show it** SHALL describe the expected step's marker and its match count. On a page of the guide's routes it SHALL offer **Point at its marker**, unless the open guide has a draft. The disclosure SHALL start open and the panel SHALL omit the instruction to go on when the marker or its container matches multiple elements on a page of the routes that the guide is checking for steps. Otherwise the disclosure SHALL start closed. Off the routes, opening it SHALL explain that the page is off the routes and tell the author to check the recipe's routes if they expected the step here. It SHALL offer no pointing there.
 
 #### Scenario: A renamed heading
 - **WHEN** the provider renames the heading that marks the step that the play expects, and the window shows that step's page
@@ -255,12 +293,13 @@ For a part of a shown step that must match exactly once but finds none or more t
 - **THEN** the disclosure starts open, reports that the marker found two, and offers **Point at its marker**
 
 #### Scenario: A marker in an ambiguous container
-- **WHEN** the marker's container finds two elements, even if the marker itself finds none or one
+- **WHEN** the marker's container finds two elements on a page on the routes, even if the marker itself finds none or one
 - **THEN** the disclosure starts open, reports the marker and container counts, and offers **Point at its marker**
 
 #### Scenario: A marker on a page off the routes
-- **WHEN** the play expects a step whose marker finds one element on a page that none of the guide's routes matches
-- **THEN** the disclosure starts open, says that this page shows the step's marker but is not on the guide's routes, and offers no pointing
+- **WHEN** the play expects a step and the author visits a page of the guide's origin that none of its routes matches, even if the marker or its container finds several elements
+- **THEN** the disclosure starts closed and the panel says to go on to the page that shows the expected step
+- **AND** opening the disclosure shows the route diagnosis and match count but no pointing
 
 ### Requirement: The panel describes a locator by what it names
 The panel SHALL describe a locator in words: a field by its `name` within its form, a choice by its group's `name` and value, an element by its id or test id, a link by its target, a form by its action, a form's submit button by that action, a label or text as such, and any other CSS selector as written by hand. Where a locator holds an account's or a token's number, such as an all-digit path segment, that a prefix does not stop before, the panel SHALL say that it names one account or token.

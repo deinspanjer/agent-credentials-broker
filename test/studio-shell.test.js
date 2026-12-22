@@ -342,8 +342,8 @@ test('the page report shows the guide’s reading in the page’s words', async 
       lookedFor: "Looked for the field labelled “Access” inside the form that posts to “/settings”. To fix it, narrow this locator's container in the recipe file, then press Take in." }] }, /found 2 · 2 matching containers[\s\S]*narrow this locator's container/],
     ['discarded-reply', { line: "The guide discarded the page's reply: The page reported a check that step 1 does not define.", discarded: true }, /discarded the page's reply/],
     ['next-action', { line: expected, parts: [{ name: 'Generate token', kind: 'button', roles: ['Next'], found: 1, verdict: 'ok' }] }, /Next: Generate token button[\s\S]*found once/],
-    ['interruption', { line: 'This page is the interruption “Sign in”.' }, /interruption “Sign in”/],
-    ['off-route', { line: "This page is not on the guide's routes." }, /not on the guide's routes/],
+    ['interruption', { line: 'This page shows “Sign in”.' }, /This page shows “Sign in”/],
+    ['off-route', { line: 'Open the token page.' }, /Open the token page/],
     ['other-origin', { line: 'This page is on another site. The guide reads nothing here.' }, /on another site/],
     ['loading', { line: 'Reading the page…' }, /Reading the page…/],
     ['no-match', { line: 'The guide above the page shows no open step.' }, /shows no open step/],
@@ -396,6 +396,7 @@ test('the page report is absent when no step runs and separate from the recipe c
 });
 
 const playWork = { ...guideWork, runs: true, page: { line: pageStep, parts: [asWanted] } };
+const routeAdvice = "If you expected this step here, check the guide's routes in the recipe file, then press Take in.";
 const firstPlay = {
   expects: 1, shown: true, steps: ['expected', '', ''],
   line: 'The play expects step 1 “Choose a name”. This page shows it.',
@@ -416,9 +417,9 @@ test('pointing at a marker uses the handle of the expected or passed-over step',
       line: 'The play expects step 2 “Set access”. Continue until the next step appears.' }, finished, '1.4'],
     ['passed-over', { ...secondPlay, passedOver: [{ ...marker, step: 1, label: 'Choose a name', point: '1.5' }] },
       'The guide above the page shows step 2 “Set access”.', '1.5'],
-    ['off-routes', { ...firstPlay, shown: false, between: true, line: 'The play expects step 1 “Choose a name”.',
+    ['off-routes', { ...firstPlay, shown: false, between: true, line: 'The play expects step 1 “Choose a name”. Go on to the page that shows it.',
       marker: { ...marker, point: undefined, offRoute: true,
-      advice: "Check the guide's routes in the recipe file, then press Take in." } }, "This page is not on the guide's routes."],
+        advice: routeAdvice } }, 'Open the token page.'],
   ]) {
     await t.test(state, async t => {
       const work = { ...pointWork, steps: guideWork.steps, page: { line }, play };
@@ -441,6 +442,8 @@ test('pointing at a marker uses the handle of the expected or passed-over step',
       await region.getByRole('heading', { name: reportTitle }).waitFor();
       if (!handle) {
         assert.equal(await pick.count(), 0);
+        assert.doesNotMatch(await region.innerText(), /not found|check the guide's routes/i);
+        await region.getByText('If this page should show it', { exact: true }).click();
         await region.getByText(/check the guide's routes/i).waitFor();
         assert.doesNotMatch(await region.innerText(), /This page shows it/);
         await noError();
@@ -468,21 +471,21 @@ test('pointing at a marker uses the handle of the expected or passed-over step',
   }
 });
 
-test('a play hides ordinary marker repair until asked and opens it for exceptions', async t => {
+test('a play opens marker diagnostics for ambiguity only on the routes', async t => {
   const expects = 'The play expects step 1 “Choose a name”.';
   const line = `${expects} Go on to the page that shows it.`;
   const makeWork = (path, found, offRoute = false) => ({
     result: {
       ...playWork, address: `https://${site}${path}`,
       pagePath: path,
-      page: { line: offRoute ? "This page is not on the guide's routes." : 'The guide above the page shows no open step.' },
-      play: { ...firstPlay, line: offRoute || found >= 2 ? expects : line, shown: false, between: true, marker: {
+      page: { line: offRoute ? 'Open the token page.' : 'The guide above the page shows no open step.' },
+      play: { ...firstPlay, line: !offRoute && found >= 2 ? expects : line, shown: false, between: true, marker: {
         lookedFor: 'the heading “Choose a name”', found, offRoute,
-        advice: offRoute ? "Check the guide's routes in the recipe file, then press Take in." : repairLocator,
+        advice: offRoute ? routeAdvice : repairLocator,
       } },
     },
   });
-  const page = await openPanel(t, [makeWork('/settings', 0), makeWork('/settings/apps', 2), makeWork('/settings/profile', 0, true), makeWork('/settings', 0)]);
+  const page = await openPanel(t, [makeWork('/settings', 0), makeWork('/settings/apps', 2), makeWork('/settings/profile', 2, true), makeWork('/settings', 0)]);
   const region = page.getByRole('region', { name: reportTitle });
   const disclosure = region.getByText('If this page should show it', { exact: true });
   const repair = /change this locator in the recipe file/i;
@@ -492,8 +495,12 @@ test('a play hides ordinary marker repair until asked and opens it for exception
   assert.match(await region.innerText(), repair);
   await page.evaluate(() => window.guidePanel.navigated());
   assert.match(await region.innerText(), /\/settings\/apps[\s\S]*found 2/i);
+  assert.doesNotMatch(await region.innerText(), /Go on to the page/);
   await page.evaluate(() => window.guidePanel.navigated());
-  assert.match(await region.innerText(), /\/settings\/profile[\s\S]*check the guide's routes/i);
+  assert.match(await region.innerText(), /\/settings\/profile[\s\S]*Go on to the page/);
+  assert.doesNotMatch(await region.innerText(), /found 2|check the guide's routes/i);
+  await disclosure.click();
+  assert.match(await region.innerText(), /not on the guide's routes[\s\S]*found 2[\s\S]*check the guide's routes/i);
   await page.evaluate(() => window.guidePanel.navigated());
   assert.doesNotMatch(await region.innerText(), repair);
 });
@@ -556,13 +563,12 @@ test('play names what is shown and what was skipped without a failure', async t 
   for (const [name, play, report, words] of [
     ['between', { ...between, marker: { ...marker, advice: repairLocator } },
       { line: 'The guide above the page shows no open step.' }, /Go on to the page that shows it/],
-    ['off-route', { ...notShown, between: true, marker: { ...marker, found: 1, offRoute: true,
-      advice: "Check the guide's routes in the recipe file, then press Take in." } },
-      { line: "This page is not on the guide's routes." }, /not on the guide's routes[\s\S]*found once/],
+    ['off-route', { ...between, marker: { ...marker, found: 1, offRoute: true, advice: routeAdvice } },
+      { line: 'Open the token page.' }, /Go on to the page that shows it/],
     ['other-origin', { ...firstPlay, shown: false, line: 'The play expects step 1 “Choose a name”.' },
       { line: 'This page is on another site. The guide reads nothing here.' }, /expects step 1[\s\S]*on another site/],
     ['interruption', notShown,
-      { line: 'This page is the interruption “Sign in”.' }, /interruption “Sign in”/],
+      { line: 'This page shows “Sign in”.' }, /This page shows “Sign in”/],
     ['passed-over', { ...secondPlay, steps: ['passedOver', 'expected', ''], passedOver: [{ ...marker, step: 1, label: 'Choose a name' }] },
       { line: 'The guide above the page shows step 2 “Set access”.', parts: [{ name: 'Access', kind: 'group', roles: ['Marker'], found: 1 }] },
       /Passed over step 1 “Choose a name”: its marker was not found/],

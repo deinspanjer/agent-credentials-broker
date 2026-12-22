@@ -138,7 +138,7 @@ func pageLine(recipe *guide.Recipe, seen guide.Seen) (string, int) {
 	case seen.Place == "outside":
 		return pageOutside, -1
 	case seen.Place == "elsewhere":
-		return "This page is not on the guide's routes.", -1
+		return "Open the token page.", -1
 	case seen.Discarded != nil:
 		return "The guide discarded the page's reply: " + discardWords(recipe, seen.Discarded), -1
 	case seen.Place != "page":
@@ -156,7 +156,7 @@ func pageLine(recipe *guide.Recipe, seen guide.Seen) (string, int) {
 	}
 	for _, state := range recipe.States {
 		if slices.Contains(seen.States, state.ID) {
-			return "This page is the interruption “" + state.Label + "”.", -1
+			return "This page shows “" + state.Label + "”.", -1
 		}
 	}
 	if i := seen.Current; i >= 0 && i < len(recipe.Steps) {
@@ -574,7 +574,7 @@ func inspectReply(data []byte, probes []*pageProbe, personal []Personal) map[str
 
 func (p pagePlan) report(probes map[string]probeReply, personal []Personal) *pageReport {
 	report := &pageReport{Line: p.line, Discarded: p.discarded, step: p.step}
-	if probes == nil {
+	if probes == nil && p.step != nil {
 		report.Notice = pageUnread
 	}
 	for _, part := range p.parts {

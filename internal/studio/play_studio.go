@@ -290,21 +290,22 @@ func (p *playState) view(recipe *guide.Recipe, outline []*guide.Step, read *play
 		}
 		marker, measured := markers[next]
 		missing := marker.Found != nil && *marker.Found == 0 && !marker.Ambiguous
-		if measured && !v.Shown &&
+		offRoute := read.place == "elsewhere"
+		if v.Between && (offRoute || missing) {
+			v.Line += " Go on to the page that shows it."
+		}
+		if measured && !v.Shown && (read.onRoute || offRoute) &&
 			(v.Between || marker.Ambiguous || marker.Found != nil && *marker.Found >= 2 ||
 				missing && (read.doneHere || read.later)) {
 			marker.target = next
-			marker.OffRoute = read.place == "elsewhere"
+			marker.OffRoute = offRoute
 			switch {
 			case marker.OffRoute:
-				marker.Advice = "Check the guide's routes in the recipe file, then press Take in."
+				marker.Advice = "If you expected this step here, check the guide's routes in the recipe file, then press Take in."
 			case marker.Ambiguous:
 				marker.Advice = containerRepair(marker.Found != nil && *marker.Found == 0)
 			default:
 				marker.Advice = locatorEditAdvice
-			}
-			if v.Between && !marker.OffRoute && missing {
-				v.Line += " Go on to the page that shows it."
 			}
 			v.Marker = &marker
 		}

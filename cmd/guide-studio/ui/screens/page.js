@@ -86,7 +86,7 @@ function showPlayDetails(content, play, markerOpen, point) {
     const { lookedFor, found, scope, offRoute, ambiguous, advice, point: handle } = play.marker;
     const fold = element('details');
     fold.className = 'play-marker';
-    if (offRoute || found >= 2 || ambiguous) fold.dataset.openForDiagnosis = '';
+    if (!offRoute && (found >= 2 || ambiguous)) fold.dataset.openForDiagnosis = '';
     fold.open = Object.hasOwn(fold.dataset, 'openForDiagnosis') || markerOpen;
     fold.append(element('summary', 'If this page should show it'));
     if (offRoute) fold.append(element('p', "This page is not on the guide's routes."));
@@ -112,7 +112,7 @@ export function pageReport(section, content, point) {
     if (current === last) return;
     last = current;
     expanded = content.querySelector('.page-more-parts')?.open ?? expanded;
-    const marker = play?.marker && JSON.stringify([address, play.expects, play.marker.lookedFor]);
+    const marker = play?.marker && JSON.stringify([address, play.expects, play.marker.lookedFor, play.marker.offRoute]);
     const markerOpen = marker === lastMarker && content.querySelector('.play-marker:not([data-open-for-diagnosis])')?.open;
     lastMarker = marker;
     content.replaceChildren();

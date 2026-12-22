@@ -133,7 +133,7 @@ func TestNoMarkerPointingOffTheRoutes(t *testing.T) {
 	f.window.revision.Add(1)
 	view := f.playPage(-1, nil, nil, 1)
 	if view.Marker == nil || !view.Marker.OffRoute || markerPoint(t, view.Marker) != "" ||
-		!strings.Contains(view.Marker.Advice, "Check the guide's routes") {
+		!strings.HasPrefix(view.Marker.Advice, "If you expected this step here, check the guide's routes") {
 		t.Fatalf("off-route marker: %+v", view.Marker)
 	}
 	if _, err := f.studio.startPoint(pointBody(handle)); err == nil {

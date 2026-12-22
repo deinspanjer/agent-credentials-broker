@@ -345,11 +345,11 @@ For the page in the window, the panel SHALL name the step that the guide sees th
   - **THEN** the panel lists the expiry as found and says that it differs
 
 ### New: A play names the step it expects
-While a play runs, the panel SHALL name the step that the play expects. Where the guide shows that step, the panel SHALL list its parts. Where the page does not show that step, the panel SHALL say so without reporting a failure and SHALL describe the marker and how many elements it found. Where the guide shows a later step, the panel SHALL name each step that the guide passed over to reach it because its marker was not found. No saved page SHALL decide whether a step is expected or missing.
+While a play runs, the panel SHALL name the step that the play expects. Where the guide shows that step, the panel SHALL list its parts. During the walk between steps, the panel SHALL tell the author to go on and keep marker details under a disclosure. Only a multiple match on a page the guide checks for steps SHALL open the diagnosis automatically. Where the guide shows a later step, the panel SHALL name each step that the guide passed over to reach it because its marker was not found. No saved page SHALL decide whether a step is expected or missing. Stage 9's `add-studio-repair` change holds the wording for pages off the routes.
 
 - Scenario: A page in between
-  - **WHEN** a play expects the token form's first step and the author passes through the site's settings page
-  - **THEN** the panel says that the play expects that step and that this page does not show it, and reports no failure
+  - **WHEN** a play expects the token form's first step and the author passes through the site's settings page off the routes
+  - **THEN** the panel names the expected step, tells the author to go on, and keeps repair advice out of view
 
 - Scenario: A wizard's second page
   - **WHEN** a play has seen a wizard's first step pass and the author clicks the page's Next
@@ -357,7 +357,7 @@ While a play runs, the panel SHALL name the step that the play expects. Where th
 
 - Scenario: A renamed heading
   - **WHEN** the provider renames the heading that marks the step that the play expects, and the window shows that step's page
-  - **THEN** the panel says that the play expects the step, that this page does not show it, and what the marker looked for and found
+  - **THEN** the panel names the expected step, and the author can open **If this page should show it** to see what the marker looked for and found
 
 - Scenario: A later step of a form
   - **WHEN** a form shows four steps' markers at once, the play has seen the first two pass, and the provider renamed the marker of the third
