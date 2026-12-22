@@ -27,7 +27,7 @@ The author SHALL be able to point at an element as the new place of a part of th
 - **THEN** the next action and the count both use the new locator, and the step stays open until the link is gone
 
 ### Requirement: The author says that this page should show a step
-On a page of the guide's routes, the author SHALL be able to point at the marker of the step that the play expects and the page does not show, and at the marker of each step that the play passed over there. The play SHALL then expect that step. The panel SHALL offer no pointing for a marker on a page off the routes, or on a written guide that has a draft.
+On a page of the guide's routes, the author SHALL be able to point at the marker of the step that the play expects and the page does not show, and at the marker of each step that the play passed over there. The play SHALL then expect that step. The panel SHALL offer no pointing for a marker off the routes, on a written guide that has a draft, or where the marker finds nothing while an earlier step on the page is unfinished.
 
 #### Scenario: Re-pointing a marker
 - **WHEN** the play expects a step whose heading the provider renamed, and the author says that this page should show it and points at an element of the step's page
@@ -36,6 +36,14 @@ On a page of the guide's routes, the author SHALL be able to point at the marker
 #### Scenario: The next step on the same page
 - **WHEN** the page still shows a finished step, the play expects the next step, and the provider renamed the heading that marks it on the same page
 - **THEN** **If this page should show it** offers **Point at its marker**, and pointing at an element of the next step makes the guide show it
+
+#### Scenario: An edit that broke an earlier marker
+- **WHEN** the author takes in a file that breaks the marker of a step that passed, and the page shows a later step
+- **THEN** the play expects the edited step, and **If this page should show it** offers **Point at its marker**
+
+#### Scenario: Two broken markers on one page
+- **WHEN** the play passed over two steps on a page, and the author repairs the marker of the first
+- **THEN** the panel still names the second as passed over and offers **Point at its marker** for it
 
 #### Scenario: A step passed over on a one-page form
 - **WHEN** the provider renamed the heading that marks a form's first step, the guide shows the second step, and the author points at the marker of the first
