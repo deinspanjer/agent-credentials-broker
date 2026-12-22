@@ -343,7 +343,8 @@ func TestAnInvalidInspectLeavesPartsWithoutCounts(t *testing.T) {
 	awaitPage(t, f.changes, "unreadable page notice")
 	got := f.view(t)
 	part := reportPart(t, got, "Name")
-	if got.Notice != pageUnread || got.Discarded || part.Found != nil || part.Verdict != "" {
+	if got.Notice != pageUnread || got.Discarded || part.Found != nil || part.Verdict != "ok" ||
+		!strings.Contains(part.Read, "the value that the guide wants") {
 		t.Fatalf("an invalid inspect affected a guide verdict: %+v", got)
 	}
 }

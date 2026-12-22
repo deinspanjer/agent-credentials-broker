@@ -17,7 +17,7 @@ export function showOutline(card, outline) {
     return;
   }
   const steps = labels('ol', outline.steps);
-  const marks = { passed: 'passed', passedOver: 'passed over', expected: 'expected' };
+  const marks = { passed: 'passed earlier', passedOver: 'passed over', expected: 'expected' };
   for (const [i, mark] of (outline.play?.steps ?? []).entries()) {
     if (!marks[mark]) continue;
     const text = element('span', marks[mark]);

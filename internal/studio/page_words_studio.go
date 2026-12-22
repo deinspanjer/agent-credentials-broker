@@ -78,6 +78,15 @@ func locatorRole(role string) string {
 	}
 }
 
+func locatorRepair(locator string, missing bool) string {
+	found := "Looked for " + locator
+	if missing && (strings.HasPrefix(locator, "the ") || strings.HasPrefix(locator, "a ")) {
+		_, words, _ := strings.Cut(locator, " ")
+		found = "Found no " + words
+	}
+	return found + ". To fix it, change this locator in the recipe file, then press Take in."
+}
+
 // cssWords also identifies the arguments with meanings in D17. Numeric
 // diagnosis uses those meanings instead of guessing from arbitrary CSS.
 func cssWords(css string) (words, path string, ids []string, manual bool) {
@@ -152,7 +161,7 @@ func locatorNotes(m *guide.Matcher, personal []Personal) []string {
 
 func readingWords(rule *guide.Reading, read guide.ReadingSeen, values guide.Values) string {
 	if !read.Known {
-		return "not read: the control did not find exactly one element"
+		return ""
 	}
 	switch rule.Kind {
 	case guide.ReadSet:

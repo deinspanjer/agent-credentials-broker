@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -28,8 +29,30 @@ type playWindow interface {
 }
 
 type pageView struct {
-	Page *pageReport `json:"page,omitempty"`
-	Play *playView   `json:"play,omitempty"`
+	Page     *pageReport `json:"page,omitempty"`
+	Play     *playView   `json:"play,omitempty"`
+	PagePath string      `json:"pagePath,omitempty"`
+}
+
+func (v *pageView) namePage(address, site string, tools *pageTools) {
+	if v.Page == nil {
+		return
+	}
+	u, err := url.Parse(address)
+	if err != nil || u.Host == "" {
+		return
+	}
+	path := u.EscapedPath()
+	if path == "" {
+		path = "/"
+	}
+	if pageSite, err := addressSite(address); err == nil && pageSite != site {
+		path = u.Host + path
+	}
+	if placeholderPattern.MatchString(path) || len(inspectText("", path, tools.personal(site), addressField)) != 0 {
+		path = "(hidden)"
+	}
+	v.PagePath = path
 }
 
 type pageReport struct {
@@ -42,6 +65,7 @@ type pageReport struct {
 type pagePart struct {
 	Name      string   `json:"name"`
 	Kind      string   `json:"kind"`
+	Roles     []string `json:"roles,omitempty"`
 	Hidden    string   `json:"hidden,omitempty"`
 	Found     *int     `json:"found,omitempty"`
 	Scope     *int     `json:"scope,omitempty"`
@@ -122,14 +146,14 @@ func pageLine(recipe *guide.Recipe, seen guide.Seen) (string, int) {
 		}
 	}
 	if i := seen.Current; i >= 0 && i < len(recipe.Steps) {
-		return fmt.Sprintf("The guide shows step %d “%s”.", i+1, recipe.Steps[i].Label), i
+		return fmt.Sprintf("The guide above the page shows step %d “%s”.", i+1, recipe.Steps[i].Label), i
 	}
 	for i := len(recipe.Steps) - 1; i >= 0; i-- {
 		if _, recognized := seen.Steps[recipe.Steps[i].ID]; recognized {
-			return fmt.Sprintf("The guide shows step %d “%s”, and it is done.", i+1, recipe.Steps[i].Label), i
+			return fmt.Sprintf("Step %d “%s” is done on this page.", i+1, recipe.Steps[i].Label), i
 		}
 	}
-	return "The guide shows no step on this page.", -1
+	return "The guide above the page shows no open step.", -1
 }
 
 func discardWords(recipe *guide.Recipe, discard *guide.Discard) string {
@@ -221,26 +245,42 @@ func planPage(recipe *guide.Recipe, seen guide.Seen, values guide.Values, person
 
 	step := recipe.Steps[index]
 	seenStep := seen.Steps[step.ID]
-	parts := map[string]*partPlan{}
-	add := func(locator *guide.Matcher, name, kind string, one, whole bool) *partPlan {
+	type partKey struct {
+		id  string
+		one bool
+	}
+	parts := map[partKey]*partPlan{}
+	add := func(locator *guide.Matcher, name, kind, role string, one, whole bool) *partPlan {
 		probe := p.probe(locator, true, whole)
-		part := parts[probe.ID]
+		// A count can read any number of elements even when a fill or a
+		// next action on the same locator needs exactly one.
+		key := partKey{probe.ID, one}
+		part := parts[key]
 		if part == nil {
-			part = &partPlan{probe: probe, view: pagePart{Name: name, Kind: kind, Notes: locatorNotes(locator, personal)}}
-			parts[probe.ID] = part
+			part = &partPlan{probe: probe, one: one, view: pagePart{Name: name, Kind: kind, Notes: locatorNotes(locator, personal)}}
+			parts[key] = part
 			p.parts = append(p.parts, part)
 		} else if !strings.EqualFold(name, part.view.Name) && !slices.Contains(part.view.Names, name) {
 			part.view.Names = append(part.view.Names, name)
 		}
-		part.one = part.one || one
+		if !slices.Contains(part.view.Roles, role) {
+			part.view.Roles = append(part.view.Roles, role)
+		}
 		return part
 	}
 	alreadyRead := map[string]bool{}
+	readingNeedsOne := func(rule *guide.Reading) bool {
+		_, list := values.StudioValue(rule.App).([]string)
+		return rule.Kind != guide.ReadCount && !list
+	}
 	addReading := func(part *partPlan, name string) {
 		if alreadyRead[name] {
 			return
 		}
 		alreadyRead[name] = true
+		if !slices.Contains(part.view.Roles, "Reads") {
+			part.view.Roles = append(part.view.Roles, "Reads")
+		}
 		rule := step.Read[name]
 		read := seenStep.Readings[name]
 		part.view.Read = joinParts(part.view.Read, readingWords(rule, read, values))
@@ -259,7 +299,7 @@ func planPage(recipe *guide.Recipe, seen guide.Seen, values guide.Values, person
 			}
 		}
 	}
-	add(step.Recognize, step.Label, matcherKind(step.Recognize, "element"), true, false)
+	add(step.Recognize, step.Label, matcherKind(step.Recognize, "element"), "Marker", true, false)
 	for _, fill := range step.Fill {
 		kind := "field"
 		switch fill.Set {
@@ -268,8 +308,9 @@ func planPage(recipe *guide.Recipe, seen guide.Seen, values guide.Values, person
 		case guide.SetCheck:
 			kind = "checkbox"
 		}
-		part := add(fill.Control, fill.Label, matcherKind(fill.Control, kind), true, false)
-		if matcherKey(fill.Control, false) == matcherKey(step.Read[fill.Reading].Control, false) {
+		part := add(fill.Control, fill.Label, matcherKind(fill.Control, kind), "Fills", true, false)
+		reading := step.Read[fill.Reading]
+		if readingNeedsOne(reading) && matcherKey(fill.Control, false) == matcherKey(reading.Control, false) {
 			addReading(part, fill.Reading)
 		}
 		if fill.Set == guide.SetDate && fill.Option != "" {
@@ -291,13 +332,12 @@ func planPage(recipe *guide.Recipe, seen guide.Seen, values guide.Values, person
 			continue
 		}
 		rule := step.Read[name]
-		_, list := values.StudioValue(rule.App).([]string)
-		part := add(rule.Control, name, matcherKind(rule.Control, "element"), rule.Kind != guide.ReadCount && !list, false)
+		part := add(rule.Control, name, matcherKind(rule.Control, "element"), "Reads", readingNeedsOne(rule), false)
 		addReading(part, name)
 	}
 	for _, item := range step.Added {
 		rule := step.Read[item.Reading]
-		part := add(rule.Control, item.Label, matcherKind(rule.Control, "field"), rule.Kind != guide.ReadCount, false)
+		part := add(rule.Control, item.Label, matcherKind(rule.Control, "field"), "Reads", readingNeedsOne(rule), false)
 		addReading(part, item.Reading)
 		label := strings.TrimSuffix(item.Label, ", added by the page")
 		part.view.Notes = append(part.view.Notes, "The page adds "+label+" by itself. "+fileEdit)
@@ -305,7 +345,8 @@ func planPage(recipe *guide.Recipe, seen guide.Seen, values guide.Values, person
 
 	var offered string
 	if next := step.Next; next != nil {
-		part := add(next.Control, next.Label, matcherKind(next.Control, "button"), true, false)
+		open := seen.Current == index
+		part := add(next.Control, next.Label, matcherKind(next.Control, "button"), "Next", open, false)
 		for i, condition := range next.When {
 			want := conditionWords(step.Read[condition.Reading], condition, values)
 			holds := i < len(seenStep.WhenHolds) && seenStep.WhenHolds[i]
@@ -315,22 +356,22 @@ func planPage(recipe *guide.Recipe, seen guide.Seen, values guide.Values, person
 			part.view.Notes = append(part.view.Notes, "Offered only after the guide fills a field on this page. This cannot be checked on the page. "+fileEdit)
 		}
 		switch {
-		case seen.Offers && seen.Current == index:
+		case seen.Offers && open:
 			offered = part.probe.ID
 			part.view.Action = "Press " + next.Label + " on the page. The studio does not press it."
-		case len(next.When) == 0 && !next.AfterFill:
+		case open && len(next.When) == 0 && !next.AfterFill:
 			part.view.Action = "The guide offers this action after the step's fields are done."
 		}
 	}
 	if step.Token != nil {
-		part := add(step.Token, "Token field", "field", true, false)
+		part := add(step.Token, "Token field", "field", "Token", true, false)
 		part.probe.Words = false
 		part.token = true
-		part.view = pagePart{Name: "Token field", Kind: "field", Action: "The studio reads no token."}
+		part.view = pagePart{Name: "Token field", Kind: "field", Roles: []string{"Token"}, Action: "The studio reads no token."}
 	}
 	if recipe.Scrub != nil {
 		for i, rule := range recipe.Scrub.Collect {
-			part := add(rule.Control, fmt.Sprintf("Scrub rule %d", i+1), "element", false, true)
+			part := add(rule.Control, fmt.Sprintf("Scrub rule %d", i+1), "element", "Scrub", false, true)
 			from := safePageText(locatorWords(rule.Control), personal)
 			pattern := ""
 			if rule.Pattern != "" {
@@ -343,7 +384,9 @@ func planPage(recipe *guide.Recipe, seen guide.Seen, values guide.Values, person
 	for _, part := range p.parts {
 		if part.probe.ID == offered || part.one {
 			part.probe.OutlineMany = part.probe.ID != offered
-			p.outline = append(p.outline, part.probe.ID)
+			if !slices.Contains(p.outline, part.probe.ID) {
+				p.outline = append(p.outline, part.probe.ID)
+			}
 		}
 	}
 	return p
@@ -357,10 +400,29 @@ func (p pagePlan) playMarkers(recipe *guide.Recipe, probes map[string]probeReply
 		markers[step] = playMarker{
 			LookedFor: safePageText(locatorWords(step.Recognize), personal),
 			Found:     result.Count,
-			ambiguous: result.Ambiguous != nil && *result.Ambiguous,
+			Scope:     p.scopeCount(step.Recognize, probes),
+			Ambiguous: result.Ambiguous != nil && *result.Ambiguous,
 		}
 	}
 	return markers
+}
+
+func (p pagePlan) scopeCount(m *guide.Matcher, probes map[string]probeReply) *int {
+	var missing *int
+	for scope := m.Within; scope != nil; scope = scope.Within {
+		if probe := p.byLocator[matcherKey(scope, false)]; probe != nil {
+			result := probes[probe.ID]
+			if result.Count != nil {
+				if *result.Count > 1 {
+					return result.Count
+				}
+				if *result.Count == 0 {
+					missing = result.Count
+				}
+			}
+		}
+	}
+	return missing
 }
 
 func joinParts(first, next string) string {
@@ -491,23 +553,18 @@ func (p pagePlan) report(probes map[string]probeReply, personal []Personal) *pag
 	for _, part := range p.parts {
 		view := part.view
 		if probes == nil {
-			view.Verdict = ""
+			if view.Read != "" && view.Verdict == "" {
+				view.Verdict = "ok"
+			}
 		} else {
 			found := probes[part.probe.ID]
 			view.Found = found.Count
-			for scope := part.probe.Matcher.Within; scope != nil; scope = scope.Within {
-				if probe := p.byLocator[matcherKey(scope, false)]; probe != nil {
-					result := probes[probe.ID]
-					if *result.Count != 1 || *result.Ambiguous {
-						view.Scope = result.Count
-					}
-				}
-			}
+			view.Scope = p.scopeCount(part.probe.Matcher, probes)
 			if *found.Count == 1 && !*found.Ambiguous && len(found.Words) > 0 && !part.token {
 				word := found.Words[0]
 				view.Hidden = word.redaction
 				if *word.Name != "" {
-					view.Name = *word.Name
+					view.Name = strings.TrimSuffix(*word.Name, " *")
 				}
 				view.Kind = roleKind(*word.Role)
 			}
@@ -524,7 +581,7 @@ func (p pagePlan) report(probes map[string]probeReply, personal []Personal) *pag
 				if !part.token {
 					locator = safePageText(locatorWords(part.probe.Matcher), personal)
 				}
-				view.LookedFor = "Looked for " + locator + ". Its locator is changed in the recipe file."
+				view.LookedFor = locatorRepair(locator, view.Verdict == "none")
 				if strings.HasPrefix(view.Action, "Press ") {
 					view.Action += " The guide relays only a click on exactly one element."
 				}

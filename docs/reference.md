@@ -620,15 +620,15 @@ go run -tags studio ./cmd/guide-studio
 
 Each open starts a fresh, signed-out session. The guide’s strip sits above the provider’s page on the right. The work panel replaces Home on the left. It shows the page's current address under **Capture and mark** and identifies the draft, guide, or explored site. It lists a draft's steps, or shows a written guide's service, version, interruptions, and steps in order. **Fill this step** can press menu buttons and choices to set fields. The strip relays no next action, presses no submitting control, and reads no token.
 
-**This page** appears above **What is left** while a guide or draft has a runnable step. It shows the guide's reading of the current page and refreshes as the guide reads again. Its first line can be:
+**What the guide sees on this page** appears above **What is left** while a guide or draft has a runnable step. It starts with the scrubbed page path and refreshes as the guide above the page reads again. The report can say:
 
 - “Reading the page…”
 - “This page is on another site. The guide reads nothing here.”
 - “This page is not on the guide's routes.”
 - “The guide cannot read this page in this language: LANG.”
 - “This page is the interruption ‘LABEL’.”
-- “The guide shows step N ‘LABEL’.” If every recognized step is done, the line names the last one and adds “and it is done.”
-- “The guide shows no step on this page.”
+- “The guide above the page shows step N ‘LABEL’.” If every recognized step is done, it names the last one: “Step N ‘LABEL’ is done on this page.”
+- “The guide above the page shows no open step.”
 - “The guide discarded the page's reply:” followed by a fixed reason.
 
 | Discard reason | Message |
@@ -641,17 +641,17 @@ Each open starts a fresh, signed-out session. The guide’s strip sits above the
 | Unknown reading | The reply gives step N a reading that the step lacks. |
 | Reading value | The reply gives step N a value of the wrong kind for its reading NAME. |
 
-For the shown step, each row names a part and reports its count, reading, and any Done conditions. A row can show “as wanted”, “differs: shows X, wants Y”, “not found”, or “found N”. When a part must match exactly once and does not, the row describes what the guide looked for and says “Its locator is changed in the recipe file.” The page outlines multiple matches. List and count readings can match any number of elements, and an absent scrub-rule control is not a failure. The panel folds a list of more than eight parts under a count. If the studio cannot interpret the counts or names, it says “The studio could not read this page.” and leaves the counts blank. The guide's reading still stands.
+Each row names a part and its job, such as **Marker**, **Fills**, **Reads**, or **Next**. The row shows its match and reading together, for example “Token name field · found once · differs: shows another value, wants X”. A missing match has no reading. If a part must match exactly once and does not, the report names the locator and says “To fix it, change this locator in the recipe file, then press Take in.” The page outlines multiple matches. List and count readings can match any number of elements. An absent scrub-rule control is not a failure. The panel folds a list of more than eight parts under a count. If the studio cannot interpret the counts or names, it says “The studio could not read this page.” and leaves the counts blank. The guide's reading still stands.
 
 When the guide offers a next action, the panel says “Press LABEL on the page. The studio does not press it.” and outlines the matches, also in a modal. If the count is not one, the row adds “The guide relays only a click on exactly one element.” Before the guide offers the action, the row says whether it waits for the step's fields, for conditions, or for a fill. Parts with constructs that the panel cannot change carry “Edited in the recipe file.” A preset or an after-fill condition also says when it cannot be checked on the page.
 
 The report contains no text field value. Its token row shows the match count and says “The studio reads no token.” The page scrubs names before sending them to Go. For a hidden page name, the row keeps the recipe's label and gives the kind below it, for example “Page name (hidden: login)” or “Page name (hidden: name)”. If Go independently finds sensitive text, the line says “Page name (hidden)”. The report stays in memory.
 
-**Play** in **This page** starts at the first runnable step. **Play again** clears progress and starts over. **End play** clears the play and its marks from **Outline**. A play survives navigation in the open window, including sign-in redirects. **Back to Home** closes the session and ends the play. **Take in** and saves of an open guide keep progress for step IDs still in the recipe.
+**Play** in **What the guide sees on this page** starts at the first runnable step. **Play again** clears progress and starts over. **End play** clears the play and its marks from **Outline**. A play survives navigation in the open window, including sign-in redirects. **Back to Home** closes the session and ends the play. When you press **Take in**, a step that passed is checked again if you changed its marker, fills, readings, Done conditions, or next action. Changing only a label or by-hand sentence keeps its pass.
 
-The play names its expected step and says whether the guide shows it. If the guide does not show it, the panel describes the marker and its match count on this page. A marker found once off the recipe's routes gets its own explanation. Missing and passed-over markers are observations; they do not add anything to **What is left**. Change a marker in the recipe file.
+Between steps, the play names the expected step and tells you to go on to the page that shows it. Open **If this page should show it** to see the marker, its match count, and repair advice. It opens by default for multiple matches or a page off the routes. Missing and passed-over markers do not add anything to **What is left**.
 
-**Outline** marks each step **expected**, **passed**, or **passed over** when applicable. A shown step passes when its Done conditions hold, or when it disappears and the page shows a later step. A step the play has never seen is passed over when the page shows a later step. An interruption, an unsupported language, or a discarded read does not advance the play. If no step runs, the **Play** control is absent; a request to start returns “No step of this guide runs yet.”
+**Outline** marks each step **expected**, **passed earlier**, or **passed over** when applicable. A shown step passes when its Done conditions hold, or when it disappears and the page shows a later step. A step the play has never seen is passed over when the page shows a later step. A step reopened by **Take in** waits until the play sees it again. An interruption, an unsupported language, or a discarded read does not advance the play. If no step runs, the **Play** control is absent; a request to start returns “No step of this guide runs yet.”
 
 A draft or written guide can open even if its recipe has missing requirements. **What is left** lists failures outside steps and points to marked steps in **Outline**, directly below it. Each marked row shows its own failures. The guide runs the complete steps when the recipe has a usable origin, routes, and languages. A recipe with no usable HTTPS origin opens for inspection without loading a site. A file that is not a recipe cannot open.
 

@@ -37,8 +37,8 @@ func TestThePageReportsFirstLine(t *testing.T) {
 		{guide.Seen{Place: "elsewhere"}, "This page is not on the guide's routes."},
 		{guide.Seen{Place: "page", Lang: "fr"}, "The guide cannot read this page in this language: fr."},
 		{guide.Seen{Place: "page", Supported: true, States: []string{"sign-in"}}, "This page is the interruption “Sign in”."},
-		{guide.Seen{Place: "page", Supported: true, Current: 0}, "The guide shows step 1 “Name and expiry”."},
-		{guide.Seen{Place: "page", Supported: true, Current: -1}, "The guide shows no step on this page."},
+		{guide.Seen{Place: "page", Supported: true, Current: 0}, "The guide above the page shows step 1 “Name and expiry”."},
+		{guide.Seen{Place: "page", Supported: true, Current: -1}, "The guide above the page shows no open step."},
 	} {
 		if line, _ := pageLine(recipe, tc.seen); line != tc.want {
 			t.Errorf("%+v: %q, want %q", tc.seen, line, tc.want)
@@ -59,6 +59,35 @@ func TestThePageReportsFirstLine(t *testing.T) {
 		seen := guide.Seen{Place: "page", Discarded: &guide.Discard{Reason: tc.reason, Step: "name-expiry", Reading: "expiry"}}
 		if line, _ := pageLine(recipe, seen); line != "The guide discarded the page's reply: "+tc.text {
 			t.Errorf("reason %d: %q", tc.reason, line)
+		}
+	}
+}
+
+func TestThePagePathOmitsPrivateAddressParts(t *testing.T) {
+	f := newPageFixture(t)
+	r := reportRecipe(t, "wizard")
+	f.studio.tools.values = []Personal{{Kind: "login", Value: "fixture-private-login"}}
+	f.open(t, r)
+	for _, tc := range []struct{ address, want string }{
+		{"https://guide.test/settings?login=fixture-private-login#fixture-private-login", "/settings"},
+		{"https://guide.test/user/%66ixture-private-login", "(hidden)"},
+		{"https://idp.test/sso", "idp.test/sso"},
+	} {
+		f.change(func(d *scriptedDocument) { d.address = tc.address })
+		result, err := f.studio.describe(nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, err := json.Marshal(result)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var work pageView
+		if err := json.Unmarshal(data, &work); err != nil {
+			t.Fatal(err)
+		}
+		if work.PagePath != tc.want {
+			t.Errorf("path %q, want %q", work.PagePath, tc.want)
 		}
 	}
 }
@@ -183,7 +212,7 @@ func TestTheShownStepWhenAllAreDone(t *testing.T) {
 	seen.Steps["permissions"] = guide.StepSeen{Done: true}
 	p := planPage(recipe, seen, testValues(), nil, nil)
 	got := p.report(probeReplies(p.probes, func(*pageProbe) int { return 1 }), nil)
-	if got.Line != "The guide shows step 3 “Permissions”, and it is done." || len(got.Parts) < 2 || got.Parts[0].Name != "Permissions" {
+	if got.Line != "Step 3 “Permissions” is done on this page." || len(got.Parts) < 2 || got.Parts[0].Name != "Permissions" {
 		t.Fatalf("wrong completed step: %+v", got)
 	}
 }
@@ -203,6 +232,72 @@ func TestTheNextActionIsOutlinedWhenOffered(t *testing.T) {
 		if !slices.Contains(p.outline, probe.ID) || probe.OutlineMany == offers || strings.HasPrefix(part.Action, "Press ") != offers {
 			t.Errorf("offers %t: probe %+v, part %+v", offers, probe, part)
 		}
+	}
+}
+
+func TestCountingTheNextButtonDoesNotRequireOneMatch(t *testing.T) {
+	recipe := reportRecipe(t, "form")
+	step := recipe.Steps[3]
+	for _, count := range []int{0, 2} {
+		done := count == 0
+		seen := guide.Seen{Place: "page", Supported: true, Current: 3, Offers: !done, Steps: map[string]guide.StepSeen{
+			step.ID: {Done: done, DoneHolds: []bool{done}, Readings: map[string]guide.ReadingSeen{
+				"button": {Known: true, Count: count},
+			}},
+		}}
+		if done {
+			seen.Current = -1
+		}
+		plan := planPage(recipe, seen, testValues(), nil, nil)
+		probe := plan.byLocator[matcherKey(step.Next.Control, false)]
+		reply := probeReplies(plan.probes, func(p *pageProbe) int {
+			if p == probe {
+				return count
+			}
+			return 1
+		})
+		got := plan.report(reply, nil)
+		read := false
+		for _, part := range got.Parts {
+			if slices.Contains(part.Roles, "Reads") {
+				read = true
+				if part.Found == nil || *part.Found != count || part.Read == "" ||
+					part.Verdict == "none" || part.Verdict == "many" || part.LookedFor != "" {
+					t.Errorf("a valid count of %d was reported as a broken locator: %+v", count, part)
+				}
+			}
+			if done && slices.Contains(part.Roles, "Next") && part.LookedFor != "" {
+				t.Errorf("the done step still requires a button: %+v", part)
+			}
+		}
+		if !read {
+			t.Errorf("missing reading for a count of %d", count)
+		}
+	}
+}
+
+func TestCountingAFillControlDoesNotRequireOneMatch(t *testing.T) {
+	recipe := reportRecipe(t, "wizard")
+	step := recipe.Steps[0]
+	control := step.Fill[0].Control
+	step.Read["name"] = &guide.Reading{Kind: guide.ReadCount, Control: control}
+	step.Done = []*guide.Condition{{Reading: "name", Op: guide.OpEquals, Value: 1}}
+	seen := guide.Seen{Place: "page", Supported: true, Current: 0, Steps: map[string]guide.StepSeen{
+		step.ID: {DoneHolds: []bool{false}, Readings: map[string]guide.ReadingSeen{"name": {Known: true, Count: 2}}},
+	}}
+	plan := planPage(recipe, seen, testValues(), nil, nil)
+	probe := plan.byLocator[matcherKey(control, false)]
+	got := plan.report(probeReplies(plan.probes, func(p *pageProbe) int {
+		if p == probe {
+			return 2
+		}
+		return 1
+	}), nil)
+	fill := reportPart(t, got, "Name")
+	read := reportPart(t, got, "name")
+	if fill.Verdict != "many" || fill.Read != "" || fill.LookedFor == "" ||
+		read.Verdict != "differs" || read.Read != "2" || read.LookedFor != "" {
+		t.Fatalf("a successful count and an ambiguous fill were conflated: %+v", got)
 	}
 }
 

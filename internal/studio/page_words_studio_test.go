@@ -95,7 +95,7 @@ func TestReadingWords(t *testing.T) {
 		if got := readingWords(&tc.reading, tc.got, values); got != tc.want {
 			t.Errorf("%s %+v: %q, want %q", tc.reading.Kind, tc.got, got, tc.want)
 		}
-		if got := readingWords(&tc.reading, guide.ReadingSeen{}, values); got != "not read: the control did not find exactly one element" {
+		if got := readingWords(&tc.reading, guide.ReadingSeen{}, values); got != "" {
 			t.Errorf("%s unknown: %q", tc.reading.Kind, got)
 		}
 	}

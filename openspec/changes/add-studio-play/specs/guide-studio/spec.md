@@ -1,11 +1,11 @@
 ## ADDED Requirements
 
 ### Requirement: The panel reports the current page in the page's words
-While a draft or a guide whose steps run is open, the panel SHALL say which step the guide shows on the page in the window, or that it shows none and why. For each part of the shown step, the panel SHALL say whether the guide finds it, what the guide reads from it, and whether that is as the guide wants. It SHALL name each part by what the page shows, such as a field's label or a button's text, so that the author need not read a locator. Each judgment SHALL be the guide's own.
+While a draft or a guide whose steps run is open, **What the guide sees on this page** SHALL identify the current page by its scrubbed path and say which step is open in the guide above the page, or why none is open. For each part of the shown step, the panel SHALL name the part by its job and by what the page shows, such as a field's label or a button's text. It SHALL report the match and reading together without repeating a missing match as a reading. Each judgment SHALL be the guide's own.
 
 #### Scenario: A step that passes
 - **WHEN** the page shows the name step with the token name that the guide wants
-- **THEN** the panel says that the guide shows that step, and lists the field labelled Token name as found and as wanted
+- **THEN** the panel says that the step is done on this page, and lists the field labelled Token name as found and as wanted
 
 #### Scenario: A field that differs
 - **WHEN** the page shows another expiry than the guide wants
@@ -24,7 +24,7 @@ While a draft or a guide whose steps run is open, the panel SHALL say which step
 - **THEN** the panel names that interruption and reports no failure
 
 ### Requirement: The panel's report holds no value of the page's fields
-No text field's value and no token SHALL reach the panel. A name that the panel takes from the page SHALL be scrubbed in the page and checked with the session's personal values before it reaches the panel, and a name with a finding SHALL be hidden. Nothing of the report SHALL be written to a file.
+No text field's value and no token SHALL reach the panel. A name that the panel takes from the page SHALL be scrubbed in the page and checked with the session's personal values before it reaches the panel, and a name with a finding SHALL be hidden. The page path SHALL omit the query and fragment and SHALL be hidden if it contains sensitive text or a known personal value. Nothing of the report SHALL be written to a file.
 
 #### Scenario: A text field's value
 - **WHEN** the token name field holds a name other than the one that the guide wants
@@ -39,7 +39,7 @@ No text field's value and no token SHALL reach the panel. A name that the panel 
 - **THEN** the panel shows that button's name hidden
 
 ### Requirement: The author plays a guide on the live site
-On an open draft or guide whose steps run, the author SHALL be able to start a play, start it again, and end it. A play SHALL keep, for the open site, the steps that it has seen pass and the step that it expects next, and SHALL move on as the guide shows steps on the pages that the author reaches. It SHALL last until the author ends it, starts it again, or leaves the site, and SHALL keep its place when the recipe changes. The author SHALL make each click that moves the page on.
+The author SHALL be able to start, restart, or end a play for a draft or guide with runnable steps. The play SHALL keep the steps that passed and the expected step for the open site. It SHALL advance as the guide shows steps on the pages the author reaches. It SHALL last until the author ends it, starts it again, or leaves the site. The author SHALL make each click that moves the page on.
 
 #### Scenario: Starting a play
 - **WHEN** the author opens a draft with three steps and presses **Play**
@@ -49,32 +49,48 @@ On an open draft or guide whose steps run, the author SHALL be able to start a p
 - **WHEN** a play expects a step, the page shows it, and the author clicks the page's button that leads to the next step's page
 - **THEN** the play counts the first step as passed and expects the next
 
-#### Scenario: Taking a file in during a play
-- **WHEN** a play expects the second step and the author takes in a file that changes a label of the second step
-- **THEN** the play still expects the second step, and the outline still marks the first as passed
-
 #### Scenario: Leaving the site
 - **WHEN** the author goes back to Home during a play and opens the draft again
 - **THEN** no play runs until the author presses **Play**
 
+### Requirement: Taking in a change reopens a passed step for re-checking
+The play SHALL keep progress for unchanged steps when the recipe changes. On **Take in**, it SHALL re-check a passed step whose marker, fills, readings, Done conditions, or next action changed.
+
+#### Scenario: Taking a file in during a play
+- **WHEN** a play expects the second step and the author takes in a file that changes only the first step's label or by-hand sentence
+- **THEN** the play still expects the second step, and the outline still marks the first as **passed earlier**
+
+#### Scenario: Taking in a changed locator after the step passed
+- **WHEN** the first step passed and the author takes in a file that changes its fill and reading locators
+- **THEN** the first step loses **passed earlier** and the play expects it again
+- **AND** a read of the later step's page does not pass it over before it is seen again
+
 ### Requirement: A play names the step it expects
-While a play runs, the panel SHALL name the step that the play expects and SHALL mark each step of the outline as passed, passed over, or expected. Where the guide shows the expected step, the panel SHALL list its parts. Where the page does not show it, the panel SHALL say so without reporting a failure, and SHALL say what the step's marker looked for and how many elements it found on this page. No saved page SHALL decide whether a step is expected or missing.
+The panel SHALL name the step the play expects and mark steps in the outline as **passed earlier**, **passed over**, or **expected**. If the guide shows the expected step, the panel SHALL list its parts. Between steps, the panel SHALL tell the author to go on to the page that shows the expected step. No saved page SHALL determine which step is expected or missing.
 
 #### Scenario: A page in between
 - **WHEN** a play expects the token form's first step and the author passes through the site's settings page
-- **THEN** the panel says that the play expects that step and that this page does not show it, and reports no failure
+- **THEN** the panel names the expected step and tells the author to go on to the page that shows it, without visible failure or repair text
 
 #### Scenario: A wizard's second page
 - **WHEN** a play has seen a wizard's first step pass and the author clicks the page's Next
 - **THEN** the panel expects the second step and lists its parts where the guide shows it
 
+### Requirement: Marker diagnostics are under a disclosure
+**If this page should show it** SHALL describe the expected step's marker and its match count and tell the author where to fix it. The disclosure SHALL start closed unless the marker has multiple matches or the page is off the routes.
+
 #### Scenario: A renamed heading
 - **WHEN** the provider renames the heading that marks the step that the play expects, and the window shows that step's page
-- **THEN** the panel says that the play expects the step and that this page does not show it, says that it looked for the heading by its old text and found none, and says that the marker is changed in the recipe file
+- **THEN** the panel names the expected step, and opening **If this page should show it** shows the old heading text and the zero match count
+- **AND** the disclosure tells the author to change the locator in the recipe file, then press **Take in**
+
+#### Scenario: A marker with multiple matches
+- **WHEN** the expected step's marker finds two headings on a page on the routes
+- **THEN** the disclosure starts open and reports that the marker found two
 
 #### Scenario: A marker on a page off the routes
 - **WHEN** the play expects a step whose marker finds one element on a page that none of the guide's routes matches
-- **THEN** the panel says that this page shows the step's marker but is not on the guide's routes
+- **THEN** the disclosure starts open and says that this page shows the step's marker but is not on the guide's routes
 
 ### Requirement: A play names each step that the guide passed over
 Where the guide shows a step later than the one that the play expects, the panel SHALL name each step that the guide passed over to reach it because the play never found its marker, without reporting a failure, and the play SHALL then expect the shown step.
@@ -84,11 +100,11 @@ Where the guide shows a step later than the one that the play expects, the panel
 - **THEN** the guide shows the fourth step, and the panel says that the guide passed over the third because its marker was not found
 
 ### Requirement: A failure says what is missing
-For a part of a shown step that the guide requires to find exactly one element, and that finds none or more than one, the panel SHALL say in words what the guide looked for and how many elements it found, SHALL outline each element found on the page, and SHALL say that the part's locator is changed in the recipe file.
+For a part of a shown step that must match exactly once but finds none or more than one, the panel SHALL say what the guide looked for and how many elements it found. It SHALL outline the matches and tell the author to change the locator in the recipe file, then press **Take in**.
 
 #### Scenario: A renamed field
 - **WHEN** the provider renames the token name field's `name` in its form
-- **THEN** the panel says that no field of that name was found in the form
+- **THEN** the panel says that it found no field of that name in the form and tells the author how to repair the locator
 
 #### Scenario: Two matches
 - **WHEN** a part's locator finds two buttons

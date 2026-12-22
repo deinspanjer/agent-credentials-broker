@@ -10,7 +10,7 @@ let work;
 let proposal;
 let updateWork;
 let pick;
-let pendingOutline;
+let pendingTakeIn;
 let openedFrom;
 let revision = 0;
 let reading = false;
@@ -36,7 +36,7 @@ async function loadHome(request) {
   // The site is already closed. The catalog can be slow or unavailable.
   openedFrom ??= work;
   work = undefined;
-  pick = proposal = updateWork = pendingOutline = undefined;
+  pick = proposal = updateWork = pendingTakeIn = undefined;
   heading.textContent = 'Guide studio';
   heading.parentElement.replaceChildren(heading);
   document.querySelector('#work-message')?.remove();
@@ -79,9 +79,9 @@ async function refresh(collect = false) {
     }
     work = next;
     updateWork(next);
-    if (pendingOutline && next.kind === 'draft' && next.name === pendingOutline.name && next.site === pendingOutline.site) {
-      pendingOutline = undefined;
-      revealOutline();
+    if (pendingTakeIn && next.kind === 'draft' && next.name === pendingTakeIn.name && next.site === pendingTakeIn.site) {
+      pendingTakeIn = undefined;
+      revealTakeIn(next);
     }
   } catch (error) {
     if (request === revision) showError(document.querySelector('#work-message') || screen, error.message);
@@ -186,16 +186,23 @@ function workAction(action, body, apply) {
     showResult(message, result, action);
     apply?.(result);
     // A native change can supersede this action's first read of studio.work.
-    if (action === 'studio.handoff.take' && result?.kind === 'draft') {
-      pendingOutline = { name: result.name, site: result.site };
+    if (action === 'studio.handoff.take') {
+      const revealed = result?.kind === 'draft' ? result : result?.unchanged && work?.play ? work : null;
+      if (revealed) pendingTakeIn = { name: revealed.name, site: revealed.site };
     }
     return true;
   });
 }
 
-function revealOutline() {
+function revealTakeIn(next) {
   screen.querySelector('#recipe-problems').open = false;
   screen.scrollTop = 0;
+  const report = screen.querySelector('#what-the-guide-sees-on-this-page');
+  if (next.play && next.page && next.runs) {
+    report.tabIndex = -1;
+    report.focus({ preventScroll: true });
+    return;
+  }
   const title = screen.querySelector('#outline');
   const outline = title.closest('section');
   const firstStep = outline.querySelector('ol > li');

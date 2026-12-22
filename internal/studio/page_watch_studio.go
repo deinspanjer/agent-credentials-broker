@@ -36,7 +36,8 @@ type pageWatchState struct {
 }
 
 // Called under workWindows.mu by Take in and the guide's file watch.
-func (w *workWindow) replaceRecipe(work Work, outline *outline) {
+func (w *workWindow) replaceRecipe(work Work, outline *outline, takenIn bool) {
+	var before []*guide.Step
 	if w.play != nil {
 		if window, ok := w.window.(playWindow); ok {
 			for _, read := range window.TakePlayReads(window.Seen().Reads) {
@@ -45,13 +46,18 @@ func (w *workWindow) replaceRecipe(work Work, outline *outline) {
 				}
 			}
 		}
+		before = w.outlineSteps()
 	}
 	w.recipe = work.Recipe
 	w.view.outline = outline
 	w.view.Failures, w.view.Runs = work.failures, len(work.Recipe.Steps) != 0
 	w.setPageValues(work.Values)
 	if w.play != nil {
-		w.play.keep(w.outlineSteps())
+		steps := w.outlineSteps()
+		if takenIn {
+			w.play.recheckEdited(before, steps)
+		}
+		w.play.keep(steps)
 		w.play.read = playObservation{}
 	}
 }

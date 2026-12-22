@@ -375,6 +375,7 @@ func TestThePanelNamesAFieldThatNoLongerMatches(t *testing.T) {
 	type row struct {
 		Name, Read, Wants, Verdict, LookedFor string
 		Found                                 *int
+		Roles                                 []string
 	}
 	hasRow := func(matches func(row) bool) bool {
 		var work struct {
@@ -402,7 +403,8 @@ func TestThePanelNamesAFieldThatNoLongerMatches(t *testing.T) {
 	webkit.WaitFor(t, "missing Token title in studio.work", func() bool {
 		return hasRow(func(part row) bool {
 			return part.Found != nil && *part.Found == 0 && part.Verdict == "none" &&
-				strings.Contains(part.LookedFor, "the field labelled “Token title”")
+				strings.Join(part.Roles, ",") == "Fills,Reads" &&
+				part.LookedFor == "Found no field labelled “Token title”. To fix it, change this locator in the recipe file, then press Take in."
 		})
 	})
 	if got := webkit.EvalPage(window, `return window.clicks.join(",")`); got != "" {
@@ -486,12 +488,29 @@ func TestAPlayFollowsAWizard(t *testing.T) {
 	webkit.WaitFor(t, "the missing expected marker on page two", func() bool {
 		play := read().Play
 		return play != nil && play.Expects == 2 && play.Steps[0] == "passed" && !play.Shown &&
-			strings.Contains(play.Line, "This page does not show it.") && play.Marker != nil &&
+			strings.Contains(play.Line, "Go on to the page that shows it.") && play.Marker != nil &&
 			play.Marker.Found != nil && *play.Marker.Found == 0 &&
 			play.Marker.LookedFor == "the heading “Choose permissions”"
 	})
 	if got := webkit.EvalPage(window, `return String(!!window.created)`); got != "false" {
 		t.Fatalf("the Create button was clicked: %q", got)
+	}
+
+	labelOnly := strings.Replace(recipe, `"label": "Choose a name"`, `"label": "Name the token"`, 1)
+	takeIn(labelOnly)
+	if play := read().Play; play.Expects != 2 || play.Steps[0] != "passed" {
+		t.Fatalf("a label-only edit reopened a passed step: %+v", play)
+	}
+	changed := strings.ReplaceAll(labelOnly, `"label": "Token name"`, `"label": "Renamed field"`)
+	takeIn(changed)
+	if play := read().Play; play.Expects != 1 || play.Steps[0] != "expected" {
+		t.Fatalf("Take in did not reopen the edited step: %+v", play)
+	}
+	webkit.WaitFor(t, "the new report on the wizard's second page", func() bool {
+		return len(read().Page.Parts) > 0
+	})
+	if play := read().Play; play.Expects != 1 || play.Steps[0] != "expected" {
+		t.Fatalf("the later page passed over a step that needs re-checking: %+v", play)
 	}
 }
 

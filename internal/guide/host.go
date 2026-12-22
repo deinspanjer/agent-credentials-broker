@@ -155,6 +155,7 @@ func (h *Host) Loading() {
 func (h *Host) navigated(address string, loading bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	h.noteNavigation()
 	h.pending = nil
 	if h.run != nil {
 		h.stopped = h.run.step

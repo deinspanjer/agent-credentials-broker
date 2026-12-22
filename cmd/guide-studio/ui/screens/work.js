@@ -257,7 +257,7 @@ export function showWork(screen, work, suggested, actions) {
   notice.id = 'guide-file-change';
   notice.setAttribute('aria-live', 'polite');
   const reportContent = element('div');
-  const reportSection = section('This page', reportContent);
+  const reportSection = section('What the guide sees on this page', reportContent);
   const playHeader = element('div');
   playHeader.className = 'play-header';
   const playButtons = element('div');
@@ -306,7 +306,7 @@ export function showWork(screen, work, suggested, actions) {
     const playing = Boolean(next.play);
     startPlay.textContent = playing ? 'Play again' : 'Play';
     endPlay.hidden = !playing;
-    showReport(next.runs ? next.page : undefined, next.play);
+    showReport(next.runs ? next.page : undefined, next.play, next.pagePath, next.address);
     failures.replaceChildren();
     details.hidden = true;
     detailList.replaceChildren();

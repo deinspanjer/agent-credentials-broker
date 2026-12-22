@@ -157,10 +157,12 @@ function openPanel(t, replies, requests) {
   return studioPage(t, browser, { width: 400, height: 600 }, 'index.html', { 'studio.page.collect': {result: {values: []}}, 'studio.work': replies }, requests);
 }
 
-const pageStep = 'The guide shows step 1 “Choose a name”.';
-const asWanted = { name: 'Token name', kind: 'field', found: 1, read: 'the value that the guide wants', wants: 'guide-studio test 2026-12-21', verdict: 'ok' };
-const missing = { name: 'Token name', kind: 'field', found: 0, verdict: 'none',
-  lookedFor: 'Looked for the field labelled “Token title”. Its locator is changed in the recipe file.' };
+const reportTitle = 'What the guide sees on this page';
+const pageStep = 'The guide above the page shows step 1 “Choose a name”.';
+const asWanted = { name: 'Token name', kind: 'field', roles: ['Fills', 'Reads'], found: 1, read: 'the value that the guide wants', wants: 'guide-studio test 2026-12-21', verdict: 'ok' };
+const repairLocator = 'To fix it, change this locator in the recipe file, then press Take in.';
+const missing = { name: 'Token name', kind: 'field', roles: ['Fills', 'Reads'], found: 0, verdict: 'none',
+  lookedFor: `Found no field labelled “Token title”. ${repairLocator}` };
 
 async function studioScreenshot(page, name) {
   const directory = process.env.STUDIO_SCREENSHOTS ?? '';
@@ -171,24 +173,24 @@ async function studioScreenshot(page, name) {
 }
 
 test('the page report shows the guide’s reading in the page’s words', async t => {
-  const expected = 'The guide shows step 2 “Set access”.';
+  const expected = 'The guide above the page shows step 2 “Set access”.';
   for (const [state, report, words] of [
     ['step-as-wanted', { line: pageStep, parts: [asWanted] }, /Token name[\s\S]*as wanted/],
-    ['part-differs', { line: pageStep, parts: [{ name: 'Expiration', kind: 'menu', found: 1, read: '30 days', wants: '7 days', verdict: 'differs' }] }, /differs: shows 30 days, wants 7 days/],
-    ['part-not-found', { line: pageStep, parts: [missing] }, /not found[\s\S]*labelled “Token title”[\s\S]*its locator is changed/i],
-    ['two-matches', { line: expected, parts: [{ ...missing, name: 'Confirm', kind: 'button', found: 2, verdict: 'many', lookedFor: 'Looked for the button “Confirm”. Its locator is changed in the recipe file.' }] }, /found 2[\s\S]*the button “Confirm”[\s\S]*its locator is changed/i],
+    ['part-differs', { line: pageStep, parts: [{ name: 'Expiration', kind: 'menu', roles: ['Fills', 'Reads'], found: 1, read: '30 days', wants: '7 days', verdict: 'differs' }] }, /differs: shows 30 days, wants 7 days/],
+    ['part-not-found', { line: pageStep, parts: [missing] }, /not found[\s\S]*labelled “Token title”[\s\S]*change this locator/i],
+    ['two-matches', { line: expected, parts: [{ ...missing, name: 'Confirm', kind: 'button', roles: ['Next'], found: 2, verdict: 'many', lookedFor: `Looked for the button “Confirm”. ${repairLocator}` }] }, /found 2[\s\S]*the button “Confirm”[\s\S]*change this locator/i],
     ['ambiguous-scope', { line: expected, parts: [{ ...missing, name: 'Access', kind: 'menu', found: 2, scope: 2, verdict: 'many',
-      lookedFor: 'Looked for the field labelled “Access” inside the form that posts to /settings. Its locator is changed in the recipe file.' }] }, /found 2 · 2 matching containers[\s\S]*the form that posts to/],
+      lookedFor: `Looked for the field labelled “Access” inside the form that posts to /settings. ${repairLocator}` }] }, /found 2 · 2 matching containers[\s\S]*the form that posts to/],
     ['discarded-reply', { line: "The guide discarded the page's reply: The reply gives step 1 a reading that the step lacks.", discarded: true }, /discarded the page's reply/],
-    ['next-action', { line: expected, parts: [{ name: 'Generate token', kind: 'button', found: 1, verdict: 'ok', action: 'Press Generate token on the page. The studio does not press it.' }] }, /found once[\s\S]*Press Generate token on the page/],
+    ['next-action', { line: expected, parts: [{ name: 'Generate token', kind: 'button', roles: ['Next'], found: 1, verdict: 'ok', action: 'Press Generate token on the page. The studio does not press it.' }] }, /found once[\s\S]*Press Generate token on the page/],
     ['interruption', { line: 'This page is the interruption “Sign in”.' }, /interruption “Sign in”/],
     ['off-route', { line: "This page is not on the guide's routes." }, /not on the guide's routes/],
     ['other-origin', { line: 'This page is on another site. The guide reads nothing here.' }, /on another site/],
     ['loading', { line: 'Reading the page…' }, /Reading the page…/],
-    ['no-match', { line: 'The guide shows no step on this page.' }, /shows no step/],
+    ['no-match', { line: 'The guide above the page shows no open step.' }, /shows no open step/],
     ['unlisted-language', { line: 'The guide cannot read this page in this language: fr.' }, /cannot read this page in this language: fr/],
     ['could-not-read', { line: pageStep, notice: 'The studio could not read this page.', parts: [{ name: 'Token name', kind: 'field' }] }, /could not read this page/],
-    ['all-done', { line: 'The guide shows step 3 “Copy the token”, and it is done.', parts: [{ name: 'Token field', kind: 'field', found: 1, verdict: 'ok', action: 'The studio reads no token.' }] }, /and it is done[\s\S]*reads no token/],
+    ['all-done', { line: 'Step 3 “Copy the token” is done on this page.', parts: [{ name: 'Token field', kind: 'field', roles: ['Token'], found: 1, verdict: 'ok', action: 'The studio reads no token.' }] }, /is done on this page[\s\S]*reads no token/],
     ['conditional-next-action', { line: expected, parts: [{ name: 'Regenerate', kind: 'button', found: 1, verdict: 'ok',
       notes: ['Offered only when the reading “expires” is before 2026-12-28 (does not hold). Edited in the recipe file.'] }] }, /Offered only when[\s\S]*before 2026-12-28[\s\S]*Edited in the recipe file/],
     ['hidden-login', { line: expected, parts: [{ name: 'Account menu', kind: 'button', hidden: '(hidden: login)', found: 1, verdict: 'ok' }] }, /Account menu[\s\S]*Page name \(hidden: login\)/],
@@ -198,7 +200,7 @@ test('the page report shows the guide’s reading in the page’s words', async 
       const currentAddress = state === 'other-origin' ? 'https://signin.example.test/auth' : address;
       const page = await openPanel(t, { result: { ...guideWork, address: currentAddress, runs: true, page: report } }, requests);
       await page.getByRole('heading', { name: guideWork.title }).waitFor();
-      const region = page.getByRole('region', { name: 'This page' });
+      const region = page.getByRole('region', { name: reportTitle });
       assert.match(await region.innerText({ timeout: 1000 }), words);
       assert.deepEqual([...new Set(requests)], [studioOrigin]);
       await studioScreenshot(page, `page-${state}`);
@@ -213,7 +215,7 @@ test('the page report is absent when no step runs and separate from the recipe c
     result: { ...work, runs: true, page: { line: pageStep, parts: [missing] } },
   }]);
   await page.getByRole('heading', { name: guideWork.title }).waitFor();
-  const report = page.getByRole('region', { name: 'This page' });
+  const report = page.getByRole('region', { name: reportTitle });
   const left = page.getByRole('region', { name: 'What is left' });
   assert.equal(await report.count(), 0);
   await studioScreenshot(page, 'page-no-steps-run');
@@ -233,14 +235,68 @@ const secondPlay = {
   line: 'The play expects step 2 “Set access”. This page shows it.',
 };
 
-test('play starts, starts over, and ends from This page', async t => {
+test('a play hides ordinary marker repair until asked and opens it for exceptions', async t => {
+  const line = 'The play expects step 1 “Choose a name”. Go on to the page that shows it.';
+  const makeWork = (path, found, offRoute = false) => ({
+    result: {
+      ...playWork, address: `https://${site}${path}`,
+      pagePath: path,
+      page: { line: offRoute ? "This page is not on the guide's routes." : 'The guide above the page shows no open step.' },
+      play: { ...firstPlay, line, shown: false, between: true, marker: {
+        lookedFor: 'the heading “Choose a name”', found, offRoute,
+        advice: offRoute ? "Check the guide's routes in the recipe file, then press Take in." : repairLocator,
+      } },
+    },
+  });
+  const page = await openPanel(t, [makeWork('/settings', 0), makeWork('/settings/apps', 2), makeWork('/settings/profile', 0, true), makeWork('/settings', 0)]);
+  const region = page.getByRole('region', { name: reportTitle });
+  const disclosure = region.getByText('If this page should show it', { exact: true });
+  const repair = /change this locator in the recipe file/i;
+  await region.getByText(line, { exact: true }).waitFor();
+  assert.doesNotMatch(await region.innerText(), repair);
+  await disclosure.click({ timeout: 1000 });
+  assert.match(await region.innerText(), repair);
+  await page.evaluate(() => window.guidePanel.navigated());
+  assert.match(await region.innerText(), /\/settings\/apps[\s\S]*found 2/i);
+  await page.evaluate(() => window.guidePanel.navigated());
+  assert.match(await region.innerText(), /\/settings\/profile[\s\S]*check the guide's routes/i);
+  await page.evaluate(() => window.guidePanel.navigated());
+  assert.doesNotMatch(await region.innerText(), repair);
+});
+
+test('a failed reading does not repeat the match count as a reading', async t => {
+  const parts = [
+    { ...missing, roles: ['Fills', 'Reads'], read: 'not read: the control did not find exactly one element' },
+    { ...missing, name: 'Confirm', roles: ['Reads'], found: 2, verdict: 'many', read: 'not read: the control did not find exactly one element' },
+  ];
+  const page = await openPanel(t, { result: { ...playWork, page: { line: pageStep, parts } } });
+  const region = page.getByRole('region', { name: reportTitle });
+  const rows = await region.getByRole('listitem').allInnerTexts();
+  assert.match(rows[0], /Fills, Reads: Token name field · not found/);
+  assert.match(rows[1], /Can’t read it: found 2/);
+  assert.doesNotMatch(rows.join('\n'), /not read|exactly one element/i);
+});
+
+test('a valid host reading stays visible with empty or unavailable inspection counts', async t => {
+  const parts = [
+    { name: 'Selected repositories', kind: 'list', roles: ['Reads'], found: 0, verdict: 'differs', read: 'missing octo/fixture', wants: 'all of octo/fixture' },
+    { name: 'Expiration', kind: 'menu', roles: ['Reads'], verdict: 'ok', read: '30 days', wants: '30 days' },
+  ];
+  const page = await openPanel(t, { result: { ...playWork, page: { line: pageStep, parts } } });
+  const region = page.getByRole('region', { name: reportTitle });
+  const rows = await region.getByRole('listitem').allInnerTexts();
+  assert.match(rows[0], /found 0 · differs: shows missing octo\/fixture/);
+  assert.match(rows[1], /as wanted · 30 days/);
+});
+
+test('play starts, starts over, and ends from the page report', async t => {
   const work = play => ({ result: { ...playWork, play } });
   const page = await studioPage(t, browser, { width: 400, height: 600 }, 'index.html', {
     'studio.work': [work(), work(firstPlay), work(secondPlay), work(firstPlay), work()],
     'studio.play.start': [work(firstPlay), work(firstPlay)],
     'studio.play.end': work(),
   });
-  const region = page.getByRole('region', { name: 'This page' });
+  const region = page.getByRole('region', { name: reportTitle });
   const outline = page.getByRole('region', { name: 'Outline' });
   await region.getByRole('button', { name: 'Play', exact: true }).click({ timeout: 1500 });
   await region.getByText(firstPlay.line, { exact: true }).waitFor();
@@ -261,34 +317,37 @@ test('play starts, starts over, and ends from This page', async t => {
 
 test('play names what is shown and what was skipped without a failure', async t => {
   const marker = { lookedFor: 'the heading “Choose a name”', found: 0 };
-  const notShown = { ...firstPlay, shown: false, line: 'The play expects step 1 “Choose a name”. This page does not show it.' };
+  const notShown = { ...firstPlay, shown: false, line: 'The play expects step 1 “Choose a name”.' };
+  const between = { ...notShown, between: true, line: `${notShown.line} Go on to the page that shows it.` };
   for (const [name, play, report, words] of [
-    ['between', { ...notShown, marker }, { line: 'The guide shows no step on this page.' }, /does not show it[\s\S]*Looked for the heading “Choose a name”[\s\S]*not found/],
-    ['off-route', { ...notShown, marker: { ...marker, found: 1, offRoute: true } },
+    ['between', { ...between, marker: { ...marker, advice: repairLocator } },
+      { line: 'The guide above the page shows no open step.' }, /Go on to the page that shows it/],
+    ['off-route', { ...between, marker: { ...marker, found: 1, offRoute: true,
+      advice: "Check the guide's routes in the recipe file, then press Take in." } },
       { line: "This page is not on the guide's routes." }, /shows its marker, but the page is not on the guide's routes/],
     ['other-origin', { ...firstPlay, shown: false, line: 'The play expects step 1 “Choose a name”.' },
       { line: 'This page is on another site. The guide reads nothing here.' }, /expects step 1[\s\S]*on another site/],
-    ['interruption', { ...notShown, marker: { ...marker, checkOnly: true } },
-      { line: 'This page is the interruption “Sign in”.' }, /interruption “Sign in”[\s\S]*Looked for/],
+    ['interruption', notShown,
+      { line: 'This page is the interruption “Sign in”.' }, /interruption “Sign in”/],
     ['passed-over', { ...secondPlay, steps: ['passedOver', 'expected', ''], passedOver: [{ ...marker, step: 1, label: 'Choose a name' }] },
-      { line: 'The guide shows step 2 “Set access”.', parts: [{ name: 'Access', kind: 'group', found: 1 }] },
+      { line: 'The guide above the page shows step 2 “Set access”.', parts: [{ name: 'Access', kind: 'group', roles: ['Marker'], found: 1 }] },
       /Passed over step 1 “Choose a name”: its marker was not found/],
-    ['earlier-step', { ...secondPlay, shown: false, marker: { lookedFor: 'the heading “Set access”', found: 0, checkOnly: true },
-      line: 'The play expects step 2 “Set access”. This page does not show it.',
-      earlier: 'The play has already seen the step on this page pass.' }, playWork.page, /guide shows step 1[\s\S]*already seen the step on this page pass[\s\S]*Looked for/],
+    ['earlier-step', { ...secondPlay, shown: false,
+      line: 'The play expects step 2 “Set access”.' },
+      { ...playWork.page, line: 'Step 1 “Choose a name” is done on this page.' }, /Step 1 “Choose a name” is done on this page/],
     ['earlier-incomplete', { ...secondPlay, shown: false,
-      line: 'The play expects step 2 “Set access”. Its marker is here, but the guide shows an earlier step.' },
-      { line: pageStep, parts: [{ name: 'Token name', kind: 'field', found: 1, read: 'another value',
-        wants: 'the test token name', verdict: 'differs' }] }, /shows an earlier step[\s\S]*guide shows step 1[\s\S]*differs: shows another value/],
+      line: 'The play expects step 2 “Set access”. Its marker is here, but the guide above the page shows an earlier step.',
+      earlier: 'Step 1 no longer passes on this page.' },
+      { line: pageStep, parts: [{ ...asWanted, read: 'another value',
+        wants: 'the test token name', verdict: 'differs' }] }, /shows an earlier step[\s\S]*shows step 1[\s\S]*no longer passes[\s\S]*differs: shows another value/],
     ['complete', { expects: 0, shown: false, steps: ['passed', 'passed', 'passed'], line: 'The play has seen every step pass.' },
-      { line: 'The guide shows step 3 “Copy the token”, and it is done.' }, /seen every step pass/],
+      { line: 'Step 3 “Copy the token” is done on this page.' }, /seen every step pass/],
   ]) {
     await t.test(name, async t => {
       const page = await openPanel(t, { result: { ...playWork, play, page: report } });
-      const region = page.getByRole('region', { name: 'This page' });
+      const region = page.getByRole('region', { name: reportTitle });
       const text = await region.innerText();
       assert.match(text, words);
-      if (play.marker?.checkOnly) assert.doesNotMatch(text, /changed in the recipe file/);
       assert.equal(await page.getByRole('alert').count(), 0);
       await studioScreenshot(page, `play-${name}`);
     });
@@ -307,7 +366,7 @@ test('play marks a long outline in words and keeps an action result in view', as
   const rows = outline.getByRole('listitem').filter({ hasText: /^Step (3[7-9]|40)\b/ });
   await rows.last().waitFor();
   assert.deepEqual((await rows.allInnerTexts()).map(text => text.replace(/\s+/g, ' ')), [
-    'Step 37 passed over', 'Step 38 passed', 'Step 39 expected', 'Step 40',
+    'Step 37 passed over', 'Step 38 passed earlier', 'Step 39 expected', 'Step 40',
   ]);
   await holdReply(page, 'studio.page.capture');
   await page.getByRole('button', { name: 'Capture this page' }).click();
@@ -324,21 +383,21 @@ test('the page report keeps the scroll position and expanded parts on refresh', 
   const work = { ...guideWork, runs: true, page: report };
   const page = await openPanel(t, [
     { result: work },
-    { result: { ...work, page: { ...report, line: 'The guide shows step 1 “Choose a name”, and it is done.' } } },
+    { result: { ...work, page: { ...report, line: 'Step 1 “Choose a name” is done on this page.' } } },
   ]);
   await page.getByRole('heading', { name: guideWork.title }).waitFor();
-  const region = page.getByRole('region', { name: 'This page' });
+  const region = page.getByRole('region', { name: reportTitle });
   assert.equal(await region.getByRole('listitem').count(), 8);
   await region.getByText('12 more parts', { exact: true }).scrollIntoViewIfNeeded();
   await studioScreenshot(page, 'page-many-parts-folded');
   await region.getByText('12 more parts', { exact: true }).click();
-  await region.getByText('Field 20', { exact: true }).scrollIntoViewIfNeeded();
+  await region.getByRole('listitem').filter({ hasText: 'Field 20' }).scrollIntoViewIfNeeded();
   await studioScreenshot(page, 'page-many-parts-open');
   const screen = page.locator('#screen');
   const scroll = await screen.evaluate(node => node.scrollTop);
   assert.ok(scroll > 0);
   await page.evaluate(() => window.guidePanel.changed());
-  assert.match(await region.innerText(), /and it is done/);
+  assert.match(await region.innerText(), /is done on this page/);
   assert.equal(await region.getByRole('listitem').count(), 20);
   assert.equal(await screen.evaluate(node => node.scrollTop), scroll);
 });
@@ -491,11 +550,23 @@ test('Take in confirms the number of steps and things left', async t => {
   assert.match(await page.getByRole('region', { name: 'What is left' }).innerText(), /See Outline for step details/);
 });
 
+test('taking in an unchanged file during play returns focus to the report', async t => {
+  const active = { ...importedDraft, play: firstPlay, page: playWork.page };
+  const page = await openStudio(t, {
+    'studio.work': { result: active },
+    'studio.handoff.take': { result: { unchanged: true } },
+  });
+  await page.getByRole('button', { name: 'Take in' }).click();
+  const report = page.getByRole('heading', { name: reportTitle });
+  await page.locator(':focus').and(report).waitFor({ timeout: 1500 });
+  assert.equal(await page.locator('#screen').evaluate(node => node.scrollTop), 0);
+});
+
 test('the page report keeps the Take in result visible while scrolling the outline', async t => {
   const page = await takeInDraft(t, {
     ...importedDraft,
     steps: [...importedDraft.steps, ...Array.from({ length: 38 }, (_, i) => `Step ${i + 3}`)],
-    page: { line: 'The guide shows step 1 “Choose an expiration date”.', parts: [asWanted] },
+    page: { line: 'The guide above the page shows step 1 “Choose an expiration date”.', parts: [asWanted] },
   });
   const message = page.locator('#work-message');
   await message.getByText('Took in recipe.json: 40 steps, 1 thing left.').waitFor();
@@ -793,7 +864,7 @@ test('a failed catalog read after close shows the error on Home', async t => {
   }));
   assert.equal(await page.locator('h1').textContent(), 'Guide studio');
   assert.equal(await page.getByRole('button', { name: /go back to Home/ }).count(), 0);
-  assert.equal(await page.getByRole('region', { name: 'This page' }).count(), 0);
+  assert.equal(await page.getByRole('region', { name: reportTitle }).count(), 0);
   await page.evaluate(async error => { refuseCatalog(error); await returnHome; }, message);
   assert.equal(await page.getByRole('alert').textContent(), message);
   await page.getByRole('button', { name: 'Retry' }).click();

@@ -5,6 +5,7 @@ package guide
 type studioMode struct {
 	noRelay   bool
 	reads     uint64
+	document  uint64
 	discarded readDiscard
 	playing   bool
 	playReads []PlayRead
@@ -19,16 +20,19 @@ func (h *Host) noteRead(discard readDiscard) {
 // PlayRead is the progress evidence an accepted read leaves behind, even
 // when a navigation replaces the host's snapshot before the panel polls it.
 type PlayRead struct {
-	Number uint64
-	Recipe *Recipe
-	Done   map[string]bool
+	Number   uint64
+	Document uint64
+	Recipe   *Recipe
+	Done     map[string]bool
 }
+
+func (h *Host) noteNavigation() { h.document++ }
 
 func (h *Host) keepPlayRead() {
 	if !h.playing || h.place != placePage || h.snap == nil || h.unsupported() || len(h.snap.states) != 0 {
 		return
 	}
-	read := PlayRead{Number: h.reads, Recipe: h.recipe, Done: make(map[string]bool, len(h.snap.steps))}
+	read := PlayRead{Number: h.reads, Document: h.document, Recipe: h.recipe, Done: make(map[string]bool, len(h.snap.steps))}
 	for _, step := range h.recipe.Steps {
 		if values, shown := h.snap.steps[step.ID]; shown {
 			read.Done[step.ID] = h.done(step, values)

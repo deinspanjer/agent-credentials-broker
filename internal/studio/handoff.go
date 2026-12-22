@@ -242,7 +242,7 @@ func (s library) takeRecipeIn(json.RawMessage) (any, error) {
 	}
 	w.base = base
 	w.draftDigest = digest
-	w.replaceRecipe(work, outline)
+	w.replaceRecipe(work, outline, true)
 	w.view.Kind, w.view.FileChange = work.Kind, nil
 	w.view.Base = notice
 	answer := w.snapshot()

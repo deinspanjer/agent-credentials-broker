@@ -74,7 +74,7 @@ func (s library) watchGuide(stop <-chan struct{}, current *workWindow, name, sit
 		}
 		current.view.FileChange = change
 		if change.Applied {
-			current.replaceRecipe(work, outline)
+			current.replaceRecipe(work, outline, false)
 		}
 		s.windows.mu.Unlock()
 		if change.Applied {

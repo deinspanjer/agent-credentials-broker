@@ -1,0 +1,207 @@
+//go:build studio
+
+package webkit_test
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/deinspanjer/agent-credentials-broker/app"
+	"github.com/deinspanjer/agent-credentials-broker/app/webkit"
+	"github.com/deinspanjer/agent-credentials-broker/internal/guide"
+	"github.com/deinspanjer/agent-credentials-broker/internal/studio"
+)
+
+// Run with STUDIO_WINDOW_SCREENSHOTS set to an absolute directory. Keep the
+// native panel, guide, and provider page in the same image for review.
+func TestStudioPlayVisualWalk(t *testing.T) {
+	out := os.Getenv("STUDIO_WINDOW_SCREENSHOTS")
+	if !filepath.IsAbs(out) {
+		t.Skip("set STUDIO_WINDOW_SCREENSHOTS to render the fixture walk")
+	}
+	if err := os.MkdirAll(out, 0755); err != nil {
+		t.Fatal(err)
+	}
+	clone := studioClone(t)
+	var host *webkit.TestStudio
+	var window *webkit.GuideWindow
+	controls, err := studio.NewControls(clone, filepath.Join(t.TempDir(), "store"), false, time.After, studio.GuideOpener(func(g webkit.StudioGuide) *webkit.GuideWindow {
+		window = host.Open(g, webkit.NewRecorder())
+		return window
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	router := app.NewRouter(controls.Actions)
+	host = webkit.OpenStudioWithResponse(webkit.Studio{
+		Title: "Guide studio", Page: "index.html", Files: os.DirFS("../../cmd/guide-studio/ui"),
+		Handle: router.Handle, BackToHome: controls.BackToHome,
+	}, t, playVisualPage)
+	send := func(action, body string) {
+		t.Helper()
+		reply := router.Handle([]byte(`{"action":"` + action + `","body":` + body + `}`))
+		if !strings.HasPrefix(string(reply), `{"result":`) {
+			t.Fatalf("%s: %s", action, reply)
+		}
+	}
+	left := func(js string) string { return host.Left(js) }
+	click := func(label string) {
+		t.Helper()
+		labelJSON, _ := json.Marshal(label)
+		if got := left(`const button = [...document.querySelectorAll('button')].find(b => !b.hidden && b.textContent === ` + string(labelJSON) + `); if (!button) return "missing"; button.click(); return "clicked"`); got != "clicked" {
+			t.Fatalf("cannot click %s: %s", label, got)
+		}
+	}
+	waitPanel := func(want string) {
+		t.Helper()
+		webkit.WaitFor(t, want, func() bool { return strings.Contains(left(`return document.body.innerText`), want) })
+	}
+	panel := func() string { return left(`return document.querySelector('#screen').innerText`) }
+	shot := func(name, wantPanel, wantGuide string) {
+		t.Helper()
+		waitPanel(wantPanel)
+		webkit.WaitFor(t, wantGuide, func() bool {
+			return strings.Contains(webkit.EvalStrip(window, `return document.body.innerText`), wantGuide)
+		})
+		data, err := host.Snapshot()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(out, "play-window-"+name+".png"), data, 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	goTo := func(path string) {
+		t.Helper()
+		link, _ := json.Marshal(path)
+		if got := webkit.EvalPage(window, `document.querySelector('a[href=' + CSS.escape(`+string(link)+`) + ']').click(); return 1`); got != "1" {
+			t.Fatalf("fixture link %s: %s", path, got)
+		}
+	}
+
+	waitPanel("Explore a site")
+	send("studio.explore", `{"address":"https://guide.test/play/sign-in"}`)
+	waitPanel("Start a guide")
+	send("studio.draft.start", `{"name":"deploy-key"}`)
+	waitPanel("Recipe file")
+	click("Write out")
+	waitPanel("Wrote the recipe")
+	recipe, failures := guide.Parse([]byte(playVisualRecipe))
+	if len(failures) != 0 {
+		t.Fatal(failures)
+	}
+	path := filepath.Join(clone, ".studio", "handoff", "guide.test", "deploy-key", "recipe.json")
+	take := func() {
+		t.Helper()
+		file, err := guide.Format(recipe)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, file, 0600); err != nil {
+			t.Fatal(err)
+		}
+		click("Take in")
+		waitPanel("Took in recipe.json")
+	}
+	take()
+	shot("signed-out", "Page: /play/sign-in", "Sign in to Orchard")
+	click("Play")
+	shot("interruption", "The play expects step 1 “Token name”.", "Continue from the sign-in page.")
+	goTo("https://idp.test/play/authorize")
+	shot("other-origin", "This page is on another site.", "It continues when the page returns to guide.test")
+	goTo("https://guide.test/play/settings")
+	shot("between", "Go on to the page that shows it.", "The page shows no open step")
+	if strings.Contains(panel(), "not found") {
+		t.Fatal("the closed disclosure exposes a failure between steps")
+	}
+	left(`document.querySelector('.play-marker summary').click(); return 1`)
+	shot("between-expanded", "Found no field named `token_name`", "The page shows no open step")
+	goTo("/play/two-markers")
+	shot("ambiguous-marker", "found 2", "The page shows no open step")
+	marker := recipe.Steps[0].Recognize
+	marker.Within = &guide.Matcher{CSS: "form"}
+	webkit.EvalPage(window, `document.querySelectorAll('input')[1].name = 'other'; return 1`)
+	take()
+	shot("ambiguous-container", "2 matching containers", "The page shows no open step")
+	marker.Within = nil
+	take()
+	goTo("/off-route")
+	shot("off-route", "Check the guide's routes in the recipe file", "The guide fills nothing on this page.")
+	goTo("/play/token")
+	shot("form", "found once · differs", "0 of 1 set")
+	webkit.PressStripForTest(window)
+	shot("first-done", "Step 1 “Token name” is done on this page.", "The page shows no open step")
+	left(`document.querySelector('.play-mark').scrollIntoView({block: 'center'}); return 1`)
+	shot("scrolled-progress", "passed earlier", "The page shows no open step")
+
+	step := recipe.Steps[0]
+	step.Read["name"].Control.Named = "missing_name"
+	step.Fill[0].Control.Named = "missing_name"
+	take()
+	shot("take-in-result", "Found no field named `missing_name`", "0 of 1 set")
+	if got := left(`return document.activeElement.id + '|' + document.querySelector('#screen').scrollTop`); got != "what-the-guide-sees-on-this-page|0" {
+		t.Fatalf("Take in left the report out of view: %s", got)
+	}
+	if !strings.Contains(panel(), "Marker: Token name field · found once") || strings.Contains(panel(), "Token name *") {
+		t.Fatalf("the marker was lost or the name was not cleaned: %s", panel())
+	}
+	step.Read["name"].Control.Named = "token_name"
+	step.Fill[0].Control.Named = "token_name"
+	take()
+	waitPanel("Step 1 “Token name” is done on this page.")
+	goTo("/play/both")
+	shot("earlier-incomplete", "Step 1 no longer passes on this page.", "0 of 1 set")
+	goTo("/play/access")
+	shot("next-step", "This page shows it.", "2. Repository access")
+	webkit.PressStripForTest(window)
+	shot("complete", "The play has seen every step pass.", "The page shows no open step")
+	click("Play again")
+	shot("restarted", "Passed over step 1 “Token name”", "The page shows no open step")
+	click("End play")
+	shot("ended", "Step 2 “Repository access” is done on this page.", "The page shows no open step")
+}
+
+const playVisualRecipe = `{
+  "name":"deploy-key", "title":"Create a deployment token", "service":"orchard", "version":1,
+  "credential":"fine-grained-token", "origin":"https://guide.test", "routes":["/play/*"],
+  "open":"https://guide.test/play/sign-in", "languages":["en"],
+  "states":[{"id":"sign-in","label":"Sign in to Orchard","recognize":{"role":"heading","text":"Sign in to Orchard"},"byHand":"Continue from the sign-in page."}],
+  "steps":[
+    {"id":"name","label":"Token name","recognize":{"named":"token_name"},
+     "read":{"name":{"kind":"match","control":{"named":"token_name"},"app":"tokenName"}},
+     "fill":[{"field":"name","label":"Token name","control":{"named":"token_name"},"set":"text","app":"tokenName","reading":"name"}],
+     "done":[{"reading":"name","op":"equals"}],"byHand":"Type the token name on the page."},
+    {"id":"access","label":"Repository access","recognize":{"role":"heading","text":"Repository access"},
+     "read":{"scope":{"kind":"selection","control":{"named":"repository_access"},"options":{"public":"Public repositories","all":"All repositories"}}},
+     "fill":[{"field":"scope","label":"Repository access","control":{"named":"repository_access"},"set":"option","option":"All repositories","reading":"scope"}],
+     "done":[{"reading":"scope","op":"equals","value":"all"}],"byHand":"Choose All repositories."}
+  ]}`
+
+func playVisualPage(w http.ResponseWriter, r *http.Request) bool {
+	const field = `<label>Token name * <input name="token_name" required></label>`
+	const access = `<h2>Repository access</h2><p><label for="access">Repository access</label> <select id="access" name="repository_access"><option value="public">Public repositories</option><option value="all">All repositories</option></select></p>`
+	const accessLink = `<p><a href="/play/access">Repository access</a></p>`
+	pages := map[string]string{
+		"/play/sign-in":     `<h1>Sign in to Orchard</h1><p>You are signed out.</p><a href="https://idp.test/play/authorize">Continue to sign in</a>`,
+		"/play/authorize":   `<h1>Orchard sign-in</h1><a href="https://guide.test/play/settings">Continue to Orchard</a>`,
+		"/play/settings":    `<h1>Settings</h1><a href="/play/two-markers">Developer settings</a>`,
+		"/play/two-markers": `<h1>Developer settings</h1><form>` + field + `</form><form>` + field + `</form><p><a href="/off-route">Token settings</a></p>`,
+		"/off-route":        `<h1>Token settings</h1>` + field + `<p><a href="/play/token">New fine-grained token</a></p>`,
+		"/play/token":       `<h1>New fine-grained token</h1><form>` + field + `</form><p><a href="/play/both">Advanced settings</a></p>`,
+		"/play/both":        `<h1>New fine-grained token</h1><form>` + field + access + `</form>` + accessLink,
+		"/play/access":      `<h1>New fine-grained token</h1><form>` + access + `</form>`,
+	}
+	body, ok := pages[r.URL.Path]
+	if !ok {
+		return false
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	fmt.Fprint(w, `<!doctype html><html lang="en"><title>Orchard</title><style>body{font:16px system-ui;padding:32px;} form > label {display:block;margin-block:12px} input,select{font:inherit}</style>`+body)
+	return true
+}

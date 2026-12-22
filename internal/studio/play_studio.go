@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"reflect"
 	"slices"
 
 	"github.com/deinspanjer/agent-credentials-broker/app"
@@ -14,6 +15,7 @@ import (
 
 const (
 	playSeenStep = "seen"
+	playRecheck  = "recheck"
 	playPassed   = "passed"
 	playSkipped  = "passedOver"
 	playExpected = "expected"
@@ -25,20 +27,22 @@ type playState struct {
 }
 
 type playObservation struct {
-	source  pageSource
-	reads   uint64
-	place   string
-	line    string
-	shown   bool
-	ahead   bool
-	earlier bool
-	hint    bool
-	skipped []*guide.Step
+	source   pageSource
+	reads    uint64
+	place    string
+	line     string
+	shown    bool
+	hasStep  bool
+	ahead    bool
+	reopened *guide.Step
+	between  bool
+	skipped  []*guide.Step
 }
 
 type playView struct {
 	Expects    int          `json:"expects"`
 	Shown      bool         `json:"shown"`
+	Between    bool         `json:"between,omitempty"`
 	Steps      []string     `json:"steps"`
 	Line       string       `json:"line"`
 	Earlier    string       `json:"earlier,omitempty"`
@@ -51,9 +55,10 @@ type playMarker struct {
 	Label     string `json:"label,omitempty"`
 	LookedFor string `json:"lookedFor"`
 	Found     *int   `json:"found,omitempty"`
+	Scope     *int   `json:"scope,omitempty"`
 	OffRoute  bool   `json:"offRoute,omitempty"`
-	CheckOnly bool   `json:"checkOnly,omitempty"`
-	ambiguous bool
+	Ambiguous bool   `json:"ambiguous,omitempty"`
+	Advice    string `json:"advice,omitempty"`
 }
 
 func newPlay() *playState {
@@ -75,6 +80,44 @@ func (p *playState) keep(steps []*guide.Step) {
 	maps.DeleteFunc(p.progress, func(id, _ string) bool { return !ids[id] })
 }
 
+func (p *playState) recheckEdited(old, next []*guide.Step) {
+	passed := make(map[string]*guide.Step)
+	for _, step := range old {
+		if p.progress[step.ID] == playPassed {
+			passed[step.ID] = step
+		}
+	}
+	for _, step := range next {
+		if before := passed[step.ID]; before != nil && !samePlayStep(before, step) {
+			p.progress[step.ID] = playRecheck
+		}
+	}
+}
+
+func samePlayStep(a, b *guide.Step) bool {
+	return reflect.DeepEqual(a.Recognize, b.Recognize) &&
+		slices.EqualFunc(a.Fill, b.Fill, func(x, y *guide.Fill) bool {
+			if x == nil || y == nil {
+				return x == y
+			}
+			first, second := *x, *y
+			first.Label, second.Label = "", ""
+			return reflect.DeepEqual(first, second)
+		}) &&
+		maps.EqualFunc(a.Read, b.Read, func(x, y *guide.Reading) bool { return reflect.DeepEqual(x, y) }) &&
+		slices.EqualFunc(a.Done, b.Done, func(x, y *guide.Condition) bool { return reflect.DeepEqual(x, y) }) &&
+		samePlayNext(a.Next, b.Next)
+}
+
+func samePlayNext(a, b *guide.Next) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	first, second := *a, *b
+	first.Label, second.Label = "", ""
+	return reflect.DeepEqual(first, second)
+}
+
 func (p *playState) walk(recipe *guide.Recipe, seen guide.Seen) []*guide.Step {
 	if seen.Place != "page" || !seen.Supported || seen.Discarded != nil || len(seen.States) != 0 {
 		return nil
@@ -91,7 +134,7 @@ func (p *playState) advance(recipe *guide.Recipe, done map[string]bool) []*guide
 	for i, step := range recipe.Steps {
 		if _, shown := done[step.ID]; shown {
 			last = i
-			if p.progress[step.ID] == "" {
+			if mark := p.progress[step.ID]; mark == "" || mark == playRecheck {
 				p.progress[step.ID] = playSeenStep
 			}
 		}
@@ -102,6 +145,9 @@ func (p *playState) advance(recipe *guide.Recipe, done map[string]bool) []*guide
 		mark := p.progress[step.ID]
 		if mark == playPassed || mark == playSkipped {
 			continue
+		}
+		if mark == playRecheck {
+			break // A later page cannot pass over an edited step before the play sees it again.
 		}
 		if complete, shown := done[step.ID]; shown && !complete {
 			break
@@ -121,14 +167,18 @@ func (p *playState) observe(source pageSource, seen guide.Seen, reads []guide.Pl
 		return
 	}
 	line, shown := pageLine(source.recipe, seen)
-	p.read = playObservation{source: source, reads: seen.Reads, place: seen.Place}
+	previous := p.read
+	p.read = playObservation{source: source, reads: seen.Reads, place: seen.Place, hasStep: shown >= 0}
+	if previous.source == source {
+		p.read.skipped = previous.skipped
+	}
 	for _, read := range reads {
 		if read.Recipe != source.recipe {
 			continue
 		}
 		skipped := p.advance(read.Recipe, read.Done)
-		if read.Number == seen.Reads && shown >= 0 {
-			p.read.skipped = skipped
+		if read.Document == seen.Document {
+			p.read.skipped = append(p.read.skipped, skipped...)
 		}
 	}
 	if source.revision == 0 || seen.Place == "loading" {
@@ -136,17 +186,21 @@ func (p *playState) observe(source pageSource, seen guide.Seen, reads []guide.Pl
 		return
 	}
 	p.read.line = line
-	p.read.hint = seen.Place == "elsewhere" ||
+	p.read.between = seen.Place == "elsewhere" ||
 		seen.Place == "page" && seen.Supported && seen.Discarded == nil && len(seen.States) == 0 && shown < 0
 	recipe := source.recipe
 	p.read.skipped = append(p.read.skipped, p.walk(recipe, seen)...)
 	if shown >= 0 {
+		step := recipe.Steps[shown]
+		passed := p.progress[step.ID] == playPassed
+		if passed && shown == seen.Current {
+			p.read.reopened = step
+		}
 		expected := p.expected(recipe)
 		if expected >= 0 {
 			p.read.shown = shown == expected
 			_, recognized := seen.Steps[recipe.Steps[expected].ID]
 			p.read.ahead = recognized && shown < expected
-			p.read.earlier = !p.read.shown && shown < expected && p.progress[recipe.Steps[shown].ID] == playPassed
 		}
 	}
 }
@@ -181,7 +235,7 @@ func (p *playState) view(recipe *guide.Recipe, outline []*guide.Step, read *play
 			v.Line = "The play has seen every step pass."
 		}
 	} else {
-		v.Line = fmt.Sprintf("The play expects step %d “%s”.", v.Expects, next.Label)
+		v.Line = fmt.Sprintf("The play expects step %d “%s”.", expected+1, next.Label)
 	}
 	if read == nil {
 		return v
@@ -192,23 +246,41 @@ func (p *playState) view(recipe *guide.Recipe, outline []*guide.Step, read *play
 		case v.Shown:
 			v.Line += " This page shows it."
 		case read.ahead:
-			v.Line += " Its marker is here, but the guide shows an earlier step."
-		default:
-			v.Line += " This page does not show it."
-			if marker, ok := markers[next]; ok {
-				marker.OffRoute = read.place == "elsewhere" && marker.Found != nil && *marker.Found == 1 && !marker.ambiguous
-				marker.CheckOnly = !read.hint
-				v.Marker = &marker
-			}
+			v.Line += " Its marker is here, but the guide above the page shows an earlier step."
+		case read.between:
+			v.Between = true
+			v.Line += " Go on to the page that shows it."
 		}
-		if read.earlier {
-			v.Earlier = "The play has already seen the step on this page pass."
+		if marker, ok := markers[next]; ok && !v.Shown &&
+			(v.Between || marker.Ambiguous || marker.Found != nil && *marker.Found >= 2) {
+			marker.OffRoute = read.place == "elsewhere"
+			switch {
+			case marker.OffRoute:
+				marker.Advice = "Check the guide's routes in the recipe file, then press Take in."
+			case marker.Ambiguous && marker.Found != nil && *marker.Found == 0:
+				marker.Advice = "To fix it, check the marker and narrow its container in the recipe file, then press Take in."
+			case marker.Ambiguous:
+				marker.Advice = "To fix it, narrow the marker's container in the recipe file, then press Take in."
+			default:
+				marker.Advice = locatorRepair(marker.LookedFor, marker.Found != nil && *marker.Found == 0)
+			}
+			v.Marker = &marker
 		}
 	}
-	for _, step := range read.skipped {
-		marker := markers[step]
-		marker.Step, marker.Label = slices.Index(outline, step)+1, step.Label
-		v.PassedOver = append(v.PassedOver, marker)
+	if read.reopened != nil {
+		index := slices.Index(recipe.Steps, read.reopened)
+		if len(read.reopened.Done) == 0 {
+			v.Earlier = fmt.Sprintf("Step %d is open again on this page.", index+1)
+		} else {
+			v.Earlier = fmt.Sprintf("Step %d no longer passes on this page.", index+1)
+		}
+	}
+	if read.hasStep {
+		for _, step := range read.skipped {
+			marker := markers[step]
+			marker.Step, marker.Label = slices.Index(recipe.Steps, step)+1, step.Label
+			v.PassedOver = append(v.PassedOver, marker)
+		}
 	}
 	return v
 }

@@ -5,6 +5,7 @@ package guide
 type studioMode struct{}
 
 func (*Host) noteRead(readDiscard) {}
+func (*Host) noteNavigation()      {}
 
 func (*Host) studioOpenAddress() (string, bool) { return "", false }
 

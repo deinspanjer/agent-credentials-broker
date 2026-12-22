@@ -5,6 +5,7 @@ package studio
 import (
 	"encoding/json"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/deinspanjer/agent-credentials-broker/internal/guide"
@@ -116,6 +117,32 @@ func TestARecipeChangeKeepsThePlace(t *testing.T) {
 	checkPlay(t, p, removed, 1, "expected", "")
 	p.keep(renamed.Steps)
 	checkPlay(t, p, renamed, 1, "expected", "", "")
+}
+
+func TestAPlayRechecksChangesToStepBehavior(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		edit func(*guide.Step)
+	}{
+		{"marker", func(s *guide.Step) { s.Recognize.Text = "New heading" }},
+		{"fill", func(s *guide.Step) { s.Fill[0].Control.Label = "New field" }},
+		{"reading", func(s *guide.Step) { s.Read["name"].Control.Label = "New field" }},
+		{"Done", func(s *guide.Step) { s.Done[0].Not = true }},
+		{"next", func(s *guide.Step) { s.Next.Control.Text = "Continue" }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := newPlay()
+			before, after := reportRecipe(t, "wizard"), reportRecipe(t, "wizard")
+			p.walk(before, playSeen(nil, []string{"name"}))
+			tc.edit(after.Steps[0])
+			p.recheckEdited(before.Steps, after.Steps)
+			checkPlay(t, p, after, 1, "expected", "")
+			p.walk(after, playSeen([]string{"access"}, nil))
+			checkPlay(t, p, after, 1, "expected", "")
+			p.walk(after, playSeen(nil, []string{"name"}))
+			checkPlay(t, p, after, 2, "passed", "expected")
+		})
+	}
 }
 
 func TestEveryStepPassed(t *testing.T) {
@@ -275,7 +302,7 @@ func TestAnEarlierIncompleteStepKeepsItsPageReport(t *testing.T) {
 	earlier.Reads, earlier.Current = 2, 0
 	p.observe(source, earlier, nil)
 	view := p.view(r, r.Steps, &p.read, nil)
-	if view.Expects != 2 || view.Shown || view.Line != "The play expects step 2 “Access”. Its marker is here, but the guide shows an earlier step." {
+	if view.Expects != 2 || view.Shown || view.Line != "The play expects step 2 “Access”. Its marker is here, but the guide above the page shows an earlier step." {
 		t.Fatalf("play lost the distinction between expected and current: %+v", view)
 	}
 	plan := planPage(r, earlier, testValues(), nil, r.Steps[1])
@@ -363,7 +390,7 @@ func TestAnObsoleteReadCannotRestoreARemovedStepsPass(t *testing.T) {
 	replace := func(recipe *guide.Recipe) {
 		f.studio.windows.mu.Lock()
 		defer f.studio.windows.mu.Unlock()
-		current.replaceRecipe(Work{Recipe: recipe}, &outline{recipeSteps: recipe.Steps})
+		current.replaceRecipe(Work{Recipe: recipe}, &outline{recipeSteps: recipe.Steps}, true)
 	}
 	replace(playRecipe("access"))
 	// The original recipe was still in the host when it accepted this
@@ -384,7 +411,7 @@ func TestPlayLines(t *testing.T) {
 		read       playObservation
 		seen       guide.Seen
 	}{
-		{"between", "The play expects step 1 “Name”. This page does not show it.", playObservation{place: "elsewhere"}, guide.Seen{}},
+		{"between", "The play expects step 1 “Name”. Go on to the page that shows it.", playObservation{place: "page", between: true}, guide.Seen{}},
 		{"shown", "The play expects step 1 “Name”. This page shows it.", playObservation{place: "page", shown: true}, guide.Seen{}},
 		{"complete", "The play has seen every step pass.", playObservation{}, playSeen(nil, []string{"Name", "Access"})},
 		{"complete with a skip", "The play reached the end of the guide.", playObservation{}, playSeen(nil, []string{"Access"})},
@@ -407,7 +434,7 @@ func TestPassedOverNamesTheMarker(t *testing.T) {
 	seen := playSeen([]string{"Copy"}, []string{"Name"})
 	seen.Current = 2
 	p := newPlay()
-	read := &playObservation{place: "page", shown: true, skipped: p.walk(r, seen)}
+	read := &playObservation{place: "page", shown: true, hasStep: true, skipped: p.walk(r, seen)}
 	plan := planPage(r, seen, testValues(), personal, r.Steps[2])
 	probes := probeReplies(plan.probes, func(p *pageProbe) int {
 		if p.Matcher.Text == marked {
@@ -425,4 +452,76 @@ func TestPassedOverNamesTheMarker(t *testing.T) {
 		t.Fatal(err)
 	}
 	captureprobes.AssertFixtureAbsent(t, "inspect/play-marker", string(data))
+}
+
+func TestAPassedOverStepStaysVisibleOnItsPage(t *testing.T) {
+	r := playRecipe("Name", "Access")
+	p := newPlay()
+	source := pageSource{pageDocument{"https://guide.test/access", 1}, r, p}
+	seen := playSeen([]string{"Access"}, nil)
+	seen.Reads, seen.Current, seen.Document = 2, 1, 1
+	p.observe(source, seen, []guide.PlayRead{
+		{Number: 1, Document: 1, Recipe: r, Done: map[string]bool{"Access": false}},
+		{Number: 2, Document: 1, Recipe: r, Done: map[string]bool{"Access": false}},
+	})
+	seen.Reads++
+	hidden := playSeen(nil, nil)
+	hidden.Reads, hidden.Current, hidden.Document = seen.Reads, -1, seen.Document
+	p.observe(source, hidden, nil)
+	if view := p.view(r, r.Steps, &p.read, nil); len(view.PassedOver) != 0 {
+		t.Fatalf("the explanation is still visible with every marker hidden: %+v", view)
+	}
+	seen.Reads++
+	p.observe(source, seen, nil)
+	if view := p.view(r, r.Steps, &p.read, nil); len(view.PassedOver) != 1 || view.PassedOver[0].Step != 1 {
+		t.Fatalf("a second read hid the passed-over step from the report: %+v", view)
+	}
+	source.revision++
+	seen.Reads++
+	seen.Document++
+	p.observe(source, seen, nil)
+	if view := p.view(r, r.Steps, &p.read, nil); len(view.PassedOver) != 0 || view.Steps[0] != playSkipped {
+		t.Fatalf("navigation should keep the outline mark without carrying over the diagnosis: %+v", view)
+	}
+}
+
+func TestAnAmbiguousExpectedMarkerIsReportedBesideALaterStep(t *testing.T) {
+	r := reportRecipe(t, "wizard")
+	r.Steps[0].Recognize.Within = &guide.Matcher{CSS: "form"}
+	p := newPlay()
+	p.progress["name"] = playRecheck
+	source := pageSource{pageDocument{"https://guide.test/wizard/2", 1}, r, p}
+	seen := playSeen([]string{"access"}, nil)
+	seen.Reads, seen.Current = 1, 1
+	p.observe(source, seen, nil)
+	plan := planPage(r, seen, testValues(), nil, r.Steps[0])
+	probe := plan.byLocator[matcherKey(r.Steps[0].Recognize, false)]
+	counts := probeReplies(plan.probes, func(probe *pageProbe) int {
+		if probe.Matcher.CSS == "form" {
+			return 2
+		}
+		return 1
+	})
+	match := counts[probe.ID]
+	*match.Ambiguous = true
+	view := p.view(r, r.Steps, &p.read, plan.playMarkers(r, counts, nil))
+	if view.Expects != 1 || view.Marker == nil || !view.Marker.Ambiguous ||
+		view.Marker.Scope == nil || *view.Marker.Scope != 2 || !strings.Contains(view.Marker.Advice, "narrow the marker's container") {
+		t.Fatalf("the later page hid why the expected marker was ambiguous: %+v", view)
+	}
+}
+
+func TestThePlayUsesTheGuidesStepNumbersInAPartialDraft(t *testing.T) {
+	r := reportRecipe(t, "wizard")
+	outline := append(playRecipe("unfinished").Steps, r.Steps...)
+	p := newPlay()
+	p.walk(r, playSeen(nil, []string{"name"}))
+	seen := playSeen([]string{"name"}, nil)
+	seen.Reads, seen.Current = 1, 0
+	p.observe(pageSource{pageDocument{"https://guide.test/wizard/1", 1}, r, p}, seen, nil)
+	view := p.view(r, outline, &p.read, nil)
+	if !strings.Contains(view.Line, "expects step 2 “Choose access”") ||
+		view.Earlier != "Step 1 no longer passes on this page." || view.Steps[2] != playExpected {
+		t.Fatalf("page copy did not use the runnable step numbers: %+v", view)
+	}
 }
