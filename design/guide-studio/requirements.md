@@ -479,7 +479,7 @@ The right side SHALL load a draft as it loads a guide: at its opening address wi
   - **THEN** the window loads the opening address, the session is still signed in, and the play expects the first step
 
 ### New: A play opens the page of the step it expects
-While a play expects a step that the page in the window does not show, the panel SHALL offer a button that loads the recipe's opening address when the expected step is the guide's first step, or when the play found the expected step's marker on the page at the opening address, as on a one-page form. The button SHALL load only an address of the recipe's origin and SHALL send nothing else to the page. For any other expected step, the panel SHALL offer no button.
+While a play expects a step that the page in the window does not show, and the recipe has an opening address that passes the check, the panel SHALL offer a button that loads the recipe's opening address when the expected step is the guide's first step, or when the play found the expected step's marker on the page at the opening address, as on a one-page form. The button SHALL load only an address of the recipe's origin and SHALL send nothing else to the page. For any other expected step, the panel SHALL offer no button.
 
 - Scenario: A page in between
   - **WHEN** a play expects the token form's first step and the author is on the site's settings page
