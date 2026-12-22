@@ -480,9 +480,9 @@ The author SHALL be able to take `.studio/handoff/SITE/NAME/recipe.json` in as t
 - **WHEN** the author writes a draft out, adds a step to the file with an editor, and takes the file in
 - **THEN** the draft's outline shows the step, and the draft holds the file byte for byte
 
-#### Scenario: A taken-in draft with something left
+#### Scenario: A taken-in draft with a recipe problem
 - **WHEN** the author takes in a recipe with two steps and one recipe-check failure
-- **THEN** the action result names `recipe.json`, two steps, and one thing left
+- **THEN** the action result confirms the draft was updated from `recipe.json` and reports two steps and one recipe problem
 - **AND** the result stays visible while scrolling without covering content
 
 #### Scenario: Several missing recipe fields

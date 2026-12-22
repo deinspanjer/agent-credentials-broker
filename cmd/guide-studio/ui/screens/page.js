@@ -5,7 +5,7 @@ function showPart(part) {
   const title = element('p');
   title.className = 'page-part-title';
   const roles = part.roles?.join(', ');
-  const hasKind = part.name.toLowerCase().endsWith(` ${part.kind}`) || part.name.toLowerCase() === part.kind;
+  const hasKind = !part.kind || part.name.toLowerCase().endsWith(` ${part.kind}`) || part.name.toLowerCase() === part.kind;
   title.append(element('strong', `${roles ? `${roles}: ` : ''}${part.name}${hasKind ? '' : ` ${part.kind}`}`));
 
   const facts = [];
@@ -23,7 +23,7 @@ function showPart(part) {
     const repeatsCount = part.found === 0 && part.read === 'none' ||
       part.found >= 2 && part.read === String(part.found);
     if (part.verdict === 'differs' && part.wants) {
-      facts.push(part.read && !repeatsCount ? `differs: shows ${part.read}, wants ${part.wants}` : `differs: wants ${part.wants}`);
+      facts.push(part.read && !repeatsCount ? `differs: shows ${part.read}, expected ${part.wants}` : `differs: expected ${part.wants}`);
     } else if (part.read) {
       if (part.verdict === 'ok' && part.wants) {
         facts.push('as wanted');
@@ -44,7 +44,7 @@ function showPart(part) {
     hidden.className = 'page-part-note';
     row.append(hidden);
   }
-  if (part.names?.length) row.append(element('p', `Also: ${part.names.join(', ')}`));
+  if (part.names?.length) row.append(element('p', `Also in the recipe: ${part.names.join(', ')}`));
 
   if (part.lookedFor) row.append(element('p', part.lookedFor));
   if (part.action) row.append(element('p', part.action));

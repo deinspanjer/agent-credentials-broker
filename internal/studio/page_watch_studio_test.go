@@ -327,7 +327,7 @@ func TestAnUnknownReadingKeyDoesNotReachThePanel(t *testing.T) {
 	awaitPage(t, f.calls, "inspect of discarded read").reply(t, 0)
 	awaitPage(t, f.changes, "discarded page report")
 	result := f.view(t)
-	if !result.Discarded || !strings.HasSuffix(result.Line, "The reply gives step 1 a reading that the step lacks.") {
+	if !result.Discarded || !strings.HasSuffix(result.Line, "The page reported a check that step 1 does not define.") {
 		t.Fatalf("discarded page report: %+v", result)
 	}
 	data, _ := json.Marshal(result)

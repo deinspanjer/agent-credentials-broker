@@ -35,7 +35,8 @@ func TestThePageReportsFirstLine(t *testing.T) {
 		{guide.Seen{Place: "loading"}, pageLoading},
 		{guide.Seen{Place: "outside"}, pageOutside},
 		{guide.Seen{Place: "elsewhere"}, "This page is not on the guide's routes."},
-		{guide.Seen{Place: "page", Lang: "fr"}, "The guide cannot read this page in this language: fr."},
+		{guide.Seen{Place: "page"}, "The page did not say what language it uses."},
+		{guide.Seen{Place: "page", Lang: "fr"}, "This page is in French, which the recipe does not support."},
 		{guide.Seen{Place: "page", Supported: true, States: []string{"sign-in"}}, "This page is the interruption “Sign in”."},
 		{guide.Seen{Place: "page", Supported: true, Current: 0}, "The guide above the page shows step 1 “Name and expiry”."},
 		{guide.Seen{Place: "page", Supported: true, Current: -1}, "The guide above the page shows no open step."},
@@ -50,11 +51,11 @@ func TestThePageReportsFirstLine(t *testing.T) {
 	}{
 		{guide.DiscardShape, "The reply is not in the form that the guide reads."},
 		{guide.DiscardFailed, "The page script failed on this page."},
-		{guide.DiscardLanguage, "The reply names no valid language."},
+		{guide.DiscardLanguage, "The page did not report a valid language."},
 		{guide.DiscardState, "The reply names an interruption that the recipe lacks, or one twice."},
 		{guide.DiscardStep, "The reply names a step that the recipe lacks."},
-		{guide.DiscardReading, "The reply gives step 1 a reading that the step lacks."},
-		{guide.DiscardValue, "The reply gives step 1 a value of the wrong kind for its reading expiry."},
+		{guide.DiscardReading, "The page reported a check that step 1 does not define."},
+		{guide.DiscardValue, "The page reported a value of the wrong type for a check in step 1."},
 	} {
 		seen := guide.Seen{Place: "page", Discarded: &guide.Discard{Reason: tc.reason, Step: "name-expiry", Reading: "expiry"}}
 		if line, _ := pageLine(recipe, seen); line != "The guide discarded the page's reply: "+tc.text {
@@ -162,7 +163,7 @@ func TestCountsThatAreNoFailure(t *testing.T) {
 		count              int
 		reading            string
 	}{
-		{"review", "repositories", "listed", 3, "listed"},
+		{"review", "repositories", "elements matching the hand-written CSS selector “li” inside the list “Selected repositories”", 3, "listed"},
 		{"menus", "permissions", "Metadata: Read-only, added by the page", 0, "metadata"},
 	} {
 		recipe := reportRecipe(t, tc.recipe)
@@ -224,12 +225,12 @@ func TestTheNextActionIsOutlinedWhenOffered(t *testing.T) {
 		p := planPage(recipe, seen, testValues(), nil, nil)
 		probe := p.byLocator[matcherKey(recipe.Steps[3].Next.Control, false)]
 		got := p.report(probeReplies(p.probes, func(*pageProbe) int { return 1 }), nil)
-		index := slices.IndexFunc(got.Parts, func(part pagePart) bool { return part.Action != "" })
+		index := slices.IndexFunc(got.Parts, func(part pagePart) bool { return slices.Contains(part.Roles, "Next") })
 		if index < 0 {
 			t.Fatalf("no next action: %+v", got)
 		}
 		part := got.Parts[index]
-		if !slices.Contains(p.outline, probe.ID) || probe.OutlineMany == offers || strings.HasPrefix(part.Action, "Press ") != offers {
+		if !slices.Contains(p.outline, probe.ID) || probe.OutlineMany == offers || (part.Action == "") != offers {
 			t.Errorf("offers %t: probe %+v, part %+v", offers, probe, part)
 		}
 	}
@@ -294,7 +295,7 @@ func TestCountingAFillControlDoesNotRequireOneMatch(t *testing.T) {
 		return 1
 	}), nil)
 	fill := reportPart(t, got, "Name")
-	read := reportPart(t, got, "name")
+	read := reportPart(t, got, locatorWords(control))
 	if fill.Verdict != "many" || fill.Read != "" || fill.LookedFor == "" ||
 		read.Verdict != "differs" || read.Read != "2" || read.LookedFor != "" {
 		t.Fatalf("a successful count and an ambiguous fill were conflated: %+v", got)
@@ -353,11 +354,11 @@ func TestFileOnlyConstructs(t *testing.T) {
 		recipe, step string
 		notes        []string
 	}{
-		{"review", "expiry", []string{"Offered only when the reading “expires” is before", "does not hold"}},
-		{"review", "repositories", []string{"inside the list", "written by hand"}},
+		{"review", "expiry", []string{"the element with ID “expires” meets this check: before", "does not pass"}},
+		{"review", "repositories", []string{"inside the list", "hand-written CSS selector"}},
 		{"menus", "expiry", []string{"Chooses “Custom”, then types the date"}},
 		{"menus", "permissions", []string{"The page adds Metadata: Read-only by itself"}},
-		{"form", "name-expiry", []string{"The opening address sets Name with its parameter name", "This cannot be checked on the page"}},
+		{"form", "name-expiry", []string{"can set this field from “name” in the opening address", "The page cannot confirm where the value came from"}},
 	} {
 		r := reportRecipe(t, tc.recipe)
 		i := slices.IndexFunc(r.Steps, func(step *guide.Step) bool { return step.ID == tc.step })

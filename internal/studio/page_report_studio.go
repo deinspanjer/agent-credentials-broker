@@ -15,6 +15,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/deinspanjer/agent-credentials-broker/internal/guide"
+	"golang.org/x/text/language"
+	"golang.org/x/text/language/display"
 )
 
 type pageWindow interface {
@@ -136,9 +138,14 @@ func pageLine(recipe *guide.Recipe, seen guide.Seen) (string, int) {
 		return pageLoading, -1
 	case !seen.Supported:
 		if seen.Lang == "" {
-			return "The guide cannot read this page in this language.", -1
+			return "The page did not say what language it uses.", -1
 		}
-		return "The guide cannot read this page in this language: " + seen.Lang + ".", -1
+		if tag, err := language.Parse(seen.Lang); err == nil && tag != language.Und {
+			if name := display.English.Languages().Name(tag); name != "" {
+				return "This page is in " + name + ", which the recipe does not support.", -1
+			}
+		}
+		return "The recipe does not support this page’s language.", -1
 	}
 	for _, state := range recipe.States {
 		if slices.Contains(seen.States, state.ID) {
@@ -161,7 +168,7 @@ func discardWords(recipe *guide.Recipe, discard *guide.Discard) string {
 	case guide.DiscardFailed:
 		return "The page script failed on this page."
 	case guide.DiscardLanguage:
-		return "The reply names no valid language."
+		return "The page did not report a valid language."
 	case guide.DiscardState:
 		return "The reply names an interruption that the recipe lacks, or one twice."
 	case guide.DiscardStep:
@@ -170,10 +177,10 @@ func discardWords(recipe *guide.Recipe, discard *guide.Discard) string {
 		i := slices.IndexFunc(recipe.Steps, func(step *guide.Step) bool { return step.ID == discard.Step })
 		if i >= 0 {
 			if discard.Reason == guide.DiscardReading {
-				return fmt.Sprintf("The reply gives step %d a reading that the step lacks.", i+1)
+				return fmt.Sprintf("The page reported a check that step %d does not define.", i+1)
 			}
 			if _, known := recipe.Steps[i].Read[discard.Reading]; known {
-				return fmt.Sprintf("The reply gives step %d a value of the wrong kind for its reading %s.", i+1, discard.Reading)
+				return fmt.Sprintf("The page reported a value of the wrong type for a check in step %d.", i+1)
 			}
 		}
 	}
@@ -257,10 +264,13 @@ func planPage(recipe *guide.Recipe, seen guide.Seen, values guide.Values, person
 		key := partKey{probe.ID, one}
 		part := parts[key]
 		if part == nil {
+			if name == "" {
+				name = locatorWords(locator)
+			}
 			part = &partPlan{probe: probe, one: one, view: pagePart{Name: name, Kind: kind, Notes: locatorNotes(locator, personal)}}
 			parts[key] = part
 			p.parts = append(p.parts, part)
-		} else if !strings.EqualFold(name, part.view.Name) && !slices.Contains(part.view.Names, name) {
+		} else if name != "" && !strings.EqualFold(name, part.view.Name) && !slices.Contains(part.view.Names, name) {
 			part.view.Names = append(part.view.Names, name)
 		}
 		if !slices.Contains(part.view.Roles, role) {
@@ -295,7 +305,7 @@ func planPage(recipe *guide.Recipe, seen guide.Seen, values guide.Values, person
 				part.view.Verdict = "differs"
 			}
 			if condition.Value != nil || rule.Kind == guide.ReadCount {
-				part.view.Notes = append(part.view.Notes, "Done when "+name+" shows "+wanted+" ("+holdsWords(holds)+"). "+fileEdit)
+				part.view.Notes = append(part.view.Notes, "Completion check: "+wanted+" ("+holdsWords(holds)+"). "+fileEdit)
 			}
 		}
 	}
@@ -318,8 +328,8 @@ func planPage(recipe *guide.Recipe, seen guide.Seen, values guide.Values, person
 		}
 		for _, preset := range step.Preset {
 			if preset.Fill == fill.Field {
-				part.view.Notes = append(part.view.Notes, fmt.Sprintf("The opening address sets %s with its parameter %s. This cannot be checked on the page. %s",
-					fill.Label, preset.Parameter, fileEdit))
+				part.view.Notes = append(part.view.Notes, fmt.Sprintf("The guide can set this field from %s in the opening address. The page cannot confirm where the value came from. %s",
+					literal(preset.Parameter), fileEdit))
 			}
 		}
 	}
@@ -332,7 +342,7 @@ func planPage(recipe *guide.Recipe, seen guide.Seen, values guide.Values, person
 			continue
 		}
 		rule := step.Read[name]
-		part := add(rule.Control, name, matcherKind(rule.Control, "element"), "Reads", readingNeedsOne(rule), false)
+		part := add(rule.Control, "", "", "Reads", readingNeedsOne(rule), false)
 		addReading(part, name)
 	}
 	for _, item := range step.Added {
@@ -348,17 +358,18 @@ func planPage(recipe *guide.Recipe, seen guide.Seen, values guide.Values, person
 		open := seen.Current == index
 		part := add(next.Control, next.Label, matcherKind(next.Control, "button"), "Next", open, false)
 		for i, condition := range next.When {
-			want := conditionWords(step.Read[condition.Reading], condition, values)
+			reading := step.Read[condition.Reading]
+			want := conditionWords(reading, condition, values)
 			holds := i < len(seenStep.WhenHolds) && seenStep.WhenHolds[i]
-			part.view.Notes = append(part.view.Notes, "Offered only when the reading “"+condition.Reading+"” is "+want+" ("+holdsWords(holds)+"). "+fileEdit)
+			control := safePageText(locatorWords(reading.Control), personal)
+			part.view.Notes = append(part.view.Notes, "The guide offers this action only if "+control+" meets this check: "+want+" ("+holdsWords(holds)+"). "+fileEdit)
 		}
 		if next.AfterFill {
-			part.view.Notes = append(part.view.Notes, "Offered only after the guide fills a field on this page. This cannot be checked on the page. "+fileEdit)
+			part.view.Notes = append(part.view.Notes, "The guide offers this action only after it fills a field on this page. The page cannot confirm who filled the field. "+fileEdit)
 		}
 		switch {
 		case seen.Offers && open:
 			offered = part.probe.ID
-			part.view.Action = "Press " + next.Label + " on the page. The studio does not press it."
 		case open && len(next.When) == 0 && !next.AfterFill:
 			part.view.Action = "The guide offers this action after the step's fields are done."
 		}
@@ -435,9 +446,9 @@ func joinParts(first, next string) string {
 
 func holdsWords(holds bool) string {
 	if holds {
-		return "holds"
+		return "passes"
 	}
-	return "does not hold"
+	return "does not pass"
 }
 
 func matcherKind(m *guide.Matcher, fallback string) string {
@@ -588,8 +599,8 @@ func (p pagePlan) report(probes map[string]probeReply, personal []Personal) *pag
 				} else {
 					view.LookedFor = locatorRepair(locator, view.Verdict == "none")
 				}
-				if strings.HasPrefix(view.Action, "Press ") {
-					view.Action += " The guide relays only a click on exactly one element."
+				if slices.Contains(view.Roles, "Next") && !part.probe.OutlineMany && part.one {
+					view.Action = "The guide needs exactly one match for this action."
 				}
 			}
 		}

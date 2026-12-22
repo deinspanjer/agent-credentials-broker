@@ -28,7 +28,7 @@ No text field's value and no token SHALL reach the panel. A name that the panel 
 
 #### Scenario: A text field's value
 - **WHEN** the token name field holds a name other than the one that the guide wants
-- **THEN** the panel says that the field holds another value, and does not show the field's text
+- **THEN** the panel says that the field is blank or holds a different value, and does not show the field's text
 
 #### Scenario: The token field
 - **WHEN** the page shows the step that holds the new token
@@ -123,7 +123,7 @@ The panel SHALL describe a locator in words: a field by its `name` within its fo
 
 #### Scenario: A field by its name
 - **WHEN** a fill's locator is the field named `token_name` within the form that posts to `/settings/tokens`
-- **THEN** the panel describes it as the field named `token_name` in the form that posts to /settings/tokens
+- **THEN** the panel describes it as the field named “token_name” in the form that posts to “/settings/tokens”
 
 #### Scenario: A locator that names one token
 - **WHEN** a step's marker is a form whose action is matched exactly and ends in a token's number
@@ -137,7 +137,7 @@ When the guide discards the page's reply, the panel SHALL say which rule the rep
 - **THEN** the panel says that the guide discarded the page's reply because the page script failed on this page
 
 ### Requirement: The panel shows and verifies what it does not edit
-A draft MAY hold constructs that the panel has no control for: a scoped or hand-written locator, a fill that prepares another, a next action under a condition or after a fill, what the page adds by itself, a Done condition other than the app's value, a preset, and a scrub rule's pattern. The panel SHALL describe each in words, SHALL verify it on the page as any other part where the page can show it, and SHALL say that it is edited in the recipe file.
+A draft MAY hold constructs that the panel has no control for: a scoped or hand-written locator, a fill that prepares another, a next action under a condition or after a fill, what the page adds by itself, a Done condition other than the app's value, a preset, and a scrub rule's pattern. The panel SHALL describe each in words, SHALL verify it on the page as any other part where the page can show it, and SHALL direct the author to edit the recipe file, then press **Take in**.
 
 #### Scenario: A conditional action
 - **WHEN** a draft's step offers Regenerate only when the expiry is within 7 days
@@ -145,7 +145,7 @@ A draft MAY hold constructs that the panel has no control for: a scoped or hand-
 
 #### Scenario: A construct that the panel does not edit
 - **WHEN** the author writes the draft out, adds a condition to a next action in the file with an editor, and takes the file in
-- **THEN** the draft has the condition, and the panel describes it in words and says that it is edited in the recipe file
+- **THEN** the draft has the condition, and the panel describes it in words and directs the author to edit the recipe file, then press **Take in**
 
 ## MODIFIED Requirements
 

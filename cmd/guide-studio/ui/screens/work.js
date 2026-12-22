@@ -9,16 +9,24 @@ function button(label, click) {
   return node;
 }
 
-const replacementLabels = new Map(Object.entries({
-  login: 'logins', name: 'names', org: 'organizations', id: 'IDs',
-  repository: 'repositories', tokenname: 'token names', tokendescription: 'token descriptions',
-  session: 'session values', email: 'email addresses', token: 'tokens', other: 'other page values',
+const valueLabels = new Map(Object.entries({
+  login: ['Login', 'logins'], name: ['Name', 'names'], org: ['Organization', 'organizations'], id: ['ID', 'IDs'],
+  repository: ['Repository', 'repositories'], tokenname: ['Token name', 'token names'], tokendescription: ['Token description', 'token descriptions'],
+  session: ['Session value', 'session values'], email: ['Email address', 'email addresses'], token: ['Token', 'tokens'],
+  ip: ['IP address', 'IP addresses'], other: ['Other page value', 'other page values'],
 }));
+
+const sourceLabels = {
+  text: 'Page text', alt: 'Image description', title: 'Tooltip', 'aria-label': 'Accessibility label',
+  href: 'Link address', src: 'Resource address', value: 'Field value', content: 'Metadata', datetime: 'Date or time',
+};
 
 function report(items) {
   const totals = new Map();
-  for (const { kind, count } of items) totals.set(kind, (totals.get(kind) ?? 0) + count);
-  return Array.from(totals, ([kind, count]) => `${replacementLabels.get(kind) ?? kind} ×${count}`).join(', ');
+  for (const { kind, count } of items) {
+    totals.set(kind, (totals.get(kind) ?? 0) + count);
+  }
+  return Array.from(totals, ([kind, count]) => `${valueLabels.get(kind)?.[1] ?? kind} ×${count}`).join(', ');
 }
 
 function findingList(findings) {
@@ -47,18 +55,19 @@ export function showResult(message, result, action) {
     if (action === 'studio.handoff.take' && result.kind === 'draft') {
       const steps = result.steps.length;
       const left = result.failures?.length ?? 0;
-      message.replaceChildren(element('p', `Took in recipe.json: ${steps} ${steps === 1 ? 'step' : 'steps'}, ${left} ${left === 1 ? 'thing' : 'things'} left.`));
+      const issues = left ? `, ${left} ${left === 1 ? 'problem' : 'problems'}` : '';
+      message.replaceChildren(element('p', `Draft updated from recipe.json. ${steps} ${steps === 1 ? 'step' : 'steps'}${issues}.`));
     } else if (result.findings || result.failures) {
       const list = result.findings ? findingList(result.findings) : failureList(result.failures);
       list.setAttribute('role', 'alert');
       message.replaceChildren(list);
     } else if (result.differs) {
       message.dataset.conflict = 'true';
-      message.replaceChildren(element('p', 'Choose what to do in Recipe file.'));
+      message.replaceChildren(element('p', 'Under Recipe file, choose which copy to keep.'));
     } else if (result.path) {
       message.replaceChildren(element('p', `Wrote the recipe to ${result.path}.`));
     } else if (result.unchanged) {
-      message.replaceChildren(element('p', 'The draft already holds this file.'));
+      message.replaceChildren(element('p', 'Nothing new in recipe.json: it matches the saved draft.'));
     }
   } else if (result?.findings) {
     const list = element('ul');
@@ -103,11 +112,11 @@ export function drawPicker(root, pick, actions) {
   }
   const cancel = button('Cancel', actions.cancel);
   if (!pick.sources) {
-    root.append(element('p', 'Click the value on the page. Escape or Cancel stops.'), cancel);
+    root.append(element('p', 'Click the value on the page. To stop, press Escape or choose Cancel.'), cancel);
     return;
   }
   if (!pick.sources.length) {
-    root.append(element('p', 'This element has no value to take.'), cancel);
+    root.append(element('p', 'Nothing to mark here. Choose Cancel, then try another value.'), cancel);
     return;
   }
   const kinds = ['login', 'name', 'org', 'id', 'other'];
@@ -118,8 +127,8 @@ export function drawPicker(root, pick, actions) {
     partField.replaceChildren(choices('Part', ['Whole source', ...pick.sources[source].parts], index => { part = index ? index - 1 : undefined; }));
   }
   parts();
-  root.append(choices('Source', pick.sources.map(s => `${s.from}: ${s.value}`), index => { source = index; parts(); }), partField,
-    choices('Kind', kinds, index => { kind = kinds[index]; }), button('Take value', () => actions.take({source, part, kind})), cancel);
+  root.append(choices('Source', pick.sources.map(s => `${Object.hasOwn(sourceLabels, s.from) ? sourceLabels[s.from] : s.from}: ${s.value}`), index => { source = index; parts(); }), partField,
+    choices('Kind', kinds.map(key => valueLabels.get(key)[0]), index => { kind = kinds[index]; }), button('Take value', () => actions.take({source, part, kind})), cancel);
 }
 
 function valueList(values, forget) {
@@ -127,7 +136,9 @@ function valueList(values, forget) {
   list.className = 'value-list';
   for (const v of values) {
     const row = element('li');
-    row.append(element('span', `${v.kind}: ${v.value} → ${v.placeholder}${v.notUsed ? ' · not used on this site' : ''}`),
+    const kind = valueLabels.get(v.kind)?.[0] ?? 'Personal value';
+    const replacement = v.notUsed ? 'not replaced on this site' : `replaced with ${v.placeholder}`;
+    row.append(element('span', `${kind}: ${v.value} · ${replacement}`),
       button(v.collected ? 'Ignore' : 'Forget', () => forget(v.placeholder)));
     list.append(row);
   }
@@ -142,11 +153,9 @@ function showValues(root, values, forget) {
   if (marks.length) root.append(valueList(marks, forget));
   const collected = values.filter(v => v.collected);
   if (!collected.length) return;
-  const counts = new Map();
-  for (const v of collected) counts.set(v.kind, (counts.get(v.kind) || 0) + 1);
   const details = element('details');
   details.open = open;
-  details.append(element('summary', 'collected: ' + Array.from(counts, ([kind, count]) => `${kind} ${count}`).join(', ')), valueList(collected, forget));
+  details.append(element('summary', `Found automatically: ${report(collected.map(({ kind }) => ({ kind, count: 1 })))}`), valueList(collected, forget));
   root.append(details);
 }
 
@@ -209,7 +218,7 @@ function recipePanel(path, message, actions) {
   const controls = element('div');
   controls.className = 'recipe-actions';
   const panel = section('Recipe file', element('code', path));
-  const conflict = element('p', 'The file in the work area differs from this recipe.');
+  const conflict = element('p', 'recipe.json already has different contents. Take it in to use that copy, or replace it with the recipe open here.');
   function showButtons(differs) {
     controls.replaceChildren();
     conflict.remove();
@@ -244,15 +253,16 @@ export function showWork(screen, work, suggested, actions) {
   message.id = 'work-message';
   message.setAttribute('aria-live', 'polite');
   screen.before(message);
-  const address = element('code');
+  const address = element('p');
   address.id = 'page-address';
   const capturePanel = section('Capture and mark', address);
+  const captureIntro = element('p', 'Save a scrubbed copy of this page for an agent to study, or mark a personal value to keep it out of future files.');
   const picker = element('div');
   picker.id = 'picker';
   drawPicker(picker, null, actions);
   const capture = button('Capture this page', actions.capture);
   capture.className = 'primary';
-  capturePanel.append(capture, picker);
+  capturePanel.append(captureIntro, capture, picker);
   const notice = element('div');
   notice.id = 'guide-file-change';
   notice.setAttribute('aria-live', 'polite');
@@ -283,24 +293,26 @@ export function showWork(screen, work, suggested, actions) {
   whatIsLeft.append(details);
   const outline = element('div');
   const outlineSection = section('Outline', outline);
-  screen.replaceChildren(element('p', "Going back to Home ends this page's session. Drafts are saved as you work."),
-    notice, reportSection, whatIsLeft);
+  screen.replaceChildren(notice, reportSection, whatIsLeft);
   if (work.kind !== 'site') screen.append(outlineSection);
   if (work.handoff) screen.append(recipePanel(work.handoff, message, actions));
   screen.append(capturePanel);
   if (work.kind === 'site') screen.append(section('Start a guide', draftForm(work.site, suggested, actions.startDraft)));
   const values = element('div'), flow = element('div');
+  const personal = section('Personal values', element('p', 'The studio replaces these values in new page captures, except where noted.'));
+  personal.append(values);
   const flowSection = section('Flow', flow);
   if (work.site) flowSection.append(button('Write captures out', actions.writeCaptures));
-  screen.append(section('Personal values', values), flowSection);
+  screen.append(personal, flowSection);
   if (work.kind === 'site') screen.append(outlineSection);
   return next => {
     const scroll = screen.scrollTop;
     const title = next.title || next.name || next.site;
-    heading.textContent = title;
-    back.setAttribute('aria-label', `Leave ${title} and go back to Home`);
-    context.textContent = [next.kind === 'site' ? 'exploring' : next.kind, next.site === title ? '' : next.site].filter(Boolean).join(' · ');
-    address.textContent = next.site ? (next.address || 'Loading') : 'This guide has no site to load.';
+    heading.textContent = next.kind === 'draft' ? `${title} (draft recipe)` : title;
+    back.title = next.site ? `Closes ${next.site} and ends its sign-in session in the studio.` : 'Closes this recipe and returns to Home.';
+    context.textContent = next.kind === 'site' ? 'Exploring this site' : next.site ? `Site: ${next.site}` : 'No site is open.';
+    address.textContent = next.site ? (next.address || 'Loading the page…') : 'No page to capture.';
+    captureIntro.hidden = !next.site;
     capture.hidden = picker.hidden = !next.site;
     showNotices(notice, next);
     const playing = Boolean(next.play);
@@ -316,8 +328,8 @@ export function showWork(screen, work, suggested, actions) {
         const placement = next.failures.some(({ owner, place }) =>
           owner === 'The recipe' && /^(origin|routes|languages)( |$)/.test(place));
         failures.append(element('p', placement
-          ? 'No step runs until the origin, routes, and languages pass the recipe check.'
-          : 'No step runs until a step passes the recipe check.'));
+          ? 'To run the guide, fix the site address, page routes, or supported languages listed below.'
+          : 'Fix the problems in at least one step before you can run the guide.'));
       }
       const general = next.failures.filter(failure => !failure.step);
       const hasStepFailures = general.length < next.failures.length;
@@ -341,7 +353,9 @@ export function showWork(screen, work, suggested, actions) {
       row.append(element('strong', item.title || item.file), element('p', item.captured), element('p', report(item.report) || 'No replacements.'));
       list.append(row);
     }
-    flow.replaceChildren(list.childElementCount ? list : element('p', 'No captures yet.'));
+    flow.replaceChildren(element('p', !next.site ? 'Open a site to see its captured pages.'
+      : `Pages you captured on this site, in order.${list.childElementCount ? '' : ' None yet.'}`));
+    if (list.childElementCount) flow.append(list);
     screen.scrollTop = scroll;
   };
 }

@@ -203,12 +203,12 @@ A part's reading comes from `Seen`, its want from the step's Done conditions on 
 
 | Reading | Read as |
 | --- | --- |
-| not known | not read: the control did not find exactly one element |
+| not known | no reading shown |
 | `set` | set, or not set |
 | `count` | the number, or none |
 | `date` | the date, YYYY-MM-DD |
-| `selection` | the option's label in the recipe, or none of its options |
-| `match` of a text | the value that the guide wants, or another value |
+| `selection` | the option's label in the recipe, or no recognized option |
+| `match` of a text | the value that the guide wants, or a blank or different value |
 | `match` of a list | all of them, or missing and the items |
 
 | Condition | Wants |
@@ -233,29 +233,30 @@ A part is **as wanted** when every Done condition on its reading holds, and **di
 | another origin | This page is on another site. The guide reads nothing here. |
 | the origin, off the routes | This page is not on the guide's routes. |
 | a discarded reply | The guide discarded the page's reply: REASON |
-| an unlisted language | The guide cannot read this page in this language: LANG. |
+| no declared language | The page did not say what language it uses. |
+| an unlisted language | This page is in LANGUAGE, which the recipe does not support. If there is no display name: The recipe does not support this page’s language. |
 | an interruption shows | This page is the interruption “LABEL”. |
 | a current step | The guide above the page shows step N “LABEL”. |
 | recognized steps, all done | Step N “LABEL” is done on this page. (N is the last recognized step) |
 | no step | The guide above the page shows no open step. |
 
-The reasons, with the step's number from 1 and the reading's name where they concern one:
+The reasons, with the step's number from 1 where the reason concerns a specific step:
 
 | Reason | Text |
 | --- | --- |
 | `discardShape` | The reply is not in the form that the guide reads. |
 | `discardFailed` | The page script failed on this page. |
-| `discardLanguage` | The reply names no valid language. |
+| `discardLanguage` | The page did not report a valid language. |
 | `discardState` | The reply names an interruption that the recipe lacks, or one twice. |
 | `discardStep` | The reply names a step that the recipe lacks. |
-| `discardReading` | The reply gives step N a reading that the step lacks. |
-| `discardValue` | The reply gives step N a value of the wrong kind for its reading NAME. |
+| `discardReading` | The page reported a check that step N does not define. |
+| `discardValue` | The page reported a value of the wrong type for a check in step N. |
 
-NAME is a checked reading key from the recipe. An unknown reading key is page text, so neither `Seen` nor the diagnostic carries that key.
+Reading keys do not appear in the diagnostic.
 
 The **shown step** is the current step, or, when every recognized step is done, the last recognized one. For it, `page.parts` lists one row per distinct locator of the step, in this order: the marker, the fills in the recipe's order, the readings that no fill names, what the page adds, the next action, and the token field. Each row has:
 
-- `name`: the element's name in the page's words when exactly one is found, without a trailing ` *`. Otherwise use the part's recipe label or the reading's name. A row that several fills or readings share names each of them.
+- `name`: the element's name in the page's words when exactly one is found, without a trailing ` *`. Otherwise use the part's recipe label or describe the reading's locator. A shared row lists other recipe labels, when present.
 - `kind`: field, menu, list, choice, checkbox, button, link, heading, group, form, or element, from the found element's role, else from the part.
 - `roles`: the jobs of the row, such as **Marker**, **Fills**, **Reads**, and **Next**.
 - `found`: the count, with the scope's count when a scope does not find exactly one.
@@ -265,24 +266,24 @@ The **shown step** is the current step, or, when every recognized step is done, 
 - `lookedFor`: what failed to match and the next action. “To fix it, change this locator in the recipe file, then press Take in.”
 - `notes`: the locator's notes, and each construct that only the file edits (see below).
 
-The **next action** row says, when `Seen.Offers` is set: "Press LABEL on the page. The studio does not press it." with the count, and the page outlines each element found. A count other than one adds "The guide relays only a click on exactly one element." When the guide would not offer it yet, the row says when it will: after the step's fields are done, only when its conditions hold, or only after a fill.
+When `Seen.Offers` is set, the **next action** row names the action and gives its match count when available. The studio draws dashed outlines around the matches. A count other than one adds “The guide needs exactly one match for this action.” When the guide would not offer it yet, the row says when it will: after the step's fields are done, only when its conditions hold, or only after a fill.
 
 The **token field** row gives the count only, and says "The studio reads no token." If the count is wrong, it names the token field generically rather than exposing its locator's label.
 
 ### What only the file edits
 
-Each of these is described on the row it belongs to, with "Edited in the recipe file." and verified on the page as the rest of its row:
+Each of these is described on the row it belongs to, with “To change this, edit the recipe file, then press Take in.” The panel verifies it on the page as it does the rest of the row:
 
 | Construct | Words | Verified by |
 | --- | --- | --- |
 | a scoped locator | the scope's words after "inside" | the scope's count |
-| a CSS selector of another shape | "written by hand", with the selector | its count |
+| a CSS selector of another shape | "hand-written CSS selector", with the selector | its count |
 | a date fill with an option | "chooses OPTION, then types the date" | its control's count |
-| a next action with conditions | "offered only when" and each condition in words | each condition's result from `WhenHolds` |
-| a next action after a fill | "offered only after the guide fills a field on this page" | — |
+| a next action with conditions | "The guide offers this action only if" and each check with its locator in words | each condition's result from `WhenHolds` |
+| a next action after a fill | "The guide offers this action only after it fills a field on this page." | — |
 | what the page adds | "the page adds LABEL by itself" | whether its reading is set |
 | a Done condition on a fixed value or a count | its words, as in the table above | its result from `DoneHolds` |
-| a preset | "the opening address sets LABEL with its parameter P" | — |
+| a preset | "The guide can set this field from P in the opening address." | — |
 | a scrub rule's pattern | under the step, "scrub rule N collects KIND from LOCATOR with a pattern" | its control's count, probed with the step's locators |
 
 A construct that cannot be verified on the page says so in its words, and no verdict is shown for it.
