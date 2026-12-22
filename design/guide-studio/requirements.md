@@ -460,6 +460,70 @@ A written guide's draft already starts when its file is taken in at stage 7.
   - **THEN** the change is in the draft, and the file in `guides/` is as it was
 
 
+## Stage 9a: Start where the recipe starts
+
+The owner added this stage on 2026-12-22, after the demo of stage 8. It replaces stage 3's rule that a draft opens at its site root (D23 in [roadmap.md](roadmap.md#the-decisions-that-the-stages-carry)).
+
+### Changes a requirement that exists then: The author opens a draft or a guide
+The right side SHALL load a draft as it loads a guide: at its opening address with test values, or at its site root if it has no opening address or that address fails the check.
+
+- Scenario: A draft with an opening address
+  - **WHEN** the author takes in a file whose opening address is `https://example.com/settings/tokens/new`, goes back to Home, and opens the draft
+  - **THEN** the right side loads `https://example.com/settings/tokens/new`
+
+- Scenario: A draft without one
+  - **WHEN** the author opens a draft that **Explore a site** started, which has no opening address
+  - **THEN** the right side loads the draft's site root
+
+### New: A play starts at the opening address
+**Play** and **Play again** SHALL load the address at which the open draft or guide opens, in the open session, and the play SHALL then expect the guide's first step. They SHALL send nothing else to the page.
+
+- Scenario: Play again from another page
+  - **WHEN** the author is signed in on the site's settings page during a play and presses **Play again**
+  - **THEN** the window loads the opening address, the session is still signed in, and the play expects the first step
+
+### New: A play opens the page of the step it expects
+While a play expects a step that the page in the window does not show, and the recipe has an opening address that passes the check, the panel SHALL offer a button that loads the recipe's opening address when the expected step is the guide's first step, or when the play found the expected step's marker on the page at the opening address, as on a one-page form. The button SHALL load only an address of the recipe's origin and SHALL send nothing else to the page. For any other expected step, the panel SHALL offer no button.
+
+- Scenario: A page in between
+  - **WHEN** a play expects the token form's first step and the author is on the site's settings page
+  - **THEN** the panel offers to open the token form, and pressing it loads the opening address, where the panel lists the step's parts
+
+- Scenario: A later step of a one-page form
+  - **WHEN** the play found the markers of a form's first two steps on the page at the opening address, has seen the first pass, expects the second, and the author has gone to the site's settings page
+  - **THEN** the panel offers to open the form, and pressing it loads the opening address
+
+- Scenario: A wizard's second page
+  - **WHEN** a play expects a wizard's second step, whose marker the play did not find on the page at the opening address
+  - **THEN** the panel offers no button
+
+### Changes a requirement that exists then: The provider's page and the studio's panel share one window
+The studio SHALL show its controls in a fixed-width left column, and, above the provider's page and the guide's strip on the right, a bar with the address of the page, as a browser does. The bar SHALL show only the address of the page's own document, and SHALL follow each load and each change of that address within the page. An HTTPS address that the author types into the bar SHALL load in the page. The left column SHALL NOT show the page's address. The bar SHALL be part of the studio's window only, compiled only into the studio's build, and no script of the provider's page SHALL be able to reach the bar or what the author types into it. The rest of the requirement stays as it is.
+
+- Scenario: Another page
+  - **WHEN** the page on the right side goes to another address
+  - **THEN** the bar above the page shows that address, and the left column does not
+
+- Scenario: A typed address
+  - **WHEN** the author types `https://example.com/settings` into the bar and presses Return
+  - **THEN** the page loads that address
+
+- Scenario: An address that is not HTTPS
+  - **WHEN** the author types `http://example.com/` into the bar and presses Return
+  - **THEN** the page does not change, and the bar says that the studio opens only HTTPS addresses
+
+- Scenario: The configuration app
+  - **WHEN** the configuration app opens its guide window
+  - **THEN** the window shows no address bar
+
+### Changes a requirement that exists then: The scaffold submits nothing on the provider
+Besides a click that the author makes on the page outside pick mode, the author's own loads SHALL move the page on: **Play**, **Play again**, the button that opens the expected step's page, and an address typed into the bar. Each SHALL load one address and send nothing else to the page. The rest of the requirement stays as stage 8 words it.
+
+- Scenario: Play again on a form
+  - **WHEN** the token form shows a filled name and the author presses **Play again**
+  - **THEN** the window loads the opening address, and the form receives no click and no submission
+
+
 ## Stage 10: Build: pages
 
 ### New: The panel asks what an unknown page is
@@ -480,6 +544,21 @@ On a page of the site where the guide sees no step and no interruption, the pane
 - Scenario: A draft built from scratch
   - **WHEN** the author starts a guide and answers that the page in the window is one the guide works on
   - **THEN** the studio shows the step as found on the page, before anything is written to `guides/`
+
+### New: The first step's page gives the opening address
+When the author answers that a page is one the guide works on and its step becomes the guide's first step, the draft's opening address SHALL become that page's address without its query and fragment, unless the address holds a personal value of the session or an all-digit segment, where the panel SHALL say so and leave the opening address unset. When a move or a removal changes which step is first, the studio SHALL clear a plain opening address, so that the draft opens at its site root, the play offers no button for the first step, and what is left lists the missing opening address, until the play shows the new first step and the studio sets it from that page in the same way. An opening address with preset fields stays stage 11's.
+
+- Scenario: A new first step
+  - **WHEN** the author moves the second step before the first in a draft whose plain opening address is the first step's page
+  - **THEN** the draft has no opening address, opens at its site root, and lists the opening address in what is left, until the play shows the new first step
+
+- Scenario: The first step of a new draft
+  - **WHEN** the author answers on `https://example.com/settings/tokens/new?type=beta` that the guide works on this page, in a draft without steps
+  - **THEN** the draft's opening address is `https://example.com/settings/tokens/new`, and opening the draft again loads it
+
+- Scenario: An address that names the account
+  - **WHEN** the first step's page is at `https://example.com/LOGIN/settings`, where LOGIN is the session's login
+  - **THEN** the panel says that the address holds a personal value, and the draft keeps no opening address
 
 ### New: The panel names the next action and what is left
 While a draft is open, the panel SHALL name one next action for the author on the page in the window and SHALL list everything that keeps the guide from being written: each failure of the recipe check, each step that is not verified, and each failing part.
@@ -719,6 +798,13 @@ A site's profile MAY name its signed-in signal: one place that every signed-in p
   - **WHEN** a play expects the token form's first step and the session has signed out, so that the page lacks the signal
   - **THEN** the panel says to sign in and reports no step as missing
 
+### New: Play again can start after the sign-in
+On a site whose profile names a signed-in signal, while the session carries it, **Play again** SHALL also offer to start at the first page that the last play saw carry the signal. Stage 9a's start at the opening address SHALL stay.
+
+- Scenario: A play that began with the sign-in
+  - **WHEN** a play began on GitHub's sign-in page, the author signed in and walked on to the settings page, and presses **Play again**
+  - **THEN** the panel offers the first page that the play saw signed in beside the opening address, and choosing it loads that page with the session still signed in
+
 ### Changes a requirement that exists then: The developer marks personal values on the page
 A pick SHALL be able to mark the element's text, or a part of its text or an attribute that the author clicks, as a personal value with its kind, with or without a draft. The studio SHALL then propose a rule for the site's profile that finds that value on every page, for the author to accept. The values that the profile's rules find on a page SHALL join the session's personal values when the page loads. No personal value SHALL be written to a file, and none SHALL need to be typed before the author starts.
 
@@ -906,11 +992,15 @@ The home screen SHALL list each guide with when it was last verified.
 ## Stage 15: Test runs
 
 ### New: A test run stops before any click that submits
-A test run SHALL be a play of the whole guide on the live site, in step order, in which the studio fills each step with a token name that marks a test, and record a verdict per step. The author SHALL make each click that moves the page on. A test run SHALL stop at the first next action that the recipe marks as submitting and SHALL name the steps that it did not reach. It SHALL stay open there, with submitting guarded, until the author ends it, runs it again, or submits for real.
+A test run SHALL be a play of the whole guide on the live site, in step order, in which the studio fills each step with a token name that marks a test and that no earlier run used, and record a verdict per step. The name SHALL differ per run because the guide's fill does not move the focus, so a provider that checks a name when its field loses focus, as GitHub does, does not check the filled name before the submit. The author SHALL make each click that moves the page on. A test run SHALL stop at the first next action that the recipe marks as submitting and SHALL name the steps that it did not reach. It SHALL stay open there, with submitting guarded, until the author ends it, runs it again, or submits for real.
 
 - Scenario: A form that submits
   - **WHEN** a test run reaches the step whose next action is Generate token, which the recipe marks as submitting
   - **THEN** the run stops there, and the steps after it are listed as not reached
+
+- Scenario: Two runs on one day
+  - **WHEN** the author runs a test run of a guide twice on one day
+  - **THEN** the second run fills a token name that differs from the first run's
 
 ### New: A run's verdicts are kept
 The verdicts of a guide's last run, with each failing part and each step that was not reached, SHALL be there after the studio restarts, in another checkout, and after the guide is written, until the next run of that guide.
@@ -976,7 +1066,7 @@ On a page that shows an interruption or no step, the studio SHALL hold nothing. 
   - **THEN** the held button receives one click
 
 ### Changes a requirement that exists then: The scaffold submits nothing on the provider
-The studio SHALL NOT press any page button, submit a form, or relay a next action by itself. A click that the author makes on the page outside pick mode SHALL move the page on. The one thing that the studio sends SHALL be the author's own click on **Submit for real**: one click to the very element whose click the studio held back, or the one form submission that it held back. Where the guide would relay a next action, the studio SHALL show the one element that the relay would click and whether the guide finds it exactly once.
+The studio SHALL NOT press any page button, submit a form, or relay a next action by itself. A click that the author makes on the page outside pick mode SHALL move the page on, and so SHALL the author's own loads of stage 9a, each of which loads one address and sends nothing else to the page. The one thing that the studio sends SHALL be the author's own click on **Submit for real**: one click to the very element whose click the studio held back, or the one form submission that it held back. Where the guide would relay a next action, the studio SHALL show the one element that the relay would click and whether the guide finds it exactly once.
 
 - Scenario: The studio's window
   - **WHEN** the studio is started and its window is open

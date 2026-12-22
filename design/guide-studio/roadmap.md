@@ -42,7 +42,7 @@ So a **capture** is an optional aid: a scrubbed real page that an agent or an au
 | No. | Decision | Stages |
 | --- | --- | --- |
 | D1 | Pair authoring: a person plays and verifies on the live site, an agent or the studio drafts, the recipe file is the hand-off, rare constructs stay in the file. Captures are an optional aid for the agent. | 7, 8, 17 |
-| D2 | One window: the studio's left column beside the provider's page, which each open builds afresh ([ADR 7](../../docs/architecture/0007-host-the-guide-studio-and-a-fresh-guide-for-each-open-in-one-window.md)). | 3 |
+| D2 | One window: the studio's left column beside the provider's page, which each open builds afresh ([ADR 7](../../docs/architecture/0007-host-the-guide-studio-and-a-fresh-guide-for-each-open-in-one-window.md)). Stage 9a puts the address bar above the page and supersedes the ADR's rule that every studio control is in the left column (owner, 2026-12-22). | 3, 9a |
 | D3 | Saving is apart from verifying: a draft outside `guides/`, each step verified on its live page, the guide written only when all are. | 2, 7, 12, 14 |
 | D4 | Withdrawn on 2026-12-05. It was: offline checks against saved pages as a quick check and for variants. | none |
 | D5 | Variants are conditional steps that a live repair adds; the recipe format needs no alternatives. Changed on 2026-12-05; it was: variants are captures with expected outcomes. | 20 |
@@ -50,7 +50,7 @@ So a **capture** is an optional aid: a scrubbed real page that an agent or an au
 | D7 | One profile per site (interruptions, their routes, scrub rules, the signed-in signal) in `guides/sites/SITE.json`, merged by the engine. | 13 |
 | D8 | A missing app value is a gap with a stand-in; authoring lists the code changes it needs. | 22 |
 | D9 | Withdrawn on 2026-12-05. It was: privacy evidence, with the saved page shown, a search for any value, and a second look at earlier captures when a value is learned. | none |
-| D10 | All studio-only code in packages that the signed app links is compiled out of the app with a build tag; the app's tests run on the build that ships. | 1, 3, 5 |
+| D10 | All studio-only code in packages that the signed app links is compiled out of the app with a build tag; the app's tests run on the build that ships. | 1, 3, 5, 9a |
 | D11 | Drafts and captures live in a store for the user, outside the clone; another program works on checked copies under `.studio/handoff/`. | 2, 4, 7, 17 |
 | D12 | In a test run a click that submits is held back and explained, with **Submit for real** sending that one held thing once. | 16 |
 | D13 | **Write guide** does not wait for a test token's deletion; the studio reminds until the author settles it. | 16 |
@@ -63,6 +63,7 @@ So a **capture** is an optional aid: a scrubbed real page that an agent or an au
 | D20 | The studio knows that the session is signed in from a signal in the site's profile, not from a landing page. The signal is the studio's only: the configuration app's guide does not use it (owner, 2026-12-05). | 13 |
 | D21 | Engine behaviors are tested on synthetic pages; no saved provider page is a test fixture, and **Write guide** writes no fixtures. The GitHub guides of `add-token-guide` are tested on hand-made pages modelled on GitHub's, with the recipe check and a live test run (owner, 2026-12-05). | 14, 23 |
 | D22 | The configuration app may load a recipe from outside its bundle, so that a user can keep a recipe for their own users (owner, 2026-12-05). It contradicts the requirement that the app runs only recipes embedded at build, so it is its own OpenSpec change with a new ADR, outside the stages; see "Outside recipes". | none |
+| D23 | A draft opens at its recipe's opening address, as a written guide does, and **Play** and **Play again** load that address; during a play, the panel opens the opening address when the play expects the first step or a step that it found on that page. This replaces stage 3's rule that a draft opens at its site root. Stage 10 sets a plain opening address from the page of the guide's first step. Restarting from the first signed-in page waits for the signed-in signal (owner, 2026-12-22). | 9a, 10, 13 |
 
 | Outcome | Stages | | Outcome | Stages |
 | --- | --- | --- | --- | --- |
@@ -74,7 +75,7 @@ So a **capture** is an optional aid: a scrubbed real page that an agent or an au
 | R6 no recipe syntax to type | 9, 10, 11, 21 | | R16 a known site's profile | 4, 13 |
 | R7 capture without a recipe | 4 | | R17 prefill from an example | 21 |
 | R8 withdrawn | none | | R18 proposed words | 11 |
-| R9 the next action, always | 3, 10 | | R19 last verified | 14 |
+| R9 the next action, always | 3, 9a, 10 | | R19 last verified | 14 |
 | R10 work survives | 2, 7 | | | |
 
 ## What changed on 2026-12-05
@@ -135,6 +136,7 @@ So a **capture** is an optional aid: a scrubbed real page that an agent or an au
 
 - **Demo.** Open the draft of stage 2: one window shows the provider's page, the strip above it, and the studio's panel beside it. Sign in on the page. Go to another page: the panel shows the new address. Resize the window: the panel keeps its width. Show the test: a script of the page finds no handler of the studio. The demo creates no token. When opening a written guide separately, check the provider's permissions and repository access before creating a token by hand: literal presets can apply on page load.
 - **Adds.** One studio window, compiled only into the studio's build. Home and the work panel share the fixed left column. Each open creates a fresh page and strip on the right. **Back to Home** and ⌘W leave the site. The window’s close button and ⌘Q quit.
+- **Since 2026-12-22.** Built as planned, with a draft opened at its site root. Stage 9a opens a draft at its recipe's opening address instead, as a written guide opens, and moves the page's address from the panel to a bar above the page (D23).
 - **Leaves stubbed.** The panel shows the address and the guide's outline and has no tools for the page.
 - **Carries.** D2, and D10 for the panel. R5 and R9, the place where results and the next action will show. From requirements.md, stage 3.
 - **Depends on.** Stages 1 and 2.
@@ -188,13 +190,21 @@ So a **capture** is an optional aid: a scrubbed real page that an agent or an au
 - **Carries.** R5, R6 for locators. D16, D17. From requirements.md, stage 9.
 - **Depends on.** Stage 8.
 
+### Stage 9a: Start where the recipe starts
+
+- **Demo.** Three looks on GitHub's live site, each for a reason that the stage's tests cannot cover. Open a draft whose recipe's opening address is GitHub's new fine-grained token form, and press **Play**: GitHub asks you to sign in and then returns to the form, without a walk through Settings. This needs you because only GitHub's live site, with your account, shows its sign-in and its return to the address that the studio opened. Go to Settings: the panel offers a button to the token form; press it, then press **Play again** from another page: each time the form loads, and you are still signed in. This needs you because whether the button reads as the next thing to do in a real play is a judgment of the panel in a real play. Watch the address bar above the page as you go: it follows each page as a browser's does. This needs you because it is a judgment of how the window looks and feels. The tests show the rest on hand-made pages: a draft without an opening address, or with one that fails the check, opens at its site root; **Play** and **Play again** load the opening address and send nothing else; the panel offers no button for an expected step that is neither the first step nor found on the page at the opening address; and no script of the page can reach the address bar.
+- **Adds.** A draft opens at its recipe's opening address, with test values, as a written guide does, and at its site root only where it has no opening address or that address fails the check. This replaces stage 3's rule that every draft opens at its site root, which the owner changed on 2026-12-22 after the demo of stage 8 (D23). A draft that **Explore a site** starts has no opening address, so it still opens at its site root. **Play** and **Play again** load the opening address in the open session, so the author stays signed in. These loads, the step's button, and the bar's are the author's own actions, as a click on the page is: each loads one address and sends nothing else, which widens stage 8's rule that only the author's click on the page moves the page on. While a play expects a step that the page does not show, and the recipe has an opening address that passes the check, a button in the panel opens that step's page. The recipe names a page only through its opening address, so the button covers the expected step only when it is the guide's first step, or when its page is the opening address, as for a later step of a one-page form whose marker the play found on the page at the opening address. An address bar above the page, as in a browser, that follows the page's address and loads an HTTPS address typed into it; the page's address leaves the panel. The bar is a change of the studio's native window, compiled only into the studio's build. It is a studio control on the right side, where [ADR 7](../../docs/architecture/0007-host-the-guide-studio-and-a-fresh-guide-for-each-open-in-one-window.md) keeps every studio control in the left column. The owner chose on 2026-12-22 to keep the bar above the page, so the stage's change records a new ADR that supersedes ADR 7 (`adr new -s 7`) and corrects its section of docs/design.md.
+- **Leaves stubbed.** Restarting a play from the first signed-in page: the studio cannot tell which page that is before stage 13's signed-in signal, so stage 13 adds it. A page of its own for any other step: whether to add one is a question for this stage's design, because it needs a new key in the recipe format, which the configuration app's guide also reads. Setting the opening address in the studio: until stage 10 sets it from the page of the guide's first step, the recipe file sets it, and stage 11 adds preset fields to it. The configuration app's guide window gains no address bar.
+- **Carries.** D23. D10 for the address bar, and the change of D2 and ADR 7 above. R9 for the button. From requirements.md, stage 9a.
+- **Depends on.** Stage 8. It comes after stage 9 and before stage 10 by the owner's choice of 2026-12-22, so that the plays of the stages after it start where the recipe starts.
+
 ### Stage 10: Build: pages
 
 - **Demo.** Start a guide on a site, sign in, and play it: on each page the panel asks what this page is. Go to the token form and answer that the guide works here: a step appears with a marker chosen by D17, such as the form by its action, found once, and the heading only where nothing else locates the page. Answer the same on a wizard's second page: a second step, and the draft has a route for it. Reach GitHub's confirm-access page and answer that it interrupts: the draft gains an interruption. Move a step up; remove one. The panel names the next action throughout.
-- **Adds.** The one question about a page on which the guide sees nothing, which also offers that the step the play expects is here; steps and interruptions with proposed markers and derived routes and ids; reordering and removing steps and parts; the next action and the list of what is left.
+- **Adds.** The one question about a page on which the guide sees nothing, which also offers that the step the play expects is here; steps and interruptions with proposed markers and derived routes and ids; reordering and removing steps and parts; the plain opening address, set from the page of the guide's first step, so that stage 9a's plays and button work on a draft built in the studio; the next action and the list of what is left.
 - **Leaves stubbed.** A step has a marker and nothing to fill.
-- **Carries.** R9, R6 for routes and ids. D16, D17 for markers. From requirements.md, stage 10.
-- **Depends on.** Stage 9.
+- **Carries.** R9, R6 for routes and ids. D16, D17 for markers. D23 for the opening address. From requirements.md, stage 10.
+- **Depends on.** Stage 9. Stage 9a comes before it.
 
 ### Stage 11: Build: parts
 
@@ -216,11 +226,11 @@ So a **capture** is an optional aid: a scrubbed real page that an agent or an au
 
 ### Stage 13: Site profiles
 
-- **Demo.** Mark a page as an interruption: it lands in the site's profile, with its route. Start a second guide on the same site: the interruption is recognized at once, and the second draft's file has no state of its own. Mark your login in the page's header: the studio proposes a rule that reads it from a meta tag, and proposes that tag as the site's signed-in signal; accept both. Sign out and play: the panel says to sign in, not that the expected step is missing. Show the engine test: on a route that only the profile has, the guide shows no step.
-- **Adds.** `guides/sites/SITE.json`, read with a recipe by the engine in every build; interruptions and their routes shared by a site's guides; scrub rules proposed from a marked value; the signed-in signal, which tells the studio that the session is signed in and which value it carries; GitHub's rules and signal moved into GitHub's profile.
+- **Demo.** Mark a page as an interruption: it lands in the site's profile, with its route. Start a second guide on the same site: the interruption is recognized at once, and the second draft's file has no state of its own. Mark your login in the page's header: the studio proposes a rule that reads it from a meta tag, and proposes that tag as the site's signed-in signal; accept both. Sign out and play: the panel says to sign in, not that the expected step is missing. Sign in, walk on, and press **Play again**: it offers to start at the first page that the play saw signed in. Show the engine test: on a route that only the profile has, the guide shows no step.
+- **Adds.** `guides/sites/SITE.json`, read with a recipe by the engine in every build; interruptions and their routes shared by a site's guides; scrub rules proposed from a marked value; the signed-in signal, which tells the studio that the session is signed in and which value it carries; GitHub's rules and signal moved into GitHub's profile; **Play again** at the first page that the play saw signed in, which stage 9a leaves to this stage (D23).
 - **Since 2026-12-05.** The signed-in signal is new (D20). It is the studio's: the play and the checks use it. The configuration app's guide does not use it (owner, 2026-12-05): its sign-in page state stays as it is.
 - **Leaves stubbed.** A profile is not written to `guides/` before stage 14.
-- **Carries.** D7, D20. R16. From requirements.md, stage 13, including three requirements of `token-guide`.
+- **Carries.** D7, D20, D23 for restarting after the sign-in. R16. From requirements.md, stage 13, including three requirements of `token-guide`.
 - **Depends on.** Stage 12. Its three requirements of `token-guide` are written into `add-token-guide`'s spec, which is still an open change then, so this stage waits for no archive.
 
 ### Stage 14: Write guide
@@ -236,7 +246,8 @@ So a **capture** is an optional aid: a scrubbed real page that an agent or an au
 ### Stage 15: Test runs
 
 - **Demo.** Press **Test run** on a written guide: the play fills each step in turn, asks for the click where the page moves on, and lists a verdict per step, down to the step whose next action submits, where it stops and names the steps it did not reach. Quit, start in another worktree: the run's verdicts are still listed.
-- **Adds.** A play of a whole guide in which the studio fills each step and records a verdict per step; the run's verdicts kept in the store.
+- **Adds.** A play of a whole guide in which the studio fills each step and records a verdict per step; the run's verdicts kept in the store; a test token name that no earlier run used.
+- **Since 2026-12-22.** The demo of stage 8 showed that GitHub checks whether a token name is free only when the name field loses focus. The guide's fill sends only `input` and `change` and never moves the focus (`internal/guide/script/page.js`, `setValue`), so GitHub does not check a name that the guide filled, and a name in use shows only when GitHub refuses the submit. The fill stays as it is, because sending focus and blur would change the configuration app's fill in every build. So each run fills a test token name of its own: today's test value, `guide-studio test` with the date, repeats within a day.
 - **Leaves stubbed.** The run does not guard the submitting button: until stage 16 the panel only says that the next click submits.
 - **Carries.** D6 in part. R2. From requirements.md, stage 15.
 - **Depends on.** Stage 14.
@@ -247,6 +258,7 @@ So a **capture** is an optional aid: a scrubbed real page that an agent or an au
 - **Adds.** The guard on a guide's page, the explanation, **Submit for real**, the full run, and the reminder.
 - **Leaves stubbed.** Nothing of runs.
 - **Since 2026-12-05.** Unchanged: the owner kept it as planned (D6).
+- **Since 2026-12-22.** **Submit for real** and a full run send the token name that the guide filled, and GitHub has not checked it after the fill (stage 15). The run's own name, unique per run, keeps a full run from failing on a name that an earlier run's token still holds, and lets the reminder name the one token to delete.
 - **Carries.** D6, D12, D13. It narrows "The scaffold submits nothing on the provider". From requirements.md, stage 16.
 - **Depends on.** Stage 15.
 
@@ -315,23 +327,24 @@ So a **capture** is an optional aid: a scrubbed real page that an agent or an au
 |        +- 7 Drafts that last
 |           +- 8 Play a guide
 |              +- 9 Repair by pointing
-|                 +- 10 Build: pages
-|                    +- 11 Build: parts
-|                       +- 12 Verify a step
-|                          +- 13 Site profiles
-|                          |  +- 14 Write guide
-|                          |     +- 15 Test runs -- 16 The submit guard
-|                          |     +- 17 Hand-off: the draft
-|                          |     +- 22 Value gaps (also 11)
-|                          |     +- 23 The GitHub guides
-|                          +- 20 Variants (also 10)
-|                          +- 21 Prefill mapping
+|                 +- 9a Start where the recipe starts (needs only 8)
+|                    +- 10 Build: pages
+|                       +- 11 Build: parts
+|                          +- 12 Verify a step
+|                             +- 13 Site profiles
+|                             |  +- 14 Write guide
+|                             |     +- 15 Test runs -- 16 The submit guard
+|                             |     +- 17 Hand-off: the draft
+|                             |     +- 22 Value gaps (also 11)
+|                             |     +- 23 The GitHub guides
+|                             +- 20 Variants (also 10)
+|                             +- 21 Prefill mapping
 +- 5 Old studio parts leave the app's build
 ```
 
-Stages 6, 18, and 19 were removed on 2026-12-05, and their numbers are not reused, so that the stage numbers that the open changes and the documentation cite still hold.
+Stages 6, 18, and 19 were removed on 2026-12-05, and their numbers are not reused, so that the stage numbers that the open changes and the documentation cite still hold. For the same reason stage 9a, which the owner added on 2026-12-22, takes a letter instead of a number, as `add-token-guide` inserts its task groups 3a and 3b.
 
-Stages 1 to 14 are a line: each needs the one before it, but for stage 5, which only needs to be done before more of the engine is touched. After stage 14 the remaining stages are independent of each other except as drawn, and their order is a matter of what is wanted first. Stages 20 and 21 need only a verified step, so either can come before stage 14.
+Stages 1 to 14 are a line: each needs the one before it, but for stage 5, which only needs to be done before more of the engine is touched, and stage 9a, which needs only stage 8 and comes before stage 10 by the owner's choice. After stage 14 the remaining stages are independent of each other except as drawn, and their order is a matter of what is wanted first. Stages 20 and 21 need only a verified step, so either can come before stage 14.
 
 ## Where the old studio's code goes
 
