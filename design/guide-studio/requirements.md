@@ -461,7 +461,7 @@ A written guide's draft already starts when its file is taken in at stage 7.
 The owner added this stage on 2026-12-22, after the demo of stage 8. It replaces stage 3's rule that a draft opens at its site root (D23 in [roadmap.md](roadmap.md#the-decisions-that-the-stages-carry)).
 
 ### Changes a requirement that exists then: The author opens a draft or a guide
-The right side SHALL load a draft, as a guide, at its opening address with test values, or at its site root if it has no opening address or that address fails the check.
+The right side SHALL load a draft as it loads a guide: at its opening address with test values, or at its site root if it has no opening address or that address fails the check.
 
 - Scenario: A draft with an opening address
   - **WHEN** the author takes in a file whose opening address is `https://example.com/settings/tokens/new`, goes back to Home, and opens the draft
@@ -479,7 +479,7 @@ The right side SHALL load a draft, as a guide, at its opening address with test 
   - **THEN** the window loads the opening address, the session is still signed in, and the play expects the first step
 
 ### New: A play opens the page of the step it expects
-While a play expects a step that the page in the window does not show, and the recipe names that step's page, the panel SHALL offer a button that loads that page. The recipe's opening address SHALL name the page of its first step. The button SHALL load only an address of the recipe's origin and SHALL send nothing else to the page. Where the recipe names no page for the expected step, the panel SHALL offer no button.
+While a play expects a step that the page in the window does not show, and the recipe names that step's page, the panel SHALL offer a button that loads that page. For the guide's first step, that page SHALL be the recipe's opening address. The button SHALL load only an address of the recipe's origin and SHALL send nothing else to the page. Where the recipe names no page for the expected step, the panel SHALL offer no button.
 
 - Scenario: A page in between
   - **WHEN** a play expects the token form's first step and the author is on the site's settings page
@@ -489,12 +489,12 @@ While a play expects a step that the page in the window does not show, and the r
   - **WHEN** a play expects a wizard's second step, and the recipe names no page for it
   - **THEN** the panel offers no button
 
-### New: The page's address shows in a bar above the page
-The studio's window SHALL show the address of the provider's page in a bar above the page, as a browser does, and SHALL follow each load and each change of the address within the page. An HTTPS address that the author types into the bar SHALL load in the page. The panel SHALL NOT show the page's address. The bar SHALL be part of the studio's window only, compiled only into the studio's build, and no script of the provider's page SHALL be able to read or change it.
+### Changes a requirement that exists then: The provider's page and the studio's panel share one window
+The studio SHALL show its controls in a fixed-width left column, and, above the provider's page and the guide's strip on the right, a bar with the address of the page, as a browser does. The bar SHALL show only the address of the page's own document, and SHALL follow each load and each change of that address within the page. An HTTPS address that the author types into the bar SHALL load in the page. The left column SHALL NOT show the page's address. The bar SHALL be part of the studio's window only, compiled only into the studio's build, and no script of the provider's page SHALL be able to reach the bar or what the author types into it. The rest of the requirement stays as it is.
 
-- Scenario: Following a link
-  - **WHEN** the author follows a link on the page
-  - **THEN** the bar shows the new address
+- Scenario: Another page
+  - **WHEN** the page on the right side goes to another address
+  - **THEN** the bar above the page shows that address, and the left column does not
 
 - Scenario: A typed address
   - **WHEN** the author types `https://example.com/settings` into the bar and presses Return
@@ -503,6 +503,17 @@ The studio's window SHALL show the address of the provider's page in a bar above
 - Scenario: An address that is not HTTPS
   - **WHEN** the author types `http://example.com/` into the bar and presses Return
   - **THEN** the page does not change, and the bar says that the studio opens only HTTPS addresses
+
+- Scenario: The configuration app
+  - **WHEN** the configuration app opens its guide window
+  - **THEN** the window shows no address bar
+
+### Changes a requirement that exists then: The scaffold submits nothing on the provider
+Besides a click that the author makes on the page outside pick mode, the author's own loads SHALL move the page on: **Play**, **Play again**, the button that opens the expected step's page, and an address typed into the bar. Each SHALL load one address and send nothing else to the page. The rest of the requirement stays as stage 8 words it.
+
+- Scenario: Play again on a form
+  - **WHEN** the token form shows a filled name and the author presses **Play again**
+  - **THEN** the window loads the opening address, and the form receives no click and no submission
 
 
 ## Stage 10: Build: pages
@@ -525,6 +536,17 @@ On a page of the site where the guide sees no step and no interruption, the pane
 - Scenario: A draft built from scratch
   - **WHEN** the author starts a guide and answers that the page in the window is one the guide works on
   - **THEN** the studio shows the step as found on the page, before anything is written to `guides/`
+
+### New: The first step's page gives the opening address
+When the author answers that a page is one the guide works on and its step becomes the guide's first step, the draft's opening address SHALL become that page's address without its query and fragment, unless the address holds a personal value of the session or an all-digit segment, where the panel SHALL say so and leave the opening address unset. When a move or a removal changes which step is first, the panel SHALL list the opening address in what is left until the play shows the new first step, and SHALL then set it from that page in the same way. An opening address with preset fields stays stage 11's.
+
+- Scenario: The first step of a new draft
+  - **WHEN** the author answers on `https://example.com/settings/tokens/new?type=beta` that the guide works on this page, in a draft without steps
+  - **THEN** the draft's opening address is `https://example.com/settings/tokens/new`, and opening the draft again loads it
+
+- Scenario: An address that names the account
+  - **WHEN** the first step's page is at `https://example.com/LOGIN/settings`, where LOGIN is the session's login
+  - **THEN** the panel says that the address holds a personal value, and the draft keeps no opening address
 
 ### New: The panel names the next action and what is left
 While a draft is open, the panel SHALL name one next action for the author on the page in the window and SHALL list everything that keeps the guide from being written: each failure of the recipe check, each step that is not verified, and each failing part.
@@ -1032,7 +1054,7 @@ On a page that shows an interruption or no step, the studio SHALL hold nothing. 
   - **THEN** the held button receives one click
 
 ### Changes a requirement that exists then: The scaffold submits nothing on the provider
-The studio SHALL NOT press any page button, submit a form, or relay a next action by itself. A click that the author makes on the page outside pick mode SHALL move the page on. The one thing that the studio sends SHALL be the author's own click on **Submit for real**: one click to the very element whose click the studio held back, or the one form submission that it held back. Where the guide would relay a next action, the studio SHALL show the one element that the relay would click and whether the guide finds it exactly once.
+The studio SHALL NOT press any page button, submit a form, or relay a next action by itself. A click that the author makes on the page outside pick mode SHALL move the page on, and so SHALL the author's own loads of stage 9a, each of which loads one address and sends nothing else to the page. The one thing that the studio sends SHALL be the author's own click on **Submit for real**: one click to the very element whose click the studio held back, or the one form submission that it held back. Where the guide would relay a next action, the studio SHALL show the one element that the relay would click and whether the guide finds it exactly once.
 
 - Scenario: The studio's window
   - **WHEN** the studio is started and its window is open
