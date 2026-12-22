@@ -1,14 +1,14 @@
 ## ADDED Requirements
 
 ### Requirement: Edits in the studio apply live
-A change that the author makes in the studio SHALL apply to the running guide at once, without a restart and without a page load. This covers repairs in this stage, page edits in stage 10, and changes to parts in stage 11.
+A change that the author makes in the studio SHALL apply to the running guide at once, without a restart and without a page load.
 
 #### Scenario: A repaired field
 - **WHEN** the author re-points the token name field on the form
 - **THEN** the strip shows the step with the repaired field, and the page was not loaded again
 
 ### Requirement: A repair re-points one part and keeps what it means
-The author SHALL be able to point at an element as the new place of a part of the shown step, its marker included, where the panel reports that the part finds no element or several, or that its locator names one account or token or holds a session value. A repair SHALL replace the locator wherever the step used it and keep each part's kind, value, options, and Done condition. The panel SHALL show at once whether the step passes.
+The author SHALL be able to point at an element as the new place of a part of the shown step where the panel reports a problem with its locator. The element SHALL be one that the guide can use for every job of the part. A repair SHALL replace the locator wherever that step used it and keep each part's kind, value, options, and Done condition. The panel SHALL show at once whether the step passes.
 
 #### Scenario: Re-pointing a field
 - **WHEN** the author points at the renamed token name field as the place of the token name
@@ -18,12 +18,24 @@ The author SHALL be able to point at an element as the new place of a part of th
 - **WHEN** the author points at a heading as the place of the token name field
 - **THEN** the draft does not change, and the panel says that the guide cannot type into that element
 
-### Requirement: The author says that this page should show the expected step
-While a play expects a step that a page of the guide's routes does not show, the author SHALL be able to say that this page should show it by pointing at the step's marker on the page. On a page off the guide's routes, the panel SHALL offer no pointing for the marker.
+#### Scenario: A field that is also the marker
+- **WHEN** one locator finds both a step's marker and its token name field, and the author points at the renamed field
+- **THEN** the studio locates it as a field, the step fills it, and the step shows by it
+
+#### Scenario: A button that the step counts
+- **WHEN** a step's Done condition counts the **Next** link that is its next action, and the author points at the renamed link
+- **THEN** the next action and the count both use the new locator, and the step stays open until the link is gone
+
+### Requirement: The author says that this page should show a step
+On a page of the guide's routes, the author SHALL be able to point at the marker of the step that the play expects and the page does not show, and at the marker of each step that the play passed over there. The play SHALL then expect that step. On a page off the guide's routes, the panel SHALL offer no pointing for the marker.
 
 #### Scenario: Re-pointing a marker
 - **WHEN** the play expects a step whose heading the provider renamed, and the author says that this page should show it and points at an element of the step's page
 - **THEN** the guide shows the step on the page, and the play lists its parts
+
+#### Scenario: A step passed over on a one-page form
+- **WHEN** the provider renamed the heading that marks a form's first step, the guide shows the second step, and the author points at the marker of the first
+- **THEN** the play expects the first step again, and the guide shows it on the page
 
 #### Scenario: A page off the routes
 - **WHEN** the play expects a step whose marker shows on a page that none of the guide's routes matches
@@ -33,8 +45,8 @@ While a play expects a step that a page of the guide's routes does not show, the
 After a repair, the draft's file SHALL differ from before only in the locators that the repair replaced, and the recipe SHALL keep only the locators of the parts that its steps use. A repair SHALL reopen in the play only the step that it changed.
 
 #### Scenario: Only the locator changes
-- **WHEN** the author re-points a field of a draft whose file holds a step without its by-hand sentence and a next action with a condition
-- **THEN** the draft's file differs from before only in that field's locator, and the step still lacks its by-hand sentence and keeps the condition
+- **WHEN** the author re-points a field of a draft's first step, whose next action has a condition, and the draft's second step has no by-hand sentence
+- **THEN** the draft's file differs from before only in that field's locator, the first step keeps its condition, and the second still lacks its by-hand sentence
 
 #### Scenario: The other steps
 - **WHEN** a play has seen the first two steps pass, and the author repairs a part of the first step
@@ -78,12 +90,20 @@ The studio SHALL NOT use a locator that holds a personal value of the session, a
 - **WHEN** the author points at the marker of a step on an edit form whose action ends in the token's number
 - **THEN** the studio locates the form by the part of its action before the number, and says so
 
+#### Scenario: A locator that held the login
+- **WHEN** the author repairs a part whose old locator held the author's login
+- **THEN** neither the result nor any reason that the panel shows holds the login
+
 #### Scenario: A link that holds the login
 - **WHEN** the author points at a link whose target holds the author's login
 - **THEN** the studio does not locate it by its target, chooses the next locator in the order that finds exactly one, and says why it skipped the target
 
 ### Requirement: A control that shows its value is located by the element around it
 Where the element's own text is the value that it shows, such as a menu button named for its chosen item, the studio SHALL choose the element around it that holds whatever value the control shows.
+
+#### Scenario: A date field that an option shows
+- **WHEN** a step chooses Custom and then types the date, and the author points at the date field
+- **THEN** the studio locates the element that holds both the menu and the date field, and the step still finds it on a fresh page, where the date field is hidden
 
 #### Scenario: A container around a menu
 - **WHEN** the author points at an expiry menu button whose text is the chosen expiry, inside an element with the id `token-expiration` that also holds the date field
@@ -97,8 +117,8 @@ A repair of a written guide that has no draft SHALL start the guide's draft from
 - **THEN** the work screen shows the guide's draft with the repair, the draft records that it started from version 7, and the file in `guides/` is as it was
 
 #### Scenario: A written guide that has a draft
-- **WHEN** the author opens a written guide that has a draft and points at a part that does not match
-- **THEN** the studio says to open the draft to change the guide, and changes nothing
+- **WHEN** the author opens a written guide that has a draft, and a part of the shown step does not match
+- **THEN** the panel says to open the draft to repair it, and offers no pointing
 
 ### Requirement: The work area's copy follows a repair
 A repair SHALL also write the repaired recipe to the work area's recipe file of the open guide when that file holds the draft as it was before the repair, after the same check as **Write out**. When another program changed that file, the repair SHALL leave it, and the panel SHALL say that the file differs from the draft. Without such a file, a repair SHALL write nothing into the clone.
@@ -141,6 +161,33 @@ At most one draft, `guides/` recipe, or site SHALL be open. The right side SHALL
 - **WHEN** an open of a guide whose file in `guides/` is not a recipe reaches the studio
 - **THEN** the studio says beside the guide that its file is not a recipe, and loads nothing
 
+### Requirement: A new guide's name follows the rule and is not in use
+The studio SHALL start a draft only under a name of lowercase letters and digits, in parts joined by single hyphens, that no guide in `guides/` and no other draft has, on any site. It SHALL refuse any other name, say why, and start no draft. The one exception is the draft of a written guide, which starts when the author takes that guide's file in or repairs the guide: it has the guide's name, and no other draft on any site may have that name.
+
+#### Scenario: A name as proposed
+- **WHEN** the author confirms the proposed name `example-` without finishing it
+- **THEN** the studio says that the name breaks the rule and starts no draft
+
+#### Scenario: A written guide's name
+- **WHEN** the author gives a new guide the name of a file in `guides/`
+- **THEN** the studio says that the name is in use and starts no draft
+
+#### Scenario: A draft's name on another site
+- **WHEN** a draft named `example-new-token` exists for `example.com`, and the author starts a guide of that name for `example.org`
+- **THEN** the studio says that the name is in use and starts no draft
+
+#### Scenario: A written guide's own draft
+- **WHEN** the author takes in the file of the written guide `example-token`, which has no draft
+- **THEN** the draft `example-token` starts for the guide's site
+
+#### Scenario: A written guide whose name another site's draft has
+- **WHEN** a draft named `example-token` exists for `example.org`, and the author takes in the file of the written guide `example-token` of `example.com`
+- **THEN** the studio says that the name is in use and starts no draft
+
+#### Scenario: A repair of a written guide whose name another site's draft has
+- **WHEN** a draft named `example-token` exists for `example.org`, and the author repairs a part of the written guide `example-token` of `example.com`
+- **THEN** the studio says that the name is in use, starts no draft, and changes nothing
+
 ### Requirement: The work area stays out of the repository
 The studio SHALL keep drafts and captures only in its store for the user, outside the clone. In the clone, it SHALL write only the files that the author writes out and the copy that a repair keeps in step, in the work area `.studio/`, which Git ignores by the project's rule and by the work area's own `.gitignore`, and SHALL write nothing through a link. It SHALL run no Git command.
 
@@ -161,7 +208,7 @@ The studio SHALL keep drafts and captures only in its store for the user, outsid
 - **THEN** the studio says that the work area holds something that it did not write, and no file of the clone changes
 
 ### Requirement: A failure says what is missing
-For a part of a shown step that must match exactly once but finds none or more than one, the panel SHALL say what the guide looked for and how many elements it found. It SHALL outline the matches and offer **Point at it**. A part that pointing cannot repair, such as a count or a list, SHALL keep the advice to change the locator in the recipe file, then press **Take in**.
+For a part of a shown step that must match exactly once but finds none or more than one, the panel SHALL say what the guide looked for and how many elements it found. It SHALL outline the matches and offer **Point at it**, unless the open guide has a draft. A part that pointing cannot repair, such as a count or a list, SHALL keep the advice to change the locator in the recipe file, then press **Take in**.
 
 #### Scenario: A renamed field
 - **WHEN** the provider renames the token name field's `name` in its form
@@ -208,6 +255,21 @@ The panel SHALL describe a locator in words: a field by its `name` within its fo
 #### Scenario: A submit button by its form
 - **WHEN** a next action's locator is the submit button within the form that posts to `/settings/tokens`
 - **THEN** the panel describes it as the submit button inside the form that posts to /settings/tokens
+
+### Requirement: The panel shows and verifies what it does not edit
+A draft MAY hold constructs that the panel has no control for: a hand-written locator, a locator scoped otherwise than by its form's action, a fill that prepares another, a next action under a condition or after a fill, what the page adds by itself, a Done condition other than the app's value, a preset, and a scrub rule's pattern. The panel SHALL describe each in words, SHALL verify it on the page as any other part where the page can show it, and SHALL say that it is edited in the recipe file.
+
+#### Scenario: A conditional action
+- **WHEN** a draft's step offers Regenerate only when the expiry is within 7 days
+- **THEN** the panel says so in words and shows whether the condition holds on the page
+
+#### Scenario: A construct that the panel does not edit
+- **WHEN** the author writes the draft out, adds a condition to a next action in the file with an editor, and takes the file in
+- **THEN** the draft has the condition, and the panel describes it in words and says that it is edited in the recipe file
+
+#### Scenario: A locator that pointing wrote
+- **WHEN** the author repaired a field by pointing, and the studio located it by its `name` within its form
+- **THEN** the panel lists the field as found and does not send the author to the recipe file
 
 ### Requirement: The scaffold submits nothing on the provider
 The studio SHALL NOT relay a next action, press a submitting control, or submit a form. **Fill this step** MAY press non-submitting controls, as the configuration app does. Only the developer's click on the page, outside marking and pointing, SHALL move the page on. Where the guide would relay a next action, the studio SHALL outline the element that the relay would click and say how many match. Finding, counting, outlining, and pointing SHALL NOT click or change any control.
