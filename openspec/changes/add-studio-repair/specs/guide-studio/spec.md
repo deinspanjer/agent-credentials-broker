@@ -33,13 +33,17 @@ On a page of the guide's routes, the author SHALL be able to point at the marker
 - **WHEN** the play expects a step whose heading the provider renamed, and the author says that this page should show it and points at an element of the step's page
 - **THEN** the guide shows the step on the page, and the play lists its parts
 
+#### Scenario: The next step on the same page
+- **WHEN** the page still shows a finished step, the play expects the next step, and the provider renamed the heading that marks it on the same page
+- **THEN** **If this page should show it** offers **Point at its marker**, and pointing at an element of the next step makes the guide show it
+
 #### Scenario: A step passed over on a one-page form
 - **WHEN** the provider renamed the heading that marks a form's first step, the guide shows the second step, and the author points at the marker of the first
 - **THEN** the play expects the first step again, and the guide shows it on the page
 
 #### Scenario: A page off the routes
 - **WHEN** the play expects a step whose marker shows on a page that none of the guide's routes matches
-- **THEN** the panel offers no pointing for the marker and says that the guide's routes are edited in the recipe file
+- **THEN** the panel offers no pointing for the marker and says to check the guide's routes in the recipe file, then press **Take in**
 
 ### Requirement: A repair changes only locators
 After a repair, the draft's file SHALL differ from before only in the locators that the repair replaced, and the recipe SHALL keep only the locators of the parts that its steps use. A repair SHALL reopen in the play only the step that it changed.
@@ -81,7 +85,7 @@ The studio SHALL prefer: for a single-value field, its `name` within its form; f
 
 #### Scenario: A marker by its form
 - **WHEN** the author points at a field of the token form as the place of the step's marker, and the form posts to `/settings/tokens`
-- **THEN** the studio locates the marker as the form that posts to /settings/tokens
+- **THEN** the studio locates the marker as the form that posts to “/settings/tokens”
 
 ### Requirement: A locator holds no value of the session and names no one account
 The studio SHALL NOT use a locator that holds a personal value of the session, an email address, or a token form, nor, for a marker, one that another step or interruption uses as its marker. Where a link target or a form's action holds an all-digit segment or a value that the session collected, the locator SHALL match the part before that segment, or the studio SHALL NOT use it.
@@ -138,7 +142,7 @@ A repair SHALL also write the repaired recipe to the work area's recipe file of 
 ## MODIFIED Requirements
 
 ### Requirement: The author opens a draft or a guide
-At most one draft, `guides/` recipe, or site SHALL be open. The right side SHALL load a draft at its site root and a guide at its opening address with test values, or at its root if that address fails the check. The left column SHALL show the draft's name, site, and step labels, or the guide's title, service, version, site, interruptions, and ordered step labels. Its only step edit SHALL be a repair by pointing. A draft SHALL change only on **Take in** or a repair.
+At most one draft, `guides/` recipe, or site SHALL be open. The right side SHALL load a draft at its site root and a guide at its opening address with test values, or at its root if that address fails the check. The left column SHALL show the draft's name, site, and step labels (or that it has none), or the guide's title, service, version, site, interruptions, and ordered step labels. Its only step edit SHALL be a repair by pointing. A draft SHALL change only on **Take in** or a repair.
 
 #### Scenario: Opening a new draft
 - **WHEN** the author opens the draft `example-new-token` of the site `example.com`
@@ -223,7 +227,7 @@ For a part of a shown step that must match exactly once but finds none or more t
 - **THEN** the panel lists the reading as as wanted, outlines nothing, reports no failure, and offers no pointing
 
 ### Requirement: Marker diagnostics are under a disclosure
-**If this page should show it** SHALL describe the expected step's marker and its match count. On a page of the guide's routes it SHALL offer **Point at its marker**, unless the open guide has a draft. Off the routes it SHALL say that the guide's routes are edited in the recipe file. When the marker or a container matches multiple elements, or the page is off the routes, the disclosure SHALL start open and the panel SHALL omit the instruction to go on. Otherwise it SHALL start closed.
+**If this page should show it** SHALL describe the expected step's marker and its match count. On a page of the guide's routes it SHALL offer **Point at its marker**, unless the open guide has a draft. Off the routes it SHALL say to check the guide's routes in the recipe file. When the marker or a container matches multiple elements, or the page is off the routes, the disclosure SHALL start open and the panel SHALL omit the instruction to go on. Otherwise it SHALL start closed.
 
 #### Scenario: A renamed heading
 - **WHEN** the provider renames the heading that marks the step that the play expects, and the window shows that step's page
@@ -242,11 +246,11 @@ For a part of a shown step that must match exactly once but finds none or more t
 - **THEN** the disclosure starts open, says that this page shows the step's marker but is not on the guide's routes, and offers no pointing
 
 ### Requirement: The panel describes a locator by what it names
-The panel SHALL describe a locator in words: a field by its `name` within its form, a choice by its group's `name` and value, an element by its id or test id, a link by its target, a form by its action, a form's submit button by that action, a label or text as such, and any other CSS selector as written by hand. Where a locator holds an account's or a token's number that a prefix does not stop before, the panel SHALL say that it names one account or token.
+The panel SHALL describe a locator in words: a field by its `name` within its form, a choice by its group's `name` and value, an element by its id or test id, a link by its target, a form by its action, a form's submit button by that action, a label or text as such, and any other CSS selector as written by hand. Where a locator holds an account's or a token's number, such as an all-digit path segment, that a prefix does not stop before, the panel SHALL say that it names one account or token.
 
 #### Scenario: A field by its name
 - **WHEN** a fill's locator is the field named `token_name` within the form that posts to `/settings/tokens`
-- **THEN** the panel describes it as the field named `token_name` in the form that posts to /settings/tokens
+- **THEN** the panel describes it as the field named “token_name” in the form that posts to “/settings/tokens”
 
 #### Scenario: A locator that names one token
 - **WHEN** a step's marker is a form whose action is matched exactly and ends in a token's number
@@ -254,10 +258,10 @@ The panel SHALL describe a locator in words: a field by its `name` within its fo
 
 #### Scenario: A submit button by its form
 - **WHEN** a next action's locator is the submit button within the form that posts to `/settings/tokens`
-- **THEN** the panel describes it as the submit button inside the form that posts to /settings/tokens
+- **THEN** the panel describes it as the submit button inside the form that posts to “/settings/tokens”
 
 ### Requirement: The panel shows and verifies what it does not edit
-A draft MAY hold constructs that the panel has no control for: a hand-written locator, a locator scoped otherwise than by its form's action, a fill that prepares another, a next action under a condition or after a fill, what the page adds by itself, a Done condition other than the app's value, a preset, and a scrub rule's pattern. The panel SHALL describe each in words, SHALL verify it on the page as any other part where the page can show it, and SHALL say that it is edited in the recipe file.
+A draft MAY hold constructs that the panel has no control for: a hand-written locator, a locator scoped otherwise than by its form's action, a fill that prepares another, a next action under a condition or after a fill, what the page adds by itself, a Done condition other than the app's value, a preset, and a scrub rule's pattern. The panel SHALL describe each in words, verify it where the page can show it, and direct the author to edit the recipe file, then press **Take in**.
 
 #### Scenario: A conditional action
 - **WHEN** a draft's step offers Regenerate only when the expiry is within 7 days
@@ -265,14 +269,14 @@ A draft MAY hold constructs that the panel has no control for: a hand-written lo
 
 #### Scenario: A construct that the panel does not edit
 - **WHEN** the author writes the draft out, adds a condition to a next action in the file with an editor, and takes the file in
-- **THEN** the draft has the condition, and the panel describes it in words and says that it is edited in the recipe file
+- **THEN** the draft has the condition, and the panel describes it in words and directs the author to edit the recipe file, then press **Take in**
 
 #### Scenario: A locator that pointing wrote
 - **WHEN** the author repaired a field by pointing, and the studio located it by its `name` within its form
 - **THEN** the panel lists the field as found and does not send the author to the recipe file
 
 ### Requirement: The scaffold submits nothing on the provider
-The studio SHALL NOT relay a next action, press a submitting control, or submit a form. **Fill this step** MAY press non-submitting controls, as the configuration app does. Only the developer's click on the page, outside marking and pointing, SHALL move the page on. Where the guide would relay a next action, the studio SHALL outline the element that the relay would click and say how many match. Finding, counting, outlining, and pointing SHALL NOT click or change any control.
+The studio SHALL NOT relay a next action, press a submitting control, or submit a form. **Fill this step** MAY press menu buttons, choices, and other non-submitting controls to set fields. Only the developer's click on the page, outside marking and pointing, SHALL move the page on. Where the guide would relay a next action, the studio SHALL outline the element that the relay would click and say how many match. Finding, counting, outlining, and pointing SHALL NOT click or change any control.
 
 #### Scenario: The studio's window
 - **WHEN** the studio is started and nothing is open

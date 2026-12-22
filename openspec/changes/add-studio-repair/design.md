@@ -5,7 +5,7 @@
 See proposal.md, Why. As stage 8 left the studio:
 
 - **The page report.** `internal/studio`'s page watch reads the guide host's `Seen` after each read and sends one `inspect` call. From the reply it builds `page`, which `studio.work` returns: the first line, and one row per distinct locator of the shown step (`pagePart` in `page_report_studio.go`). A row has its jobs (`roles`: Marker, Fills, Reads, Next, Token), its count, its reading, its verdict (`ok`, `differs`, `none`, `many`), `lookedFor`, and `notes`. Locators are described by D17's shapes in `page_words_studio.go` (`locatorWords`, `cssWords`). `locatorNotes` flags a locator that names one account or token by its number, or that holds a value of the session. A failing row ends with "To fix it, change this locator in the recipe file, then press Take in."
-- **The play.** `play_studio.go` keeps the play's progress by step ID on the `workWindow`. `replaceRecipe(work, outline, takenIn)` in `page_watch_studio.go` swaps the running recipe. On a take-in, `recheckEdited` reopens a passed step whose marker, fills, readings, Done conditions, or next action changed. Between steps, the play's `marker` view feeds **If this page should show it**, whose advice sends the author to the recipe file. Off the routes, the advice says to check the routes.
+- **The play.** `play_studio.go` keeps the play's progress by step ID on the `workWindow`. `replaceRecipe(work, outline, takenIn)` in `page_watch_studio.go` swaps the running recipe. On a take-in, `recheckEdited` reopens a passed step whose marker, fills, readings, Done conditions, or next action changed. Between steps, the play's `marker` view feeds **If this page should show it**, whose advice sends the author to the recipe file. While the page still shows a finished step and the expected step's marker finds nothing, the play line ends with "Continue until the next step appears.", and there is no `marker` view. Off the routes, the advice says to check the routes.
 - **Pick mode.** `listen.js` installs capture listeners on the window at document start. They forward every pointer, mouse, touch, click, and key event to `state.pick` while one is set. `capture.js`'s `pick` call outlines the hovered element's `subject`: a label's control, or the closest interactive element. A click blocks the event and resolves with the element's value sources, scrubbed with the session's values. **Esc** and a change of address end it. In Go, `studio.mark.start`, `studio.mark.result`, `studio.mark.cancel`, and `studio.mark.take` drive it through `pageTools.mark`, a `pendingMark` that ends when the document's revision changes.
 - **Drafts and take-in.** A draft's `recipe.json` in the store is a recipe file, read with `guide.ParseDraft`, which keeps an incomplete recipe and its failures ([ADR 9](../../../docs/architecture/0009-use-the-guide-recipe-format-for-studio-drafts.md)). `takeRecipeIn` in `handoff.go` checks a file with `checkHandoffRecipe` and the session's personal values. It writes the file under the store's lock (`beginWrite`, `storeForWrite`, `saveHandoff`), swaps the recipe, and calls `Window.Reload`, which runs the new recipe on the loaded page without a navigation. Taking a written guide's file in starts its draft with a `base.json` that holds the version and the digest of the `guides/` file that went out. A written guide that has a draft refuses **Take in** with "This guide has a draft. Open the draft to take a file in." `writeRecipeOut` refuses to replace a work-area file that differs from the recipe unless the author asks.
 - **The recipe format.** A `guide.Matcher` holds exactly one of `label`, `role` with `text`, `named`, or `css`, and may be scoped `within` another matcher. `named` and every other kind find only rendered elements, and only inside an open modal dialog when one is open (`internal/guide/script/matcher.js`). The guide's page script fills an option through a `select`, a container with radios, or a container that holds exactly one popup button, and fills a date through a date field or the one date field that its control shows (`internal/guide/script/page.js`, `apply`). So D17's locators, a container among them, need no change of `internal/guide`.
@@ -24,7 +24,7 @@ See proposal.md, Why. As stage 8 left the studio:
 
 - New parts and new steps from the page: stages 10 and 11. A repair re-points what the recipe already has.
 - Pointing at an interruption's marker, a `count` reading, a list `match`, or a scrub rule's control. An interruption is stage 10's question and stage 13's profile. A count or a list finds many elements by design, so one picked element cannot say what it should find. Their rows keep stage 8's advice to edit the file. A `count` that shares its locator with a part that is repaired moves with that part.
-- Moving a part that matches by its label or its text to D17's order. Stage 8's design left that to this stage; see Open Questions.
+- Moving a part that matches by its label or its text to D17's order. Stage 8's design left that to this stage, and the owner moved it to stage 11; see "Where pointing is offered".
 - Routes. On a page off the routes, pointing at a marker would not make the guide read the page. Stage 10 derives routes.
 - Verification. Stage 12 adds it, and then a repair unverifies only its own step. Here a repair reopens only its own step in the play.
 - An undo. The result names the old locator's words, and the author can point again or take the file in.
@@ -46,7 +46,7 @@ Alternative: the page's candidates and the chooser in the first pull request, an
 
 The expected judgment, which the task confirms against what was built: it clears the bar. Reversing it means rewriting the page report, the play, and this stage's pick, which counts each candidate with the guide's matcher. A second engine in the studio lost. Stages 10, 12, and 15 build on the same view. No accepted ADR records it; only the bullet "The guide's host judges the page" in docs/design.md does. So the task writes it with `VISUAL=true adr new "Judge a page with the guide's own host and matcher"`. It links the new record from that bullet in the same commit and names any declined candidate in the pull request.
 
-This change's spec delta modifies requirements that stage 8 adds, and stage 8's text can still change before its archive. So the archive comes before any code of this change, and the same task compares each MODIFIED block with the synced requirement and carries over any wording that changed since.
+This change's spec delta modifies requirements that stage 8 adds. So the archive comes before any code of this change.
 
 ### Where pointing is offered
 
@@ -56,11 +56,13 @@ A row of the page report gets `point` when it belongs to the shown step, a pick 
 - its locator names one account or token by its number, or holds a value of the session, as stage 8's two notes say;
 - it is the next action, its locator finds no element, and a `count` reading of the step uses the same locator. A provider that renames such a button makes the count 0, so the step reads as done and stage 8 reports no failure. A button that is gone because the author pressed it looks the same, so this row offers **Point at it** with "If the page still has this button, point at it.", and calls nothing broken.
 
+A part that matches by its label or its text, and matches, gets no `point`. The owner decided this on 2026-12-22. Rows that pass stay quiet, as docs/ui-review.md asks, and a label that breaks moves to D17 when it is repaired. Moving a part that still matches goes to stage 11, which picks parts anew; task 5.1 records it there. Alternative: offer pointing on each such row too, with a note that says why. It would move an older recipe to D17 in one play. Lost: most rows of such a recipe would carry a control with nothing wrong to fix.
+
 A pick can repair a fill's control, a reading of a single value (`set`, `date`, `selection`, or a text `match`), the next action, the token field, and, from the second pull request, the marker. A row that holds only a `count` reading, a list `match`, or a scrub rule's control gets no `point` and keeps stage 8's advice to edit the file.
 
 From the second pull request, on a page of the guide's routes, the play offers pointing for the marker of:
 
-- the expected step, in the play's `marker` view;
+- the expected step, in the play's `marker` view. The play gains that view in one more state: the page still shows a finished step, and the expected step's marker finds nothing. On a one-page form, a broken marker of the next step looks just like this, and "Continue until the next step appears." would otherwise leave the author with nothing to do. The line stays, and **If this page should show it** starts closed below it, as between steps;
 - each step passed over on this document, in the play's `passedOver` view. On a one-page form the guide shows a later step at once when an earlier step's marker breaks, so the play passes the earlier step over and no longer expects it. Without this, the commonest broken marker could be repaired only in the file.
 
 Off the routes the play offers no pointing, and its advice stays to check the guide's routes in the recipe file.
@@ -108,7 +110,7 @@ A pick whose element cannot serve a job changes nothing, and the result gives th
 
 `studio.point.start` first runs `collect`, as `studio.mark.start` does, so that the session knows the values that the site's scrub rules find on this page before a candidate is built. Then it sends the new call `point` of `capture.js`. Like `pick`, the call ends on **Esc**, on a change of address, and on a new document revision, and blocks every event that it handles. It differs in three ways:
 
-- On hover it outlines the element that the click would take, which is the container for a control that needs one. The outline is hosted as stage 8's play outlines are, inside an open modal dialog when the element is in one, so that it shows above the page's top layer.
+- On hover it outlines the element that the click would take, which is the container for a control that needs one. The outline is solid, as marking's is, where the play's outlines are dashed. It is hosted as the play's outlines are, inside an open modal dialog when the element is in one, so that it shows above the page's top layer.
 - On a click it answers with the element and its candidates instead of value sources.
 - Its input carries the pick's jobs in the table's order.
 
@@ -206,10 +208,10 @@ Each candidate before the chosen one is reported with the first gate that it fai
 
 | Gate | Text |
 | --- | --- |
-| held as `value`, or 3 by a value | It holds a value of your session. |
+| held as `value`, or 3 by a value | It contains a personal value from this session. |
 | held as `number`, or 3 by a number | It names one account or token by its number. |
 | 2 | The studio does not write this kind of locator. |
-| 4 | It holds text that a recipe must not keep. |
+| 4 | It contains text that a recipe must not keep. |
 | 5 | Step N “LABEL” uses it as its marker. (or: The interruption “LABEL” uses it.) |
 | 6, no element | It finds no element here. |
 | 6, several | It finds N elements here. |
@@ -219,8 +221,8 @@ Each candidate before the chosen one is reported with the first gate that it fai
 | --- | --- |
 | `formField`, `field` | its `name` |
 | `nameValue` | its `name` and value |
-| `id` | its id |
-| `testId` | its test id |
+| `id` | its ID |
+| `testId` | its test ID |
 | `link` | its link target |
 | `form`, `submit` | its form's action |
 | `label` | its label |
@@ -238,7 +240,7 @@ Alternative: offer the candidates and let the author choose. Lost: D17 fixes the
 2. Collect the places: each of that step's `recognize`, `fill.N.control`, `read.NAME.control`, `next.control`, and `token` whose matcher's JSON equals the row's locator. That includes a `count` reading, although a row of its own shows it and offers no pointing. In one step, one locator means one element: a "Next" link and a Done condition that counts that link must move together, or the count would find nothing and the step would pass at once. No other step's place changes.
 3. Read the file that the work runs: the draft's `recipe.json` from the store, or, for a written guide, `guides/NAME.json`. Its digest must equal the one that the work last applied: `draftDigest`, or, for a written guide, the digest of the file that the guide's file poll last applied, which the work starts keeping. Otherwise refuse as in step 1.
 4. Replace each place's value in the file's bytes with the chosen matcher. A tagged helper of `internal/studio` walks the file's JSON tokens to find each value's byte span. It writes the matcher as `guide.Format` would at that depth and leaves every other byte as it was. The patched file must parse with `guide.ParseDraft`; its recipe must equal the old one with the new matcher at each place, and it must have no failure that the old one lacks. Otherwise refuse with "The studio could not change the recipe. Nothing was saved.", and write nothing.
-5. Check the patched file with `checkHandoffRecipe` and the session's personal values. A finding refuses the repair as it refuses a take-in, with each kind and line.
+5. Check the patched file with `checkHandoffRecipe` and the session's personal values. A finding refuses the repair as it refuses a take-in, with each kind and line. For a draft, the panel leads with "Draft not repaired. Remove the values below in an edited copy at the path under Recipe file, then press Take in." For a written guide, it leads with "Guide not repaired. Remove the values below from the open guide’s file under guides/, then point again."
 6. Save it. A draft's file replaces the old one, as `saveHandoff` replaces it; a write that fails refuses with the text of step 4. A written guide with no draft gets its draft under the guide's name, with `base.json` holding the version and the digest of the `guides/` file that the repair read. The refusals of `saveHandoff` hold: a guide that has a draft, and a name that a draft of another site has.
 7. Swap the recipe with `replaceRecipe`. The repair names its step, so the play re-checks that step alone, whether it had passed or was passed over, and expects it again. Comparing steps, as **Take in** does, would miss the token field, which `samePlayStep` leaves out, and a step passed over, which `recheckEdited` leaves alone. Then call `Window.Reload`. The view becomes a draft's, with the base notice of stage 7, as after **Take in**.
 8. Keep the work area's copy in step (next section).
@@ -255,14 +257,14 @@ Alternatives:
 After the save, the studio opens `.studio/handoff/SITE/NAME/` without creating anything. There are three cases:
 
 - `recipe.json` holds the bytes that the repair read in step 3. The studio checks the repaired file as **Write out** does, stages it beside the copy, and swaps the two names in one step (`RENAME_SWAP`). It then reads what the swap took out. If another program changed the file in between, the bytes differ from step 3's, and the studio swaps them back and goes on as in the next case. For a written guide, whose repair starts a draft, `base.json` stays as **Write out** wrote it.
-- The file holds other bytes. The studio leaves it, and the work view gains `handoffDiffers`. The panel says "The recipe file in the work area differs from the draft. Write out can replace it. Take in replaces the draft, and this repair with it."
+- The file holds other bytes. The studio leaves it, and the work view gains `handoffDiffers`. The panel says "recipe.json in the work area differs from the draft. Take it in to use that copy, which replaces this repair, or press Write out to replace it."
 - There is no such file. The studio writes nothing into the clone.
 
 A failure here does not undo the repair, which is saved. The panel shows the second case's text.
 
-This widens stage 7's rule that the clone gets only what the author writes out, so the owner is asked; see Open Questions.
+This widens stage 7's rule, and docs/design.md's, that the clone gets only what the author writes out. The owner accepted that on 2026-12-22, for a file that no other program has changed. The author's repairs and another program's edits then build on the same recipe. Task 5.1 updates the bullet in docs/design.md.
 
-Alternative: leave the copy alone, and always show the second case's text. It keeps stage 7's rule, but after each repair the author would have to press **Write out** and **Replace the file** before another program could go on, or a later **Take in** would undo the repair.
+Alternative: leave the copy alone, and always show the second case's text. It keeps the rule as it was. Lost: after each repair the author would have to press **Write out** and **Replace the file** before another program could go on, or a later **Take in** would undo the repair.
 
 ### The panel
 
@@ -272,24 +274,22 @@ Alternative: leave the copy alone, and always show the second case's text. It ke
 | `studio.point.result` | none | waits for the pick; `{"cancelled": true}`, `{"repair": RESULT}` with the new `studio.work`, `{"unusable": TEXT, "skipped": [...]}`, or a refusal |
 | `studio.point.cancel` | none | none |
 
-`RESULT` holds the step's number and label, the row's name, every job that changed, the chosen locator's words, the element's role and name in the page's words, the old locator's words, and the skipped candidates with their reasons. Each text passes `safePageText` with the session's values, as every row's words do, so an old locator that held a login shows as "(hidden)".
+`RESULT` holds the step's number and label, the part's NAME, every job that changed, the chosen locator's words, the element's role and name in the page's words, the old locator's words, and the skipped candidates with their reasons. Each text passes `safePageText` with the session's values, as every row's words do, so an old locator that held a login shows as "(hidden)". NAME is the part's label in the recipe, "the token field", "the step's marker", or, for a reading without a label, "the step's check". The report names such a reading by its locator or by the page, and the locator is what changes.
 
 `studio.point.start` refuses with "This page is not on the guide's site. Go to a page of the site first." when no page of the open site is loaded, and with stage 4's "The page changed. Try again." while the page is changing. It refuses a handle that is not of the current recipe with "The recipe changed. Point again." The site lock refuses as **Take in** does when another studio has the site open.
 
 On the work screen:
 
-- A row with `point` shows **Point at it** after its notes. Its advice to change the locator in the recipe file becomes "To fix it, press Point at it and click the element on the page."
-- While a point is pending, the report's top shows "Click the element on the page that the guide should use for NAME. Press Esc or Cancel to stop." with **Cancel**. **Point at it** on another row starts a new pick in its place.
+- A row with `point` shows **Point at it** after its notes. Each advice to change its locator or the locator's container in the recipe file gives way to one line, "To fix it, press Point at it and click the element on the page." The note about a number keeps only "This locator names one account or token by its number." Notes about what pointing does not change, such as a completion check, keep the file's advice.
+- While a point is pending, the report's top shows "Click the element on the page that the guide should use for NAME. To stop, press Escape or choose Cancel." with **Cancel**. **Point at it** on another row starts a new pick in its place.
 - The last action's result, stage 7's region at the top of the column, shows the repair: "Repaired step N “LABEL”: NAME is now located by WORDS. The page calls it ROLE “PAGE NAME”." When a row's jobs or a count changed with it, the next line names them. **How the studio chose**, a disclosure that starts closed, holds the old locator's words and each skipped candidate. A refusal shows in the same place, with its reasons in view.
-- From the second pull request, **If this page should show it** and each step passed over show **Point at its marker** with "Point at an element that only this step's page shows, such as its form or its heading." When the marker's locator is also a part of the step, the line is "This marker is also LABEL. Point at that element."
-
-The studio's existing texts may change before this stage is built. The new texts follow the wording that `main` then has; the tables above give their meaning.
+- From the second pull request, **If this page should show it** and each step passed over show **Point at its marker**. In place of the advice to edit the file, they say "Point at an element that only this step's page shows, such as its form or its heading." When the marker's locator is also a part of the step, the line is "This marker is also LABEL. Point at that element."
 
 ### A locator that pointing writes is no longer the file's
 
-Stage 8 notes every scoped locator and every hand-written selector as edited in the recipe file. Pointing writes some of these, so the note would tell the author to edit a file for what they just chose on the page.
+Stage 8 adds "Looks for WORDS. To change this, edit the recipe file, then press Take in." to every scoped locator and every hand-written selector. Pointing writes some of these, so the note would send the author to the file for what they just chose on the page.
 
-- `cssWords` reads `[type="submit"]` as "the submit button", so it is no longer hand-written, and the `submit` candidate reads "the submit button inside" and its form's words.
+- `cssWords` reads `[type="submit"]` as "the submit button", so it is no longer hand-written, and the `submit` candidate reads "the submit button inside" and its form's words, such as the submit button inside the form that posts to “/settings/tokens”.
 - `locatorNotes` leaves out the note about a scope when the locator has the form of `formField`, `nameValue`, or `submit` within a form by its action. Any other scope, and any other selector, keeps its note.
 
 The spec's "The panel shows and verifies what it does not edit" changes with it.
@@ -312,7 +312,7 @@ The spec's "The panel shows and verifies what it does not edit" changes with it.
 - pick mode, with the hover outline on the page;
 - the repair's result, with the row found and the strip on the repaired step;
 - a refused pick;
-- a marker repaired from **If this page should show it**, and one of a step passed over;
+- a marker repaired from **If this page should show it**, between steps and while a finished step is still shown, and one of a step passed over;
 - a file taken in mid-play after a repair, once unchanged and once with another step edited, so that every region still agrees.
 
 Apply [docs/ui-review.md](../../../docs/ui-review.md) to each image, the play's paragraph included. Read every sentence as a first-time author, and keep findings about older text apart. Fix the findings, render again, and attach the final images to the pull request.
@@ -345,14 +345,7 @@ None. A draft's file keeps its format; a repair changes only matcher values.
 
 ## Open Questions
 
-Two questions are the owner's. The design is written for the recommended answer of each, and neither blocks task groups 1 and 2.
-
-- **Should pointing also be offered on a row that matches by a label or by text?** Stage 8's design left moving such locators to D17's order to this stage.
-  - **A. Only with evidence of a problem** (recommended). Rows that pass stay quiet, as the checklist in docs/ui-review.md asks, and a label that breaks is moved to D17 when it breaks. Moving a part that still matches goes to stage 11, which picks parts anew; task 5.1 records it there.
-  - **B. Also on a row that matches by a label or by text**, with a note that says why the author may want to. An older recipe can be moved to D17 in one play, at the cost of a control on most rows of such a recipe. It is one more condition in "Where pointing is offered".
-- **May a repair update the recipe file that the author wrote out?** Stage 7 lets the clone hold only what the author writes out, and docs/design.md says that the checkout gets copies on the author's action.
-  - **A. Yes, when no other program changed the file** (recommended). The author's repairs and another program's edits then build on the same recipe.
-  - **B. No. The panel says after each repair that the file is older than the draft.** Stage 7's rule stays as it is, and the swap is not needed. The author presses **Write out** and **Replace the file** after repairs, or loses them on the next **Take in**. Task 3.4 shrinks to the notice, and the spec's "The work area's copy follows a repair" and its change to "The work area stays out of the repository" go.
+None. The owner settled both on 2026-12-22: pointing shows only with evidence of a problem ("Where pointing is offered"), and a repair may update the written-out recipe file that no other program has changed ("The work area's copy follows the repair").
 
 No accepted ADR is replaced. ADR 4, 6, 7, 8, and 9 hold as the proposal's "Rules this change touches" explains.
 
