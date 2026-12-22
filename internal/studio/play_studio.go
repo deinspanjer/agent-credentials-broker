@@ -33,6 +33,7 @@ type playObservation struct {
 	line     string
 	shown    bool
 	hasStep  bool
+	doneHere bool
 	ahead    bool
 	reopened *guide.Step
 	between  bool
@@ -168,7 +169,8 @@ func (p *playState) observe(source pageSource, seen guide.Seen, reads []guide.Pl
 	}
 	line, shown := pageLine(source.recipe, seen)
 	previous := p.read
-	p.read = playObservation{source: source, reads: seen.Reads, place: seen.Place, hasStep: shown >= 0}
+	p.read = playObservation{source: source, reads: seen.Reads, place: seen.Place, hasStep: shown >= 0,
+		doneHere: shown >= 0 && seen.Current < 0}
 	if previous.source == source {
 		p.read.skipped = previous.skipped
 	}
@@ -250,7 +252,9 @@ func (p *playState) view(recipe *guide.Recipe, outline []*guide.Step, read *play
 		case read.between:
 			v.Between = true
 		}
-		if marker, ok := markers[next]; ok && !v.Shown &&
+		marker, measured := markers[next]
+		missing := marker.Found != nil && *marker.Found == 0 && !marker.Ambiguous
+		if measured && !v.Shown &&
 			(v.Between || marker.Ambiguous || marker.Found != nil && *marker.Found >= 2) {
 			marker.OffRoute = read.place == "elsewhere"
 			switch {
@@ -263,10 +267,13 @@ func (p *playState) view(recipe *guide.Recipe, outline []*guide.Step, read *play
 			default:
 				marker.Advice = locatorEditAdvice
 			}
-			if v.Between && !marker.OffRoute && !marker.Ambiguous && marker.Found != nil && *marker.Found == 0 {
+			if v.Between && !marker.OffRoute && missing {
 				v.Line += " Go on to the page that shows it."
 			}
 			v.Marker = &marker
+		}
+		if read.doneHere && !read.shown && !read.ahead && missing {
+			v.Line += " Continue until the next step appears."
 		}
 	}
 	if read.reopened != nil {

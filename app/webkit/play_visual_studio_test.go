@@ -110,7 +110,7 @@ func TestStudioPlayVisualWalk(t *testing.T) {
 			t.Fatal(err)
 		}
 		click("Take in")
-		waitPanel("Took in recipe.json")
+		waitPanel("Draft updated from recipe.json.")
 	}
 	take()
 	shot("signed-out", "This page is the interruption “Sign in to Orchard”.", "Sign in to Orchard")
@@ -125,10 +125,10 @@ func TestStudioPlayVisualWalk(t *testing.T) {
 		t.Fatal("the closed disclosure exposes a failure between steps")
 	}
 	left(`document.querySelector('.play-marker summary').click(); return 1`)
-	shot("between-expanded", "Found no field named `token_name`", "The page shows no open step")
+	shot("between-expanded", "Found no field named “token_name”", "The page shows no open step")
 	goTo("/play/two-markers")
 	shot("ambiguous-marker", "found 2", "The page shows no open step")
-	if got := strings.Count(panel(), "the field named `token_name`"); got != 1 {
+	if got := strings.Count(panel(), "the field named “token_name”"); got != 1 {
 		t.Fatalf("the marker locator appeared %d times in its diagnosis", got)
 	}
 	marker := recipe.Steps[0].Recognize
@@ -144,6 +144,9 @@ func TestStudioPlayVisualWalk(t *testing.T) {
 	shot("form", "found once · differs", "0 of 1 set")
 	webkit.PressStripForTest(window)
 	shot("first-done", "Step 1 “Token name” is done on this page.", "The page shows no open step")
+	if !strings.Contains(panel(), "Continue until the next step appears.") {
+		t.Fatal("the play did not say what to do after the first step passed")
+	}
 	left(`document.querySelector('.play-mark').scrollIntoView({block: 'center'}); return 1`)
 	shot("scrolled-progress", "passed earlier", "The page shows no open step")
 
@@ -151,7 +154,7 @@ func TestStudioPlayVisualWalk(t *testing.T) {
 	step.Read["name"].Control.Named = "missing_name"
 	step.Fill[0].Control.Named = "missing_name"
 	take()
-	shot("take-in-result", "Found no field named `missing_name`", "0 of 1 set")
+	shot("take-in-result", "Found no field named “missing_name”", "0 of 1 set")
 	if got := left(`return document.activeElement.id + '|' + document.querySelector('#screen').scrollTop`); got != "what-the-guide-sees-on-this-page|0" {
 		t.Fatalf("Take in left the report out of view: %s", got)
 	}
@@ -161,7 +164,7 @@ func TestStudioPlayVisualWalk(t *testing.T) {
 	if got := left(`const row = document.querySelector('#outline').closest('section').querySelector('ol > li'); row.scrollIntoView({block: 'center'}); return row.innerText`); got != "Token name expected" {
 		t.Fatalf("the edited step's outline did not clear its pass: %s", got)
 	}
-	shot("take-in-outline", "Took in recipe.json: 2 steps, 0 things left.", "0 of 1 set")
+	shot("take-in-outline", "Draft updated from recipe.json. 2 steps.", "0 of 1 set")
 	left(`document.querySelector('#screen').scrollTop = 0; return 1`)
 	step.Read["name"].Control.Named = "token_name"
 	step.Fill[0].Control.Named = "token_name"
@@ -183,6 +186,29 @@ func TestStudioPlayVisualWalk(t *testing.T) {
 		return left(`return String([...document.querySelectorAll('.play-header button')].some(b => b.textContent === 'Play' && !b.disabled) && !document.querySelector('.play-mark'))`) == "true"
 	})
 	shot("ended", "Step 2 “Repository access” is done on this page.", "The page shows no open step")
+
+	recipe.Steps = append(recipe.Steps, &guide.Step{
+		ID: "review", Label: "Review access",
+		Recognize: &guide.Matcher{Role: "heading", Text: "Review access"},
+		Next:      &guide.Next{Label: "Continue", Control: &guide.Matcher{Role: "button", Text: "Continue"}},
+		ByHand:    "Press Continue on the page.",
+	})
+	take()
+	goTo("/play/confirm")
+	webkit.WaitFor(t, "the fixture's review button", func() bool {
+		return webkit.EvalPage(window, `return String(!!document.querySelector('#open-review'))`) == "true"
+	})
+	webkit.EvalPage(window, `
+		document.querySelector('#open-review').click();
+		if (document.activeElement.matches('dialog button[autofocus]')) {
+			document.activeElement.setAttribute('data-fixture-focus', '');
+		}
+		return 1`)
+	webkit.WaitFor(t, "the studio outline beside the focused Cancel button", func() bool {
+		return webkit.EvalPage(window, `return String(document.activeElement.textContent === 'Cancel' &&
+			!!document.querySelector('dialog:modal > [data-guide-studio="play"]'))`) == "true"
+	})
+	shot("modal", "Next: Continue button", "3. Review access")
 }
 
 const playVisualRecipe = `{
@@ -213,7 +239,13 @@ func playVisualPage(w http.ResponseWriter, r *http.Request) bool {
 		"/off-route":        `<h1>Token settings</h1>` + field + `<p><a href="/play/token">New fine-grained token</a></p>`,
 		"/play/token":       `<h1>New fine-grained token</h1><form>` + field + `</form><p><a href="/play/both">Advanced settings</a></p>`,
 		"/play/both":        `<h1>New fine-grained token</h1><form>` + field + access + `</form>` + accessLink,
-		"/play/access":      `<h1>New fine-grained token</h1><form>` + access + `</form>`,
+		"/play/access":      `<h1>New fine-grained token</h1><form>` + access + `</form><p><a href="/play/confirm">Review access</a></p>`,
+		// The hidden WKWebView snapshot does not paint the system focus ring.
+		// Paint its focused control in the fixture so both outlines are visible.
+		"/play/confirm": `<h1>Confirm token settings</h1><button id="open-review" onclick="document.querySelector('dialog').showModal()">Review</button>
+			<dialog><style>dialog [data-fixture-focus] { outline: 2px solid #1468cc; outline-offset: 2px; }</style>
+			<h2>Review access</h2><p>Review the access you selected.</p><div style="display:flex;gap:12px">
+			<button autofocus onclick="this.closest('dialog').close()">Cancel</button><button>Continue</button></div></dialog>`,
 	}
 	body, ok := pages[r.URL.Path]
 	if !ok {

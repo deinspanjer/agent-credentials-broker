@@ -14,9 +14,9 @@ import (
 )
 
 const (
-	numberLocatorNote   = "This locator names one account or token by its number. Match the part before the number in the recipe file."
-	personalLocatorNote = "This locator holds a value of your session."
-	fileEdit            = "Edited in the recipe file."
+	numberLocatorNote   = "This locator names one account or token by its number. To match others, match the part before the number in the recipe file, then press Take in."
+	personalLocatorNote = "This locator contains a personal value from this session."
+	fileEdit            = "To change this, edit the recipe file, then press Take in."
 	locatorEditAdvice   = "To fix it, change this locator in the recipe file, then press Take in."
 )
 
@@ -36,7 +36,7 @@ var (
 
 func cssArgument(match string) string { return match[1 : len(match)-1] }
 
-func literal(s string) string { return "`" + s + "`" }
+func literal(s string) string { return "“" + s + "”" }
 
 func locatorWords(m *guide.Matcher) string {
 	var words string
@@ -45,7 +45,7 @@ func locatorWords(m *guide.Matcher) string {
 		words = "the field named " + literal(m.Named)
 		if m.Within != nil && m.Within.Within == nil {
 			if form := cssForm.FindStringSubmatch(m.Within.CSS); form != nil && form[1] == "=" {
-				return words + " in the form that posts to " + cssArgument(form[2])
+				return words + " in the form that posts to " + literal(cssArgument(form[2]))
 			}
 		}
 	case m.Label != "":
@@ -108,26 +108,26 @@ func cssWords(css string) (words, path string, ids []string, manual bool) {
 		return "the choice " + literal(value) + " of the group named " + literal(name), "", []string{name, value}, false
 	case cssID.MatchString(css):
 		id := strings.NewReplacer(`\.`, ".", `\:`, ":").Replace(css[1:])
-		return "the element with id " + literal(id), "", []string{id}, false
+		return "the element with ID " + literal(id), "", []string{id}, false
 	case cssTestID.MatchString(css):
 		id := cssArgument(cssTestID.FindStringSubmatch(css)[1])
-		return "the element with test id " + literal(id), "", []string{id}, false
+		return "the element with test ID " + literal(id), "", []string{id}, false
 	case cssLink.MatchString(css):
 		m := cssLink.FindStringSubmatch(css)
 		path = cssArgument(m[2])
 		if m[1] == "^=" {
-			return "a link whose target starts with " + path, path, nil, false
+			return "a link whose target starts with " + literal(path), path, nil, false
 		}
-		return "the link to " + path, path, nil, false
+		return "the link to " + literal(path), path, nil, false
 	case cssForm.MatchString(css):
 		m := cssForm.FindStringSubmatch(css)
 		path = cssArgument(m[2])
 		if m[1] == "^=" {
-			return "the form whose action starts with " + path, path, nil, false
+			return "the form whose action starts with " + literal(path), path, nil, false
 		}
-		return "the form that posts to " + path, path, nil, false
+		return "the form that posts to " + literal(path), path, nil, false
 	default:
-		return "the elements that the CSS selector " + literal(css) + " finds, written by hand", "", nil, true
+		return "elements matching the hand-written CSS selector " + literal(css), "", nil, true
 	}
 }
 
@@ -141,7 +141,7 @@ func locatorNotes(m *guide.Matcher, personal []Personal) []string {
 			var manual bool
 			_, path, ids, manual = cssWords(at.CSS)
 			if manual {
-				notes = append(notes, safePageText(locatorWords(&guide.Matcher{CSS: at.CSS}), personal)+". "+fileEdit)
+				notes = append(notes, "Looks for "+safePageText(locatorWords(&guide.Matcher{CSS: at.CSS}), personal)+". "+fileEdit)
 			}
 		} else if at.Named != "" {
 			ids = []string{at.Named}
@@ -189,7 +189,7 @@ func readingWords(rule *guide.Reading, read guide.ReadingSeen, values guide.Valu
 		return read.Date
 	case guide.ReadSelection:
 		if read.Selection == "" {
-			return "none of its options"
+			return "no recognized option"
 		}
 		return rule.Options[read.Selection]
 	case guide.ReadMatch:
@@ -202,7 +202,7 @@ func readingWords(rule *guide.Reading, read guide.ReadingSeen, values guide.Valu
 		if read.Equal {
 			return "the value that the guide wants"
 		}
-		return "another value"
+		return "a blank or different value"
 	}
 	return ""
 }

@@ -96,7 +96,7 @@ h3 {
   grid-area: 1 / 2 / span 2;
 }
 
-.work-panel header p, .work-panel #screen > p {
+.work-panel header p, #page-address {
   color: var(--mu);
 }
 
@@ -260,7 +260,7 @@ code {
 .site-list button { grid-area: 1 / 2 / span 2; }
 .site-list p { margin: 0; }
 .value-list { padding: 0; list-style: none; }
-#capture-and-mark + code { margin-bottom: 8px; }
+#page-address { margin-bottom: 8px; }
 .page-parts {
   list-style: none;
   margin: 10px 0 0;
