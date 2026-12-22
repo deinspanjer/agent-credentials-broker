@@ -32,6 +32,8 @@ function showPart(part) {
         facts.push(part.read);
       }
     }
+  } else if (part.wants) {
+    facts.push(`expected ${part.wants}`);
   }
   if (facts.length) {
     const state = element('span', ` · ${facts.join(' · ')}`);

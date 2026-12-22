@@ -183,7 +183,7 @@ function setPick(next) {
 function workAction(action, body, apply) {
   const message = document.querySelector('#work-message');
   return run(message, action, body, result => {
-    showResult(message, result, action);
+    showResult(message, result, action, work);
     apply?.(result);
     // A native change can supersede this action's first read of studio.work.
     if (action === 'studio.handoff.take') {

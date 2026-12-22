@@ -80,9 +80,9 @@ func TestANoRelayHostRelaysNoClickAndReadsNoToken(t *testing.T) {
 
 func TestTheStudiosStripShowsTheGuidesTexts(t *testing.T) {
 	studioStatuses := map[string]string{
-		"form submit": "Press Generate token on the page. The studio relays no click.",
+		"form submit": "Press Generate token on the page. The studio leaves this click to you.",
 		"form token":  textNoToken,
-		"wizard next": "Press Next on the page. The studio relays no click.",
+		"wizard next": "Press Next on the page. The studio leaves this click to you.",
 	}
 	for _, tc := range stripFixtures {
 		t.Run(tc.name, func(t *testing.T) {

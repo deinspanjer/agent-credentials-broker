@@ -415,6 +415,9 @@ func TestPlayLines(t *testing.T) {
 	}{
 		{"between", "The play expects step 1 “Name”. Go on to the page that shows it.", playObservation{place: "page", between: true}, guide.Seen{}, &none},
 		{"ambiguous", "The play expects step 1 “Name”.", playObservation{place: "page", between: true}, guide.Seen{}, &two},
+		{"done with no next marker", "The play expects step 2 “Access”. Continue until the next step appears.", playObservation{place: "page", doneHere: true}, playSeen(nil, []string{"Name"}), &none},
+		{"done with ambiguous next marker", "The play expects step 2 “Access”.", playObservation{place: "page", doneHere: true}, playSeen(nil, []string{"Name"}), &two},
+		{"done with unavailable next marker count", "The play expects step 2 “Access”.", playObservation{place: "page", doneHere: true}, playSeen(nil, []string{"Name"}), nil},
 		{"shown", "The play expects step 1 “Name”. This page shows it.", playObservation{place: "page", shown: true}, guide.Seen{}, nil},
 		{"complete", "The play has seen every step pass.", playObservation{}, playSeen(nil, []string{"Name", "Access"}), nil},
 		{"complete with a skip", "The play reached the end of the guide.", playObservation{}, playSeen(nil, []string{"Access"}), nil},
@@ -422,7 +425,10 @@ func TestPlayLines(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			p := newPlay()
 			p.walk(r, tc.seen)
-			markers := map[*guide.Step]playMarker{r.Steps[0]: {Found: tc.found}}
+			markers := map[*guide.Step]playMarker{}
+			if expected := p.expected(r); expected >= 0 {
+				markers[r.Steps[expected]] = playMarker{Found: tc.found}
+			}
 			if got := p.view(r, r.Steps, &tc.read, markers).Line; got != tc.line {
 				t.Fatalf("got %q, want %q", got, tc.line)
 			}

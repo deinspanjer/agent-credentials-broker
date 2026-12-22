@@ -26,18 +26,49 @@ function report(items) {
   for (const { kind, count } of items) {
     totals.set(kind, (totals.get(kind) ?? 0) + count);
   }
-  return Array.from(totals, ([kind, count]) => `${valueLabels.get(kind)?.[1] ?? kind} ×${count}`).join(', ');
+  return Array.from(totals, ([kind, count]) => `${valueLabels.get(kind)?.[1] ?? `custom kind “${kind}”`} ×${count}`).join(', ');
 }
 
-function findingList(findings) {
+function findingList(findings, label = kind => kind) {
   const list = element('ul');
   for (const { where, line, kind } of findings) {
-    list.append(element('li', `${where}, line ${line}: ${kind}.`));
+    list.append(element('li', `${where}, line ${line}: ${label(kind)}.`));
   }
   return list;
 }
 
-export function showResult(message, result, action) {
+const tokenFindings = new Set(['github_pat_ value', 'ghp_ value', 'GitHub token value', 'Atlassian token value']);
+
+function captureRefusal(findings) {
+  const warning = element('div');
+  warning.setAttribute('role', 'alert');
+  const count = findings.length;
+  warning.append(element('p', `Page not captured. ${count} ${count === 1 ? 'finding' : 'findings'} below.`));
+  const groups = new Map();
+  for (const finding of findings) {
+    const { kind } = finding;
+    let next = 'Report the page before trying again.';
+    if (tokenFindings.has(kind)) {
+      next = 'Try again once the page no longer contains the token.';
+    } else if (kind === 'email address' || kind.startsWith('personal value')) {
+      next = 'Mark the value on the page if it is yours, then try again. Otherwise, report the page.';
+    } else if (kind.startsWith('credential') || kind === 'bearer credential') {
+      next = 'Try again once the page no longer contains the credential.';
+    }
+    if (!groups.has(next)) groups.set(next, []);
+    groups.get(next).push(finding);
+  }
+  for (const [next, items] of groups) {
+    warning.append(element('p', next), findingList(items, kind => {
+      if (kind === 'github_pat_ value') return 'GitHub fine-grained personal access token';
+      if (kind === 'ghp_ value') return 'GitHub classic personal access token';
+      return kind;
+    }));
+  }
+  return warning;
+}
+
+export function showResult(message, result, action, work) {
   delete message.dataset.conflict;
   if (action === 'studio.captures.write' && result) {
     const { written, path, refused } = result;
@@ -57,8 +88,20 @@ export function showResult(message, result, action) {
       const left = result.failures?.length ?? 0;
       const issues = left ? `, ${left} ${left === 1 ? 'problem' : 'problems'}` : '';
       message.replaceChildren(element('p', `Draft updated from recipe.json. ${steps} ${steps === 1 ? 'step' : 'steps'}${issues}.`));
-    } else if (result.findings || result.failures) {
-      const list = result.findings ? findingList(result.findings) : failureList(result.failures);
+    } else if (result.findings) {
+      const warning = element('div');
+      warning.setAttribute('role', 'alert');
+      const took = action === 'studio.handoff.take';
+      const next = took
+        ? 'Draft not updated. Remove the values below from recipe.json, then press Take in.'
+        : work?.kind === 'guide'
+          ? 'Recipe not written. Remove the values below from the open guide’s file under guides/, then press Write out.'
+          : 'Recipe not written. Remove the values below in an edited copy at the path under Recipe file, then press Take in.';
+      warning.append(element('p', next));
+      warning.append(findingList(result.findings));
+      message.replaceChildren(warning);
+    } else if (result.failures) {
+      const list = failureList(result.failures);
       list.setAttribute('role', 'alert');
       message.replaceChildren(list);
     } else if (result.differs) {
@@ -70,20 +113,14 @@ export function showResult(message, result, action) {
       message.replaceChildren(element('p', 'Nothing new in recipe.json: it matches the saved draft.'));
     }
   } else if (result?.findings) {
-    const list = element('ul');
-    list.setAttribute('role', 'alert');
-    for (const {where, line, kind} of result.findings) {
-      let next = 'Report the page before capturing it again.';
-      if (['github_pat_ value', 'ghp_ value', 'GitHub token value', 'Atlassian token value'].includes(kind)) {
-        next = 'This page shows a token. Leave the page, or capture it once the token no longer shows.';
-      } else if (kind === 'email address' || kind.startsWith('personal value')) {
-        next = 'The scrub missed it. Mark it on the page if it is personal, or report the page.';
-      } else if (kind.startsWith('credential') || kind === 'bearer credential') {
-        next = 'Leave the page, or capture it once the credential no longer shows.';
-      }
-      list.append(element('li', `${where}, line ${line}: ${kind}. ${next}`));
+    if (action === 'studio.page.capture') {
+      message.replaceChildren(captureRefusal(result.findings));
+    } else {
+      const warning = element('div');
+      warning.setAttribute('role', 'alert');
+      warning.append(element('p', 'Draft not started. Choose a guide name without any of the values described below.'), findingList(result.findings));
+      message.replaceChildren(warning);
     }
-    message.replaceChildren(list);
   } else if (result?.capture) {
     const {file, report: items} = result.capture;
     message.replaceChildren(element('p', `Captured ${file}. ${items.length ? `Replaced ${report(items)}.` : 'No replacements.'}`));
@@ -162,15 +199,20 @@ function showValues(root, values, forget) {
 function failureList(failures) {
   const list = element('ul');
   for (const { owner, place, text } of failures) {
-    const subject = [owner, place].filter(Boolean).join(', ');
-    list.append(element('li', `${subject}: ${text}${text.endsWith('.') ? '' : '.'}`));
+    const name = owner === 'The recipe' ? recipeTerms.get(place) ?? place : place;
+    if (owner === 'The recipe' && name && text === 'a required value is missing') {
+      list.append(element('li', `Missing from the recipe: ${name}.`));
+    } else {
+      const subject = [owner, name].filter(Boolean).join(', ');
+      list.append(element('li', `${subject}: ${text}${text.endsWith('.') ? '' : '.'}`));
+    }
   }
   return list;
 }
 
 const recipeTerms = new Map([
   ['service', 'provider name'], ['credential', 'credential type'],
-  ['routes', 'page routes'], ['languages', 'page languages'],
+  ['origin', 'site address'], ['routes', 'page routes'], ['languages', 'supported languages'],
 ]);
 
 function recipeProblemList(failures) {
@@ -324,12 +366,16 @@ export function showWork(screen, work, suggested, actions) {
     detailList.replaceChildren();
     whatIsLeft.hidden = !next.failures?.length;
     if (!whatIsLeft.hidden) {
+      const repair = next.handoff ? 'If you need a copy, press Write out. Fix recipe.json, then press Take in.' : '';
       if (!next.runs && next.steps?.length) {
         const placement = next.failures.some(({ owner, place }) =>
           owner === 'The recipe' && /^(origin|routes|languages)( |$)/.test(place));
-        failures.append(element('p', placement
-          ? 'To run the guide, fix the site address, page routes, or supported languages listed below.'
-          : 'Fix the problems in at least one step before you can run the guide.'));
+        const blocked = placement
+          ? 'No steps run until the site address, page routes, and supported languages pass the recipe check.'
+          : 'At least one step must pass the recipe check before the guide can run.';
+        failures.append(element('p', repair ? `${blocked} ${repair}` : blocked));
+      } else if (repair) {
+        failures.append(element('p', repair));
       }
       const general = next.failures.filter(failure => !failure.step);
       const hasStepFailures = general.length < next.failures.length;

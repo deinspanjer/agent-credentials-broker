@@ -304,7 +304,9 @@ func planPage(recipe *guide.Recipe, seen guide.Seen, values guide.Values, person
 			if !holds {
 				part.view.Verdict = "differs"
 			}
-			if condition.Value != nil || rule.Kind == guide.ReadCount {
+			if condition.Value != nil && condition.Op == guide.OpEquals && !condition.Not && rule.Kind != guide.ReadCount {
+				part.view.Notes = append(part.view.Notes, "To change when the step is done, edit the recipe file, then press Take in.")
+			} else if condition.Value != nil || rule.Kind == guide.ReadCount {
 				part.view.Notes = append(part.view.Notes, "Completion check: "+wanted+" ("+holdsWords(holds)+"). "+fileEdit)
 			}
 		}

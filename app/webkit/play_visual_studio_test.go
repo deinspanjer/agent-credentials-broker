@@ -144,6 +144,9 @@ func TestStudioPlayVisualWalk(t *testing.T) {
 	shot("form", "found once · differs", "0 of 1 set")
 	webkit.PressStripForTest(window)
 	shot("first-done", "Step 1 “Token name” is done on this page.", "The page shows no open step")
+	if !strings.Contains(panel(), "Continue until the next step appears.") {
+		t.Fatal("the play did not say what to do after the first step passed")
+	}
 	left(`document.querySelector('.play-mark').scrollIntoView({block: 'center'}); return 1`)
 	shot("scrolled-progress", "passed earlier", "The page shows no open step")
 

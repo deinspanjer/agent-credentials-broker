@@ -162,7 +162,7 @@ const pageStep = 'The guide above the page shows step 1 “Choose a name”.';
 const asWanted = { name: 'Token name', kind: 'field', roles: ['Fills', 'Reads'], found: 1, read: 'the value that the guide wants', wants: 'guide-studio test 2026-12-21', verdict: 'ok' };
 const repairLocator = 'To fix it, change this locator in the recipe file, then press Take in.';
 const missing = { name: 'Token name', kind: 'field', roles: ['Fills', 'Reads'], found: 0, verdict: 'none',
-  lookedFor: `Found no field labelled “Token title”. ${repairLocator}` };
+  wants: asWanted.wants, lookedFor: `Found no field labelled “Token title”. ${repairLocator}` };
 
 async function studioScreenshot(page, name) {
   const directory = process.env.STUDIO_SCREENSHOTS ?? '';
@@ -178,7 +178,7 @@ test('the page report shows the guide’s reading in the page’s words', async 
     ['step-as-wanted', { line: pageStep, parts: [asWanted] }, /Token name[\s\S]*as wanted/],
     ['part-differs', { line: pageStep, parts: [{ name: 'Expiration', kind: 'menu', roles: ['Fills', 'Reads'], found: 1, read: '30 days', wants: '7 days', verdict: 'differs' }] }, /differs: shows 30 days, expected 7 days/],
     ['empty-or-different', { line: pageStep, parts: [{ ...asWanted, read: 'a blank or different value', verdict: 'differs' }] }, /shows a blank or different value, expected/],
-    ['part-not-found', { line: pageStep, parts: [missing] }, /Found no field labelled “Token title”[\s\S]*change this locator/],
+    ['part-not-found', { line: pageStep, parts: [missing] }, /expected guide-studio test 2026-12-21[\s\S]*Found no field labelled “Token title”[\s\S]*change this locator/],
     ['two-matches', { line: expected, parts: [{ ...missing, name: 'Confirm', kind: 'button', roles: ['Next'], found: 2, verdict: 'many', lookedFor: `Looked for the button “Confirm”. ${repairLocator}` }] }, /found 2[\s\S]*the button “Confirm”[\s\S]*change this locator/i],
     ['ambiguous-scope', { line: expected, parts: [{ ...missing, name: 'Access', kind: 'menu', found: 2, scope: 2, verdict: 'many',
       lookedFor: "Looked for the field labelled “Access” inside the form that posts to “/settings”. To fix it, narrow this locator's container in the recipe file, then press Take in." }] }, /found 2 · 2 matching containers[\s\S]*narrow this locator's container/],
@@ -341,8 +341,8 @@ test('play names what is shown and what was skipped without a failure', async t 
     ['earlier-incomplete', { ...secondPlay, shown: false,
       line: 'The play expects step 2 “Set access”. Finish the earlier step on this page first.',
       earlier: 'Step 1 no longer passes on this page.' },
-      { line: pageStep, parts: [{ ...asWanted, read: 'another value',
-        wants: 'the test token name', verdict: 'differs' }] }, /Finish the earlier step[\s\S]*shows step 1[\s\S]*no longer passes[\s\S]*differs: shows another value/],
+      { line: pageStep, parts: [{ ...asWanted, read: 'a blank or different value',
+        wants: 'the test token name', verdict: 'differs' }] }, /Finish the earlier step[\s\S]*shows step 1[\s\S]*no longer passes[\s\S]*differs: shows a blank or different value/],
     ['complete', { expects: 0, shown: false, steps: ['passed', 'passed', 'passed'], line: 'The play has seen every step pass.' },
       { line: 'Step 3 “Copy the token” is done on this page.' }, /seen every step pass/],
   ]) {
@@ -426,6 +426,12 @@ test('the panel shows a read-only outline for each kind of work', async t => {
       assert.equal(await outline.locator('button, input, select, textarea, [contenteditable], a[href]').count(), 0);
     });
   }
+  await t.test('recipe without a site', async t => {
+    const page = await openPanel(t, { result: { ...guideWork, site: '', address: '' } });
+    await page.getByText('No page to capture.').waitFor();
+    await page.getByRole('region', { name: 'Capture and mark' }).evaluate(node => node.scrollIntoView({ block: 'start' }));
+    await studioScreenshot(page, 'work-recipe-without-site');
+  });
 });
 
 test('a page change refreshes the address from studio.work', async t => {
@@ -455,9 +461,9 @@ test('What is left shows failures and a file change above a 40-step outline', as
   await page.getByRole('heading', { name: guideWork.title }).waitFor();
   const left = page.getByRole('region', { name: 'What is left' });
   assert.equal(await left.count(), 1);
-  assert.match(await left.innerText(), /To run the guide, fix the site address, page routes, or supported languages listed below/);
+  assert.match(await left.innerText(), /No steps run until the site address, page routes, and supported languages pass the recipe check/);
   assert.deepEqual(await left.getByRole('listitem').allTextContents(), [
-    'The recipe, routes: a required value is missing.',
+    'Missing from the recipe: page routes.',
   ]);
   assert.match(await left.innerText(), /See Outline for step details/);
   const note = page.locator('#guide-file-change');
@@ -505,7 +511,8 @@ test('Recipe file offers an explicit replacement and keeps results in view', asy
   const requests = [];
   const page = await openStudio(t, {
     'studio.work': { result: { ...guideWork, handoff, steps } },
-    'studio.handoff.write': [{ result: { differs: true } }, { result: { path: handoff } }],
+    'studio.handoff.write': [{ result: { differs: true } }, { result: { path: handoff } },
+      { result: { findings: [{ where: 'recipe.json', line: 4, kind: 'email address' }] } }],
     'studio.handoff.take': { result: { findings: [{ where: 'recipe.json', line: 4, kind: 'email address' }] } },
   }, requests);
   await page.getByRole('heading', { name: guideWork.title }).waitFor();
@@ -528,7 +535,10 @@ test('Recipe file offers an explicit replacement and keeps results in view', asy
   await message.getByText('recipe.json, line 4: email address.').waitFor();
   await page.getByText('Step 40', { exact: true }).scrollIntoViewIfNeeded();
   assert.ok((await message.boundingBox()).y >= 0);
-  await studioScreenshot(page, 'work-recipe-refused');
+  await studioScreenshot(page, 'work-take-in-refused');
+  await recipe.getByRole('button', { name: 'Write out', exact: true }).click();
+  await message.getByText('Recipe not written. Remove the values below from the open guide’s file under guides/, then press Write out.').waitFor();
+  await studioScreenshot(page, 'work-write-out-refused');
   assert.deepEqual([...new Set(requests)], [studioOrigin]);
 });
 
@@ -611,7 +621,7 @@ test('Take in reveals and focuses the outline below a long failure list', async 
   assert.ok(remainingBounds.y >= visible.y && remainingBounds.y + remainingBounds.height <= bounds.y,
     'the other issues are discoverable above the Outline without scrolling');
   await remaining.click();
-  const grouped = page.getByText('Missing from the recipe: title, version, provider name, credential type, page routes, page languages, and opening address.', { exact: true });
+  const grouped = page.getByText('Missing from the recipe: title, version, provider name, credential type, page routes, supported languages, and opening address.', { exact: true });
   await grouped.waitFor();
   await studioScreenshot(page, 'work-recipe-problems');
 });
@@ -684,7 +694,7 @@ test('Flow sums replacement counts by kind without listing placeholders', async 
   const page = await openPanel(t, { result: { ...guideWork, captures: [{ ...capture, report }] } });
   const item = page.getByRole('region', { name: 'Flow' }).getByRole('listitem');
   await item.waitFor();
-  assert.match(await item.innerText(), /token names ×2, other page values ×14, workgroup ×1, workspace ×2$/);
+  assert.match(await item.innerText(), /token names ×2, other page values ×14, custom kind “workgroup” ×1, custom kind “workspace” ×2$/);
   assert.doesNotMatch(await item.innerText(), /placeholder/);
   await item.evaluate(node => node.closest('section').scrollIntoView({ block: 'start' }));
   await studioScreenshot(page, 'work-flow-captures');
@@ -996,9 +1006,12 @@ test('capture locks both page tools and reports success and refusals above a lon
   const lines = await message.getByRole('listitem').allTextContents();
   await studioScreenshot(page, 'work-capture-refused');
   for (const [i,kind] of kinds.entries()) {
-    assert.ok(lines[i].includes(`line ${i+1}: ${kind}.`));
-    assert.match(lines[i], i<4 ? /This page shows a token/ : i<6 ? /Mark it on the page/ : i<11 ? /once the credential no longer shows/ : /Report the page/);
+    const shown = ['GitHub classic personal access token', 'GitHub fine-grained personal access token'][i] ?? kind;
+    assert.ok(lines[i].includes(`line ${i+1}: ${shown}.`));
   }
+  assert.equal(await message.getByText('Try again once the page no longer contains the token.', { exact: true }).count(), 1);
+  await message.getByRole('listitem').last().scrollIntoViewIfNeeded();
+  await studioScreenshot(page, 'work-capture-refused-scrolled');
   const item = page.getByRole('region', {name:'Flow'}).getByRole('listitem');
   assert.equal(await item.getAttribute('value'),'3');
   assert.match(await item.innerText(), /Token settings[\s\S]*2026-12-03[\s\S]*logins ×23, session values ×41/);
@@ -1024,6 +1037,12 @@ test('mark waits outside the action lock, keeps the chosen part and kind across 
   await studioScreenshot(page, 'work-mark-choices');
   await snap.click(); await page.getByRole('button',{name:'Take value'}).click();
   await mark.waitFor();assert.deepEqual(await page.evaluate(()=>studioActions.find(r=>r.action==='studio.mark.take').body),{source:1,part:3,kind:'name'});
+  await holdReply(page,'studio.mark.result'); await mark.click();
+  await page.evaluate(()=>answer({sources:[]}));
+  await page.getByText('Nothing to mark here. Choose Cancel, then try another value.').waitFor();
+  await cancel.scrollIntoViewIfNeeded();
+  await studioScreenshot(page, 'work-mark-no-value');
+  await cancel.click(); await mark.waitFor();
   // A pending native click cannot block leaving the site either.
   await holdReply(page,'studio.mark.result'); await mark.click();
   await page.evaluate(()=>{const broker=webkit.messageHandlers.broker,post=broker.postMessage;broker.postMessage=m=>['studio.work.close','studio.work'].includes(JSON.parse(m).action)?Promise.resolve('{"result":null}'):post(m);});

@@ -520,7 +520,7 @@ func TestTheWorkWindowRelaysNoClick(t *testing.T) {
 	waitForStrip(t, window, "2. Repository access|Fill this step")
 	webkit.EvalStrip(window, `document.getElementById("button").click(); return 1`)
 	waitForStrip(t, window, "4. Generate token|")
-	if got := webkit.EvalStrip(window, `return document.getElementById("status").textContent`); got != "Press Generate token on the page. The studio relays no click." {
+	if got := webkit.EvalStrip(window, `return document.getElementById("status").textContent`); got != "Press Generate token on the page. The studio leaves this click to you." {
 		t.Fatalf("next action: %q", got)
 	}
 	webkit.PressStripForTest(window)
