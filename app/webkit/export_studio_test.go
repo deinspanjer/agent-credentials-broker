@@ -2,7 +2,10 @@
 
 package webkit
 
-import "net/http"
+import (
+	"encoding/base64"
+	"net/http"
+)
 
 type Recorder = recorder
 
@@ -37,7 +40,16 @@ func (w *TestStudio) Left(js string) string { return <-evalStudioLeft(w.id, js) 
 func (w *TestStudio) Right() string         { return <-testStudioAction(w.id, "right") }
 func (w *TestStudio) Focus() string         { return <-testStudioAction(w.id, "focus") }
 func (w *TestStudio) CommandW() string      { return <-testStudioAction(w.id, "command-w") }
+func (w *TestStudio) Snapshot() ([]byte, error) {
+	return base64.StdEncoding.DecodeString(<-testStudioAction(w.id, "snapshot"))
+}
 
 func PressStripForTest(w *GuideWindow) { w.apply(w.host.Press()) }
+
+func ReadGuideForTest(w *GuideWindow) {
+	if read := w.host.Tick(); read.Call != nil {
+		w.apply(read)
+	}
+}
 
 func (r *recorder) Calls() []string { return r.all("call") }

@@ -17,6 +17,7 @@ const (
 	numberLocatorNote   = "This locator names one account or token by its number. Match the part before the number in the recipe file."
 	personalLocatorNote = "This locator holds a value of your session."
 	fileEdit            = "Edited in the recipe file."
+	locatorEditAdvice   = "To fix it, change this locator in the recipe file, then press Take in."
 )
 
 // The fixed shapes describe the whole selector. Other selectors remain
@@ -76,6 +77,25 @@ func locatorRole(role string) string {
 	default:
 		return "element with role " + role
 	}
+}
+
+func locatorRepair(locator string, missing bool) string {
+	found := "Looked for " + locator
+	if missing {
+		found = "Found no match for " + locator
+		if strings.HasPrefix(locator, "the ") || strings.HasPrefix(locator, "a ") {
+			_, words, _ := strings.Cut(locator, " ")
+			found = "Found no " + words
+		}
+	}
+	return found + ". " + locatorEditAdvice
+}
+
+func containerRepair(missing bool) string {
+	if missing {
+		return "To fix it, check this locator and narrow its container in the recipe file, then press Take in."
+	}
+	return "To fix it, narrow this locator's container in the recipe file, then press Take in."
 }
 
 // cssWords also identifies the arguments with meanings in D17. Numeric
@@ -152,7 +172,7 @@ func locatorNotes(m *guide.Matcher, personal []Personal) []string {
 
 func readingWords(rule *guide.Reading, read guide.ReadingSeen, values guide.Values) string {
 	if !read.Known {
-		return "not read: the control did not find exactly one element"
+		return ""
 	}
 	switch rule.Kind {
 	case guide.ReadSet:

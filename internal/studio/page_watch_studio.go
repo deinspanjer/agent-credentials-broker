@@ -21,14 +21,52 @@ type pageDocument struct {
 type pageSource struct {
 	pageDocument
 	recipe *guide.Recipe
+	play   *playState
 }
 
 type pageWatchState struct {
 	source      pageSource
 	report      *pageReport
+	markers     map[*guide.Step]playMarker
+	play        *playState
+	notified    *playView
 	values      guide.Values
 	startPage   chan struct{}
 	pageStarted bool
+}
+
+// Called under workWindows.mu by Take in and the guide's file watch.
+func (w *workWindow) replaceRecipe(work Work, outline *outline, takenIn bool) {
+	var before []*guide.Step
+	if w.play != nil {
+		if window, ok := w.window.(playWindow); ok {
+			for _, read := range window.TakePlayReads(window.Seen().Reads) {
+				if read.Recipe == w.recipe {
+					w.play.advance(w.recipe, read.Done)
+				}
+			}
+		}
+		before = w.outlineSteps()
+	}
+	w.recipe = work.Recipe
+	w.view.outline = outline
+	w.view.Failures, w.view.Runs = work.failures, len(work.Recipe.Steps) != 0
+	w.setPageValues(work.Values)
+	if w.play != nil {
+		steps := w.outlineSteps()
+		if takenIn {
+			w.play.recheckEdited(before, steps)
+		}
+		w.play.keep(steps)
+		w.play.read = playObservation{}
+	}
+}
+
+func (w *workWindow) outlineSteps() []*guide.Step {
+	if w.view.outline != nil && w.view.recipeSteps != nil {
+		return w.view.recipeSteps
+	}
+	return w.recipe.Steps
 }
 
 func (w *workWindow) setPageValues(values guide.Values) {
@@ -48,14 +86,37 @@ func (w *workWindow) pageAt(address string) pageView {
 		return pageView{}
 	}
 	doc := pageDocument{address, w.window.DocumentRevision()}
-	if w.source == (pageSource{doc, w.recipe}) && w.report != nil {
-		return pageView{Page: w.report}
+	source := pageSource{doc, w.recipe, w.play}
+	view := pageView{Page: w.reportAt(source), Play: w.playAt(source)}
+	if w.play != nil && w.play.read.source == source && w.play.read.line != "" && view.Page.Line != w.play.read.line {
+		view.Page = &pageReport{Line: w.play.read.line}
 	}
-	line := pageLoading
-	if address != "" && !onPageOrigin(address, w.recipe.Origin) {
-		line = pageOutside
+	return view
+}
+
+func (w *workWindow) reportAt(source pageSource) *pageReport {
+	if source.address != "" && !onPageOrigin(source.address, source.recipe.Origin) {
+		return &pageReport{Line: pageOutside}
 	}
-	return pageView{Page: &pageReport{Line: line}}
+	if w.source.pageDocument == source.pageDocument && w.source.recipe == source.recipe && w.report != nil {
+		return w.report
+	}
+	return &pageReport{Line: pageLoading}
+}
+
+func (w *workWindow) playAt(source pageSource) *playView {
+	if w.play == nil || !w.view.Runs {
+		return nil
+	}
+	var read *playObservation
+	if w.play.read.source == source {
+		read = &w.play.read
+	}
+	var markers map[*guide.Step]playMarker
+	if w.source == source {
+		markers = w.markers
+	}
+	return w.play.view(w.recipe, w.outlineSteps(), read, markers)
 }
 
 func onPageOrigin(address, origin string) bool {
@@ -85,6 +146,7 @@ type pageSample struct {
 	seen     guide.Seen
 	values   guide.Values
 	personal []Personal
+	expected *guide.Step
 }
 
 // A reload holds tools.mu while applying the recipe to the host. A sample
@@ -104,10 +166,25 @@ func (s library) samplePage(current *workWindow, window pageWindow) (pageSample,
 	if doc.revision != window.DocumentRevision() || doc.address != window.Address() {
 		return pageSample{}, false
 	}
-	return pageSample{
-		source: pageSource{doc, current.recipe}, seen: seen, values: current.values,
+	sample := pageSample{
+		source: pageSource{doc, current.recipe, current.play}, seen: seen, values: current.values,
 		personal: s.tools.personal(current.view.Site),
-	}, true
+	}
+	if current.play != nil {
+		var reads []guide.PlayRead
+		if window, ok := window.(playWindow); ok {
+			reads = window.TakePlayReads(seen.Reads)
+		}
+		playSeen := seen
+		if doc.address != "" && !onPageOrigin(doc.address, current.recipe.Origin) {
+			playSeen = guide.Seen{Reads: seen.Reads, Place: "outside", Current: -1}
+		}
+		current.play.observe(sample.source, playSeen, reads)
+		if index := current.play.expected(current.recipe); index >= 0 {
+			sample.expected = current.recipe.Steps[index]
+		}
+	}
+	return sample, true
 }
 
 type pageFlight struct {
@@ -150,7 +227,11 @@ func (s library) watchPage(stop <-chan struct{}, current *workWindow, window pag
 			if flight != nil && flight.ready {
 				if source == flight.source {
 					probes := inspectReply(flight.data, flight.plan.probes, sample.personal)
-					s.publishPage(current, source, flight.plan.report(probes, sample.personal))
+					var markers map[*guide.Step]playMarker
+					if source.play != nil {
+						markers = flight.plan.playMarkers(source.recipe, probes, sample.personal)
+					}
+					s.publishPage(current, source, flight.plan.report(probes, sample.personal), markers)
 				}
 				flight = nil
 			}
@@ -178,14 +259,14 @@ func (s library) inspectPage(current *workWindow, window pageWindow, sample page
 		return nil, true
 	}
 	if source.address != "" && !onPageOrigin(source.address, source.recipe.Origin) {
-		s.publishPage(current, source, &pageReport{Line: pageOutside})
+		s.publishPage(current, source, &pageReport{Line: pageOutside}, nil)
 		return nil, true
 	}
 	if source.revision == 0 {
-		s.publishPage(current, source, &pageReport{Line: pageLoading})
+		s.publishPage(current, source, &pageReport{Line: pageLoading}, nil)
 		return nil, true
 	}
-	plan := planPage(source.recipe, sample.seen, sample.values, sample.personal)
+	plan := planPage(source.recipe, sample.seen, sample.values, sample.personal, sample.expected)
 	input, _ := json.Marshal(inspectRequest{
 		Call: "inspect", Origin: source.recipe.Origin, Address: source.address,
 		Revision: strconv.FormatUint(source.revision, 10), Personal: sample.personal, Probes: plan.probes, Outline: plan.outline,
@@ -197,7 +278,7 @@ func (s library) inspectPage(current *workWindow, window pageWindow, sample page
 	}
 	defer s.tools.mu.Unlock()
 	s.windows.mu.Lock()
-	active := s.windows.current() == current && !current.closeRequested && current.recipe == source.recipe &&
+	active := s.windows.current() == current && !current.closeRequested && current.recipe == source.recipe && current.play == source.play &&
 		window.DocumentRevision() == source.revision && window.Address() == source.address
 	s.windows.mu.Unlock()
 	if !active {
@@ -214,17 +295,26 @@ func (s library) inspectPage(current *workWindow, window pageWindow, sample page
 	return f, true
 }
 
-func (s library) publishPage(current *workWindow, source pageSource, report *pageReport) {
+func (s library) publishPage(current *workWindow, source pageSource, report *pageReport, markers map[*guide.Step]playMarker) {
 	s.windows.mu.Lock()
-	if s.windows.current() != current || current.closeRequested || current.recipe != source.recipe ||
+	if s.windows.current() != current || current.closeRequested || current.recipe != source.recipe || current.play != source.play ||
 		current.window.DocumentRevision() != source.revision || current.window.Address() != source.address {
 		s.windows.mu.Unlock()
 		return
 	}
-	before := current.pageAt(source.address).Page
-	current.source, current.report = source, report
+	// A later host read can change the shown step while an inspect of the
+	// same document is in flight. Keep its old parts out of the new view.
+	if current.play != nil && current.play.read.line != "" && report.Line != current.play.read.line {
+		s.windows.mu.Unlock()
+		return
+	}
+	before := current.reportAt(source)
+	current.source, current.report, current.markers = source, report, markers
+	play := current.playAt(source)
+	changed := !reflect.DeepEqual(before, report) || !reflect.DeepEqual(current.notified, play)
+	current.notified = play
 	s.windows.mu.Unlock()
-	if !reflect.DeepEqual(before, report) {
+	if changed {
 		current.window.PanelChanged()
 	}
 }

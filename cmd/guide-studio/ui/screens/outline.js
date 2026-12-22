@@ -8,6 +8,7 @@ export function showOutline(card, outline) {
   if (outline.service) {
     card.append(element('p', `${outline.service} · Version ${outline.version}`));
   }
+  if (outline.play) card.append(element('p', 'Marks show what the play has seen so far.'));
   if (outline.interruptions?.length) {
     card.append(element('h3', 'Interruptions'), labels('ul', outline.interruptions));
   }
@@ -17,6 +18,13 @@ export function showOutline(card, outline) {
     return;
   }
   const steps = labels('ol', outline.steps);
+  const marks = { passed: 'passed earlier', passedOver: 'passed over', expected: 'expected' };
+  for (const [i, mark] of (outline.play?.steps ?? []).entries()) {
+    if (!marks[mark]) continue;
+    const text = element('span', marks[mark]);
+    text.className = 'play-mark';
+    steps.children[i].append(' ', text);
+  }
   for (const { step, place, text } of outline.failures ?? []) {
     if (!step) continue;
     const description = place === 'by-hand sentence' && text === 'a required value is missing'

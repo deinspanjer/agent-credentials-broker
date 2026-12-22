@@ -165,7 +165,7 @@ test('the build output holds no guide studio', () => {
     'This guide has no steps yet.', 'No guide yet.',
     'The studio relays no click.', 'The studio reads no token.',
     'goGuideRun', 'initWithSource:injectionTime:forMainFrameOnly:inContentWorld:',
-    'guide.(*Host).NoRelay', 'guide.(*Host).Seen', 'webkit.(*GuideWindow).Run',
+    'guide.(*Host).NoRelay', 'guide.(*Host).Seen', 'guide.(*Host).TrackPlay', 'webkit.(*GuideWindow).Run',
     'webkit.(*GuideWindow).Reload', 'guide.(*Host).Reload', 'guide.ParseDraft', 'guidePanel?.changed',
   ];
   for (const marker of markers) {

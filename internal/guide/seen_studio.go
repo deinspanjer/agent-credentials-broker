@@ -9,6 +9,7 @@ import (
 
 type Seen struct {
 	Reads     uint64
+	Document  uint64
 	Place     string
 	Discarded *Discard
 	Lang      string
@@ -65,7 +66,7 @@ func (h *Host) Seen() Seen {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 
-	seen := Seen{Reads: h.reads, Place: h.place, Current: -1}
+	seen := Seen{Reads: h.reads, Document: h.document, Place: h.place, Current: -1}
 	if h.place != placePage {
 		return seen
 	}

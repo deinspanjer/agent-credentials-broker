@@ -360,3 +360,4 @@
 ["fixture/inspect/protected-names", "fixture-session-choice"]
 ["fixture/inspect/protected-names", "fixture-late-owner"]
 ["fixture/inspect/capture-structural", "Fixture Dialog Person"]
+["fixture/inspect/play-marker", "fixture-private-marker"]

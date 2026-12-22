@@ -155,6 +155,7 @@ func (h *Host) Loading() {
 func (h *Host) navigated(address string, loading bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	h.noteNavigation()
 	h.pending = nil
 	if h.run != nil {
 		h.stopped = h.run.step
@@ -228,18 +229,20 @@ func (h *Host) Result(seq uint64, output []byte, ok bool) Effect {
 		if ok {
 			snap, discard = h.parseRead(output)
 		}
-		h.noteRead(discard)
 		if discard.Reason != 0 {
 			h.snap, h.mismatch = nil, true
+			h.noteRead(discard)
 			h.stop()
 			return Effect{}
 		}
 		if snap.outside {
 			h.place, h.snap = placeElsewhere, nil
+			h.noteRead(discard)
 			h.stop()
 			return Effect{}
 		}
 		h.snap, h.mismatch = snap, false
+		h.noteRead(discard)
 		current := h.current()
 		if h.stopped != "" && (current < 0 || h.recipe.Steps[current].ID != h.stopped) {
 			h.stopped = ""

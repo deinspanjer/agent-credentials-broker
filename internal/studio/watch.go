@@ -74,11 +74,7 @@ func (s library) watchGuide(stop <-chan struct{}, current *workWindow, name, sit
 		}
 		current.view.FileChange = change
 		if change.Applied {
-			current.recipe = work.Recipe
-			current.setPageValues(work.Values)
-			current.view.outline = outline
-			current.view.Failures = work.failures
-			current.view.Runs = len(work.Recipe.Steps) != 0
+			current.replaceRecipe(work, outline, false)
 		}
 		s.windows.mu.Unlock()
 		if change.Applied {

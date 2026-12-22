@@ -324,6 +324,8 @@ In the clone the studio SHALL keep only the files that the author wrote out, in 
 
 ## Stage 8: Play a guide
 
+The `add-studio-play` change holds the wording as built.
+
 ### New: The author plays a guide on the live site
 On an open draft or guide, the author SHALL be able to start a play. A play SHALL keep, for the open site, the steps that it has seen pass in order and the step that it expects next: the first step of the guide after them. It SHALL last until the author ends it, starts it again, or leaves the site. The author SHALL make each click that moves the page on.
 
@@ -343,7 +345,7 @@ For the page in the window, the panel SHALL name the step that the guide sees th
   - **THEN** the panel lists the expiry as found and says that it differs
 
 ### New: A play names the step it expects
-While a play runs, the panel SHALL name the step that the play expects. Where the guide shows that step, the panel SHALL list its parts. Where the page shows no step of the guide, the panel SHALL say that the play expects that step and that this page does not show it, without reporting a failure, and SHALL offer the author to say that this page should show it. Where the guide shows a later step, the panel SHALL name each step that the guide passed over to reach it because its marker was not found. No saved page SHALL decide whether a step is expected or missing.
+While a play runs, the panel SHALL name the step that the play expects. Where the guide shows that step, the panel SHALL list its parts. Where the page does not show that step, the panel SHALL say so without reporting a failure and SHALL describe the marker and how many elements it found. Where the guide shows a later step, the panel SHALL name each step that the guide passed over to reach it because its marker was not found. No saved page SHALL decide whether a step is expected or missing.
 
 - Scenario: A page in between
   - **WHEN** a play expects the token form's first step and the author passes through the site's settings page
@@ -355,14 +357,14 @@ While a play runs, the panel SHALL name the step that the play expects. Where th
 
 - Scenario: A renamed heading
   - **WHEN** the provider renames the heading that marks the step that the play expects, and the window shows that step's page
-  - **THEN** the panel says that the play expects the step and that this page does not show it, and offers to say that this page should show it
+  - **THEN** the panel says that the play expects the step, that this page does not show it, and what the marker looked for and found
 
 - Scenario: A later step of a form
   - **WHEN** a form shows four steps' markers at once, the play has seen the first two pass, and the provider renamed the marker of the third
   - **THEN** the guide shows the fourth step, and the panel says that the guide passed over the third because its marker was not found
 
 ### New: A failure says what is missing
-For a part of a shown step that the guide does not find, or finds more than once, the panel SHALL say, in words, what the guide looked for and how many elements it found, SHALL outline each element found on the page, and SHALL offer the author to point at the part's element. When the guide discards the page's reply, the panel SHALL say which rule the reply broke.
+For a part of a shown step that the guide requires to find exactly one element, the panel SHALL describe what the guide looked for when it finds none or more than one. It SHALL give the count, outline each element found, and say that the recipe file holds the locator. When the guide discards the page's reply, the panel SHALL say which rule the reply broke.
 
 - Scenario: A renamed field
   - **WHEN** the provider renames the token name field's `name` in its form
@@ -403,6 +405,8 @@ A change that the author makes in the studio SHALL apply to the running guide at
 
 ### New: A repair re-points one part and keeps what it means
 The author SHALL be able to point at an element of the page as the new place of a part, the step's marker included, where the play reports that it no longer matches or that the step should show on this page. The part SHALL keep its kind, its value, its options, and its place in the step's Done condition, and the panel SHALL show at once whether the step passes. A repair of one part SHALL NOT make another step unverified. The recipe SHALL keep only the locators of the parts that its steps use.
+
+When a required part does not match, the panel SHALL offer the author to point at the part's element. When the page does not show the expected step, the panel SHALL offer the author to say that this page should show it.
 
 - Scenario: Re-pointing a field
   - **WHEN** the author points at the renamed token name field as the place of the token name

@@ -129,6 +129,7 @@ type outline struct {
 	Version       int      `json:"version,omitempty"`
 	Interruptions []string `json:"interruptions,omitempty"`
 	Steps         []string `json:"steps"`
+	recipeSteps   []*guide.Step
 }
 
 type workFailure struct {
@@ -269,15 +270,21 @@ func (w *workWindows) describe(json.RawMessage) (any, error) {
 			return nil, nil
 		}
 		if current.window != nil {
-			view := current.view
-			view.Address = current.window.Address()
-			view.pageView = current.pageAt(view.Address)
+			view := current.snapshot()
 			w.mu.Unlock()
 			return view, nil
 		}
 		w.mu.Unlock()
 		<-current.ready
 	}
+}
+
+// Called with workWindows.mu held, after the opener has published the window.
+func (w *workWindow) snapshot() workView {
+	view := w.view
+	view.Address = w.window.Address()
+	view.pageView = w.pageAt(view.Address)
+	return view
 }
 
 // The first close request takes the window if published. Otherwise the
