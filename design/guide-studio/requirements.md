@@ -538,7 +538,11 @@ On a page of the site where the guide sees no step and no interruption, the pane
   - **THEN** the studio shows the step as found on the page, before anything is written to `guides/`
 
 ### New: The first step's page gives the opening address
-When the author answers that a page is one the guide works on and its step becomes the guide's first step, the draft's opening address SHALL become that page's address without its query and fragment, unless the address holds a personal value of the session or an all-digit segment, where the panel SHALL say so and leave the opening address unset. When a move or a removal changes which step is first, the panel SHALL list the opening address in what is left until the play shows the new first step, and SHALL then set it from that page in the same way. An opening address with preset fields stays stage 11's.
+When the author answers that a page is one the guide works on and its step becomes the guide's first step, the draft's opening address SHALL become that page's address without its query and fragment, unless the address holds a personal value of the session or an all-digit segment, where the panel SHALL say so and leave the opening address unset. When a move or a removal changes which step is first, the studio SHALL clear a plain opening address, so that the draft opens at its site root, the play offers no button for the first step, and what is left lists the missing opening address, until the play shows the new first step and the studio sets it from that page in the same way. An opening address with preset fields stays stage 11's.
+
+- Scenario: A new first step
+  - **WHEN** the author moves the second step before the first in a draft whose plain opening address is the first step's page
+  - **THEN** the draft has no opening address, opens at its site root, and lists the opening address in what is left, until the play shows the new first step
 
 - Scenario: The first step of a new draft
   - **WHEN** the author answers on `https://example.com/settings/tokens/new?type=beta` that the guide works on this page, in a draft without steps
