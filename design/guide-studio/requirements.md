@@ -479,14 +479,18 @@ The right side SHALL load a draft as it loads a guide: at its opening address wi
   - **THEN** the window loads the opening address, the session is still signed in, and the play expects the first step
 
 ### New: A play opens the page of the step it expects
-While a play expects a step that the page in the window does not show, and the recipe names that step's page, the panel SHALL offer a button that loads that page. For the guide's first step, that page SHALL be the recipe's opening address. The button SHALL load only an address of the recipe's origin and SHALL send nothing else to the page. Where the recipe names no page for the expected step, the panel SHALL offer no button.
+While a play expects a step that the page in the window does not show, the panel SHALL offer a button that loads the recipe's opening address when the expected step is the guide's first step, or when the play found the expected step's marker on the page at the opening address, as on a one-page form. The button SHALL load only an address of the recipe's origin and SHALL send nothing else to the page. For any other expected step, the panel SHALL offer no button.
 
 - Scenario: A page in between
   - **WHEN** a play expects the token form's first step and the author is on the site's settings page
   - **THEN** the panel offers to open the token form, and pressing it loads the opening address, where the panel lists the step's parts
 
-- Scenario: A step without a named page
-  - **WHEN** a play expects a wizard's second step, and the recipe names no page for it
+- Scenario: A later step of a one-page form
+  - **WHEN** the play found the markers of a form's first two steps on the page at the opening address, has seen the first pass, expects the second, and the author has gone to the site's settings page
+  - **THEN** the panel offers to open the form, and pressing it loads the opening address
+
+- Scenario: A wizard's second page
+  - **WHEN** a play expects a wizard's second step, whose marker the play did not find on the page at the opening address
   - **THEN** the panel offers no button
 
 ### Changes a requirement that exists then: The provider's page and the studio's panel share one window
