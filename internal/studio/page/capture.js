@@ -1,6 +1,6 @@
 // Runs only in the guide content world. Only a capture serializes the document.
 async function guideStudioPage(input) {
-  const { accessibleName, find, labelTexts, norm, rendered, role, textOf } = guideMatcher;
+  const { accessibleName, find, labelTexts, norm, rendered, role, textOf, disabled } = guideMatcher;
   if (location.protocol !== 'https:' || location.origin !== input.origin) return { page: 'outside' };
   const state = guideStudioListen();
   const mark = 'data-guide-studio';
@@ -24,7 +24,7 @@ async function guideStudioPage(input) {
   }
   const hovered = ['pointermove', 'pointerover', 'mousemove', 'mouseover'];
 
-  function pick(take, target = subject) {
+  function pick(take, target = subject, outline = el => el) {
     finishPick(null);
     state.selection = null;
     state.playOutline?.clear();
@@ -59,7 +59,7 @@ async function guideStudioPage(input) {
             if (el !== this.hovered) {
               this.hovered = el;
               state.pickOutline?.clear();
-              if (el) drawOutlines([el], 'pick');
+              if (el) drawOutlines([outline(el)], 'pick');
             }
           } else if (event.type === 'click') this.finish(target(shield ? shield.target(event) : event.target));
         },
@@ -166,6 +166,7 @@ async function guideStudioPage(input) {
   };
 
   function pointTarget(raw, jobs) {
+    if (jobs[0] === 'marker') return raw instanceof Element ? raw : null;
     const el = subject(raw);
     if (!el || !['choose', 'dateOption'].includes(jobs[0])) return el;
     const ancestors = [];
@@ -192,6 +193,8 @@ async function guideStudioPage(input) {
   }
 
   function serves(el, job) {
+    if (disabled(el) && (['dateOption', 'check', 'text', 'date', 'next'].includes(job) ||
+        job === 'choose' && input.chooseFill)) return false;
     switch (job) {
       case 'dateOption': return stable(el) && hasOptionControl(el, true) && !!el.querySelector('input[type=date]');
       case 'choose':
@@ -200,7 +203,10 @@ async function guideStudioPage(input) {
           (popup(el) ? !input.chooseFill || !submits(el) : hasOptionControl(el, input.chooseFill));
       case 'check': return inputIs(el, 'checkbox', 'radio');
       case 'text': return textInput(el) && !el.readOnly;
-      case 'date': return inputIs(el, 'date') || [...el.querySelectorAll('input[type=date]')].filter(rendered).length === 1;
+      case 'date': {
+        const dates = inputIs(el, 'date') ? [el] : [...el.querySelectorAll('input[type=date]')].filter(rendered);
+        return dates.length === 1 && !dates[0].readOnly && !disabled(dates[0]);
+      }
       case 'next': return ['button', 'link'].includes(role(el));
       case 'set': return inputIs(el, 'checkbox', 'radio') || el instanceof HTMLSelectElement || textInput(el) || el.hasAttribute('aria-checked');
       default: return true;
@@ -219,14 +225,14 @@ async function guideStudioPage(input) {
     const changed = (s, address = false) => scrub(s, personal, {}, 0, address) !== s;
     const quoteable = s => s && !pointBadQuote.test(s);
     const held = (shape, reason) => candidates.push({ shape, held: reason });
-    function add(shape, matcher, parts = []) {
+    function add(shape, matcher, parts = [], target = el) {
       if (parts.some(s => changed(s)) || changed(JSON.stringify(matcher))) {
         held(shape, 'value');
         return;
       }
       const found = find(matcher);
       candidates.push({ shape, matcher, count: Math.min(found.length, 100),
-        ambiguous: !!found.ambiguous, target: found.length === 1 && found[0] === el });
+        ambiguous: !!found.ambiguous, target: found.length === 1 && found[0] === target });
     }
     function addressMatcher(tag, attr, raw) {
       if (!quoteable(raw)) return {};
@@ -280,7 +286,15 @@ async function guideStudioPage(input) {
     const sharedChoice = inputIs(el, 'radio') ||
       inputIs(el, 'checkbox') && field && find({ named: field }).length > 1;
     const job = jobs[0];
-    if (job === 'next') {
+    if (job === 'marker') {
+      const markerForm = el.closest('form');
+      const action = addressMatcher('form', 'action', markerForm?.getAttribute('action'));
+      if (action.reason) held('form', action.reason);
+      if (action.matcher) add('form', action.matcher, [action.address], markerForm);
+      testID();
+      if (control && quoteable(field)) add('field', { named: field }, [field]);
+      if (!popup(el) && !el.matches('time') && !inputIs(el, 'date')) text();
+    } else if (job === 'next') {
       if (el.matches('a[href]')) {
         const link = addressMatcher('a', 'href', el.getAttribute('href'));
         if (link.reason) held('link', link.reason);
@@ -1022,7 +1036,8 @@ async function guideStudioPage(input) {
       state.selection = { el, sources, revision: input.revision };
       return { page: 'ok', sources };
     });
-    case 'point': return pick(point, el => pointTarget(el, input.jobs ?? []));
+    case 'point': return pick(point, el => pointTarget(el, input.jobs ?? []),
+      el => input.jobs?.[0] === 'marker' ? el.closest('form') ?? el : el);
     case 'take': {
       const selection = state.selection;
       if (!selection?.el.isConnected) return { page: 'changed' };

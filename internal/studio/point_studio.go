@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"maps"
 	"os"
@@ -27,6 +28,8 @@ const (
 	errRepairSave         = app.Error("The studio could not change the recipe. Nothing was saved.")
 	pointAdvice           = "To fix it, press Point at it and click the element on the page."
 	pointCountAdvice      = "If the page still has this button, point at it."
+	markerName            = "the step's marker"
+	markerAdvice          = "Point at an element that only this step's page shows, such as its form or its heading."
 )
 
 type pointKey struct {
@@ -65,15 +68,15 @@ type pointPart struct {
 
 func pointingPart(step *guide.Step, locator *guide.Matcher, values guide.Values) pointPart {
 	part := pointPart{step: step.ID, locator: locator, name: "the step's check"}
-	if matcherKey(step.Recognize, false) == matcherKey(locator, false) {
-		return part // Marker pointing, including shared locators, is stage 9's second PR.
-	}
 	jobs := map[pointJob]bool{}
 	for _, place := range locatorPlaces(step, locator, values) {
 		if place.job == "" {
 			continue
 		}
 		jobs[place.job] = true
+		if place.job == pointMarker {
+			continue
+		}
 		if place.path[0] == "fill" {
 			part.chooseFill = part.chooseFill || place.job == pointChoose
 			if part.name == "the step's check" {
@@ -88,7 +91,25 @@ func pointingPart(step *guide.Step, locator *guide.Matcher, values guide.Values)
 			part.jobs = append(part.jobs, job)
 		}
 	}
+	if len(part.jobs) == 1 && part.jobs[0] == pointMarker {
+		part.name = markerName
+	}
 	return part
+}
+
+func (w *workWindow) offerMarkerPoint(marker *playMarker) {
+	if marker.partName == "" {
+		return
+	}
+	if w.guideHasDraft {
+		marker.Advice = string(errPointHasDraft)
+		return
+	}
+	marker.Point = w.handles.handle(marker.target.ID, marker.target.Recognize)
+	marker.Advice = markerAdvice
+	if marker.partName != markerName {
+		marker.Advice = fmt.Sprintf("This marker is also %s. Point at that element.", marker.partName)
+	}
 }
 
 func (w *workWindow) offerPoints(report *pageReport) {
@@ -137,9 +158,17 @@ func (w *workWindow) offerPoints(report *pageReport) {
 
 type pointSession struct {
 	pointPart
-	pending  *pendingPick
-	recipe   *guide.Recipe
-	personal []Personal
+	pending      *pendingPick
+	recipe       *guide.Recipe
+	personal     []Personal
+	markerButton bool
+}
+
+func (p *pointSession) retryWords(text string) string {
+	if p.markerButton {
+		return strings.ReplaceAll(text, "Point at it", "Point at its marker")
+	}
+	return text
 }
 
 type pointRequest struct {
@@ -179,14 +208,31 @@ func (s library) startPoint(body json.RawMessage) (any, error) {
 		s.windows.mu.Unlock()
 		return nil, errPointHasDraft
 	}
-	report := w.pageAt(pending.address).Page
+	page := w.pageAt(pending.address)
 	var part pointPart
-	if report != nil && report.step != nil {
+	var markerButton bool
+	if report := page.Page; report != nil && report.step != nil {
 		for _, row := range report.Parts {
 			if row.Point == request.Point {
 				part = pointingPart(report.step, row.locator, w.values)
 				break
 			}
+		}
+	}
+	if len(part.jobs) == 0 && page.Play != nil {
+		marker := page.Play.Marker
+		if marker == nil || marker.Point != request.Point {
+			marker = nil
+			for i := range page.Play.PassedOver {
+				if page.Play.PassedOver[i].Point == request.Point {
+					marker = &page.Play.PassedOver[i]
+					break
+				}
+			}
+		}
+		if marker != nil {
+			part = pointingPart(marker.target, marker.target.Recognize, w.values)
+			markerButton = true
 		}
 	}
 	s.windows.mu.Unlock()
@@ -214,7 +260,7 @@ func (s library) startPoint(body json.RawMessage) (any, error) {
 			in.Tokens = append(in.Tokens, step.Token)
 		}
 	}
-	w.point = &pointSession{pointPart: part, pending: pending, recipe: w.recipe, personal: in.Personal}
+	w.point = &pointSession{pointPart: part, pending: pending, recipe: w.recipe, personal: in.Personal, markerButton: markerButton}
 	t.pick = pending
 	data, _ := json.Marshal(in)
 	w.window.Run(CallBody(), data, pending.finish)
@@ -269,12 +315,20 @@ func (s library) pointResult(json.RawMessage) (any, error) {
 		return cancelled, nil
 	}
 	if answer.Refused != "" {
-		return map[string]string{"unusable": "Nothing changed. " + pointRefusals[answer.Refused]}, nil
+		return map[string]string{"unusable": "Nothing changed. " + point.retryWords(pointRefusals[answer.Refused])}, nil
 	}
 	token := slices.Contains(point.jobs, pointToken)
-	locator, skipped := choosePoint(answer.Candidates, point.personal, token)
+	var conflicts map[probeKey]string
+	if slices.Contains(point.jobs, pointMarker) {
+		states := w.recipe.States
+		if w.view.outline != nil {
+			states = w.view.recipeStates
+		}
+		conflicts = otherMarkers(w.outlineSteps(), states, point.step, s.tools.personal(w.view.Site))
+	}
+	locator, skipped := choosePoint(answer.Candidates, point.personal, point.jobs, conflicts)
 	if locator == nil {
-		return map[string]any{"unusable": noPointLocator, "skipped": skipped}, nil
+		return map[string]any{"unusable": point.retryWords(noPointLocator), "skipped": skipped}, nil
 	}
 	return s.repairPoint(w, point, locator, answer.Element, skipped, token)
 }

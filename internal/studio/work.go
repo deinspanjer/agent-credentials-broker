@@ -132,6 +132,7 @@ type outline struct {
 	Interruptions []string `json:"interruptions,omitempty"`
 	Steps         []string `json:"steps"`
 	recipeSteps   []*guide.Step
+	recipeStates  []*guide.State
 }
 
 type workFailure struct {

@@ -31,7 +31,7 @@ func locatorPlaces(step *guide.Step, old *guide.Matcher, values guide.Values) []
 			places = append(places, locatorPlace{path, control, job, label, effect})
 		}
 	}
-	add(&step.Recognize, "", "the step's marker", "the step's marker", "recognize")
+	add(&step.Recognize, pointMarker, markerName, markerName, "recognize")
 	for i, fill := range step.Fill {
 		job := pointText
 		switch fill.Set {

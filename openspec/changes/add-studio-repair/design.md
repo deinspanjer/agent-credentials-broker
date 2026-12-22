@@ -58,6 +58,8 @@ A row of the page report gets `point` when it belongs to the shown step, a pick 
 
 A part that matches by its label or its text, and matches, gets no `point`. The owner decided this on 2026-12-22. Rows that pass stay quiet, as docs/ui-review.md asks, and a label that breaks moves to D17 when it is repaired. Moving a part that still matches goes to stage 11, which picks parts anew; task 5.1 records it there. Alternative: offer pointing on each such row too, with a note that says why. It would move an older recipe to D17 in one play. Lost: most rows of such a recipe would carry a control with nothing wrong to fix.
 
+A located part whose only unmet checks still await the wanted value says “found once · not set yet, expected …” in the ordinary text color. This describes the status of the wanted value, not the current contents. A text comparison cannot distinguish a blank field from another value. Missing or multiple matches still warn; a different option the guide actually reads retains its comparison.
+
 A pick can repair a fill's control, a reading of a single value (`set`, `date`, `selection`, or a text `match`), the next action, the token field, and, from the second pull request, the marker. A row that holds only a `count` reading, a list `match`, or a scrub rule's control gets no `point` and keeps stage 8's advice to edit the file.
 
 From the second pull request, on a page of the guide's routes, the play offers pointing for the marker of:
@@ -90,7 +92,7 @@ The element must serve every job. The first job in this table gives the candidat
 | `read` | a `date` reading or a text `match` that no fill names | any rendered element |
 | `marker` | a step's marker uses the locator | any rendered element |
 
-These conditions are the ones that `apply`, `isSet`, `dateOf`, `valueOf`, and `selectionOf` of `internal/guide/script/page.js` place on a control. An ARIA checkbox, for example, is refused for `check`, because the guide would stop at it.
+These conditions are the ones that `apply`, `isSet`, `dateOf`, `valueOf`, and `selectionOf` of `internal/guide/script/page.js` place on a control. An ARIA checkbox, for example, is refused for `check`, because the guide would stop at it. Pointing and the guide use the same disabled test for a control the guide would act on. A disabled or read-only field can mark a step on its own, but cannot also be the field the guide fills.
 
 The `point` call distinguishes a `choose` fill from a selection reading. The guide can read one radio but fills a radio choice through a container that holds the inputs. When a locator serves both, a point must take the container.
 
@@ -180,7 +182,7 @@ For a pick with the `token` job, `label` and `text` are never built, whatever it
 | `label` | `{"label": L}` |
 | `text` | `{"role": R, "text": T}` |
 
-FORM is the `form` shape of the element's form. A form without a usable action gives no FORM, and the candidates that need one are skipped. For a `marker`, the pick takes the element's closest form, or the element itself when it is in none. The `form` candidate's target is that form, and each other candidate's target is the element that the author clicked. An attribute value that holds a quote, a backslash, or a control character gives no candidate, because stage 8's patterns read a quoted value as it stands.
+FORM is the `form` shape of the element's form. A form without a usable action gives no FORM, and the candidates that need one are skipped. A marker-only pick outlines the clicked element's closest form, or the element itself when it is in none. The `form` candidate's target is that form. Each other candidate's target is the element the author clicked, even when it is inside an interactive element. An attribute value that holds a quote, a backslash, or a control character gives no candidate, because stage 8's patterns read a quoted value as it stands.
 
 **A stable id.** An id is used only when it matches `^[A-Za-z][A-Za-z_-]*$`: no digit, nothing that CSS would need to escape. A page that generates an id on each load almost always puts a number or a hash in it. A test id is used only when it matches `^[A-Za-z0-9_-]+$` and holds no run of four or more digits as a whole part, as stage 8's note has it.
 
@@ -204,7 +206,7 @@ Go goes through the candidates in order and takes the first that passes all of t
 2. It has exactly the form that the shape's row above gives, its scope included, and the recipe check would accept it: a role of `guide.Roles()`, and a role with a text.
 3. It names no account or token by its number and holds no value of the session, by the two tests behind stage 8's notes.
 4. `RecipeLeaks` on its JSON with the session's values finds nothing: no email address, no token form, no credential-bearing text.
-5. When the pick has the `marker` job, no other step and no interruption of the recipe has the same marker.
+5. When the pick has the `marker` job, no other step and no interruption in the full recipe has the same marker. An incomplete step or interruption reserves its marker too.
 6. `count` is 1, `ambiguous` is false, and `target` is true.
 
 `locatorNotes` serves gate 3 and the page report. It becomes two tested predicates, by number and by session value, and the notes built from them. Its notes about a scoped locator and a hand-written selector are no failure of a gate.
@@ -253,6 +255,8 @@ Alternative: offer the candidates and let the author choose. Lost: D17 fixes the
 
 The old locator is gone from every place of the step that used it, so the recipe keeps only the locators that its parts use.
 
+WebKit's page revision still invalidates a pending pick on any navigation. The play keys its passed-over entries to the committed document instead. A fragment or history change within that document can cancel a pick without losing the step's diagnosis. A provisional navigation keeps the preceding document's identity while the play drains accepted reads. If WebKit retains that document, its entries stay. A new document starts without the old entries.
+
 Alternatives:
 
 - **Encode the edited recipe with `guide.Format`.** Lost: a draft that fails the check would gain empty values in place of missing ones, and an author's or an agent's file would lose its key order and layout. The next **Write out** would hand another program a file rewritten in full for a one-locator repair.
@@ -290,6 +294,7 @@ On the work screen:
 - While a point is pending, the prompt above the scrolling report shows "Click the element on the page that the guide should use for NAME. To stop, press Escape or choose Cancel." with **Cancel**. NAME is the one that `studio.point.start` answers. The row being repaired hides its pointing advice and button until the pick ends. **Point at it** on another row starts a new pick in its place.
 - The last action's result, stage 7's region at the top of the column, shows the repair: "Repaired step N “LABEL”: NAME is now located by WORDS. The page calls it ROLE “PAGE NAME”." When a row's jobs or a count changed with it, the next line names them. **How the studio chose**, a disclosure that starts closed, holds the old locator's words and each skipped candidate. A refusal shows in the same place, with its reasons in view.
 - From the second pull request, **If this page should show it** and each step passed over show **Point at its marker**. In place of the advice to edit the file, they say "Point at an element that only this step's page shows, such as its form or its heading." When the marker's locator is also a part of the step, the line is "This marker is also LABEL. Point at that element."
+- Refusals from those marker buttons say **Point at its marker** when they tell the author how to retry. The disclosure keeps the match count and the play keeps the expected step while picking. The pick prompt replaces the instruction to go on for that marker until the pick ends. A step passed over stays visible on the same document even if the page temporarily shows no step. This keeps the repair available across the reload after an edit.
 
 ### A locator that pointing writes is no longer the file's
 
@@ -325,10 +330,11 @@ Apply [docs/ui-review.md](../../../docs/ui-review.md) to each image, the play's 
 
 **The owner's demo** holds only what tests cannot prove. An agent runs every other check above, and `git status --porcelain` before and after. The demo creates no token. Its recipe holds a sign-in interruption written by hand, with the sign-in page's route, because the studio learns that the session is signed in only from stage 13's signal. With it, the panel names the sign-in page as an interruption, not as a page in between.
 
-1. Run `go run -tags studio ./cmd/guide-studio`. Explore `https://github.com/`, start a guide named `demo-repair`, and press **Write out**. An agent replaces `.studio/handoff/github.com/demo-repair/recipe.json` with a draft of GitHub's new fine-grained token form. The form is one step, located by D17, with four locators broken on purpose: the step's marker, the token name, the expiry, and All repositories, which the recipe writes as a box to check. Press **Take in**. *Needs the owner only as set-up: the draft must be in the session that the owner signs in to in step 2, and a new open starts signed out. Nothing is judged here.*
-2. Press **Play**, sign in, and walk to the token form. Open **If this page should show it**, press **Point at its marker**, and click a field of the form. Judge whether the result says clearly what the studio chose. *Needs the owner: a live sign-in with the owner's own account. GitHub's real markup decides whether D17's order finds the form by its action, and no hand-made page can stand in for it.*
-3. On the token name's row, press **Point at it** and click the field. Do the same for the expiry menu and for the All repositories radio. Expect the field by its `name` within the form, the element around the expiry menu, and the radio by its `name` and value. Judge whether pointing and its result read clearly. *Needs the owner: only the live form shows whether each part has such a locator, and how pointing feels on a real page is a judgment.*
-4. Leave the form without pressing **Generate token**, and say whether the demo's files may go. An agent then removes `STUDIO/drafts/github.com/demo-repair/` and the work area's `github.com/demo-repair/`. *Needs the owner only for the permission: the files are in the owner's own store.*
+1. **Agent:** From a clean clone at the second pull request's code, build `./cmd/guide-studio` with `-tags studio` into a temporary directory outside the clone. Run `go test -tags studio ./internal/studio -run '^TestMarkerDemoRecipePassesTheCheck$'`. The agent can prepare the executable and the checked draft without a live window. The demo recipe at `testdata/studio-demo/demo-repair.json` has a hand-written sign-in interruption on `/login`. Four distinct selectors deliberately contradict themselves, so they pass the recipe check but can never match. Only the token-name selector uses a confirmed field name, `user_programmatic_access[name]`. The route for the form is the page address, not the form's submit action. None of the broken selectors assumes the real action, expiry, or radio attributes.
+2. **Agent and owner:** At demo time, the agent starts the prepared executable from the clone with an isolated studio state directory outside it. The owner explores `https://github.com/`, starts a guide named `demo-repair`, and presses **Write out**. The agent copies the prepared recipe over `.studio/handoff/github.com/demo-repair/recipe.json`. The owner presses **Take in** and keeps that window open. This only sets up the window that the owner will sign in to. A fresh open starts signed out.
+3. **Owner:** Press **Play** and sign in. Navigate through **Settings** → **Developer settings** → **Personal access tokens** → **Fine-grained tokens**, then open the new-token form. Open **If this page should show it**, press **Point at its marker**, and click the token name field. The step should appear. Judge whether the result explains the locator the studio chose. Only the owner's signed-in page can show whether GitHub exposes a usable form action and what the next candidate is if it does not.
+4. **Owner:** Press **Point at it** on each of the token name, expiration, and **All repositories** rows, then click the corresponding control. Look for a field by its name within the form, a stable container for the menu, and the radio by its name and value when the page exposes those shapes. Judge whether the outline and results are clear on GitHub's live form. Leave the form without pressing **Generate token**.
+5. **Agent:** With the owner's permission, remove only the demo's draft and handoff directory. The agent checks `git status --porcelain` again and records what the owner judged. The owner only decides whether the demo files may be removed.
 
 The tests show the rest on hand-made pages: a link that holds the login, an edit form whose action holds a token's number, a step passed over, a click on a submit button in pick mode, **Esc**, a written guide's repair, and the work area's copy.
 

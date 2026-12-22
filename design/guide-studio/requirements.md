@@ -400,11 +400,13 @@ The studio SHALL NOT press any page button, submit a form, or relay a next actio
 
 ## Stage 9: Repair by pointing
 
+The `add-studio-repair` change holds the wording as built.
+
 ### Returns: Edits in the studio apply live
 A change that the author makes in the studio SHALL apply to the running guide at once. This covers repairs in stage 9, page edits in stage 10, and changes to parts in stage 11.
 
 ### New: A repair re-points one part and keeps what it means
-The author SHALL be able to point at an element of the page as the new place of a part, the step's marker included, where the play reports that it no longer matches or that the step should show on this page. The part SHALL keep its kind, its value, its options, and its place in the step's Done condition, and the panel SHALL show at once whether the step passes. A repair of one part SHALL NOT make another step unverified. The recipe SHALL keep only the locators of the parts that its steps use.
+The author SHALL be able to point at an element of the page as the new place of a part, the step's marker included, where the play reports that it no longer matches or that the step should show on this page. The part SHALL keep its kind, its value, its options, and its place in the step's Done condition, and the panel SHALL show at once whether the step passes. A repair SHALL reopen only the changed step in the play. The recipe SHALL keep only the locators of the parts that its steps use.
 
 When a required part does not match, the panel SHALL offer the author to point at the part's element. When the page does not show the expected step, the panel SHALL offer the author to say that this page should show it.
 
@@ -417,8 +419,8 @@ When a required part does not match, the panel SHALL offer the author to point a
   - **THEN** the guide shows the step on the page, and the play lists its parts
 
 - Scenario: The other steps
-  - **WHEN** the author repairs a part of the first step of a written guide
-  - **THEN** only the first step is unverified
+  - **WHEN** the play has seen the first two steps pass and the author repairs a part of the first
+  - **THEN** only the first step loses **passed earlier**
 
 ### Returns, with this wording: Pick mode keeps the click from the page and proposes a matcher
 In pick mode, a click on the page SHALL select an element for the studio and SHALL NOT reach the page or follow a link. The studio SHALL choose a locator that finds exactly one element on the live page, in this order of preference: for a single-value form control, its `name` attribute within its form; for a radio or a checkbox of a group, its `name` and its value, or the group's container; for a provider's own widget, a stable id or test id of its container; for a button or a link, its link target, its form's action, or a test id; for a step's marker, the step's form by its action, a test id, or a field `name` that only that page has; and text or a label only where none of these finds exactly one. The studio SHALL NOT use a locator that holds a personal value of the session or an email address. Where a link target or a form's action holds an all-digit segment or an id that the session collected, the locator SHALL match the part before it, or the studio SHALL NOT use it, so that a locator does not name one account or one token. It SHALL describe the choice in the page's words. Where the element's own text is the value it shows, the studio SHALL choose the element around it that holds whatever value the control shows. No saved page SHALL be needed to choose a locator.

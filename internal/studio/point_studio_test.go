@@ -611,7 +611,7 @@ func TestWhichRowsOfferPointing(t *testing.T) {
 		{"found", &guide.Matcher{Label: "Name"}, 1, false},
 		{"numbered", &guide.Matcher{CSS: "#account-9876"}, 1, true},
 		{"personal", &guide.Matcher{CSS: "#fixture-missing-login"}, 1, true},
-		{"shared marker", step.Recognize, 0, false},
+		{"shared marker", step.Recognize, 0, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			step.Fill[0].Control = tc.locator

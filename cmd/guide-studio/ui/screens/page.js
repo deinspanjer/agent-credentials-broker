@@ -22,7 +22,9 @@ function showPart(part, point) {
   if (part.verdict !== 'none' && part.verdict !== 'many') {
     const repeatsCount = part.found === 0 && part.read === 'none' ||
       part.found >= 2 && part.read === String(part.found);
-    if (part.verdict === 'differs' && part.wants) {
+    if (part.verdict === 'pending') {
+      facts.push(`not set yet, expected ${part.wants}`);
+    } else if (part.verdict === 'differs' && part.wants) {
       facts.push(part.read && !repeatsCount ? `differs: shows ${part.read}, expected ${part.wants}` : `differs: expected ${part.wants}`);
     } else if (part.read) {
       if (part.verdict === 'ok' && part.wants) {
@@ -55,18 +57,22 @@ function showPart(part, point) {
     note.className = 'page-part-note';
     row.append(note);
   }
-  if (part.point) {
+  showPointControl(row, part.point, part.pointAdvice, 'Point at it', point);
+  return row;
+}
+
+function showPointControl(parent, handle, advice, label, point) {
+  if (handle) {
     const controls = element('div');
     controls.className = 'point-controls';
-    controls.dataset.point = part.point;
-    if (part.pointAdvice) controls.append(element('p', part.pointAdvice));
-    const pick = element('button', 'Point at it');
+    controls.dataset.point = handle;
+    if (advice) controls.append(element('p', advice));
+    const pick = element('button', label);
     pick.className = 'point-at-part';
-    pick.onclick = () => point(part.point);
+    pick.onclick = () => point(handle);
     controls.append(pick);
-    row.append(controls);
-  } else if (part.pointAdvice) row.append(element('p', part.pointAdvice));
-  return row;
+    parent.append(controls);
+  } else if (advice) parent.append(element('p', advice));
 }
 
 function markerCount(found) {
@@ -74,28 +80,27 @@ function markerCount(found) {
   return found === 0 ? 'not found' : found === 1 ? 'found once' : `found ${found}`;
 }
 
-function showPlayDetails(content, play, markerOpen) {
+function showPlayDetails(content, play, markerOpen, point) {
   if (play.earlier) content.append(element('p', play.earlier));
   if (play.marker) {
-    const { lookedFor, found, scope, offRoute, ambiguous, advice } = play.marker;
+    const { lookedFor, found, scope, offRoute, ambiguous, advice, point: handle } = play.marker;
     const fold = element('details');
     fold.className = 'play-marker';
     if (offRoute || found >= 2 || ambiguous) fold.dataset.openForDiagnosis = '';
     fold.open = Object.hasOwn(fold.dataset, 'openForDiagnosis') || markerOpen;
     fold.append(element('summary', 'If this page should show it'));
     if (offRoute) fold.append(element('p', "This page is not on the guide's routes."));
-    if (found !== 0 || offRoute || ambiguous || !advice) {
-      const facts = [markerCount(found)];
-      if (ambiguous) facts.push(scope >= 2 ? `${scope} matching containers` : 'the container is ambiguous');
-      fold.append(element('p', `Marker: ${lookedFor} · ${facts.join(' · ')}.`));
-    }
-    if (advice) fold.append(element('p', advice));
+    const facts = [markerCount(found)];
+    if (ambiguous) facts.push(scope >= 2 ? `${scope} matching containers` : 'the container is ambiguous');
+    fold.append(element('p', `Marker: ${lookedFor} · ${facts.join(' · ')}.`));
+    showPointControl(fold, handle, advice, 'Point at its marker', point);
     content.append(fold);
   }
-  for (const { step, label, lookedFor, found } of play.passedOver ?? []) {
+  for (const { step, label, lookedFor, found, point: handle, advice } of play.passedOver ?? []) {
     const reason = found === 0 ? 'its marker was not found' : 'the guide never showed its marker';
     content.append(element('p', `Passed over step ${step} “${label}”: ${reason}.`));
     if (lookedFor) content.append(element('p', `Looked for ${lookedFor}${found === 0 ? '' : `: ${markerCount(found)}`}.`));
+    showPointControl(content, handle, advice, 'Point at its marker', point);
   }
 }
 
@@ -121,14 +126,24 @@ export function pageReport(section, content, point) {
     intro.className = 'page-part-note';
     content.append(intro);
     if (play) {
-      const line = element('p', play.line);
+      const instruction = play.marker?.point && [
+        ' Go on to the page that shows it.',
+        ' Continue until the next step appears.',
+      ].find(text => play.line.endsWith(text));
+      const line = element('p', instruction ? play.line.slice(0, -instruction.length) : play.line);
       line.className = 'play-line';
+      if (instruction) {
+        const advice = element('span', instruction);
+        advice.className = 'marker-walk-advice';
+        advice.dataset.point = play.marker.point;
+        line.append(advice);
+      }
       content.append(line);
     }
     if (!play?.shown && !play?.between) {
       content.append(element('p', page.line));
     }
-    if (play) showPlayDetails(content, play, markerOpen);
+    if (play) showPlayDetails(content, play, markerOpen, point);
     if (page.notice) content.append(element('p', page.notice));
     if (!page.parts?.length) return;
     const list = element('ul');

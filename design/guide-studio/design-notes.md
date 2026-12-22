@@ -311,11 +311,11 @@ No candidates are listed for a part that is not found: the author points at it. 
 
 ### A repair changes where a part is, and nothing else
 
-Re-pointing replaces the part's locator. A fill's own reading follows it, as today. The step becomes unverified; the panel offers to verify it on the spot, which fills it and judges it as a run does for one step.
+The row is the unit of repair: all places that use its locator in the step, including a fill and its reading or a field that is also the marker, move together. The draft's file changes only at those locator values, so unfinished parts and the author's layout stay intact. A repair reopens only that step in the play. If the work area still holds the draft from before the repair, the studio updates that copy too.
 
 A click in the panel that starts a pick puts the page into pick mode; the pick's result shows in the panel. **Pick a container** and **Use as the scope of the next pick** go away as choices. The pick script tries the element, then the element around it, and prefers a locator that does not hold the control's current value: a menu button named for its chosen item, such as "30 days", is located by the element around it.
 
-**Which locator.** The provider's backend reads a form control by its `name`, so a `name` is the same in every language, and for a single-value control it is unique within its form. The pick script chooses, in this order, and takes the first that finds exactly one element on the live page:
+**Which locator.** The provider's backend reads a form control by its `name`, so a `name` is the same in every language, and for a single-value control it is unique within its form. The page proposes and counts candidates in this order. Go takes the first one that finds the picked element alone and passes the privacy, shape, and shared-marker checks:
 
 - A single-value field: its `name` within its form. In the recipe, a `named` matcher `within` the form, which is itself found by its action.
 - A radio or a checkbox of a group: its `name` and its value, as `css` such as `[name="repositories"][value="all"]`, or the group's container. The group's controls share one `name`, so `named` alone finds each of them.

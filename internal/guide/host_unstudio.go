@@ -4,8 +4,8 @@ package guide
 
 type studioMode struct{}
 
-func (*Host) noteRead(readDiscard) {}
-func (*Host) noteNavigation()      {}
+func (*Host) noteRead(readDiscard)  {}
+func (*Host) noteNavigation(uint64) {}
 
 func (*Host) studioOpenAddress() (string, bool) { return "", false }
 

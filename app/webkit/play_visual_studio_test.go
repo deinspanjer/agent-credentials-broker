@@ -125,7 +125,7 @@ func TestStudioPlayVisualWalk(t *testing.T) {
 		t.Fatal("the closed disclosure exposes a failure between steps")
 	}
 	left(`document.querySelector('.play-marker summary').click(); return 1`)
-	shot("between-expanded", "Found no field named “token_name”", "The page shows no open step")
+	shot("between-expanded", "Marker: the field named “token_name” · not found.", "The page shows no open step")
 	goTo("/play/two-markers")
 	shot("ambiguous-marker", "found 2", "The page shows no open step")
 	if got := strings.Count(panel(), "the field named “token_name”"); got != 1 {
@@ -141,7 +141,7 @@ func TestStudioPlayVisualWalk(t *testing.T) {
 	goTo("/off-route")
 	shot("off-route", "Check the guide's routes in the recipe file", "The guide fills nothing on this page.")
 	goTo("/play/token")
-	shot("form", "found once · differs", "0 of 1 set")
+	shot("form", "found once · not set yet", "0 of 1 set")
 	webkit.PressStripForTest(window)
 	shot("first-done", "Step 1 “Token name” is done on this page.", "The page shows no open step")
 	if !strings.Contains(panel(), "Continue until the next step appears.") {

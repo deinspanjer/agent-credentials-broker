@@ -157,6 +157,45 @@ func TestAPartsVerdict(t *testing.T) {
 	}
 }
 
+func TestAnUnsetValueWithOneMatchIsPending(t *testing.T) {
+	recipe := reportRecipe(t, "form")
+	for _, tc := range []struct {
+		name, read, row, verdict string
+		count                    int
+		entry                    guide.ReadingSeen
+	}{
+		{"opaque value", "name", "Name", "pending", 1, guide.ReadingSeen{Known: true}},
+		{"unknown selection", "expiry", "Expiry", "pending", 1, guide.ReadingSeen{Known: true}},
+		{"different selection", "expiry", "Expiry", "differs", 1, guide.ReadingSeen{Known: true, Selection: "30"}},
+		{"missing field", "name", "Name", "none", 0, guide.ReadingSeen{Known: true}},
+		{"duplicate field", "name", "Name", "many", 2, guide.ReadingSeen{Known: true}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			seen := formSeen()
+			step := recipe.Steps[0]
+			observed := seen.Steps[step.ID]
+			observed.Readings[tc.read] = tc.entry
+			for i, condition := range step.Done {
+				if condition.Reading == tc.read {
+					observed.DoneHolds[i] = false
+				}
+			}
+			plan := planPage(recipe, seen, testValues(), nil, nil)
+			locator := matcherKey(step.Read[tc.read].Control, false)
+			probes := probeReplies(plan.probes, func(probe *pageProbe) int {
+				if matcherKey(probe.Matcher, false) == locator {
+					return tc.count
+				}
+				return 1
+			})
+			row := reportPart(t, plan.report(probes, nil), tc.row)
+			if row.Verdict != tc.verdict || row.Wants == "" {
+				t.Fatalf("expected %s with a wanted value, got %+v", tc.verdict, row)
+			}
+		})
+	}
+}
+
 func TestCountsThatAreNoFailure(t *testing.T) {
 	for _, tc := range []struct {
 		recipe, step, name string

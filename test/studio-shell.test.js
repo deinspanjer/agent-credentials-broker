@@ -250,16 +250,17 @@ test('pointing from a scrolled row keeps Cancel in view', async t => {
 });
 
 test('pointing shows the success and each refusal at the top of the column', async t => {
-  const locator = 'the field named “token_name” in the form that posts to “/settings/tokens”';
+  const locator = 'the field named “token_name”';
   const repair = { step: 1, label: 'Choose a name', name: 'Token name', locator,
     role: 'field', pageName: 'Token name', previous: 'the field labelled “Token title”',
     changed: ['the Token name fill', 'the name check'],
-    skipped: [{ shape: 'its link target', reason: 'It contains a personal value from this session.' }] };
+    skipped: [{ shape: 'its name', reason: 'It contains a personal value from this session.' }] };
   const findings = [{ where: 'recipe.json', line: 12, kind: 'personal value (login)' }];
   for (const [key, result, text, kind] of [
     ['repaired', { repair }, 'Repaired step 1 “Choose a name”', 'draft'],
     ['wrong-element', { unusable: 'Nothing changed. The guide cannot type into this element. Press Point at it again, then click a text field.' }, 'Press Point at it again, then click a text field.', 'draft'],
-    ['no-locator', { unusable: 'No locator finds only this element. Press Point at it again to try another element, or change the locator in the recipe file.', skipped: repair.skipped }, 'It contains a personal value from this session.', 'draft'],
+    ['no-locator', { unusable: 'No locator finds only this element. Press Point at it again to try another element, or change the locator in the recipe file.',
+      skipped: [{ shape: 'its ID', reason: 'It contains a personal value from this session.' }] }, 'It contains a personal value from this session.', 'draft'],
     ['draft-refusal', { findings, lead: 'Draft not repaired. Remove the values below in an edited copy at the path under Recipe file, then press Take in.' }, 'Draft not repaired.', 'draft'],
     ['guide-refusal', { findings: [{ ...findings[0], where: 'guides/example-new-token.json' }], lead: 'Guide not repaired. Remove the values below from the open guide’s file under guides/, then point again.' }, 'Guide not repaired.', 'guide'],
   ]) {
@@ -301,7 +302,6 @@ test('pointing advice belongs only to rows that can be repaired', async t => {
     { ...pointRow, name: 'Scoped', found: 2, scope: 2, verdict: 'many', lookedFor: 'Looked for the choice inside the group.' },
     { ...pointRow, name: 'Hand-written', lookedFor: 'Found no link matching the hand-written CSS selector “.read-more”.' },
     { name: 'Count', roles: ['Reads'], found: 0, verdict: 'ok', notes: ['Looks for a hand-written selector. To change this, edit the recipe file, then press Take in.'] },
-    { ...missing, name: 'Written guide', lookedFor: pointRow.lookedFor, pointAdvice: blocked },
     { name: 'Generate token', kind: 'button', roles: ['Reads', 'Next'], found: 0, verdict: 'ok', read: 'none', point: '1.3', pointAdvice: 'If the page still has this button, point at it.' },
   ];
   const page = await openPanel(t, { result: { ...pointWork, page: { ...pointWork.page, parts } } });
@@ -314,14 +314,19 @@ test('pointing advice belongs only to rows that can be repaired', async t => {
     assert.doesNotMatch(await row.innerText(), /edit the recipe file|then press Take in/);
   }
   assert.match(await rows.filter({ hasText: /^Reads: Count/ }).innerText(), /recipe file/);
-  const written = rows.filter({ hasText: 'Written guide' });
-  assert.equal(await written.getByRole('button').count(), 0);
-  assert.match(await written.innerText(), /open the draft to repair it/);
   const next = rows.filter({ hasText: /^Reads, Next: Generate token/ });
   assert.match(await next.innerText(), /If the page still has this button/);
   await studioScreenshot(page, 'point-row-advice');
   await next.scrollIntoViewIfNeeded();
   await studioScreenshot(page, 'point-row-advice-scrolled');
+
+  const guide = await openPanel(t, { result: { ...guideWork, runs: true,
+    page: { line: pageStep, parts: [{ ...missing, lookedFor: pointRow.lookedFor, pointAdvice: blocked }] },
+  } });
+  const written = guide.locator('.page-parts > li');
+  await written.getByText(blocked, { exact: true }).waitFor();
+  assert.equal(await written.getByRole('button').count(), 0);
+  await studioScreenshot(guide, 'point-guide-has-draft');
 });
 
 test('the page report shows the guide’s reading in the page’s words', async t => {
@@ -329,7 +334,7 @@ test('the page report shows the guide’s reading in the page’s words', async 
   for (const [state, report, words] of [
     ['step-as-wanted', { line: pageStep, parts: [asWanted] }, /Token name[\s\S]*as wanted/],
     ['part-differs', { line: pageStep, parts: [{ name: 'Expiration', kind: 'menu', roles: ['Fills', 'Reads'], found: 1, read: '30 days', wants: '7 days', verdict: 'differs' }] }, /differs: shows 30 days, expected 7 days/],
-    ['empty-or-different', { line: pageStep, parts: [{ ...asWanted, read: 'a blank or different value', verdict: 'differs' }] }, /shows a blank or different value, expected/],
+    ['not-set-yet', { line: pageStep, parts: [{ ...asWanted, read: undefined, verdict: 'pending' }] }, /found once · not set yet, expected/],
     ['part-not-found', { line: pageStep, parts: [missing] }, /expected guide-studio test 2026-12-21[\s\S]*Found no field labelled “Token title”[\s\S]*change this locator/],
     ['two-matches', { line: expected, parts: [{ ...missing, name: 'Confirm', kind: 'button', roles: ['Next'], wants: undefined, found: 2, verdict: 'many', lookedFor: `Looked for the button “Confirm”. ${repairLocator}` }] }, /found 2[\s\S]*the button “Confirm”[\s\S]*change this locator/i],
     ['ambiguous-scope', { line: expected, parts: [{ ...missing, name: 'Access', kind: 'menu', wants: 'Read-only', found: 2, scope: 2, verdict: 'many',
@@ -356,6 +361,16 @@ test('the page report shows the guide’s reading in the page’s words', async 
       await page.getByRole('heading', { name: guideWork.title }).waitFor();
       const region = page.getByRole('region', { name: reportTitle });
       assert.match(await region.innerText({ timeout: 1000 }), words);
+      if (state === 'not-set-yet') {
+        const progress = region.getByText(/found once · not set yet/);
+        const color = await progress.evaluate(node => [
+          getComputedStyle(node).color, getComputedStyle(node.parentElement).color,
+        ]);
+        assert.equal(color[0], color[1]);
+      }
+      if (state === 'part-not-found' || state === 'two-matches') {
+        assert.equal(await region.locator('.page-part-differs').count(), 1);
+      }
       assert.deepEqual([...new Set(requests)], [studioOrigin]);
       await studioScreenshot(page, `page-${state}`);
     });
@@ -388,6 +403,69 @@ const secondPlay = {
   expects: 2, shown: true, steps: ['passed', 'expected', ''],
   line: 'The play expects step 2 “Set access”. This page shows it.',
 };
+
+test('pointing at a marker uses the handle of the expected or passed-over step', async t => {
+  const marker = { lookedFor: 'the heading “Choose a name”', found: 0, point: '1.3',
+    advice: 'Point at an element that only this step’s page shows, such as its form or its heading.' };
+  const finished = 'Step 1 “Choose a name” is done on this page.';
+  for (const [state, play, line, handle] of [
+    ['between', { ...firstPlay, shown: false, between: true, marker,
+      line: 'The play expects step 1 “Choose a name”. Go on to the page that shows it.' }, 'The guide above the page shows no open step.', '1.3'],
+    ['finished-step', { ...secondPlay, shown: false, marker: { ...marker, lookedFor: 'the heading “Choose access”', point: '1.4' },
+      line: 'The play expects step 2 “Set access”. Continue until the next step appears.' }, finished, '1.4'],
+    ['passed-over', { ...secondPlay, passedOver: [{ ...marker, step: 1, label: 'Choose a name', point: '1.5' }] },
+      'The guide above the page shows step 2 “Set access”.', '1.5'],
+    ['off-routes', { ...firstPlay, shown: false, between: true, line: 'The play expects step 1 “Choose a name”.',
+      marker: { ...marker, point: undefined, offRoute: true,
+      advice: "Check the guide's routes in the recipe file, then press Take in." } }, "This page is not on the guide's routes."],
+  ]) {
+    await t.test(state, async t => {
+      const work = { ...pointWork, steps: guideWork.steps, page: { line }, play };
+      const repairedPlay = state === 'finished-step' ? secondPlay : firstPlay;
+      const repair = { step: repairedPlay.expects, label: work.steps[repairedPlay.expects - 1], name: "the step's marker",
+        locator: 'the form that posts to “/settings/tokens”' };
+      const repairedPage = state === 'finished-step'
+        ? { line: 'The guide above the page shows step 2 “Set access”.',
+          parts: [{ name: 'Access', kind: 'menu', roles: ['Fills', 'Reads'], found: 1, verdict: 'pending', wants: 'Read-only' }] }
+        : { line: pageStep, parts: [asWanted] };
+      const repaired = { ...work, page: repairedPage, play: repairedPlay };
+      const page = await holdPoint(t, {
+        'studio.work': [{ result: work }, { result: work }, { result: repaired }],
+        'studio.point.start': { result: { name: "the step's marker" } },
+      });
+      const region = page.getByRole('region', { name: reportTitle });
+      const pick = region.getByRole('button', { name: 'Point at its marker', exact: true });
+      const error = page.locator('#work-message').getByRole('alert');
+      const noError = async () => assert.equal(await error.count(), 0);
+      await region.getByRole('heading', { name: reportTitle }).waitFor();
+      if (!handle) {
+        assert.equal(await pick.count(), 0);
+        await region.getByText(/check the guide's routes/i).waitFor();
+        assert.doesNotMatch(await region.innerText(), /This page shows it/);
+        await noError();
+        await studioScreenshot(page, 'marker-off-routes');
+        return;
+      }
+      if (play.marker) {
+        assert.equal(await pick.isVisible(), false);
+        await noError();
+        if (state === 'finished-step') await studioScreenshot(page, 'marker-finished-step-closed');
+        await region.getByText('If this page should show it', { exact: true }).click();
+      }
+      await pick.waitFor({ timeout: 1500 });
+      await noError();
+      await studioScreenshot(page, `marker-${state}`);
+      await pick.click();
+      await page.waitForFunction(() => typeof window.finishPoint === 'function');
+      assert.doesNotMatch(await region.innerText(), /Go on to the page|Continue until the next step/);
+      const start = await page.evaluate(() => studioActions.find(request => request.action === 'studio.point.start'));
+      assert.deepEqual(start.body, { point: handle });
+      await page.evaluate(repair => window.finishPoint({ result: { repair } }), repair);
+      await region.getByText(repairedPlay.line, { exact: true }).waitFor({ timeout: 1500 });
+      await noError();
+    });
+  }
+});
 
 test('a play hides ordinary marker repair until asked and opens it for exceptions', async t => {
   const expects = 'The play expects step 1 “Choose a name”.';
@@ -493,8 +571,8 @@ test('play names what is shown and what was skipped without a failure', async t 
     ['earlier-incomplete', { ...secondPlay, shown: false,
       line: 'The play expects step 2 “Set access”. Finish the earlier step on this page first.',
       earlier: 'Step 1 no longer passes on this page.' },
-      { line: pageStep, parts: [{ ...asWanted, read: 'a blank or different value',
-        wants: 'the test token name', verdict: 'differs' }] }, /Finish the earlier step[\s\S]*shows step 1[\s\S]*no longer passes[\s\S]*differs: shows a blank or different value/],
+      { line: pageStep, parts: [{ ...asWanted, read: undefined,
+        wants: 'the test token name', verdict: 'pending' }] }, /Finish the earlier step[\s\S]*shows step 1[\s\S]*no longer passes[\s\S]*not set yet/],
     ['complete', { expects: 0, shown: false, steps: ['passed', 'passed', 'passed'], line: 'The play has seen every step pass.' },
       { line: 'Step 3 “Copy the token” is done on this page.' }, /seen every step pass/],
   ]) {

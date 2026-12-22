@@ -318,7 +318,7 @@ func TestAnUnknownReadingKeyDoesNotReachThePanel(t *testing.T) {
 	f.studio.tools.values = []Personal{{Kind: "login", Value: marked, Placeholder: "login-placeholder"}}
 	r := reportRecipe(t, "form")
 	host := guide.NewHost(r, testValues())
-	host.Navigated("https://guide.test/tokens/new")
+	host.Navigated("https://guide.test/tokens/new", 1)
 	read := host.Tick().Call
 	host.Result(read.Seq, []byte(`{"page":"ok","lang":"en","states":[],"steps":{"name-expiry":{"`+marked+`":true}}}`), true)
 	f.change(func(d *scriptedDocument) { d.seen = host.Seen() })

@@ -234,6 +234,11 @@ For a part of a shown step that must match exactly once but finds none or more t
 - **WHEN** a part's locator finds two buttons
 - **THEN** the panel says that two were found, outlines both on the page, and offers **Point at it**
 
+#### Scenario: A located field still needs its expected value
+- **WHEN** a part is found exactly once and the guide has read only that its expected value is not set
+- **THEN** the row says “found once · not set yet, expected …” without the warning color used for missing or multiple matches
+- **AND** it does not claim that a text field is blank or holds another value
+
 #### Scenario: A list that finds several items
 - **WHEN** a step reads a list of repositories whose locator finds three items, and its Done condition holds
 - **THEN** the panel lists the reading as as wanted, outlines nothing, reports no failure, and offers no pointing

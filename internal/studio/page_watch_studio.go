@@ -45,11 +45,8 @@ func (w *workWindow) replaceRecipe(work Work, outline *outline, takenIn bool) {
 	var before []*guide.Step
 	if w.play != nil {
 		if window, ok := w.window.(playWindow); ok {
-			for _, read := range window.TakePlayReads(window.Seen().Reads) {
-				if read.Recipe == w.recipe {
-					w.play.advance(w.recipe, read.Done)
-				}
-			}
+			seen := window.Seen()
+			w.play.readProgress(w.recipe, seen.Document, window.TakePlayReads(seen.Reads))
 		}
 		before = w.outlineSteps()
 	}
@@ -122,7 +119,16 @@ func (w *workWindow) playAt(source pageSource) *playView {
 	if w.source == source {
 		markers = w.markers
 	}
-	return w.play.view(w.recipe, w.outlineSteps(), read, markers)
+	view := w.play.view(w.recipe, w.outlineSteps(), read, markers)
+	if read != nil && read.onRoute {
+		if view.Marker != nil {
+			w.offerMarkerPoint(view.Marker)
+		}
+		for i := range view.PassedOver {
+			w.offerMarkerPoint(&view.PassedOver[i])
+		}
+	}
+	return view
 }
 
 func onPageOrigin(address, origin string) bool {
@@ -183,7 +189,7 @@ func (s library) samplePage(current *workWindow, window pageWindow) (pageSample,
 		}
 		playSeen := seen
 		if doc.address != "" && !onPageOrigin(doc.address, current.recipe.Origin) {
-			playSeen = guide.Seen{Reads: seen.Reads, Place: "outside", Current: -1}
+			playSeen = guide.Seen{Reads: seen.Reads, Document: seen.Document, Place: "outside", Current: -1}
 		}
 		current.play.observe(sample.source, playSeen, reads)
 		if index := current.play.expected(current.recipe); index >= 0 {
@@ -235,7 +241,7 @@ func (s library) watchPage(stop <-chan struct{}, current *workWindow, window pag
 					probes := inspectReply(flight.data, flight.plan.probes, sample.personal)
 					var markers map[*guide.Step]playMarker
 					if source.play != nil {
-						markers = flight.plan.playMarkers(source.recipe, probes, sample.personal)
+						markers = flight.plan.playMarkers(source.recipe, probes, sample.personal, sample.values)
 					}
 					s.publishPage(current, source, flight.plan.report(probes, sample.personal), markers)
 				}

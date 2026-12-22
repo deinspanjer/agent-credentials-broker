@@ -26,7 +26,7 @@ type PlayRead struct {
 	Done     map[string]bool
 }
 
-func (h *Host) noteNavigation() { h.document++ }
+func (h *Host) noteNavigation(document uint64) { h.document = document }
 
 func (h *Host) keepPlayRead() {
 	if !h.playing || h.place != placePage || h.snap == nil || h.unsupported() || len(h.snap.states) != 0 {

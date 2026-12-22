@@ -201,7 +201,7 @@ func goGuideLoading(id C.uint64_t) {
 }
 
 //export goGuideDocument
-func goGuideDocument(id, page C.uint64_t, address *C.char) {
+func goGuideDocument(id, page, document C.uint64_t, address *C.char) {
 	if w := guideWindow(id); w != nil {
 		url := C.GoString(address)
 		w.mu.Lock()
@@ -209,7 +209,7 @@ func goGuideDocument(id, page C.uint64_t, address *C.char) {
 		w.url, w.page = url, uint64(page)
 		w.mu.Unlock()
 		if changed || page == 0 {
-			w.host.Navigated(url)
+			w.host.Navigated(url, uint64(document))
 		}
 		w.apply(w.host.Tick())
 	}

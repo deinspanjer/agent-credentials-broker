@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -196,6 +197,88 @@ func TestAPointRefusesWhatTheGuideCannotUse(t *testing.T) {
 
 func matchedPoint(shape string, m *guide.Matcher) pointCandidate {
 	return pointCandidate{Shape: shape, Matcher: m, Count: 1, Target: true}
+}
+
+func TestPointCandidatesForAMarker(t *testing.T) {
+	form := &guide.Matcher{CSS: `form[action="/settings/tokens"]`}
+	for _, tc := range []struct {
+		path, selector string
+		jobs           []string
+		want           []pointCandidate
+	}{
+		{"/tokens/new", "#name", []string{"marker"}, []pointCandidate{
+			matchedPoint("form", form),
+			matchedPoint("field", &guide.Matcher{Named: "token_name"}),
+			matchedPoint("text", &guide.Matcher{Role: "textbox", Text: "Token name"}),
+		}},
+		{"/cases/point", "[name=note]", []string{"marker"}, []pointCandidate{
+			matchedPoint("form", &guide.Matcher{CSS: `form[action^="/settings/tokens/"]`}),
+			matchedPoint("field", &guide.Matcher{Named: "note"}),
+			matchedPoint("text", &guide.Matcher{Role: "textbox", Text: "Note"}),
+		}},
+		{"/cases/point", "h1", []string{"marker"}, []pointCandidate{
+			matchedPoint("text", &guide.Matcher{Role: "heading", Text: "Test controls"}),
+		}},
+		{"/cases/point", "time", []string{"marker"}, []pointCandidate{
+			matchedPoint("testId", &guide.Matcher{CSS: `[data-testid="expires"]`}),
+		}},
+		{"/tokens/new", "#name", []string{"text", "marker"}, []pointCandidate{
+			matchedPoint("formField", &guide.Matcher{Named: "token_name", Within: form}),
+			matchedPoint("field", &guide.Matcher{Named: "token_name"}),
+			matchedPoint("id", &guide.Matcher{CSS: "#name"}),
+			matchedPoint("label", &guide.Matcher{Label: "Token name"}),
+		}},
+	} {
+		t.Run(tc.path+"/"+tc.selector+"/"+strings.Join(tc.jobs, ","), func(t *testing.T) {
+			got, wire := pointAt(t, pageWindow(t, tc.path), tc.selector, tc.jobs...)
+			if !reflect.DeepEqual(got.Candidates, tc.want) {
+				want, _ := json.Marshal(tc.want)
+				t.Errorf("point returned %s; want candidates %s", wire, want)
+			}
+		})
+	}
+}
+
+func TestAMarkerCanUseTheClickedElementsTestID(t *testing.T) {
+	w := pageWindow(t, "/cases/point")
+	webkit.EvalPage(w, `document.body.insertAdjacentHTML('beforeend',
+		'<button><span data-testid="target">Marker</span></button>'); return 1`)
+	got, _ := pointAt(t, w, "[data-testid=target]", "marker")
+	want := []pointCandidate{matchedPoint("testId", &guide.Matcher{CSS: `[data-testid="target"]`})}
+	if !reflect.DeepEqual(got.Candidates, want) {
+		t.Fatalf("marker pick retargeted the surrounding button: %+v", got)
+	}
+}
+
+func TestAMarkerThatIsAFieldRefusesADisabledInput(t *testing.T) {
+	w := pageWindow(t, "/cases/point")
+	webkit.EvalPage(w, `document.querySelector('[name=description]').disabled = true; return 1`)
+	pending := startPagePoint(t, w, "text", "marker")
+	webkit.EvalPage(w, `const field = document.querySelector('[name=description]');
+		const rect = field.getBoundingClientRect();
+		const clientX = rect.left + rect.width/2, clientY = rect.top + rect.height/2;
+		document.elementFromPoint(clientX, clientY).dispatchEvent(new MouseEvent("click",
+			{bubbles:true, cancelable:true, clientX, clientY})); return 1`)
+	got, _ := pointPageResult(t, pending)
+	if got.Refused != "text" || len(got.Candidates) != 0 {
+		t.Fatalf("a disabled input was accepted as a fill target: %+v", got)
+	}
+}
+
+func TestAMarkerThatIsADateRefusesAReadOnlyField(t *testing.T) {
+	w := pageWindow(t, "/cases/point")
+	webkit.EvalPage(w, `const field = document.querySelector('[name=ends_on]');
+		field.readOnly = true;
+		const box = document.createElement('section');
+		box.setAttribute('data-testid', 'date-wrapper');
+		field.parentElement.before(box);
+		box.append(field.parentElement); return 1`)
+	for _, selector := range []string{"[name=ends_on]", "[data-testid=date-wrapper]"} {
+		got, _ := pointAt(t, w, selector, "date", "marker")
+		if got.Refused != "date" || len(got.Candidates) != 0 {
+			t.Errorf("%s accepted an unfillable date: %+v", selector, got)
+		}
+	}
 }
 
 func TestPointCandidatesFollowD17(t *testing.T) {
