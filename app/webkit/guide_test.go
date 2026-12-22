@@ -85,6 +85,32 @@ func (s *session) waitStep(number int, button string) guide.Strip {
 	return s.waitStrip("step "+button, func(strip guide.Strip) bool { return strip.Number == number && strip.Button == button })
 }
 
+// The host can change its strip before WebKit records the corresponding
+// reply. Compare the reply with the strip published after it.
+func (s *session) replyAtStrip(mark int, what string, matches func(guide.Strip) bool) (guide.Strip, string) {
+	s.t.Helper()
+	var strip guide.Strip
+	var reply string
+	waitFor(s.t, what, func() bool {
+		s.rec.mu.Lock()
+		defer s.rec.mu.Unlock()
+		reply = ""
+		for _, e := range s.rec.events[mark:] {
+			switch e.kind {
+			case "result":
+				reply = e.data
+			case "strip":
+				strip = guide.Strip{}
+				if reply != "" && json.Unmarshal([]byte(e.data), &strip) == nil && matches(strip) {
+					return true
+				}
+			}
+		}
+		return false
+	})
+	return strip, reply
+}
+
 func (s *session) eval(js string) string {
 	s.t.Helper()
 	select {
@@ -290,25 +316,30 @@ func TestStepsDoneByHandNeedNoFill(t *testing.T) {
 
 func TestReadingsHoldNoFieldText(t *testing.T) {
 	s := open(t, testRecipe(t, "form.json"))
-	s.waitStep(2, guide.ButtonFill)
-	s.visit("/tokens/new")
+	s.replyAtStrip(0, "the prefilled name", func(strip guide.Strip) bool {
+		return strip.Number == 2 && strip.Button == guide.ButtonFill
+	})
+	mark := s.rec.mark()
 	s.eval(`document.getElementById('name').value = 'wrong-name-in-the-field'; return 1`)
-	mark := len(s.rec.all("result"))
-	waitFor(t, "a read of the wrong name", func() bool { return len(s.rec.all("result")) > mark+1 })
-	for _, result := range s.rec.all("result")[mark:] {
+	_, read := s.replyAtStrip(mark, "a read of the wrong name", func(strip guide.Strip) bool {
+		return strip.Number == 1 && strip.Button == guide.ButtonFill
+	})
+	for _, result := range s.rec.all("result") {
 		if strings.Contains(result, "wrong-name") {
 			t.Fatalf("a reading holds the field's text: %s", result)
 		}
-		var reply struct {
-			Steps map[string]map[string]json.RawMessage `json:"steps"`
-		}
-		json.Unmarshal([]byte(result), &reply)
-		if name := string(reply.Steps["name-expiry"]["name"]); name != `{"equal":false}` {
-			t.Fatalf("the name reading is %s", name)
-		}
-		if expires := string(reply.Steps["name-expiry"]["expires"]); len(expires) != len(`"2026-01-01"`) {
-			t.Fatalf("the expiry reading is %s", expires)
-		}
+	}
+	var reply struct {
+		Steps map[string]map[string]json.RawMessage `json:"steps"`
+	}
+	if err := json.Unmarshal([]byte(read), &reply); err != nil {
+		t.Fatal(err)
+	}
+	if name := string(reply.Steps["name-expiry"]["name"]); name != `{"equal":false}` {
+		t.Fatalf("the name reading is %s", name)
+	}
+	if expires := string(reply.Steps["name-expiry"]["expires"]); len(expires) != len(`"2026-01-01"`) {
+		t.Fatalf("the expiry reading is %s", expires)
 	}
 	for _, state := range s.rec.all("strip") {
 		if strings.Contains(state, "wrong-name") {
@@ -320,18 +351,17 @@ func TestReadingsHoldNoFieldText(t *testing.T) {
 func TestAListMatchReturnsOnlyTheHostsMissingItems(t *testing.T) {
 	recipe := testRecipe(t, "review.json")
 	s := open(t, recipe)
-	s.waitStrip("the expiry step", func(strip guide.Strip) bool {
+	s.replyAtStrip(0, "the populated list", func(strip guide.Strip) bool {
 		return strip.Number == 0 && strip.Status != "" && s.statuses() == "done done"
 	})
-	s.visit("/review/1?repositories=octo/one,someone/else&expires=2030-01-01")
-	strip := s.waitStrip("the repositories step", func(strip guide.Strip) bool { return strip.Number == 1 })
+	mark := s.rec.mark()
+	s.eval(`document.querySelector("#repositories li:last-child").textContent = "someone/else"; return 1`)
+	strip, reply := s.replyAtStrip(mark, "the repositories step", func(strip guide.Strip) bool { return strip.Number == 1 })
 	if strip.ByHand == "" {
 		t.Fatalf("strip: %+v", strip)
 	}
-	results := s.rec.all("result")
-	last := results[len(results)-1]
-	if !strings.Contains(last, `"listed":{"missing":["octo/two"]}`) || strings.Contains(last, "someone") || strings.Contains(last, "octo/one") {
-		t.Fatalf("result: %s", last)
+	if !strings.Contains(reply, `"listed":{"missing":["octo/two"]}`) || strings.Contains(reply, "someone") || strings.Contains(reply, "octo/one") {
+		t.Fatalf("result: %s", reply)
 	}
 }
 
@@ -511,8 +541,11 @@ func TestAScopeThatMatchesTwiceStopsTheFill(t *testing.T) {
 	recipe.Steps[0].Fill[0].Control = scoped
 	s := open(t, recipe)
 	s.waitStep(1, guide.ButtonFill)
+	mark := s.rec.mark()
 	s.press()
-	s.waitStep(1, guide.ButtonRetry)
+	s.replyAtStrip(mark, "the ambiguous scope to stop the fill", func(strip guide.Strip) bool {
+		return strip.Number == 1 && strip.Button == guide.ButtonRetry
+	})
 	if got := s.rec.fills(0); !slices.Equal(got, []string{"name"}) {
 		t.Fatalf("fills %v", got)
 	}

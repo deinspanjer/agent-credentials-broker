@@ -59,6 +59,45 @@ func inspectPage(t *testing.T, w *webkit.GuideWindow, probes []inspectProbe, out
 	}
 }
 
+func matcherFixture(t *testing.T, path string, locator *guide.Matcher) *webkit.GuideWindow {
+	t.Helper()
+	g := webkit.StudioGuide{Guide: fixtureWindow(t, "form.json"), StartScripts: []string{studio.StartScript()}}
+	g.Recipe.Open = "https://guide.test" + path
+	g.Recipe.Steps = []*guide.Step{{ID: "probe", Label: "Probe", Recognize: locator}}
+	for _, phase := range []string{"ready", "outlined"} {
+		g.Recipe.Steps = append(g.Recipe.Steps, &guide.Step{ID: "fixture-" + phase, Label: phase,
+			Recognize: &guide.Matcher{CSS: `[data-fixture-phase="` + phase + `"]`}})
+	}
+	w := studioWindow(t, g, webkit.NewRecorder())
+	webkit.WaitFor(t, "loaded matcher fixture", func() bool {
+		return webkit.EvalPage(w, `return location.href+"|"+document.readyState`) == g.Recipe.Open+"|complete"
+	})
+	return w
+}
+
+// A read can complete while HTML is still arriving, or already be in flight
+// when setup changes the DOM. Wait for a snapshot that saw the phase marker,
+// without waiting for the outcome of the matcher under test.
+func readMatcherFixture(t *testing.T, w *webkit.GuideWindow, phase, setup string) guide.Seen {
+	t.Helper()
+	phaseJSON, _ := json.Marshal(phase)
+	if got := webkit.EvalPage(w, setup+`
+		(document.querySelector('dialog:modal') || document.body).setAttribute('data-fixture-phase', `+string(phaseJSON)+`);
+		return 'marked';`); got != "marked" {
+		t.Fatalf("could not mark the matcher fixture %s: %q", phase, got)
+	}
+	var seen guide.Seen
+	webkit.WaitFor(t, "guide read of the "+phase+" matcher fixture", func() bool {
+		seen = w.Seen()
+		if _, marked := seen.Steps["fixture-"+phase]; marked {
+			return true
+		}
+		webkit.ReadGuideForTest(w)
+		return false
+	})
+	return seen
+}
+
 func TestInspectCountsAsTheGuideFinds(t *testing.T) {
 	for _, tc := range []struct {
 		path, setup string
@@ -70,22 +109,14 @@ func TestInspectCountsAsTheGuideFinds(t *testing.T) {
 		{"/cases/two", "", guide.Matcher{Label: "Token name"}, 2, false},
 		{"/cases/shared", "", guide.Matcher{Label: "Access", Within: &guide.Matcher{CSS: "#repository-heading + p"}}, 1, false},
 		{"/cases/shared", "", guide.Matcher{Label: "Access", Within: &guide.Matcher{CSS: "section"}}, 2, true},
-		{"/cases/menus", `document.getElementById("confirm").showModal(); return 1`, guide.Matcher{Role: "button", Text: "Generate token"}, 1, false},
+		{"/cases/menus", `document.getElementById("confirm").showModal();`, guide.Matcher{Role: "button", Text: "Generate token"}, 1, false},
 	} {
 		t.Run(tc.path, func(t *testing.T) {
-			g := webkit.StudioGuide{Guide: fixtureWindow(t, "form.json"), StartScripts: []string{studio.StartScript()}}
-			g.Recipe.Open = "https://guide.test" + tc.path
-			g.Recipe.Steps = []*guide.Step{{ID: "probe", Label: "Probe", Recognize: &tc.matcher}}
-			w := studioWindow(t, g, webkit.NewRecorder())
-			webkit.WaitFor(t, "host read", func() bool { return w.Seen().Reads != 0 })
-			if tc.setup != "" {
-				last := w.Seen().Reads
-				webkit.EvalPage(w, tc.setup)
-				webkit.WaitFor(t, "read after modal opened", func() bool { return w.Seen().Reads > last })
-			}
+			w := matcherFixture(t, tc.path, &tc.matcher)
+			seen := readMatcherFixture(t, w, "ready", tc.setup)
 			results, _ := inspectPage(t, w, []inspectProbe{{ID: "marker", Matcher: tc.matcher, Words: true}})
 			got := results["marker"]
-			_, recognized := w.Seen().Steps["probe"]
+			_, recognized := seen.Steps["probe"]
 			if got.Count != tc.count || got.Ambiguous != tc.ambiguous || recognized != (got.Count == 1 && !got.Ambiguous) {
 				t.Fatalf("inspect %+v; guide recognizes marker: %t", got, recognized)
 			}
@@ -162,20 +193,13 @@ func TestAnOutlineInAModalDialog(t *testing.T) {
 }
 
 func TestAnOutlineDoesNotChangeTheGuidesStructuralMatchers(t *testing.T) {
-	g := webkit.StudioGuide{Guide: fixtureWindow(t, "form.json"), StartScripts: []string{studio.StartScript()}}
-	g.Recipe.Open = "https://guide.test/cases/menus"
 	locator := guide.Matcher{CSS: "dialog > button:last-child"}
-	g.Recipe.Steps = []*guide.Step{{ID: "marker", Label: "The modal's last button", Recognize: &locator}}
-	w := studioWindow(t, g, webkit.NewRecorder())
-	webkit.WaitFor(t, "the loaded menu fixture", func() bool {
-		return w.DocumentRevision() != 0 && webkit.EvalPage(w, `return document.readyState`) == "complete"
-	})
-	webkit.EvalPage(w, `document.getElementById("confirm").showModal(); return 1`)
-	webkit.WaitFor(t, "first recognition", func() bool { return w.Seen().Current == 0 })
+	w := matcherFixture(t, "/cases/menus", &locator)
+	if seen := readMatcherFixture(t, w, "ready", `document.getElementById("confirm").showModal();`); seen.Current != 0 {
+		t.Fatalf("the guide did not see the last button before the outline: %+v", seen)
+	}
 	inspectPage(t, w, []inspectProbe{{ID: "last", Matcher: locator, Words: true}}, "last")
-	read := w.Seen().Reads
-	webkit.WaitFor(t, "read with the outline present", func() bool { return w.Seen().Reads > read })
-	if seen := w.Seen(); seen.Current != 0 {
+	if seen := readMatcherFixture(t, w, "outlined", ""); seen.Current != 0 {
 		t.Fatalf("the outline changed which step the guide saw: %+v", seen)
 	}
 }

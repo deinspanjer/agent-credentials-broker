@@ -40,4 +40,10 @@ func (w *TestStudio) CommandW() string      { return <-testStudioAction(w.id, "c
 
 func PressStripForTest(w *GuideWindow) { w.apply(w.host.Press()) }
 
+func ReadGuideForTest(w *GuideWindow) {
+	if read := w.host.Tick(); read.Call != nil {
+		w.apply(read)
+	}
+}
+
 func (r *recorder) Calls() []string { return r.all("call") }
