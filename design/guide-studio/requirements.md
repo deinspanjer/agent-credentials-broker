@@ -456,6 +456,55 @@ A written guide's draft already starts when its file is taken in at stage 7.
   - **THEN** the change is in the draft, and the file in `guides/` is as it was
 
 
+## Stage 9a: Start where the recipe starts
+
+The owner added this stage on 2026-12-22, after the demo of stage 8. It replaces stage 3's rule that a draft opens at its site root (D23 in [roadmap.md](roadmap.md#the-decisions-that-the-stages-carry)).
+
+### Changes a requirement that exists then: The author opens a draft or a guide
+The right side SHALL load a draft, as a guide, at its opening address with test values, or at its site root if it has no opening address or that address fails the check.
+
+- Scenario: A draft with an opening address
+  - **WHEN** the author takes in a file whose opening address is `https://example.com/settings/tokens/new`, goes back to Home, and opens the draft
+  - **THEN** the right side loads `https://example.com/settings/tokens/new`
+
+- Scenario: A draft without one
+  - **WHEN** the author opens a draft that **Explore a site** started, which has no opening address
+  - **THEN** the right side loads the draft's site root
+
+### New: A play starts at the opening address
+**Play** and **Play again** SHALL load the address at which the open draft or guide opens, in the open session, and the play SHALL then expect the guide's first step. They SHALL send nothing else to the page.
+
+- Scenario: Play again from another page
+  - **WHEN** the author is signed in on the site's settings page during a play and presses **Play again**
+  - **THEN** the window loads the opening address, the session is still signed in, and the play expects the first step
+
+### New: A play opens the page of the step it expects
+While a play expects a step that the page in the window does not show, and the recipe names that step's page, the panel SHALL offer a button that loads that page. The recipe's opening address SHALL name the page of its first step. The button SHALL load only an address of the recipe's origin and SHALL send nothing else to the page. Where the recipe names no page for the expected step, the panel SHALL offer no button.
+
+- Scenario: A page in between
+  - **WHEN** a play expects the token form's first step and the author is on the site's settings page
+  - **THEN** the panel offers to open the token form, and pressing it loads the opening address, where the panel lists the step's parts
+
+- Scenario: A step without a named page
+  - **WHEN** a play expects a wizard's second step, and the recipe names no page for it
+  - **THEN** the panel offers no button
+
+### New: The page's address shows in a bar above the page
+The studio's window SHALL show the address of the provider's page in a bar above the page, as a browser does, and SHALL follow each load and each change of the address within the page. An HTTPS address that the author types into the bar SHALL load in the page. The panel SHALL NOT show the page's address. The bar SHALL be part of the studio's window only, compiled only into the studio's build, and no script of the provider's page SHALL be able to read or change it.
+
+- Scenario: Following a link
+  - **WHEN** the author follows a link on the page
+  - **THEN** the bar shows the new address
+
+- Scenario: A typed address
+  - **WHEN** the author types `https://example.com/settings` into the bar and presses Return
+  - **THEN** the page loads that address
+
+- Scenario: An address that is not HTTPS
+  - **WHEN** the author types `http://example.com/` into the bar and presses Return
+  - **THEN** the page does not change, and the bar says that the studio opens only HTTPS addresses
+
+
 ## Stage 10: Build: pages
 
 ### New: The panel asks what an unknown page is
@@ -715,6 +764,13 @@ A site's profile MAY name its signed-in signal: one place that every signed-in p
   - **WHEN** a play expects the token form's first step and the session has signed out, so that the page lacks the signal
   - **THEN** the panel says to sign in and reports no step as missing
 
+### New: Play again can start after the sign-in
+On a site whose profile names a signed-in signal, while the session carries it, **Play again** SHALL also offer to start at the first page that the last play saw carry the signal. Stage 9a's start at the opening address SHALL stay.
+
+- Scenario: A play that began with the sign-in
+  - **WHEN** a play began on GitHub's sign-in page, the author signed in and walked on to the settings page, and presses **Play again**
+  - **THEN** the panel offers the first page that the play saw signed in beside the opening address, and choosing it loads that page with the session still signed in
+
 ### Changes a requirement that exists then: The developer marks personal values on the page
 A pick SHALL be able to mark the element's text, or a part of its text or an attribute that the author clicks, as a personal value with its kind, with or without a draft. The studio SHALL then propose a rule for the site's profile that finds that value on every page, for the author to accept. The values that the profile's rules find on a page SHALL join the session's personal values when the page loads. No personal value SHALL be written to a file, and none SHALL need to be typed before the author starts.
 
@@ -902,11 +958,15 @@ The home screen SHALL list each guide with when it was last verified.
 ## Stage 15: Test runs
 
 ### New: A test run stops before any click that submits
-A test run SHALL be a play of the whole guide on the live site, in step order, in which the studio fills each step with a token name that marks a test, and record a verdict per step. The author SHALL make each click that moves the page on. A test run SHALL stop at the first next action that the recipe marks as submitting and SHALL name the steps that it did not reach. It SHALL stay open there, with submitting guarded, until the author ends it, runs it again, or submits for real.
+A test run SHALL be a play of the whole guide on the live site, in step order, in which the studio fills each step with a token name that marks a test and that no earlier run used, and record a verdict per step. The name SHALL differ per run because the guide's fill does not move the focus, so a provider that checks a name when its field loses focus, as GitHub does, does not check the filled name before the submit. The author SHALL make each click that moves the page on. A test run SHALL stop at the first next action that the recipe marks as submitting and SHALL name the steps that it did not reach. It SHALL stay open there, with submitting guarded, until the author ends it, runs it again, or submits for real.
 
 - Scenario: A form that submits
   - **WHEN** a test run reaches the step whose next action is Generate token, which the recipe marks as submitting
   - **THEN** the run stops there, and the steps after it are listed as not reached
+
+- Scenario: Two runs on one day
+  - **WHEN** the author runs a test run of a guide twice on one day
+  - **THEN** the second run fills a token name that differs from the first run's
 
 ### New: A run's verdicts are kept
 The verdicts of a guide's last run, with each failing part and each step that was not reached, SHALL be there after the studio restarts, in another checkout, and after the guide is written, until the next run of that guide.
