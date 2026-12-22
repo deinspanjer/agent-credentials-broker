@@ -427,6 +427,7 @@ func TestThePageFindsNothingOfTheStudio(t *testing.T) {
 	if len(pickElement(t, w, "#owner", nil).Sources) == 0 {
 		t.Fatal("no mark")
 	}
+	inspectPage(t, w, []inspectProbe{{ID: "owner", Matcher: guide.Matcher{CSS: "#owner"}, Words: true}}, "owner")
 	if got := webkit.EvalPage(w, `return [typeof guideStudioPage,typeof guideStudioListen,typeof window.webkit,typeof guideStudioState].join("|")`); got != "undefined|undefined|undefined|undefined" {
 		t.Errorf("visible in the page: %s", got)
 	}

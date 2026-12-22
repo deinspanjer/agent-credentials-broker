@@ -243,11 +243,13 @@ func (s library) takeRecipeIn(json.RawMessage) (any, error) {
 	w.base = base
 	w.draftDigest = digest
 	w.recipe = work.Recipe
+	w.setPageValues(work.Values)
 	w.view.Kind, w.view.outline, w.view.FileChange = work.Kind, outline, nil
 	w.view.Failures, w.view.Runs = work.failures, len(work.Recipe.Steps) != 0
 	w.view.Base = notice
 	w.view.Address = w.window.Address()
 	answer := w.view
+	answer.pageView = w.pageAt(answer.Address)
 	s.windows.mu.Unlock()
 	w.window.Reload(work.Recipe, work.Values)
 	if unchanged {

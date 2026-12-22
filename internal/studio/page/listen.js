@@ -31,6 +31,7 @@ function guideStudioListen() {
     state.activated = revision => {
       if (state.pick && state.pick.revision !== revision) state.pick.finish(null);
       if (state.selection?.revision !== revision) state.selection = null;
+      if (state.playOutline && state.playOutline.revision !== revision) state.playOutline.clear();
     };
     const forward = event => state.pick?.handle(event);
     for (const type of guideStudioTypes) addEventListener(type, forward, true);

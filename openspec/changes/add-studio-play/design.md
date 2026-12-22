@@ -92,7 +92,7 @@ type ReadingSeen struct {
 type Discard struct {
 	Reason  int    // one of the reasons below
 	Step    string // the step's id, where the reason concerns one
-	Reading string // the reading's name, where the reason concerns one
+	Reading string // a checked reading key when the value is of the wrong kind
 }
 ```
 
@@ -124,17 +124,17 @@ Alternatives:
 `personal` is the session's personal values for the site, as a capture gets them. For each probe, the call runs `guideMatcher.find(matcher)` and answers:
 
 ```json
-{"page": "ok", "probes": {"p1": {"count": 1, "ambiguous": false, "words": [{"role": "textbox", "name": "Token name"}]}}}
+{"page": "ok", "probes": {"p1": {"count": 1, "ambiguous": false, "words": [{"role": "textbox", "name": "Token name", "hidden": []}]}}}
 ```
 
 - `count` is the number of elements found, at most 100. `ambiguous` is the matcher's own flag for a scope that does not find exactly one element.
-- `words` lists, for at most the first three elements found, the element's `role` and `accessibleName` from `guideMatcher`, each name normalized and scrubbed with the capture's `scrub` and the session's values, then cut to 80 characters. A probe with `words: false` gets none. The studio sends `words: false` for the token field.
+- `words` lists, for at most the first three elements found, the element's `role` and `accessibleName` from `guideMatcher`, each name normalized and scrubbed with the capture's `scrub` and the session's values, then cut to 80 characters. A probe with `words: false` gets none. The studio sends `words: false` for the token field. A second probe that finds the same element also gets no name for it.
 - A probe with `whole: true` searches as the capture's `collectRules` does: a CSS locator without a scope over the whole document, unrendered elements included, and any other locator with `find(…, {all: true})`. The studio sends it for each scrub rule's control, which often names an unrendered element such as a `meta` tag.
-- `accessibleName` reads a label, `aria-label`, `aria-labelledby`, a legend, an image's `alt`, a button input's label, or the text of an element whose role takes its name from its content. It never reads a text field's value.
-- For each probe that `outline` names, the call draws a box around each element found, at most ten in all, as an element marked `data-guide-studio="play"` with `pointer-events:none`, so that the author's click reaches the element under it. A box for an element inside an open modal dialog is appended to that dialog, because a modal dialog sits in the browser's top layer above every other element of the page; any other box is appended to the root element. Each box is positioned so that it stays on its element when the page scrolls. The call first removes every box that it drew before. An `outline` of `[]` removes them all. A capture leaves out every `data-guide-studio` element, as it does today.
+- `accessibleName` reads a label, `aria-label`, `aria-labelledby`, a legend, an image's `alt`, a button input's label, or the text of an element whose role takes its name from its content. It never reads a text field's value. The studio also withholds a button input's value-based label if the control is credential-bearing or was a password field, and withholds an option's name when the capture would protect its value.
+- For each probe that `outline` names, the call draws a box around each element found, at most ten in all, with `pointer-events:none` so the author's click reaches the element under it. A box for an element inside an open modal dialog is hosted in that dialog, because a modal dialog sits in the browser's top layer above every other element of the page; any other box is hosted on the root element. Its `data-guide-studio="play"` host has no client rect and keeps the box in a shadow root. The studio detaches the hosts while the guide script runs and while the capture or collect looks up scrub rules, so a host cannot change a structural selector such as `:last-child`. Each box stays on its element when the page scrolls. The call first removes every box that it drew before. An `outline` of `[]` removes them all. A capture leaves out every `data-guide-studio` element, as it does today.
 - On a page outside the origin, `Window.Run` refuses the call, and the studio reports the page as on another site.
 
-Go checks each name of the reply with `inspectText` in its `contentField` mode and the session's personal values, as it checks a capture's fields. A name with a finding is replaced with "(hidden)". A role outside the set that the studio has words for is shown as "element". The reply is parsed strictly; a reply that does not parse leaves the parts without counts, and the panel says "The studio could not read this page." with no failure of the guide.
+Go checks each name of the reply with `inspectText` in its `contentField` mode and the session's personal values, as it checks a capture's fields. A name with a finding is replaced with "(hidden)". When the page scrub replaces a session value in a name, its reply keeps the scrubbed placeholder and identifies the kind of value it replaced. The panel keeps the recipe's label as the row title and hides the whole page name, with a secondary line that says, for example, "Page name (hidden: login)" or "Page name (hidden: name)". It never shows the placeholder. A role outside the set that the studio has words for is shown as "element". The reply is parsed strictly; a reply that does not parse leaves the parts without counts, and the panel says "The studio could not read this page." with no failure of the guide.
 
 Alternatives:
 
@@ -149,15 +149,17 @@ After each read of the host, the studio sends one `inspect` with:
 - each interruption's marker, and each step's marker, so that a step's marker on any page of the origin, off the routes included, has a count;
 - for the shown step (see "The page report"), each distinct locator of its fills, readings, next action, token field, and the scope of each scoped locator;
 - with a play running, each distinct locator of the expected step when it differs from the shown step;
-- `outline`: the next action's locator when `Seen.Offers` is set, and each of the shown step's locators that the guide requires to find one element and that finds more than one.
+- `outline`: the next action's locator when `Seen.Offers` is set, and the shown step's locators that the guide requires to find one element. The latter carry `outlineMany`, so they draw boxes only when the same call sees more than one match or an ambiguous scope. There is no second call to draw the boxes.
 
-Locators are distinct by their JSON. A recipe has a few dozen at most.
+Locators are distinct by their JSON and whole-page mode. A recipe has a few dozen at most. Token locators and both recipe and site scrub-rule controls are probed without words. Other probes cannot read a protected text source, including through a label reference, or use a protected attribute that supplies a name. A scrub-rule control can contain a newly rendered value that the session has not collected yet. An attribute such as a form's action does not hide its public button labels. Only the recipe's own scrub rules get rows.
 
 ### The page watch
 
 `internal/studio` runs a page watch for each open draft or guide, in its own goroutine, which ends when the work closes, as the file poll of stage 7 does. Every 500 milliseconds, through `after`, it reads `Seen()`, `Address()`, and `DocumentRevision()`. When `Reads`, the address, or the revision changed since its last inspect, or the recipe or the play changed, it sends one `inspect`, with at most one in flight. Each call in flight belongs to the address and revision that it was sent for. WebKit need not deliver the result of a call whose document is replaced, as `markResult` in `actions.go` already allows for, so when the address or the revision changes, the watch forgets the call in flight, ignores its reply if one comes, and sends a new one. From the reply it builds the page report and the play's view. When either differs from what `studio.work` last returned, it stores them and calls `PanelChanged()`.
 
 While no step runs, the watch sends no call. On a page outside the origin it sends none, and the report says that the page is on another site.
+
+The page drops inspections waiting for document readiness when a recipe reload clears the old outlines. A collect or another page action waiting for a reply stops waiting when its document changes or closes, so a dropped reply cannot prevent a later inspect.
 
 Alternatives:
 
@@ -244,8 +246,10 @@ The reasons, with the step's number from 1 and the reading's name where they con
 | `discardLanguage` | The reply names no valid language. |
 | `discardState` | The reply names an interruption that the recipe lacks, or one twice. |
 | `discardStep` | The reply names a step that the recipe lacks. |
-| `discardReading` | The reply gives step N a reading that the step lacks: NAME. |
+| `discardReading` | The reply gives step N a reading that the step lacks. |
 | `discardValue` | The reply gives step N a value of the wrong kind for its reading NAME. |
+
+NAME is a checked reading key from the recipe. An unknown reading key is page text, so neither `Seen` nor the diagnostic carries that key.
 
 The **shown step** is the current step, or, when every recognized step is done, the last recognized one. For it, `page.parts` lists one row per distinct locator of the step, in this order: the marker, the fills in the recipe's order, the readings that no fill names, what the page adds, the next action, and the token field. Each row has:
 
@@ -260,7 +264,7 @@ The **shown step** is the current step, or, when every recognized step is done, 
 
 The **next action** row says, when `Seen.Offers` is set: "Press LABEL on the page. The studio does not press it." with the count, and the page outlines each element found. A count other than one adds "The guide relays only a click on exactly one element." When the guide would not offer it yet, the row says when it will: after the step's fields are done, only when its conditions hold, or only after a fill.
 
-The **token field** row gives the count only, and says "The studio reads no token."
+The **token field** row gives the count only, and says "The studio reads no token." If the count is wrong, it names the token field generically rather than exposing its locator's label.
 
 ### What only the file edits
 
@@ -334,7 +338,7 @@ The work screen of stage 7 gains, for a draft or a guide whose steps run:
 1. **This page**, after the notices and before **What is left**. Its header holds **Play**, or **Play again** and **End play** while a play runs. The play's lines come first, then the page report's first line, then one row per part. A row shows its name, its kind, and its verdict in words: "as wanted", "differs: shows X, wants Y", "not found", or "found N". A row with `lookedFor` shows it on a second line. Notes show under the row, muted. The section shows at most the shown step's parts and the expected step's marker, so it stays short; a step of 20 parts folds after 8 under a count.
 2. **Outline** rows gain the play's mark: "passed", "passed over", or "expected", as a word beside the label, never only a color.
 
-With no step that runs, **This page** is absent, and **What is left** says why, as in stage 7. The section never repeats a failure that **What is left** lists.
+With no step that runs, **This page** is absent, and **What is left** says why, as in stage 7. The section never repeats a failure that **What is left** lists. **Capture and mark** holds the address and the existing capture and mark controls.
 
 | Action | Body | Answer |
 | --- | --- | --- |

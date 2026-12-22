@@ -223,8 +223,13 @@ func (h *Host) Result(seq uint64, output []byte, ok bool) Effect {
 	h.pending = nil
 	switch p.call {
 	case "read":
-		snap, valid := h.parseRead(output)
-		if !ok || !valid {
+		var snap *snapshot
+		discard := readDiscard{Reason: discardFailed}
+		if ok {
+			snap, discard = h.parseRead(output)
+		}
+		h.noteRead(discard)
+		if discard.Reason != 0 {
 			h.snap, h.mismatch = nil, true
 			h.stop()
 			return Effect{}

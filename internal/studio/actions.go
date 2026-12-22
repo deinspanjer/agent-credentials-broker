@@ -139,13 +139,30 @@ func dispatch(w Window, in pageRequest, done func(pageAnswer)) {
 }
 
 func pageCall(w Window, in pageRequest) (pageAnswer, error) {
-	done := make(chan pageAnswer, 1)
-	dispatch(w, in, func(p pageAnswer) { done <- p })
-	p := <-done
-	if p.Page != "ok" {
+	address, revision := w.Address(), w.DocumentRevision()
+	current := func() bool {
+		return !w.Closed() && w.Address() == address && w.DocumentRevision() == revision
+	}
+	if revision == 0 || !current() {
 		return pageAnswer{}, errPageChanged
 	}
-	return p, nil
+	done := make(chan pageAnswer, 1)
+	dispatch(w, in, func(p pageAnswer) { done <- p })
+	tick := time.NewTicker(50 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		select {
+		case p := <-done:
+			if current() && p.Page == "ok" {
+				return p, nil
+			}
+			return pageAnswer{}, errPageChanged
+		case <-tick.C:
+			if !current() {
+				return pageAnswer{}, errPageChanged
+			}
+		}
+	}
 }
 
 var placeholderPattern = regexp.MustCompile(`(?i)[a-z]+-placeholder(?:-\d+)?|TOKEN_PLACEHOLDER|SCRUBBED|192\.0\.2\.1`)

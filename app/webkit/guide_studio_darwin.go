@@ -9,6 +9,7 @@ package webkit
 import "C"
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -25,6 +26,23 @@ type StudioGuide struct {
 	StartScripts []string
 }
 
+// The same guide script runs with the outlines detached: even a
+// layout-free element would otherwise change selectors like :last-child.
+const guideStudioGuideCall = `
+	const runGuidePage = guidePage;
+	guidePage = async input => {
+		const studio = globalThis.guideStudioState;
+		if (!studio) return runGuidePage(input);
+		studio.guideCalls = (studio.guideCalls ?? 0) + 1;
+		studio.playOutline?.detach();
+		try {
+			return await runGuidePage(input);
+		} finally {
+			if (--studio.guideCalls === 0) studio.playOutline?.attach();
+		}
+	};
+`
+
 func openStudioGuide(g StudioGuide, open func(C.guide_open_options, *C.char)) *GuideWindow {
 	host := guide.NewHost(g.Recipe, g.Values)
 	host.NoRelay()
@@ -33,6 +51,7 @@ func openStudioGuide(g StudioGuide, open func(C.guide_open_options, *C.char)) *G
 		start = C.CString(strings.Join(g.StartScripts, "\n;\n"))
 		defer C.free(unsafe.Pointer(start))
 	}
+	g.Scripts = append(slices.Clone(g.Scripts), guideStudioGuideCall)
 	return openGuide(g.Guide, host, func(options C.guide_open_options) {
 		open(options, start)
 	})
@@ -43,7 +62,15 @@ func openStudioGuide(g StudioGuide, open func(C.guide_open_options, *C.char)) *G
 // with the new recipe's tables.
 func (w *GuideWindow) Reload(recipe *guide.Recipe, values guide.Values) {
 	w.apply(w.host.Reload(recipe, values))
+	w.Run(`const state = globalThis.guideStudioState;
+		if (state) {
+			state.inspectEpoch = (state.inspectEpoch ?? 0) + 1;
+			state.playOutline?.clear();
+		}
+		return "";`, nil, func([]byte, bool) {})
 }
+
+func (w *GuideWindow) Seen() guide.Seen { return w.host.Seen() }
 
 // PanelChanged asks the studio's left column to refresh its work.
 func (w *GuideWindow) PanelChanged() {

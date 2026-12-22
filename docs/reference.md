@@ -618,7 +618,34 @@ go run -tags studio ./cmd/guide-studio
 
 **Open** on a draft opens the root of its site. **Open** on a written guide substitutes test values where the recipe references them: a token name of `guide-studio test YYYY-MM-DD` using the local date, seven days until expiry, read access for each permission, and selected repositories with none listed. Literal presets in the guide's opening address apply as written on page load. Check the provider's permissions and repository access before creating a token by hand.
 
-Each open starts a fresh, signed-out session. The guide’s strip sits above the provider’s page on the right. The work panel replaces Home on the left. It shows the page's current address under **This page** and identifies the draft, guide, or explored site. It lists a draft's steps, or shows a written guide's service, version, interruptions, and steps in order. **Fill this step** can press menu buttons and choices to set fields. The strip relays no next action, presses no submitting control, and reads no token.
+Each open starts a fresh, signed-out session. The guide’s strip sits above the provider’s page on the right. The work panel replaces Home on the left. It shows the page's current address under **Capture and mark** and identifies the draft, guide, or explored site. It lists a draft's steps, or shows a written guide's service, version, interruptions, and steps in order. **Fill this step** can press menu buttons and choices to set fields. The strip relays no next action, presses no submitting control, and reads no token.
+
+**This page** appears above **What is left** while a guide or draft has a runnable step. It shows the guide's reading of the current page and refreshes as the guide reads again. Its first line can be:
+
+- “Reading the page…”
+- “This page is on another site. The guide reads nothing here.”
+- “This page is not on the guide's routes.”
+- “The guide cannot read this page in this language: LANG.”
+- “This page is the interruption ‘LABEL’.”
+- “The guide shows step N ‘LABEL’.” If every recognized step is done, the line names the last one and adds “and it is done.”
+- “The guide shows no step on this page.”
+- “The guide discarded the page's reply:” followed by a fixed reason.
+
+| Discard reason | Message |
+| --- | --- |
+| Reply shape | The reply is not in the form that the guide reads. |
+| Page script error | The page script failed on this page. |
+| Language | The reply names no valid language. |
+| Interruption | The reply names an interruption that the recipe lacks, or one twice. |
+| Step | The reply names a step that the recipe lacks. |
+| Unknown reading | The reply gives step N a reading that the step lacks. |
+| Reading value | The reply gives step N a value of the wrong kind for its reading NAME. |
+
+For the shown step, each row names a part and reports its count, reading, and any Done conditions. A row can show “as wanted”, “differs: shows X, wants Y”, “not found”, or “found N”. When a part must match exactly once and does not, the row describes what the guide looked for and says “Its locator is changed in the recipe file.” The page outlines multiple matches. List and count readings can match any number of elements, and an absent scrub-rule control is not a failure. The panel folds a list of more than eight parts under a count. If the studio cannot interpret the counts or names, it says “The studio could not read this page.” and leaves the counts blank. The guide's reading still stands.
+
+When the guide offers a next action, the panel says “Press LABEL on the page. The studio does not press it.” and outlines the matches, also in a modal. If the count is not one, the row adds “The guide relays only a click on exactly one element.” Before the guide offers the action, the row says whether it waits for the step's fields, for conditions, or for a fill. Parts with constructs that the panel cannot change carry “Edited in the recipe file.” A preset or an after-fill condition also says when it cannot be checked on the page.
+
+The report contains no text field value. Its token row shows the match count and says “The studio reads no token.” The page scrubs names before sending them to Go. For a hidden page name, the row keeps the recipe's label and gives the kind below it, for example “Page name (hidden: login)” or “Page name (hidden: name)”. If Go independently finds sensitive text, the line says “Page name (hidden)”. The report stays in memory.
 
 A draft or written guide can open even if its recipe has missing requirements. **What is left** lists failures outside steps and points to marked steps in **Outline**, directly below it. Each marked row shows its own failures. The guide runs the complete steps when the recipe has a usable origin, routes, and languages. A recipe with no usable HTTPS origin opens for inspection without loading a site. A file that is not a recipe cannot open.
 

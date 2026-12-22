@@ -3,7 +3,14 @@
 package guide
 
 type studioMode struct {
-	noRelay bool
+	noRelay   bool
+	reads     uint64
+	discarded readDiscard
+}
+
+func (h *Host) noteRead(discard readDiscard) {
+	h.reads++
+	h.discarded = discard
 }
 
 // NoRelay puts the host in the guide studio's mode: the strip relays no
