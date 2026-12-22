@@ -32,7 +32,8 @@ test('the same Bun hook uses the replacement packaged route generator', async ()
     const old = join(temp, 'old.go'), overlay = join(temp, 'overlay.json');
     writeFileSync(old, readFileSync(source, 'utf8').replace('Commit: &r.Commit,', ''));
     writeFileSync(overlay, JSON.stringify({ Replace: { [source]: old } }));
-    execFileSync('go', ['build', '-overlay', overlay, '-o', entry, '.']);
+    // The predecessor is executed, never debugged. Skip linking its debug info.
+    execFileSync('go', ['build', '-ldflags=-s', '-overlay', overlay, '-o', entry, '.']);
     const paths = routePaths(root, join(cwd, '.git'));
     const shell = async () => {
       const env = { ...normal };
@@ -59,4 +60,4 @@ test('the same Bun hook uses the replacement packaged route generator', async ()
   } finally {
     rmSync(temp, { recursive: true, force: true });
   }
-});
+}, 30_000);
