@@ -33,10 +33,15 @@ type pageWatchState struct {
 	values      guide.Values
 	startPage   chan struct{}
 	pageStarted bool
+	point       *pointSession
+	handles     pointHandles
 }
 
 // Called under workWindows.mu by Take in and the guide's file watch.
 func (w *workWindow) replaceRecipe(work Work, outline *outline, takenIn bool) {
+	if w.point != nil {
+		w.point.pending.finish(nil, false)
+	}
 	var before []*guide.Step
 	if w.play != nil {
 		if window, ok := w.window.(playWindow); ok {
@@ -49,6 +54,7 @@ func (w *workWindow) replaceRecipe(work Work, outline *outline, takenIn bool) {
 		before = w.outlineSteps()
 	}
 	w.recipe = work.Recipe
+	w.handles = pointHandles{}
 	w.view.outline = outline
 	w.view.Failures, w.view.Runs = work.failures, len(work.Recipe.Steps) != 0
 	w.setPageValues(work.Values)
@@ -267,10 +273,6 @@ func (s library) inspectPage(current *workWindow, window pageWindow, sample page
 		return nil, true
 	}
 	plan := planPage(source.recipe, sample.seen, sample.values, sample.personal, sample.expected)
-	input, _ := json.Marshal(inspectRequest{
-		Call: "inspect", Origin: source.recipe.Origin, Address: source.address,
-		Revision: strconv.FormatUint(source.revision, 10), Personal: sample.personal, Probes: plan.probes, Outline: plan.outline,
-	})
 	// Enqueue under the same lock as Reload. A sample taken before a
 	// reload must not enqueue a call after that reload clears its outlines.
 	if !s.tools.mu.TryLock() {
@@ -284,6 +286,18 @@ func (s library) inspectPage(current *workWindow, window pageWindow, sample page
 	if !active {
 		return nil, false
 	}
+	outline := plan.outline
+	if pick := s.tools.pick; pick != nil && pick.work == current && pick.current() {
+		select {
+		case <-pick.done:
+		default:
+			outline = []string{}
+		}
+	}
+	input, _ := json.Marshal(inspectRequest{
+		Call: "inspect", Origin: source.recipe.Origin, Address: source.address,
+		Revision: strconv.FormatUint(source.revision, 10), Personal: sample.personal, Probes: plan.probes, Outline: outline,
+	})
 	f := &pageFlight{source: source, plan: plan, done: make(chan []byte, 1)}
 	done := f.done
 	window.Run(CallBody(), input, func(data []byte, ok bool) {
@@ -309,6 +323,7 @@ func (s library) publishPage(current *workWindow, source pageSource, report *pag
 		return
 	}
 	before := current.reportAt(source)
+	current.offerPoints(report)
 	current.source, current.report, current.markers = source, report, markers
 	play := current.playAt(source)
 	changed := !reflect.DeepEqual(before, report) || !reflect.DeepEqual(current.notified, play)

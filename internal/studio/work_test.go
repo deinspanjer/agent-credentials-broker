@@ -23,6 +23,7 @@ type fakeWindow struct {
 	address       string
 	closed        atomic.Bool
 	revision      atomic.Uint64
+	reloadCount   atomic.Int32
 	onRevision    func()
 	onPanelChange func()
 	run           func([]byte, func([]byte, bool))
@@ -44,7 +45,10 @@ func (w *fakeWindow) Run(_ string, input []byte, done func([]byte, bool)) {
 		done(nil, false)
 	}
 }
-func (w *fakeWindow) Reload(r *guide.Recipe, v guide.Values) { w.reloaded, w.reloadValues = r, v }
+func (w *fakeWindow) Reload(r *guide.Recipe, v guide.Values) {
+	w.reloaded, w.reloadValues = r, v
+	w.reloadCount.Add(1)
+}
 func (w *fakeWindow) PanelChanged() {
 	if w.onPanelChange != nil {
 		w.onPanelChange()
@@ -173,7 +177,8 @@ func TestADraftOpensOnTheRootOfItsSite(t *testing.T) {
 	}}
 	want.failures = emptyDraftFailures()
 	got := rec.work
-	got.draftDigest = ""
+	got.recipeDigest = ""
+	got.guideHasDraft = false
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("draft work: %+v, recipe %+v", rec.work, rec.work.Recipe)
 	}

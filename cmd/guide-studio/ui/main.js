@@ -2,7 +2,7 @@ import { call } from './bridge.js';
 import { element, showError } from './elements.js';
 import { forgetValues, readState } from './state.js';
 import { showHome } from './screens/home.js';
-import { drawPicker, showResult, showWork } from './screens/work.js';
+import { drawPicker, drawPointPicker, showResult, showWork } from './screens/work.js';
 
 const screen = document.querySelector('#screen');
 const heading = document.querySelector('h1');
@@ -40,6 +40,7 @@ async function loadHome(request) {
   heading.textContent = 'Guide studio';
   heading.parentElement.replaceChildren(heading);
   document.querySelector('#work-message')?.remove();
+  document.querySelector('#point-picker')?.remove();
   screen.parentElement.classList.remove('work-panel');
   screen.replaceChildren();
   let state;
@@ -79,6 +80,7 @@ async function refresh(collect = false) {
     }
     work = next;
     updateWork(next);
+    showActivePoint();
     if (pendingTakeIn && next.kind === 'draft' && next.name === pendingTakeIn.name && next.site === pendingTakeIn.site) {
       pendingTakeIn = undefined;
       revealTakeIn(next);
@@ -172,13 +174,49 @@ const actions = {
       showError(document.querySelector('#work-message'), error.message);
     });
   }),
+  point: handle => workAction('studio.point.start', { point: handle }, started => {
+    const waiting = { point: handle, name: started.name };
+    document.querySelector('#work-message').replaceChildren();
+    setPick(waiting);
+    call('studio.point.result').then(async result => {
+      if (pick !== waiting) return;
+      setPick(null);
+      if (result.cancelled) return;
+      showResult(document.querySelector('#work-message'), result, 'studio.point.result', work);
+      if (result.repair) screen.scrollTop = 0;
+      if (acting) notified = true;
+      else await refresh();
+    }).catch(error => {
+      if (pick !== waiting) return;
+      setPick(null);
+      const message = document.querySelector('#work-message');
+      message.replaceChildren();
+      showError(message, error.message);
+    });
+  }),
+  cancelPoint: () => workAction('studio.point.cancel', undefined, () => setPick(null)),
 };
 
 function setPick(next) {
   pick = next;
   const root = document.querySelector('#picker');
-  if (root) drawPicker(root, next, actions);
+  if (root) drawPicker(root, next?.point ? null : next, actions);
+  const pointRoot = document.querySelector('#point-picker');
+  if (pointRoot) drawPointPicker(pointRoot, next?.point ? next : null, actions.cancelPoint);
+  showActivePoint();
 }
+
+function showActivePoint() {
+  for (const control of screen.querySelectorAll('.point-controls')) {
+    control.hidden = control.dataset.point === pick?.point;
+  }
+}
+
+document.addEventListener('keydown', event => {
+  if (event.key !== 'Escape' || !pick?.point) return;
+  event.preventDefault();
+  actions.cancelPoint();
+});
 
 function workAction(action, body, apply) {
   const message = document.querySelector('#work-message');

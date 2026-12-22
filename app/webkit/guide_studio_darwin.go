@@ -35,10 +35,24 @@ const guideStudioGuideCall = `
 		if (!studio) return runGuidePage(input);
 		studio.guideCalls = (studio.guideCalls ?? 0) + 1;
 		studio.playOutline?.detach();
+		studio.pickOutline?.detach();
 		try {
-			return await runGuidePage(input);
+			// A guide call starts synchronously. Leave the barrier off the
+			// document for that lookup, never for an asynchronous fill.
+			const shield = studio.pick?.shield;
+			shield?.detach();
+			let result;
+			try {
+				result = runGuidePage(input);
+			} finally {
+				if (shield && studio.pick?.shield === shield && !shield.attach()) studio.pick.finish(null);
+			}
+			return await result;
 		} finally {
-			if (--studio.guideCalls === 0) studio.playOutline?.attach();
+			if (--studio.guideCalls === 0) {
+				studio.playOutline?.attach();
+				studio.pickOutline?.attach();
+			}
 		}
 	};
 `
@@ -66,6 +80,7 @@ func (w *GuideWindow) Reload(recipe *guide.Recipe, values guide.Values) {
 		if (state) {
 			state.inspectEpoch = (state.inspectEpoch ?? 0) + 1;
 			state.playOutline?.clear();
+			if (state.pick?.purpose === "point") state.pick.finish(null);
 		}
 		return "";`, nil, func([]byte, bool) {})
 }

@@ -15,6 +15,10 @@ import (
 // declared by the recipe type at that position is exempt from the check
 // for a credential-named JSON member.
 func RecipeLeaks(text string, personal []Personal) []Finding {
+	return recipeLeaks(text, personal, contentField)
+}
+
+func recipeLeaks(text string, personal []Personal, mode fieldMode) []Finding {
 	const where = "recipe.json"
 	decoder := json.NewDecoder(strings.NewReader(text))
 	decoder.UseNumber()
@@ -56,7 +60,7 @@ func RecipeLeaks(text string, personal []Personal) []Finding {
 		switch token := token.(type) {
 		case string:
 			start := len(results)
-			inspect(token, line, contentField)
+			inspect(token, line, mode)
 			if isName {
 				for _, finding := range draftNameFindings(where, line, token, personal) {
 					if !slices.Contains(results[start:], finding) {
@@ -75,7 +79,7 @@ func RecipeLeaks(text string, personal []Personal) []Finding {
 						return err
 					}
 					name := key.(string) // Token checks that an object key is a string.
-					inspect(name, line, contentField)
+					inspect(name, line, mode)
 					field, fixed := recipeMember(schema, name)
 					if err := value(field, !fixed && sensitiveKey(name), schema == recipeType && name == "name"); err != nil {
 						return err

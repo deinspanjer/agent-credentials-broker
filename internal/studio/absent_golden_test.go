@@ -22,10 +22,10 @@ func TestCaptureAbsentGolden(t *testing.T) {
 	const golden = "testdata/captureprobes/absent.golden"
 	const corpus = "testdata/captureprobes/corpus.jsonl"
 	fixtureTests := []string{
-		"app/webkit/capture_studio_test.go", "app/webkit/inspect_studio_test.go",
+		"app/webkit/capture_studio_test.go", "app/webkit/inspect_studio_test.go", "app/webkit/point_studio_test.go",
 		"internal/guide/seen_studio_test.go", "internal/studio/captures_test.go", "internal/studio/handoff_test.go",
 		"internal/studio/page_report_studio_test.go", "internal/studio/page_watch_studio_test.go",
-		"internal/studio/play_studio_test.go",
+		"internal/studio/play_studio_test.go", "internal/studio/point_choice_studio_test.go", "internal/studio/point_studio_test.go",
 	}
 	git := func(args ...string) string {
 		t.Helper()

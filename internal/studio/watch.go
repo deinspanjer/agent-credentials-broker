@@ -74,6 +74,7 @@ func (s library) watchGuide(stop <-chan struct{}, current *workWindow, name, sit
 		}
 		current.view.FileChange = change
 		if change.Applied {
+			current.recipeDigest = recipeDigest(data)
 			current.replaceRecipe(work, outline, false)
 		}
 		s.windows.mu.Unlock()

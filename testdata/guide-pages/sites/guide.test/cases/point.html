@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Point at a part · Guide test</title>
+<script src="/assets/point.js" defer></script>
+</head>
+<body>
+<h1>Test controls</h1>
+<form action="/settings/tokens">
+  <label>Description <input name="description" type="text"></label>
+  <button type="submit">Save</button>
+</form>
+<form action="/settings/tokens/7654321">
+  <label>Note <input name="note" type="text"></label>
+</form>
+<p><a id="profile" href="/example-user">example-user</a></p>
+<button aria-label=""></button><button aria-label=""></button>
+<button>More</button><button>More</button>
+<div data-testid="expiry">
+  <button aria-haspopup="true">30 days</button>
+</div>
+<p><span role="checkbox" aria-checked="false">Drawn checkbox</span></p>
+<p><label><input type="checkbox" name="enabled"> Enabled</label></p>
+<p><time data-testid="expires" datetime="2031-04-21">Apr 21, 2031</time></p>
+<p><label>End date <input type="date" name="ends_on"></label></p>
+</body>
+</html>

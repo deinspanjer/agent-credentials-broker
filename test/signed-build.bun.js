@@ -161,6 +161,7 @@ test('the build output holds no guide studio', () => {
     'broker-panel',
     'guideStudioPage', 'guideStudioListen', 'guideStudioRedact',
     'studio.playOutline?.detach()',
+    'studio.point.start', 'No locator finds only this element.', 'studio.pickOutline?.detach()',
     'StudioWindow', 'StudioGuideWindow', 'OpenGuideInStudio',
     'This guide has no steps yet.', 'No guide yet.',
     'The studio leaves this click to you.', 'The studio reads no token.',

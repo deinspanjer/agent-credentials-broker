@@ -28,6 +28,7 @@ func TestLocatorWords(t *testing.T) {
 		{guide.Matcher{CSS: `[href="/settings/tokens"]`}, "the link to “/settings/tokens”"},
 		{guide.Matcher{CSS: `a[href^='/settings/']`}, "a link whose target starts with “/settings/”"},
 		{*form, "the form that posts to “/settings/tokens”"},
+		{guide.Matcher{CSS: `[type="submit"]`, Within: form}, "the submit button inside the form that posts to “/settings/tokens”"},
 		{guide.Matcher{CSS: `form[action^="/settings/"]`}, "the form whose action starts with “/settings/”"},
 		{guide.Matcher{Label: "Token name"}, "the field labelled “Token name”"},
 		{guide.Matcher{Role: "heading", Text: "Name and expiry"}, "the heading “Name and expiry”"},
@@ -63,6 +64,23 @@ func TestLocatorNotes(t *testing.T) {
 		got := locatorNotes(&tc.locator, []Personal{{Kind: "login", Value: "fixture-login"}})
 		if tc.note == "" && len(got) > 0 || tc.note != "" && !slices.Contains(got, tc.note) {
 			t.Errorf("%+v: %v, want %q", tc.locator, got, tc.note)
+		}
+	}
+}
+
+func TestLocatorsWrittenByPointingNeedNoManualScopeNote(t *testing.T) {
+	for _, scope := range []string{`form[action="/settings/tokens"]`, `form[action^="/settings/"]`, "#another-container"} {
+		for _, locator := range []guide.Matcher{{Named: "name"}, {CSS: `input[name="access"][value="all"]`}, {CSS: `[type="submit"]`}} {
+			locator.Within = &guide.Matcher{CSS: scope}
+			got := locatorNotes(&locator, nil)
+			if want := scope == "#another-container"; (len(got) != 0) != want {
+				t.Errorf("%+v scoped to %s: %v", locator, scope, got)
+			}
+			locator.Within.CSS = `form[action^="/fixture-login/1234/"]`
+			got = locatorNotes(&locator, []Personal{{Kind: "login", Value: "fixture-login"}})
+			if !slices.Contains(got, numberLocatorNote) || !slices.Contains(got, personalLocatorNote) {
+				t.Errorf("missing locator warnings: %v", got)
+			}
 		}
 	}
 }

@@ -428,8 +428,13 @@ func TestThePageFindsNothingOfTheStudio(t *testing.T) {
 		t.Fatal("no mark")
 	}
 	inspectPage(t, w, []inspectProbe{{ID: "owner", Matcher: guide.Matcher{CSS: "#owner"}, Words: true}}, "owner")
+	point := startPagePoint(t, w, "read")
 	if got := webkit.EvalPage(w, `return [typeof guideStudioPage,typeof guideStudioListen,typeof window.webkit,typeof guideStudioState].join("|")`); got != "undefined|undefined|undefined|undefined" {
 		t.Errorf("visible in the page: %s", got)
+	}
+	pageResult(t, runPage(t, w, "cancel", nil))
+	if got, _ := pointPageResult(t, point); !got.Cancelled {
+		t.Fatal("cancel left the point pending")
 	}
 }
 

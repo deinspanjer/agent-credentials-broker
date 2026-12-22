@@ -10,7 +10,7 @@ const exceptions = new Map([
   ["/\\s+/u", 'Split collected personal names into words.'],
   ["/^\\d+$/", 'Choose digit boundaries for a numeric personal identifier.'],
   ["new RegExp(`(?<!\\\\d)${words}(?!\\\\d)`, 'g')", 'Match a specific numeric personal identifier.'],
-  ["new RegExp(`(?:(?<![A-Za-z0-9_-])|(?<=<!--))${words}(?:(?![A-Za-z0-9_-])|(?=-->))`, 'giu')", 'Match the words of a specific personal value.'],
+  ["new RegExp(`(?:(?<![${word}])|(?<=<!--))${words}(?:(?![${word}])|(?=-->))`, 'giu')", 'Match the words of a specific personal value, also in compound locators when pointing.'],
   ['new RegExp(rule.pattern)', 'Apply a guide-supplied personal-value collection rule.'],
   ["/[\\s/·@:,()?=&#]+/u", 'Offer selectable parts of a displayed personal value.'],
 ]);

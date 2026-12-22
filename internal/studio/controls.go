@@ -58,6 +58,9 @@ func NewControls(dir, store string, selfCheck bool, after func(time.Duration) <-
 		"studio.mark.result":    studio.markResult,
 		"studio.mark.cancel":    studio.cancelMark,
 		"studio.mark.take":      studio.takeMark,
+		"studio.point.start":    studio.startPoint,
+		"studio.point.result":   studio.pointResult,
+		"studio.point.cancel":   studio.cancelPoint,
 		"studio.values.forget":  studio.forget,
 		"studio.work.close":     studio.windows.closeSite,
 	}

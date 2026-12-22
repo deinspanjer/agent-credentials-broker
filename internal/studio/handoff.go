@@ -80,7 +80,7 @@ func (s library) readWorkRecipe(view workView) ([]byte, error) {
 	return readRegular(draftDir, "recipe.json")
 }
 
-func checkHandoffRecipe(view workView, data []byte, personal []Personal) (recipeFile, any, error) {
+func checkHandoffRecipe(view workView, data []byte, personal []Personal, mode fieldMode) (recipeFile, any, error) {
 	file, ok := parseRecipeFile(data)
 	if !ok {
 		failures := make([]workFailure, 0, len(file.failures))
@@ -92,7 +92,7 @@ func checkHandoffRecipe(view workView, data []byte, personal []Personal) (recipe
 	if file.recipe.Name != view.Name || file.site != view.Site {
 		return file, nil, errHandoffName
 	}
-	if findings := RecipeLeaks(string(data), personal); len(findings) != 0 {
+	if findings := recipeLeaks(string(data), personal, mode); len(findings) != 0 {
 		return file, map[string]any{"findings": findings}, nil
 	}
 	return file, nil, nil
@@ -117,7 +117,7 @@ func (s library) writeRecipeOut(body json.RawMessage) (any, error) {
 		}
 		return nil, errDraftRead
 	}
-	file, refusal, err := checkHandoffRecipe(view, data, s.tools.personal(view.Site))
+	file, refusal, err := checkHandoffRecipe(view, data, s.tools.personal(view.Site), contentField)
 	if refusal != nil || err != nil {
 		return refusal, err
 	}
@@ -168,6 +168,9 @@ func (s library) writeRecipeOut(body json.RawMessage) (any, error) {
 			return nil, workAreaError(err)
 		}
 	}
+	s.windows.mu.Lock()
+	w.view.HandoffDiffers = false
+	s.windows.mu.Unlock()
 	return map[string]string{"path": recipeHandoffPath(view.Site, view.Name)}, nil
 }
 
@@ -202,7 +205,7 @@ func (s library) takeRecipeIn(json.RawMessage) (any, error) {
 	if len(data) > maxRecipeSize {
 		return nil, errHandoffSize
 	}
-	file, refusal, err := checkHandoffRecipe(view, data, s.tools.personal(view.Site))
+	file, refusal, err := checkHandoffRecipe(view, data, s.tools.personal(view.Site), contentField)
 	if refusal != nil || err != nil {
 		return refusal, err
 	}
@@ -220,12 +223,15 @@ func (s library) takeRecipeIn(json.RawMessage) (any, error) {
 		return nil, err
 	}
 	defer lock.close()
-	unchanged, err := s.saveHandoff(lock, view, data, base)
+	unchanged, err := s.saveHandoff(lock, view, data, base, "")
 	if err != nil {
 		return nil, err
 	}
 	digest := recipeDigest(data)
-	if unchanged && w.draftDigest == digest {
+	if unchanged && w.recipeDigest == digest {
+		s.windows.mu.Lock()
+		w.view.HandoffDiffers = false
+		s.windows.mu.Unlock()
 		return map[string]bool{"unchanged": true}, nil
 	}
 
@@ -241,7 +247,8 @@ func (s library) takeRecipeIn(json.RawMessage) (any, error) {
 		return nil, nil
 	}
 	w.base = base
-	w.draftDigest = digest
+	w.recipeDigest = digest
+	w.view.HandoffDiffers = false
 	w.replaceRecipe(work, outline, true)
 	w.view.Kind, w.view.FileChange = work.Kind, nil
 	w.view.Base = notice
@@ -269,7 +276,7 @@ func compareBase(base *recipeBase, data []byte, readErr error) *baseView {
 	return view
 }
 
-func (s library) saveHandoff(lock *lockedStore, view workView, data []byte, base *recipeBase) (bool, error) {
+func (s library) saveHandoff(lock *lockedStore, view workView, data []byte, base *recipeBase, expected string) (bool, error) {
 	if err := lock.check(s.store); err != nil {
 		return false, err
 	}
@@ -307,6 +314,9 @@ func (s library) saveHandoff(lock *lockedStore, view workView, data []byte, base
 	before, err := readRegular(draftDir, "recipe.json")
 	if err != nil {
 		return false, errDraftRead
+	}
+	if expected != "" && recipeDigest(before) != expected {
+		return false, errPointRecipeChanged
 	}
 	if bytes.Equal(before, data) {
 		return true, nil
