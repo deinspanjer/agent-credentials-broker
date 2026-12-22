@@ -158,7 +158,7 @@ The page builds candidates in this order for the pick's first job. It skips a sh
 | Job and element | Candidates in order |
 | --- | --- |
 | `text`; `date`, `set`, `read`, or `token` on a form control; `choose` on a `select` | `formField`; `field`; `id`; `testId`; `label` |
-| `check` or `set` on a radio, or on a checkbox that shares its `name` | `nameValue` within its form; `nameValue`; `id`; `testId`; `label` |
+| `check` or `set` on a radio, or on a checkbox that shares its `name` | `formNameValue`; `nameValue`; `id`; `testId`; `label` |
 | `check` on a checkbox alone | as `text` |
 | `choose` or `dateOption` on a container | `id`; `testId`; `text` |
 | `choose` on a popup button without a usable container | `id`; `testId` |
@@ -173,7 +173,8 @@ For a pick with the `token` job, `label` and `text` are never built, whatever it
 | --- | --- |
 | `formField` | `{"named": N, "within": FORM}` |
 | `field` | `{"named": N}` |
-| `nameValue` | `{"css": "input[name=\"N\"][value=\"V\"]"}`, within FORM first |
+| `formNameValue` | `{"css": "input[name=\"N\"][value=\"V\"]", "within": FORM}` |
+| `nameValue` | `{"css": "input[name=\"N\"][value=\"V\"]"}` |
 | `id` | `{"css": "#ID"}` |
 | `testId` | `{"css": "[data-testid=\"T\"]"}`, or `data-test-id`, or `data-test`, whichever the element has |
 | `link` | `{"css": "a[href=\"P\"]"}`, or `a[href^="P"]` for a prefix |
@@ -227,7 +228,9 @@ Each candidate before the chosen one is reported with the first gate that it fai
 
 | Shape | Words |
 | --- | --- |
-| `formField`, `field` | its `name` |
+| `formField` | its `name` within its form |
+| `field` | its `name` |
+| `formNameValue` | its `name` and value within its form |
 | `nameValue` | its `name` and value |
 | `id` | its ID |
 | `testId` | its test ID |
@@ -301,7 +304,7 @@ On the work screen:
 Stage 8 adds "Looks for WORDS. To change this, edit the recipe file, then press Take in." to every scoped locator and every hand-written selector. Pointing writes some of these, so the note would send the author to the file for what they just chose on the page.
 
 - `cssWords` reads `[type="submit"]` as "the submit button", so it is no longer hand-written, and the `submit` candidate reads "the submit button inside" and its form's words, such as the submit button inside the form that posts to “/settings/tokens”.
-- `locatorNotes` leaves out the note about a scope when the locator has the form of `formField`, `nameValue`, or `submit` within a form by its action. Any other scope, and any other selector, keeps its note.
+- `locatorNotes` leaves out the note about a scope when the locator has the form of `formField`, `formNameValue`, or `submit` within a form by its action. Any other scope, and any other selector, keeps its note.
 
 The spec's "The panel shows and verifies what it does not edit" changes with it.
 

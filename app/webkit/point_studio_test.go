@@ -296,7 +296,7 @@ func TestPointCandidatesFollowD17(t *testing.T) {
 			matchedPoint("id", css("#name")), matchedPoint("label", label("Token name")),
 		}},
 		{"/tokens/new", "[value=all]", "check", []pointCandidate{
-			matchedPoint("nameValue", &guide.Matcher{CSS: radio, Within: form}),
+			matchedPoint("formNameValue", &guide.Matcher{CSS: radio, Within: form}),
 			matchedPoint("nameValue", css(radio)), matchedPoint("label", label("All repositories")),
 		}},
 		{"/tokens/new", "[value=all]", "choose", []pointCandidate{
@@ -368,6 +368,21 @@ func TestPointKeepsValuesInThePage(t *testing.T) {
 	for _, c := range got.Candidates {
 		if c.Shape == "text" || c.Shape == "label" {
 			t.Fatal("point used a token field's words")
+		}
+	}
+}
+
+func TestPointDistinguishesAHeldFormScopeFromTheBareControl(t *testing.T) {
+	w := pageWindow(t, "/tokens/new")
+	webkit.EvalPage(w, `document.querySelector('form').setAttribute('action', '/example-user/access'); return 1`)
+	for _, tc := range []struct{ selector, job, scoped, bare string }{
+		{"#name", "text", "formField", "field"},
+		{"[value=all]", "check", "formNameValue", "nameValue"},
+	} {
+		got, _ := pointAt(t, w, tc.selector, tc.job)
+		if len(got.Candidates) < 2 || got.Candidates[0] != (pointCandidate{Shape: tc.scoped, Held: "value"}) ||
+			got.Candidates[1].Shape != tc.bare || got.Candidates[1].Count != 1 || !got.Candidates[1].Target {
+			t.Fatalf("could not distinguish the held form scope from the usable %s: %+v", tc.bare, got.Candidates)
 		}
 	}
 }

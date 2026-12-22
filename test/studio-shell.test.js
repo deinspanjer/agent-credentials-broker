@@ -254,7 +254,7 @@ test('pointing shows the success and each refusal at the top of the column', asy
   const repair = { step: 1, label: 'Choose a name', name: 'Token name', locator,
     role: 'field', pageName: 'Token name', previous: 'the field labelled “Token title”',
     changed: ['the Token name fill', 'the name check'],
-    skipped: [{ shape: 'its name', reason: 'It contains a personal value from this session.' }] };
+    skipped: [{ shape: 'its name within its form', reason: 'It contains a personal value from this session.' }] };
   const findings = [{ where: 'recipe.json', line: 12, kind: 'personal value (login)' }];
   for (const [key, result, text, kind] of [
     ['repaired', { repair }, 'Repaired step 1 “Choose a name”', 'draft'],
@@ -286,6 +286,7 @@ test('pointing shows the success and each refusal at the top of the column', asy
         await studioScreenshot(page, 'point-repaired');
         await disclosure.getByText('How the studio chose').click();
         assert.match(await disclosure.innerText(), /Token title[\s\S]*personal value/);
+        assert.match(await disclosure.innerText(), /Skipped its name within its form/);
         await studioScreenshot(page, 'point-how-chosen');
       } else {
         if (result.findings) await message.getByText(`${result.findings[0].where}, line 12`, { exact: false }).waitFor();

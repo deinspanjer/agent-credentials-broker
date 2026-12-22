@@ -30,11 +30,27 @@ func TestTheChooserTakesTheFirstThatPasses(t *testing.T) {
 	chosen, skipped := choosePoint(replies, nil, nil, nil)
 	want := []pointSkip{
 		{"its link target", reasonPersonal}, {"its test ID", reasonNumber},
-		{"its label", reasonRecipeLeak}, {"its name", "Its container matches several elements here."},
+		{"its label", reasonRecipeLeak}, {"its name within its form", "Its container matches several elements here."},
 		{"its name", "It finds another element here."},
 	}
 	if chosen != replies[5].Matcher || !slices.Equal(skipped, want) {
 		t.Fatalf("chosen %+v, skipped %+v", chosen, skipped)
+	}
+}
+
+func TestTheChooserNamesTheSkippedFormScope(t *testing.T) {
+	for _, tc := range []struct {
+		held, fallback, words string
+		matcher               guide.Matcher
+	}{
+		{"formField", "field", "its name within its form", guide.Matcher{Named: "token_name"}},
+		{"formNameValue", "nameValue", "its name and value within its form", guide.Matcher{CSS: `input[name="access"][value="all"]`}},
+	} {
+		candidates := []pointCandidate{{Shape: tc.held, Held: "value"}, candidate(tc.fallback, tc.matcher, 1, false, true)}
+		got, skipped := choosePoint(candidates, nil, nil, nil)
+		if got != candidates[1].Matcher || !slices.Equal(skipped, []pointSkip{{tc.words, reasonPersonal}}) {
+			t.Fatalf("%s: picked %+v, skipped %+v", tc.held, got, skipped)
+		}
 	}
 }
 
@@ -103,7 +119,7 @@ func TestAMarkerIsNotShared(t *testing.T) {
 		{[]pointJob{pointMarker}, candidate("form", *form, 1, false, true),
 			pointSkip{"its form's action", "Step 2 “second” uses it as its marker."}},
 		{[]pointJob{pointText, pointMarker}, candidate("formField", *field, 1, false, true),
-			pointSkip{"its name", "The interruption “Sign in” uses it."}},
+			pointSkip{"its name within its form", "The interruption “Sign in” uses it."}},
 	} {
 		candidates := []pointCandidate{tc.first, candidate("field", fallback, 1, false, true)}
 		picked, skipped := choosePoint(candidates, nil, tc.jobs, otherMarkers(recipe.Steps, recipe.States, "first", nil))

@@ -315,7 +315,7 @@ async function guideStudioPage(input) {
             held('nameValue', 'value');
           } else if (quoteable(value)) {
             const matcher = { css: `input[name="${field}"][value="${value}"]` };
-            scoped('nameValue', matcher, [field, value]);
+            scoped('formNameValue', matcher, [field, value]);
             add('nameValue', matcher, [field, value]);
           }
         } else {

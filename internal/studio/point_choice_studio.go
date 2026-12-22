@@ -45,7 +45,8 @@ var pointRefusals = map[pointJob]string{
 }
 
 var shapeWords = map[string]string{
-	"formField": "its name", "field": "its name", "nameValue": "its name and value",
+	"formField": "its name within its form", "field": "its name",
+	"formNameValue": "its name and value within its form", "nameValue": "its name and value",
 	"id": "its ID", "testId": "its test ID", "link": "its link target", "form": "its form's action", "submit": "its form's action",
 	"label": "its label", "text": "its text",
 }
@@ -151,9 +152,10 @@ func pointShape(c pointCandidate) bool {
 	case "field", "formField":
 		return (c.Shape == "formField") == (m.Within != nil) && pointAttribute(m.Named) &&
 			m.CSS == "" && m.Role == "" && m.Text == "" && m.Label == ""
-	case "nameValue":
+	case "nameValue", "formNameValue":
 		match := cssChoice.FindStringSubmatch(m.CSS)
-		return pointCSSOnly(m) && strings.HasPrefix(m.CSS, "input") && len(match) == 3 &&
+		return (c.Shape == "formNameValue") == (m.Within != nil) &&
+			pointCSSOnly(m) && strings.HasPrefix(m.CSS, "input") && len(match) == 3 &&
 			pointAttribute(cssArgument(match[1])) && pointAttribute(cssArgument(match[2]))
 	case "submit":
 		return pointCSSOnly(m) && m.CSS == cssSubmit && m.Within != nil
