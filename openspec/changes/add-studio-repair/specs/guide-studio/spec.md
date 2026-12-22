@@ -27,7 +27,7 @@ The author SHALL be able to point at an element as the new place of a part of th
 - **THEN** the next action and the count both use the new locator, and the step stays open until the link is gone
 
 ### Requirement: The author says that this page should show a step
-On a page of the guide's routes, the author SHALL be able to point at the marker of the step that the play expects and the page does not show, and at the marker of each step that the play passed over there. The play SHALL then expect that step. The panel SHALL offer no pointing for a marker off the routes, on a written guide that has a draft, or where the marker finds nothing while an earlier step on the page is unfinished.
+On a page of the guide's routes, the author SHALL be able to point at the marker of the step that the play expects and the page does not show, and at the marker of each step that the play passed over there. The play SHALL then expect that step. The panel SHALL offer no pointing for a marker off the routes, on a written guide that has a draft, or for the expected step's marker where it finds nothing while an earlier step on the page is unfinished.
 
 #### Scenario: Re-pointing a marker
 - **WHEN** the play expects a step whose heading the provider renamed, and the author says that this page should show it and points at an element of the step's page
@@ -44,6 +44,10 @@ On a page of the guide's routes, the author SHALL be able to point at the marker
 #### Scenario: Two broken markers on one page
 - **WHEN** the play passed over two steps on a page, and the author repairs the marker of the first
 - **THEN** the panel still names the second as passed over and offers **Point at its marker** for it
+
+#### Scenario: A file taken in after a step was passed over
+- **WHEN** the play passed over a step on a page, and the author takes in a file that changes only another step
+- **THEN** the panel still names the step as passed over and offers **Point at its marker** for it
 
 #### Scenario: A step passed over on a one-page form
 - **WHEN** the provider renamed the heading that marks a form's first step, the guide shows the second step, and the author points at the marker of the first
