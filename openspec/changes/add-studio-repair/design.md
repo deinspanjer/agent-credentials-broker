@@ -36,7 +36,7 @@ See proposal.md, Why. As stage 8 left the studio:
 1. **Point at a part.** Task groups 1 to 3: the archive of stage 8, the page's `point` call with D17's candidates for every job but the marker, the chooser in Go, the repair of a draft and of a written guide, the work area's copy, the three actions, and **Point at it** on a row of the shown step.
 2. **Point at a marker.** Task groups 4 and 5: the marker's candidates, **Point at it** on a marker row, **Point at its marker** for the step that the play expects and for each step passed over, the documentation, the visual review, and the owner's demo.
 
-The first is useful alone: a renamed field, a menu, a radio, a button, and a link can each be repaired by pointing. Until the second, a row that is also its step's marker gets no `point`. Markers need their own candidates, and the play's disclosure, so they form the second. The change is archived after the second merges, as the first task of the next stage.
+The first is useful alone: a renamed field, a menu, a radio, a button, and a link can each be repaired by pointing. Until the second, a locator that is also its step's marker gets no `point`. Markers need their own candidates, and the play's disclosure, so they form the second. The change is archived after the second merges, as the first task of the next stage.
 
 Alternative: the page's candidates and the chooser in the first pull request, and every interface in the second. Lost: the first would add actions that nothing calls, and its review could not judge what the author reads.
 
@@ -65,13 +65,15 @@ From the second pull request, on a page of the guide's routes, the play offers p
 
 Off the routes the play offers no pointing, and its advice stays to check the guide's routes in the recipe file.
 
-`point` is a handle that the work window gives out for a step ID and a locator of the current recipe: a generation number, which rises with each recipe change, and an ordinal. It holds no part of the locator, which can hold a value of the session. The same pair keeps its handle while the recipe stays, so an unchanged page gives an unchanged `studio.work`.
+`point` is a handle that the work window gives out for a step ID and a locator of the current recipe: a generation number and an ordinal. The generation comes from one counter of the running studio, and rises with each open and each recipe change, so a stale panel's handle never names a part of another recipe. It holds no part of the locator, which can hold a value of the session. The same pair keeps its handle while the recipe stays, so an unchanged page gives an unchanged `studio.work`.
 
 A written guide that has a draft gets no `point`. Its rows and markers say "This guide has a draft. Go back to Home and open the draft to repair it." The work looks for the draft when the guide opens, and the repair checks again before it saves.
 
 ### What a pick must serve
 
-A row can hold several jobs, such as a field that is also the step's marker. The element must serve every job of the row. The first job in this table that the row has gives the candidates, so that a marker never loosens a fill:
+A handle's jobs come from the recipe, not from the row or the marker that the author pressed: they are the jobs of every place of the step that uses the locator, which are the places that the repair replaces, without a `count` or a list. When a locator is both a step's marker and its field and it breaks, the guide does not show the step, so no row lists the field. The author then points from the play's marker, and the pick must still take a field.
+
+The element must serve every job. The first job in this table gives the candidates, so that a marker never loosens a fill:
 
 | Job | When | The element must be |
 | --- | --- | --- |
@@ -84,7 +86,7 @@ A row can hold several jobs, such as a field that is also the step's marker. The
 | `token` | the row is the token field | any rendered element; its words never leave the page |
 | `set` | a `set` reading that no fill names | a checkbox, a radio, a `select`, a text field, or an element with `aria-checked` |
 | `read` | a `date` reading or a text `match` that no fill names | any rendered element |
-| `marker` | the row is a step's marker | any rendered element |
+| `marker` | a step's marker uses the locator | any rendered element |
 
 These conditions are the ones that `apply`, `isSet`, `dateOf`, `valueOf`, and `selectionOf` of `internal/guide/script/page.js` place on a control. An ARIA checkbox, for example, is refused for `check`, because the guide would stop at it.
 
@@ -108,7 +110,7 @@ A pick whose element cannot serve a job changes nothing, and the result gives th
 
 - On hover it outlines the element that the click would take, which is the container for a control that needs one. The outline is hosted as stage 8's play outlines are, inside an open modal dialog when the element is in one, so that it shows above the page's top layer.
 - On a click it answers with the element and its candidates instead of value sources.
-- Its input carries the row's jobs in the table's order.
+- Its input carries the pick's jobs in the table's order.
 
 While a pick of either purpose is pending, the page watch sends `outline: []` with each `inspect`, so that the pick's outline is the only one on the page.
 
@@ -129,7 +131,7 @@ While a pick of either purpose is pending, the page watch sends `outline: []` wi
 
 An element that cannot serve a job answers `{"page": "ok", "refused": JOB}`.
 
-- `element.kind` is one of `text`, `date`, `checkbox`, `radio`, `select`, `popup`, `choices` (it holds radios or one popup button), `button`, `link`, or `other`; `role` and `name` follow `inspect`'s words. The name is scrubbed in the page and cut to 80 characters. For a row with the `token` job, `name` is empty.
+- `element.kind` is one of `text`, `date`, `checkbox`, `radio`, `select`, `popup`, `choices` (it holds radios or one popup button), `button`, `link`, or `other`; `role` and `name` follow `inspect`'s words. The name is scrubbed in the page and cut to 80 characters. For a pick with the `token` job, `name` is empty.
 - Each candidate has a `shape` from the list below. `count` and `ambiguous` come from `guideMatcher.find(matcher)`, as the guide finds. `target` is true when the one element found is the one that the pick took.
 - The page scrubs every string of a candidate with the capture's `scrub` and the session's values. A candidate in which the scrub replaced anything is sent held, as `{"shape": …, "held": "value"}`, without its matcher, so that no value of the session leaves WebKit, not even as a placeholder. A link target or an action whose prefix cut (below) leaves nothing is held too, as `"value"` or `"number"` for what came first.
 - Go parses the reply strictly. A reply that does not parse ends the pick with "The studio could not read this element. Point again."
@@ -142,7 +144,7 @@ Alternatives:
 
 ### The candidates, in D17's order
 
-The page builds candidates in this order for the row's first job. It skips a shape that the element does not have.
+The page builds candidates in this order for the pick's first job. It skips a shape that the element does not have.
 
 | Job and element | Candidates in order |
 | --- | --- |
@@ -156,7 +158,7 @@ The page builds candidates in this order for the row's first job. It skips a sha
 | `date`, `set`, `read`, or `token` on another element | `testId`; `id` |
 | `marker` | `form`; `testId`; `field`; `text` |
 
-For a row with the `token` job, `label` and `text` are never built, whatever its first job is.
+For a pick with the `token` job, `label` and `text` are never built, whatever its first job is.
 
 | Shape | Matcher |
 | --- | --- |
@@ -195,7 +197,7 @@ Go goes through the candidates in order and takes the first that passes all of t
 2. It has exactly the form that the shape's row above gives, its scope included, and the recipe check would accept it: a role of `guide.Roles()`, and a role with a text.
 3. It names no account or token by its number and holds no value of the session, by the two tests behind stage 8's notes.
 4. `RecipeLeaks` on its JSON with the session's values finds nothing: no email address, no token form, no credential-bearing text.
-5. When the row has the `marker` job, no other step and no interruption of the recipe has the same marker.
+5. When the pick has the `marker` job, no other step and no interruption of the recipe has the same marker.
 6. `count` is 1, `ambiguous` is false, and `target` is true.
 
 `locatorNotes` serves gate 3 and the page report. It becomes two tested predicates, by number and by session value, and the notes built from them. Its notes about a scoped locator and a hand-written selector are no failure of a gate.
@@ -279,7 +281,7 @@ On the work screen:
 - A row with `point` shows **Point at it** after its notes. Its advice to change the locator in the recipe file becomes "To fix it, press Point at it and click the element on the page."
 - While a point is pending, the report's top shows "Click the element on the page that the guide should use for NAME. Press Esc or Cancel to stop." with **Cancel**. **Point at it** on another row starts a new pick in its place.
 - The last action's result, stage 7's region at the top of the column, shows the repair: "Repaired step N “LABEL”: NAME is now located by WORDS. The page calls it ROLE “PAGE NAME”." When a row's jobs or a count changed with it, the next line names them. **How the studio chose**, a disclosure that starts closed, holds the old locator's words and each skipped candidate. A refusal shows in the same place, with its reasons in view.
-- From the second pull request, **If this page should show it** and each step passed over show **Point at its marker** with "Point at an element that only this step's page shows, such as its form or its heading."
+- From the second pull request, **If this page should show it** and each step passed over show **Point at its marker** with "Point at an element that only this step's page shows, such as its form or its heading." When the marker's locator is also a part of the step, the line is "This marker is also LABEL. Point at that element."
 
 The studio's existing texts may change before this stage is built. The new texts follow the wording that `main` then has; the tables above give their meaning.
 

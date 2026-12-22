@@ -19,7 +19,7 @@ The author SHALL be able to point at an element as the new place of a part of th
 - **THEN** the draft does not change, and the panel says that the guide cannot type into that element
 
 #### Scenario: A field that is also the marker
-- **WHEN** one locator finds both a step's marker and its token name field, and the author points at the renamed field
+- **WHEN** one locator is both a step's marker and its token name field, the provider renames the field, and the author points at it from the play's marker
 - **THEN** the studio locates it as a field, the step fills it, and the step shows by it
 
 #### Scenario: A button that the step counts
@@ -27,7 +27,7 @@ The author SHALL be able to point at an element as the new place of a part of th
 - **THEN** the next action and the count both use the new locator, and the step stays open until the link is gone
 
 ### Requirement: The author says that this page should show a step
-On a page of the guide's routes, the author SHALL be able to point at the marker of the step that the play expects and the page does not show, and at the marker of each step that the play passed over there. The play SHALL then expect that step. On a page off the guide's routes, the panel SHALL offer no pointing for the marker.
+On a page of the guide's routes, the author SHALL be able to point at the marker of the step that the play expects and the page does not show, and at the marker of each step that the play passed over there. The play SHALL then expect that step. The panel SHALL offer no pointing for a marker on a page off the routes, or on a written guide that has a draft.
 
 #### Scenario: Re-pointing a marker
 - **WHEN** the play expects a step whose heading the provider renamed, and the author says that this page should show it and points at an element of the step's page
@@ -223,7 +223,7 @@ For a part of a shown step that must match exactly once but finds none or more t
 - **THEN** the panel lists the reading as as wanted, outlines nothing, reports no failure, and offers no pointing
 
 ### Requirement: Marker diagnostics are under a disclosure
-**If this page should show it** SHALL describe the expected step's marker and its match count. On a page of the guide's routes it SHALL offer **Point at its marker**. On a page off the routes it SHALL say that the guide's routes are edited in the recipe file. When the marker or a container matches multiple elements, or the page is off the routes, the disclosure SHALL start open and the panel SHALL omit the instruction to go on. Otherwise the disclosure SHALL start closed.
+**If this page should show it** SHALL describe the expected step's marker and its match count. On a page of the guide's routes it SHALL offer **Point at its marker**, unless the open guide has a draft. Off the routes it SHALL say that the guide's routes are edited in the recipe file. When the marker or a container matches multiple elements, or the page is off the routes, the disclosure SHALL start open and the panel SHALL omit the instruction to go on. Otherwise it SHALL start closed.
 
 #### Scenario: A renamed heading
 - **WHEN** the provider renames the heading that marks the step that the play expects, and the window shows that step's page
