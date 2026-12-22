@@ -172,6 +172,158 @@ async function studioScreenshot(page, name) {
   }
 }
 
+const pointAdvice = 'To fix it, press Point at it and click the element on the page.';
+const pointRow = { ...missing, lookedFor: 'Found no field labelled “Token title”.', point: '1.2', pointAdvice };
+const pointWork = {
+  ...draftWork, runs: true, steps: ['Choose a name'], pagePath: '/settings/tokens',
+  handoff: '.studio/handoff/example.com/example-new-token/recipe.json',
+  page: { line: pageStep, parts: [pointRow] },
+};
+
+async function holdPoint(t, values = {}) {
+  const page = await openStudio(t, {
+    'studio.work': { result: pointWork },
+    'studio.point.start': { result: { name: 'Token name' } },
+    'studio.point.cancel': { result: null },
+    ...values,
+  });
+  await page.evaluate(() => {
+    const bridge = window.webkit.messageHandlers.broker;
+    const post = bridge.postMessage;
+    bridge.postMessage = async message => {
+      const request = JSON.parse(message);
+      if (request.action !== 'studio.point.result') return post(message);
+      window.studioActions.push(request);
+      return new Promise(resolve => { window.finishPoint = reply => resolve(JSON.stringify(reply)); });
+    };
+  });
+  return page;
+}
+
+test('pointing sends the row handle and keeps pick mode through a native refresh', async t => {
+  const page = await holdPoint(t);
+  const point = page.getByRole('button', { name: 'Point at it', exact: true });
+  await point.waitFor({ timeout: 2500 });
+  await studioScreenshot(page, 'point-missing');
+  await point.click();
+  const hint = page.getByText('Click the element on the page that the guide should use for Token name. To stop, press Escape or choose Cancel.');
+  await hint.waitFor();
+  assert.equal(await point.count(), 0);
+  await studioScreenshot(page, 'point-picking');
+  const position = await page.evaluate(() => {
+    const screen = document.querySelector('#screen');
+    const input = document.createElement('input');
+    input.id = 'fixture-typed-text';
+    input.value = 'Keep this';
+    screen.append(input);
+    screen.scrollTop = 180;
+    return screen.scrollTop;
+  });
+  await page.evaluate(() => window.guidePanel.changed());
+  assert.equal(await hint.count(), 1);
+  assert.equal(await page.locator('#fixture-typed-text').inputValue(), 'Keep this');
+  assert.equal(await page.locator('#screen').evaluate(node => node.scrollTop), position);
+  await page.locator('#point-picker').getByRole('button', { name: 'Cancel' }).click();
+  await hint.waitFor({ state: 'hidden' });
+  await page.evaluate(() => window.finishPoint({ result: { cancelled: true } }));
+  assert.deepEqual(await page.evaluate(() => studioActions.filter(request => request.action.startsWith('studio.point.'))), [
+    { action: 'studio.point.start', body: { point: '1.2' } }, { action: 'studio.point.result' }, { action: 'studio.point.cancel' },
+  ]);
+});
+
+test('pointing from a scrolled row keeps Cancel in view', async t => {
+  const rows = Array.from({ length: 7 }, (_, i) => ({ ...asWanted, name: `Other field ${i + 1}` }));
+  const page = await holdPoint(t, { 'studio.work': {
+    result: { ...pointWork, page: { ...pointWork.page, parts: [...rows, pointRow] } },
+  } });
+  await page.getByRole('button', { name: 'Point at it', exact: true }).click();
+  const cancel = page.locator('#point-picker').getByRole('button', { name: 'Cancel' });
+  await cancel.waitFor();
+  const bodyScroll = await page.locator('#screen').evaluate(node => node.scrollTop);
+  assert.ok(bodyScroll > 0);
+  const box = await cancel.boundingBox();
+  assert.ok(box.y >= 0 && box.y + box.height <= 600);
+  await studioScreenshot(page, 'point-scrolled-picking');
+  await page.keyboard.press('Escape');
+  await cancel.waitFor({ state: 'hidden' });
+  assert.ok(await page.evaluate(() => studioActions.some(request => request.action === 'studio.point.cancel')));
+});
+
+test('pointing shows the success and each refusal at the top of the column', async t => {
+  const locator = 'the field named “token_name” in the form that posts to “/settings/tokens”';
+  const repair = { step: 1, label: 'Choose a name', name: 'Token name', locator,
+    role: 'field', pageName: 'Token name', previous: 'the field labelled “Token title”',
+    changed: ['the Token name fill', 'the name check'],
+    skipped: [{ shape: 'its link target', reason: 'It contains a personal value from this session.' }] };
+  const findings = [{ where: 'recipe.json', line: 12, kind: 'personal value (login)' }];
+  for (const [key, result, text, kind] of [
+    ['repaired', { repair }, 'Repaired step 1 “Choose a name”', 'draft'],
+    ['wrong-element', { unusable: 'Nothing changed. The guide cannot type into this element. Press Point at it again, then click a text field.' }, 'Press Point at it again, then click a text field.', 'draft'],
+    ['no-locator', { unusable: 'No locator finds only this element. Press Point at it again to try another element, or change the locator in the recipe file.', skipped: repair.skipped }, 'It contains a personal value from this session.', 'draft'],
+    ['draft-refusal', { findings, lead: 'Draft not repaired. Remove the values below in an edited copy at the path under Recipe file, then press Take in.' }, 'Draft not repaired.', 'draft'],
+    ['guide-refusal', { findings: [{ ...findings[0], where: 'guides/example-new-token.json' }], lead: 'Guide not repaired. Remove the values below from the open guide’s file under guides/, then point again.' }, 'Guide not repaired.', 'guide'],
+  ]) {
+    await t.test(key, async t => {
+      const old = { ...pointWork, kind };
+      const next = result.repair ? { ...old, page: { ...old.page, parts: [asWanted] }, handoffDiffers: true } : old;
+      const page = await holdPoint(t, {
+        'studio.work': [{ result: old }, { result: old }, { result: next }],
+      });
+      await page.getByRole('button', { name: 'Point at it', exact: true }).click({ timeout: 2500 });
+      await page.waitForFunction(() => typeof window.finishPoint === 'function');
+      await page.locator('#screen').evaluate(node => { node.scrollTop = node.scrollHeight; });
+      await page.evaluate(result => window.finishPoint({ result }), result);
+      const message = page.locator('#work-message');
+      await message.getByText(text, { exact: false }).waitFor();
+      const box = await message.boundingBox();
+      assert.ok(box.y >= 0 && box.y + box.height <= 600);
+      if (result.repair) {
+        const disclosure = message.locator('details');
+        assert.equal(await disclosure.evaluate(node => node.open), false);
+        await page.getByText('found once', { exact: false }).waitFor();
+        await page.getByText('press Write out, then Replace the file', { exact: false }).waitFor();
+        await studioScreenshot(page, 'point-repaired');
+        await disclosure.getByText('How the studio chose').click();
+        assert.match(await disclosure.innerText(), /Token title[\s\S]*personal value/);
+        await studioScreenshot(page, 'point-how-chosen');
+      } else {
+        if (result.findings) await message.getByText(`${result.findings[0].where}, line 12`, { exact: false }).waitFor();
+        await studioScreenshot(page, `point-${key}`);
+      }
+    });
+  }
+});
+
+test('pointing advice belongs only to rows that can be repaired', async t => {
+  const blocked = 'This guide has a draft. Go back to Home and open the draft to repair it.';
+  const parts = [
+    { ...pointRow, name: 'Numbered', found: 1, verdict: 'ok', lookedFor: '', notes: ['This locator names one account or token by its number.'] },
+    { ...pointRow, name: 'Scoped', found: 2, scope: 2, verdict: 'many', lookedFor: 'Looked for the choice inside the group.' },
+    { ...pointRow, name: 'Hand-written', lookedFor: 'Found no link matching the hand-written CSS selector “.read-more”.' },
+    { name: 'Count', roles: ['Reads'], found: 0, verdict: 'ok', notes: ['Looks for a hand-written selector. To change this, edit the recipe file, then press Take in.'] },
+    { ...missing, name: 'Written guide', lookedFor: pointRow.lookedFor, pointAdvice: blocked },
+    { name: 'Generate token', kind: 'button', roles: ['Reads', 'Next'], found: 0, verdict: 'ok', read: 'none', point: '1.3', pointAdvice: 'If the page still has this button, point at it.' },
+  ];
+  const page = await openPanel(t, { result: { ...pointWork, page: { ...pointWork.page, parts } } });
+  const rows = page.locator('.page-parts > li');
+  for (const name of ['Numbered', 'Scoped', 'Hand-written']) {
+    const title = page.getByText(`Fills, Reads: ${name} field`, { exact: true });
+    const row = rows.filter({ has: title });
+    await row.getByRole('button', { name: 'Point at it' }).waitFor({ timeout: 2500 });
+    assert.match(await row.innerText(), /press Point at it/);
+    assert.doesNotMatch(await row.innerText(), /edit the recipe file|then press Take in/);
+  }
+  assert.match(await rows.filter({ hasText: /^Reads: Count/ }).innerText(), /recipe file/);
+  const written = rows.filter({ hasText: 'Written guide' });
+  assert.equal(await written.getByRole('button').count(), 0);
+  assert.match(await written.innerText(), /open the draft to repair it/);
+  const next = rows.filter({ hasText: /^Reads, Next: Generate token/ });
+  assert.match(await next.innerText(), /If the page still has this button/);
+  await studioScreenshot(page, 'point-row-advice');
+  await next.scrollIntoViewIfNeeded();
+  await studioScreenshot(page, 'point-row-advice-scrolled');
+});
+
 test('the page report shows the guide’s reading in the page’s words', async t => {
   const expected = 'The guide above the page shows step 2 “Set access”.';
   for (const [state, report, words] of [

@@ -123,11 +123,11 @@ func (s library) startDraft(body json.RawMessage) (any, error) {
 	}
 	w.view.Kind, w.view.outline, w.recipe = work.Kind, outline, work.Recipe
 	w.setPageValues(work.Values)
-	w.draftDigest = recipeDigest(data)
+	w.recipeDigest = recipeDigest(data)
 	w.view.Failures, w.view.Runs = work.failures, len(work.Recipe.Steps) != 0
 	w.view.Handoff = recipeHandoffPath(site, name)
 	s.windows.mu.Unlock()
-	s.tools.clearMark()
+	s.tools.clearPick()
 	w.window.Reload(work.Recipe, testValues())
 	return nil, nil
 }

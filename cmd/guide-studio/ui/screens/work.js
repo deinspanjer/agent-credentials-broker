@@ -70,7 +70,9 @@ function captureRefusal(findings) {
 
 export function showResult(message, result, action, work) {
   delete message.dataset.conflict;
-  if (action === 'studio.captures.write' && result) {
+  if (action === 'studio.point.result') {
+    showPointResult(message, result);
+  } else if (action === 'studio.captures.write' && result) {
     const { written, path, refused } = result;
     message.replaceChildren(element('p', `Wrote ${written} ${written === 1 ? 'capture' : 'captures'} to ${path}.`));
     if (refused.length) {
@@ -125,6 +127,41 @@ export function showResult(message, result, action, work) {
     const {file, report: items} = result.capture;
     message.replaceChildren(element('p', `Captured ${file}. ${items.length ? `Replaced ${report(items)}.` : 'No replacements.'}`));
   }
+}
+
+function skippedLocators(skipped) {
+  const list = element('ul');
+  for (const { shape, reason } of skipped ?? []) list.append(element('li', `Skipped ${shape}. ${reason}`));
+  return list;
+}
+
+function showPointResult(message, result) {
+  if (result.repair) {
+    const { step, label, name, locator, role, pageName, previous, changed, skipped } = result.repair;
+    const pageWords = pageName && pageName !== '(hidden)' ? ` The page labels the ${role} “${pageName}”.` : '';
+    message.replaceChildren(element('p', `Repaired step ${step} “${label}”: ${name} is now located by ${locator}.${pageWords}`));
+    if (changed?.length > 1) {
+      message.append(element('p', `Updated ${new Intl.ListFormat('en').format(changed)}.`));
+    }
+    const details = element('details');
+    details.append(element('summary', 'How the studio chose'), element('p', `Previous locator: ${previous}.`));
+    if (skipped?.length) details.append(skippedLocators(skipped));
+    message.append(details);
+  } else if (result.unusable || result.findings) {
+    const warning = element('div');
+    warning.setAttribute('role', 'alert');
+    warning.append(element('p', result.unusable || result.lead));
+    if (result.findings?.length) warning.append(findingList(result.findings));
+    if (result.skipped?.length) warning.append(skippedLocators(result.skipped));
+    message.replaceChildren(warning);
+  }
+}
+
+export function drawPointPicker(root, pick, cancel) {
+  root.replaceChildren();
+  if (!pick) return;
+  root.append(element('p', `Click the element on the page that the guide should use for ${pick.name}. To stop, press Escape or choose Cancel.`),
+    button('Cancel', cancel));
 }
 
 function choices(label, items, change) {
@@ -254,6 +291,9 @@ function showNotices(notice, work) {
     notice.append(element('p', `The draft started from ${started}. ${checkout}`));
   }
   showFileChange(notice, work);
+  if (work.handoffDiffers) {
+    notice.append(element('p', 'recipe.json in the work area differs from the repaired draft. Under Recipe file, press Write out, then Replace the file, to keep this repair. Or press Take in to use the work area’s copy instead.'));
+  }
 }
 
 function recipePanel(path, message, actions) {
@@ -295,6 +335,11 @@ export function showWork(screen, work, suggested, actions) {
   message.id = 'work-message';
   message.setAttribute('aria-live', 'polite');
   screen.before(message);
+  document.querySelector('#point-picker')?.remove();
+  const pointPicker = element('div');
+  pointPicker.id = 'point-picker';
+  pointPicker.setAttribute('aria-live', 'polite');
+  screen.before(pointPicker);
   const address = element('p');
   address.id = 'page-address';
   const capturePanel = section('Capture and mark', address);
@@ -324,7 +369,7 @@ export function showWork(screen, work, suggested, actions) {
   playButtons.append(startPlay, endPlay);
   playHeader.append(reportSection.firstElementChild, playButtons);
   reportSection.prepend(playHeader);
-  const showReport = pageReport(reportSection, reportContent);
+  const showReport = pageReport(reportSection, reportContent, actions.point);
   const failures = element('div');
   const whatIsLeft = section('What is left', failures);
   const details = element('details');

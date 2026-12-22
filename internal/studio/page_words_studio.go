@@ -23,15 +23,14 @@ const (
 // The fixed shapes describe the whole selector. Other selectors remain
 // hand-written CSS, even if they contain one of these shapes.
 const quotedCSS = `("[^"]*"|'[^']*')`
+const cssSubmit = `[type="submit"]`
 
 var (
-	cssChoice    = regexp.MustCompile(`^(?:input)?\[name=` + quotedCSS + `\]\[value=` + quotedCSS + `\]$`)
-	cssID        = regexp.MustCompile(`^#((?:[a-zA-Z0-9_-]|\\[.:])+)$`)
-	cssTestID    = regexp.MustCompile(`^\[data-(?:testid|test-id|test)=` + quotedCSS + `\]$`)
-	cssLink      = regexp.MustCompile(`^(?:a)?\[href(=|\^=)` + quotedCSS + `\]$`)
-	cssForm      = regexp.MustCompile(`^form\[action(=|\^=)` + quotedCSS + `\]$`)
-	numberedPart = regexp.MustCompile(`(?:^|[/_.:\[\]-])[0-9]{4,}(?:$|[/_.:\[\]-])`)
-	digitSegment = regexp.MustCompile(`^[0-9]+$`)
+	cssChoice = regexp.MustCompile(`^(?:input)?\[name=` + quotedCSS + `\]\[value=` + quotedCSS + `\]$`)
+	cssID     = regexp.MustCompile(`^#((?:[a-zA-Z0-9_-]|\\[.:])+)$`)
+	cssTestID = regexp.MustCompile(`^\[data-(?:testid|test-id|test)=` + quotedCSS + `\]$`)
+	cssLink   = regexp.MustCompile(`^(?:a)?\[href(=|\^=)` + quotedCSS + `\]$`)
+	cssForm   = regexp.MustCompile(`^form\[action(=|\^=)` + quotedCSS + `\]$`)
 )
 
 func cssArgument(match string) string { return match[1 : len(match)-1] }
@@ -126,45 +125,69 @@ func cssWords(css string) (words, path string, ids []string, manual bool) {
 			return "the form whose action starts with " + literal(path), path, nil, false
 		}
 		return "the form that posts to " + literal(path), path, nil, false
+	case css == cssSubmit || css == `[type='submit']`:
+		return "the submit button", "", nil, false
 	default:
 		return "elements matching the hand-written CSS selector " + literal(css), "", nil, true
 	}
 }
 
-func locatorNotes(m *guide.Matcher, personal []Personal) []string {
-	var notes []string
-	var numbered, holdsPersonal bool
+func locatorNamesNumber(m *guide.Matcher) bool {
 	for at := m; at != nil; at = at.Within {
 		var path string
 		var ids []string
 		if at.CSS != "" {
-			var manual bool
-			_, path, ids, manual = cssWords(at.CSS)
-			if manual {
-				notes = append(notes, "Looks for "+safePageText(locatorWords(&guide.Matcher{CSS: at.CSS}), personal)+". "+fileEdit)
-			}
+			_, path, ids, _ = cssWords(at.CSS)
 		} else if at.Named != "" {
 			ids = []string{at.Named}
 		}
 		if u, err := url.Parse(path); err == nil {
 			for _, part := range strings.Split(u.Path, "/") {
-				numbered = numbered || digitSegment.MatchString(part)
+				if digitSegment.MatchString(part) {
+					return true
+				}
 			}
 		}
 		for _, id := range ids {
-			numbered = numbered || numberedPart.MatchString(id)
+			if numberedPart.MatchString(id) {
+				return true
+			}
 		}
+	}
+	return false
+}
+
+func locatorHasPersonal(m *guide.Matcher, personal []Personal) bool {
+	if len(personal) == 0 {
+		return false
+	}
+	for at := m; at != nil; at = at.Within {
 		for _, value := range []string{at.CSS, at.Named, at.Label, at.Text, at.Role} {
-			holdsPersonal = holdsPersonal || len(inspectText("", value, personal, contentField)) != 0
+			for _, hit := range inspectText("", value, personal, locatorField) {
+				if strings.HasPrefix(hit.Kind, "personal value (") {
+					return true
+				}
+			}
 		}
 	}
-	if m.Within != nil {
-		notes = append(notes, "Looks for "+safePageText(locatorWords(m), personal)+". "+fileEdit)
+	return false
+}
+
+func locatorNotes(m *guide.Matcher, personal []Personal) []string {
+	var notes []string
+	for at := m; at != nil; at = at.Within {
+		if _, _, _, manual := cssWords(at.CSS); at.CSS != "" && manual {
+			notes = append(notes, "Looks for "+safePointText(locatorWords(&guide.Matcher{CSS: at.CSS}), personal)+". "+fileEdit)
+		}
 	}
-	if numbered {
+	if scope := m.Within; scope != nil && !(scope.Within == nil && cssForm.MatchString(scope.CSS) &&
+		(m.Named != "" || cssChoice.MatchString(m.CSS) || m.CSS == cssSubmit || m.CSS == `[type='submit']`)) {
+		notes = append(notes, "Looks for "+safePointText(locatorWords(m), personal)+". "+fileEdit)
+	}
+	if locatorNamesNumber(m) {
 		notes = append(notes, numberLocatorNote)
 	}
-	if holdsPersonal {
+	if locatorHasPersonal(m, personal) {
 		notes = append(notes, personalLocatorNote)
 	}
 	return notes
@@ -251,6 +274,13 @@ func conditionWords(rule *guide.Reading, condition *guide.Condition, values guid
 
 func safePageText(text string, personal []Personal) string {
 	if len(inspectText("", text, personal, contentField)) != 0 {
+		return "(hidden)"
+	}
+	return text
+}
+
+func safePointText(text string, personal []Personal) string {
+	if len(inspectText("", text, personal, locatorField)) != 0 {
 		return "(hidden)"
 	}
 	return text

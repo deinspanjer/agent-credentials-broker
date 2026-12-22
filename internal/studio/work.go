@@ -62,10 +62,11 @@ type Work struct {
 	Recipe *guide.Recipe
 	Values guide.Values
 
-	failures    []workFailure
-	base        *recipeBase
-	baseNotice  *baseView
-	draftDigest string
+	failures      []workFailure
+	base          *recipeBase
+	baseNotice    *baseView
+	recipeDigest  string
+	guideHasDraft bool
 }
 
 // Window represents one site's session in the studio.
@@ -83,15 +84,16 @@ type Window interface {
 type Opener func(work Work, closed func()) Window
 
 type workView struct {
-	Kind          string        `json:"kind"`
-	Site          string        `json:"site"`
-	Address       string        `json:"address"`
-	Failures      []workFailure `json:"failures"`
-	Runs          bool          `json:"runs"`
-	FileChange    *fileChange   `json:"fileChange,omitempty"`
-	OpenElsewhere *siteOwner    `json:"openElsewhere,omitempty"`
-	Base          *baseView     `json:"base,omitempty"`
-	Handoff       string        `json:"handoff,omitempty"`
+	Kind           string        `json:"kind"`
+	Site           string        `json:"site"`
+	Address        string        `json:"address"`
+	Failures       []workFailure `json:"failures"`
+	Runs           bool          `json:"runs"`
+	FileChange     *fileChange   `json:"fileChange,omitempty"`
+	OpenElsewhere  *siteOwner    `json:"openElsewhere,omitempty"`
+	Base           *baseView     `json:"base,omitempty"`
+	Handoff        string        `json:"handoff,omitempty"`
+	HandoffDiffers bool          `json:"handoffDiffers,omitempty"`
 	pageView
 	*outline
 }
@@ -151,7 +153,8 @@ type workWindow struct {
 	siteLock       *os.File
 	writing        bool
 	base           *recipeBase
-	draftDigest    string
+	recipeDigest   string
+	guideHasDraft  bool
 }
 
 type workWindows struct {
@@ -195,9 +198,10 @@ func (w *workWindows) explored() *workWindow {
 
 func (w *workWindows) show(work Work, outline *outline, watch func(<-chan struct{}, *workWindow)) error {
 	current := &workWindow{
-		recipe:      work.Recipe,
-		base:        work.base,
-		draftDigest: work.draftDigest,
+		recipe:        work.Recipe,
+		base:          work.base,
+		recipeDigest:  work.recipeDigest,
+		guideHasDraft: work.guideHasDraft,
 		view: workView{
 			Kind: work.Kind, Site: work.Site, Failures: work.failures, Runs: work.Recipe != nil && len(work.Recipe.Steps) != 0, outline: outline,
 		},

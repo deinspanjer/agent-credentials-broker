@@ -9,7 +9,11 @@ Pages and test recipes for the token guide's engine, page script, host checks, a
 | `review.json`: a list match and an expiry with a conditional next action | `review/1` (`?repositories=a,b` and `?expires=YYYY-MM-DD` set its content) |
 | `menus.json`: custom controls built like GitHub's token pages, as the owner's snapshots show them | `cases/menus`, the form: an expiry menu whose Custom choice shows a date field, permission rows whose level menus the page draws late, Add permissions, a list that chooses several and stays open, Metadata that the page adds, and a modal dialog that repeats Generate token (`?expires_in=N` and the permission parameters preset it); `cases/token`, a token page that edits in place, with two Update buttons |
 
-The guide studio's page tests use two more pages: `cases/shared`, two controls labelled Access in two regions, for scoped matchers, with the page's own capture listeners on the window; and `cases/scrub`, which holds each kind of value that a fixture's scrub replaces or keeps. Its token values are built at run time.
+The `tokens/new` form declares the action `/settings/tokens` so the studio can locate a field by its name within that form. The fixture cancels submission.
+
+The guide studio's page tests also use `cases/shared`, two controls labelled Access in two regions, for scoped matchers, with the page's own capture listeners on the window; and `cases/scrub`, which holds each kind of value that a fixture's scrub replaces or keeps. Its token values are built at run time.
+
+`cases/point` has a form with a stable action, an edit form with a numbered action, a profile link, and buttons with no distinct names. It also has a menu button with a generated ID, two kinds of checkbox, and two kinds of date control. `assets/point.js` records clicks and form submissions in `window.clicks` and `window.submits`.
 
 `settings` is a page of the origin outside every route. `idp.test/sso` is an identity provider on another origin, and `login` links to `http://plain.test/` to show that the guide loads only HTTPS.
 

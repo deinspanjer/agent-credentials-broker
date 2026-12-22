@@ -56,6 +56,11 @@ var (
 	markupStart      = fieldPattern(`(?i)<(?:[a-z][a-z0-9:-]*(?:[ \t\r\n\f/>]|$)|!--)`)
 	addressAttribute = fieldPattern(`(?i)^(?:href|src|action|formaction|poster|cite)$`)
 	encodingStart    = fieldPattern(`[%&\\<]`)
+	pointID          = fieldPattern(`^[A-Za-z][A-Za-z_-]*$`)
+	pointTestID      = fieldPattern(`^[A-Za-z0-9_-]+$`)
+	pointBadQuote    = fieldPattern(`["'\\\x00-\x1f\x7f-\x9f]`)
+	numberedPart     = fieldPattern(`(?:^|[/_.:\[\]-])[0-9]{4,}(?:$|[/_.:\[\]-])`)
+	digitSegment     = fieldPattern(`^[0-9]+$`)
 	// Raw attribute bytes in Go and the page's unfinished-tag scanner both
 	// use HTML whitespace. Only the latter needs to walk JSX expressions.
 	tagName   = fieldPattern(`^<[^ \t\r\n\f/>]+`)
@@ -82,6 +87,9 @@ var pagePatterns = []struct {
 	{"jsonMember", jsonMember, "g"}, {"jsonColon", jsonColon, ""}, {"jsonToken", jsonToken, "g"},
 	{"markupStart", markupStart, ""}, {"addressAttribute", addressAttribute, ""},
 	{"placeholderPattern", placeholderPattern, ""},
+	{"pointID", pointID, ""}, {"pointTestID", pointTestID, ""}, {"pointBadQuote", pointBadQuote, ""},
+	{"numberedPart", numberedPart, ""}, {"digitSegment", digitSegment, ""},
+	{"pointAuthority", fieldPattern(`(?i)^(?:[a-z][a-z0-9+.-]*:)?//[^/]*`), ""},
 	{"exampleStart", fieldPattern(`(?i)<[a-z][^ \t\r\n\f/>]*`), "g"},
 	{"exampleAttribute", fieldPattern(`[ \t\r\n\f]+|/|([^ \t\r\n\f/>=]+)([ \t\r\n\f]*=[ \t\r\n\f]*)?|=`), "gy"},
 	{"exampleUnquoted", fieldPattern(`[^ \t\r\n\f>]*`), "y"},

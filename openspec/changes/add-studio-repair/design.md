@@ -33,8 +33,8 @@ See proposal.md, Why. As stage 8 left the studio:
 
 ### Two pull requests under one change
 
-1. **Point at a part.** Task groups 1 to 3: the archive of stage 8, the page's `point` call with D17's candidates for every job but the marker, the chooser in Go, the repair of a draft and of a written guide, the work area's copy, the three actions, and **Point at it** on a row of the shown step.
-2. **Point at a marker.** Task groups 4 and 5: the marker's candidates, **Point at it** on a marker row, **Point at its marker** for the step that the play expects and for each step passed over, the documentation, the visual review, and the owner's demo.
+1. **Point at a part.** Task groups 1 to 3: the archive of stage 8, the page's `point` call with D17's candidates for every job but the marker, the chooser in Go, the repair of a draft and of a written guide, the work area's copy, the three actions, **Point at it** on a row of the shown step, and a visual review of these states.
+2. **Point at a marker.** Task groups 4 and 5: the marker's candidates, **Point at it** on a marker row, **Point at its marker** for the step that the play expects and for each step passed over, the documentation, a visual review with the marker states added, and the owner's demo.
 
 The first is useful alone: a renamed field, a menu, a radio, a button, and a link can each be repaired by pointing. Until the second, a locator that is also its step's marker gets no `point`. Markers need their own candidates, and the play's disclosure, so they form the second. The change is archived after the second merges, as the first task of the next stage.
 
@@ -92,17 +92,19 @@ The element must serve every job. The first job in this table gives the candidat
 
 These conditions are the ones that `apply`, `isSet`, `dateOf`, `valueOf`, and `selectionOf` of `internal/guide/script/page.js` place on a control. An ARIA checkbox, for example, is refused for `check`, because the guide would stop at it.
 
-A pick whose element cannot serve a job changes nothing, and the result gives that job's fixed text:
+The `point` call distinguishes a `choose` fill from a selection reading. The guide can read one radio but fills a radio choice through a container that holds the inputs. When a locator serves both, a point must take the container.
+
+A pick whose element cannot serve a job ends pick mode and changes nothing. The result starts with "Nothing changed." and gives the instruction to start a new pick before clicking:
 
 | Job | Text |
 | --- | --- |
-| `dateOption` | The guide cannot choose the option and set the date with this element. Point at the menu that shows the date field. |
-| `choose` | The guide cannot choose an option with this element. Point at the menu, the list, or one of its choices. |
-| `check` | The guide cannot check this element. Point at a checkbox or a radio. |
-| `text` | The guide cannot type into this element. Point at a text field. |
-| `date` | The guide cannot set a date with this element. Point at the date field. |
-| `next` | This element does not move the page on. Point at a button or a link. |
-| `set` | The guide cannot read whether this element is set. Point at a field, a checkbox, or a list. |
+| `dateOption` | The guide cannot choose the option and set the date with this element. Press Point at it again, then click the menu that shows the date field. |
+| `choose` | The guide cannot choose an option with this element. Press Point at it again, then click the menu, the list, or one of its choices. |
+| `check` | The guide cannot check this element. Press Point at it again, then click a checkbox or a radio. |
+| `text` | The guide cannot type into this element. Press Point at it again, then click a text field. |
+| `date` | The guide cannot set a date with this element. Press Point at it again, then click the date field. |
+| `next` | This element does not move the page on. Press Point at it again, then click a button or a link. |
+| `set` | The guide cannot read whether this element is set. Press Point at it again, then click a field, a checkbox, or a list. |
 
 ### One pick at a time, shared with marking
 
@@ -113,6 +115,9 @@ A pick whose element cannot serve a job changes nothing, and the result gives th
 - On hover it outlines the element that the click would take, which is the container for a control that needs one. The outline is solid, as marking's is, where the play's outlines are dashed. It is hosted as the play's outlines are, inside an open modal dialog when the element is in one, so that it shows above the page's top layer.
 - On a click it answers with the element and its candidates instead of value sources.
 - Its input carries the pick's jobs in the table's order.
+- After the click, the page also checks the current values of the scrub rules, honoring **Ignore** as collection does. A value that appeared while the author was choosing can hide a candidate or the element's name, and is used only in the page. Token controls already named by the recipe are kept out of accessible names for other jobs, including when a label refers to one.
+
+An embedded document cannot serve a pick. The guide's matcher stays in the main document, and an embedded document's clicks do not bubble to the main document's listeners. While pointing, a transparent top-layer element receives pointer events and looks underneath itself for the element in the main document. This also shields frames inside closed shadow roots. The studio hosts the shield inside an open native modal dialog when one is active, and checks that WebKit actually hit-tests the shield before arming. It removes the shield while the guide or inspector looks up elements, before finishing a pick, and when canceled. If the shield cannot receive the gesture, the pick does not start or ends.
 
 While a pick of either purpose is pending, the page watch sends `outline: []` with each `inspect`, so that the pick's outline is the only one on the page.
 
@@ -135,7 +140,7 @@ An element that cannot serve a job answers `{"page": "ok", "refused": JOB}`.
 
 - `element.kind` is one of `text`, `date`, `checkbox`, `radio`, `select`, `popup`, `choices` (it holds radios or one popup button), `button`, `link`, or `other`; `role` and `name` follow `inspect`'s words. The name is scrubbed in the page and cut to 80 characters. For a pick with the `token` job, `name` is empty.
 - Each candidate has a `shape` from the list below. `count` and `ambiguous` come from `guideMatcher.find(matcher)`, as the guide finds. `target` is true when the one element found is the one that the pick took.
-- The page scrubs every string of a candidate with the capture's `scrub` and the session's values. A candidate in which the scrub replaced anything is sent held, as `{"shape": …, "held": "value"}`, without its matcher, so that no value of the session leaves WebKit, not even as a placeholder. A link target or an action whose prefix cut (below) leaves nothing is held too, as `"value"` or `"number"` for what came first.
+- The page scrubs every string of a candidate with the capture's `scrub` and the session's values. Hyphens and underscores are value boundaries when pointing, so a login embedded in a compound ID or attribute stays in the page. Go uses those boundaries for the candidate, repair, and result checks too. A candidate in which the scrub replaced anything is sent held, as `{"shape": …, "held": "value"}`, without its matcher. A link target or an action whose prefix cut (below) leaves nothing is held too, as `"value"` or `"number"` for what came first.
 - Go parses the reply strictly. A reply that does not parse ends the pick with "The studio could not read this element. Point again."
 
 Alternatives:
@@ -215,6 +220,7 @@ Each candidate before the chosen one is reported with the first gate that it fai
 | 5 | Step N “LABEL” uses it as its marker. (or: The interruption “LABEL” uses it.) |
 | 6, no element | It finds no element here. |
 | 6, several | It finds N elements here. |
+| 6, an ambiguous scope with fewer than two results | Its container matches several elements here. |
 | 6, another element | It finds another element here. |
 
 | Shape | Words |
@@ -228,7 +234,7 @@ Each candidate before the chosen one is reported with the first gate that it fai
 | `label` | its label |
 | `text` | its text |
 
-When no candidate passes, nothing changes. The answer holds the fixed text "No locator finds only this element. Point at another element, or change the locator in the recipe file.", with the reasons as data beside it. An error never carries them. An element without any candidate gives the same text and no reason.
+When no candidate passes, nothing changes. The answer holds the fixed text "No locator finds only this element. Press Point at it again to try another element, or change the locator in the recipe file.", with the reasons as data beside it. An error never carries them. An element without any candidate gives the same text and no reason.
 
 Alternative: offer the candidates and let the author choose. Lost: D17 fixes the order, and the live page decides the rest. A choice would ask the author to judge locators, which the requirement keeps from them.
 
@@ -238,7 +244,7 @@ Alternative: offer the candidates and let the author choose. Lost: D17 fixes the
 
 1. Resolve the handle against the work's current recipe. If the recipe changed since the pick started, refuse with "The recipe changed. Point again."
 2. Collect the places: each of that step's `recognize`, `fill.N.control`, `read.NAME.control`, `next.control`, and `token` whose matcher's JSON equals the row's locator. That includes a `count` reading, although a row of its own shows it and offers no pointing. In one step, one locator means one element: a "Next" link and a Done condition that counts that link must move together, or the count would find nothing and the step would pass at once. No other step's place changes.
-3. Read the file that the work runs: the draft's `recipe.json` from the store, or, for a written guide, `guides/NAME.json`. Its digest must equal the one that the work last applied: `draftDigest`, or, for a written guide, the digest of the file that the guide's file poll last applied, which the work starts keeping. Otherwise refuse as in step 1.
+3. Read the file that the work runs: the draft's `recipe.json` from the store, or, for a written guide, `guides/NAME.json`. Its digest must equal the work window's `recipeDigest`, set on open and updated when Take in, a repair, or the written guide's file watch applies a recipe. Otherwise refuse as in step 1.
 4. Replace each place's value in the file's bytes with the chosen matcher. A tagged helper of `internal/studio` walks the file's JSON tokens to find each value's byte span. It writes the matcher as `guide.Format` would at that depth and leaves every other byte as it was. The patched file must parse with `guide.ParseDraft`; its recipe must equal the old one with the new matcher at each place, and it must have no failure that the old one lacks. Otherwise refuse with "The studio could not change the recipe. Nothing was saved.", and write nothing.
 5. Check the patched file with `checkHandoffRecipe` and the session's personal values. A finding refuses the repair as it refuses a take-in, with each kind and line. The new matcher can take more lines than the old one, so the studio gives each line as it is in the file that step 3 read, which is the text that the author edits. A finding inside a new matcher has no such line. It arises only when the session learned the value after the choice, and refuses with "The new locator contains a personal value from this session. Point again." and no lead. For a draft, the panel leads with "Draft not repaired. Remove the values below in an edited copy at the path under Recipe file, then press Take in." For a written guide, it leads with "Guide not repaired. Remove the values below from the open guide’s file under guides/, then point again."
 6. Save it. A draft's file replaces the old one, as `saveHandoff` replaces it; a write that fails refuses with the text of step 4. A written guide with no draft gets its draft under the guide's name, with `base.json` holding the version and the digest of the `guides/` file that the repair read. The refusals of `saveHandoff` hold: a guide that has a draft, and a name that a draft of another site has.
@@ -256,11 +262,11 @@ Alternatives:
 
 After the save, the studio opens `.studio/handoff/SITE/NAME/` without creating anything. There are three cases:
 
-- `recipe.json` holds the bytes that the repair read in step 3. The studio checks the repaired file as **Write out** does, stages it beside the copy, and swaps the two names in one step (`RENAME_SWAP`). It then reads what the swap took out. If another program changed the file in between, the bytes differ from step 3's, and the studio swaps them back and goes on as in the next case. For a written guide, whose repair starts a draft, `base.json` stays as **Write out** wrote it.
-- The file holds other bytes. The studio leaves it, and the work view gains `handoffDiffers`. The panel says "recipe.json in the work area differs from the draft. Take it in to use that copy, which replaces this repair, or press Write out to replace it."
+- `recipe.json` holds the bytes that the repair read in step 3. The studio checks the repaired file as **Write out** does, stages it beside the copy, and swaps the two names in one step (`RENAME_SWAP`). It then reads what the swap took out. If another program changed the file in between, the bytes differ from step 3's, and the studio swaps them back. It checks the identity and bytes of the file each restoration displaced. If a newer rename or edit arrived, the studio restores that copy, or leaves it alone if the editor's update is already at the live name. For a written guide, whose repair starts a draft, `base.json` stays as **Write out** wrote it.
+- The file holds other bytes. The studio leaves it, and the work view gains `handoffDiffers`. The panel says "recipe.json in the work area differs from the repaired draft. Under Recipe file, press Write out, then Replace the file, to keep this repair. Or press Take in to use the work area’s copy instead."
 - There is no such file. The studio writes nothing into the clone.
 
-A failure here does not undo the repair, which is saved. The panel shows the second case's text.
+A failure here does not undo the repair, which is saved. The panel shows the second case's text. If restoration fails or concurrent renames keep winning the swap, the studio keeps the displaced file beside `recipe.json`. It never unlinks a file that could hold the latest editor save.
 
 This widens stage 7's rule, and docs/design.md's, that the clone gets only what the author writes out. The owner accepted that on 2026-12-22, for a file that no other program has changed. The author's repairs and another program's edits then build on the same recipe. Task 5.1 updates the bullet in docs/design.md.
 
@@ -281,7 +287,7 @@ Alternative: leave the copy alone, and always show the second case's text. It ke
 On the work screen:
 
 - A row with `point` shows **Point at it** after its notes. Each advice to change its locator or the locator's container in the recipe file gives way to one line, "To fix it, press Point at it and click the element on the page." The note about a number keeps only "This locator names one account or token by its number.", and the note about a scope or a hand-written selector keeps only "Looks for WORDS." Notes about what pointing does not change, such as a completion check, keep the file's advice.
-- While a point is pending, the report's top shows "Click the element on the page that the guide should use for NAME. To stop, press Escape or choose Cancel." with **Cancel**. NAME is the one that `studio.point.start` answers. **Point at it** on another row starts a new pick in its place.
+- While a point is pending, the prompt above the scrolling report shows "Click the element on the page that the guide should use for NAME. To stop, press Escape or choose Cancel." with **Cancel**. NAME is the one that `studio.point.start` answers. The row being repaired hides its pointing advice and button until the pick ends. **Point at it** on another row starts a new pick in its place.
 - The last action's result, stage 7's region at the top of the column, shows the repair: "Repaired step N “LABEL”: NAME is now located by WORDS. The page calls it ROLE “PAGE NAME”." When a row's jobs or a count changed with it, the next line names them. **How the studio chose**, a disclosure that starts closed, holds the old locator's words and each skipped candidate. A refusal shows in the same place, with its reasons in view.
 - From the second pull request, **If this page should show it** and each step passed over show **Point at its marker**. In place of the advice to edit the file, they say "Point at an element that only this step's page shows, such as its form or its heading." When the marker's locator is also a part of the step, the line is "This marker is also LABEL. Point at that element."
 

@@ -202,6 +202,11 @@ func (s library) openGuide(body json.RawMessage) (any, error) {
 		return nil, err
 	}
 	work, outline := file.work("guide", request.Name)
+	work.recipeDigest = recipeDigest(data)
+	work.guideHasDraft, err = s.guideHasDraft(work.Site, work.Name)
+	if err != nil {
+		return nil, err
+	}
 	return nil, s.show(work, outline, func(stop <-chan struct{}, current *workWindow) {
 		s.watchGuide(stop, current, work.Name, work.Site, data, nil, nil)
 	})
@@ -234,7 +239,7 @@ func (s library) openDraft(body json.RawMessage) (any, error) {
 		return nil, err
 	}
 	work, outline := file.work("draft", request.Name)
-	work.draftDigest = recipeDigest(draftData)
+	work.recipeDigest = recipeDigest(draftData)
 	baseData, baseErr := readRegular(draftDir, "base.json")
 	base, ok := readBase(baseData)
 	if baseErr != nil || !ok {

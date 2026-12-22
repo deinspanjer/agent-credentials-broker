@@ -1,6 +1,6 @@
 import { element } from '../elements.js';
 
-function showPart(part) {
+function showPart(part, point) {
   const row = element('li');
   const title = element('p');
   title.className = 'page-part-title';
@@ -55,6 +55,17 @@ function showPart(part) {
     note.className = 'page-part-note';
     row.append(note);
   }
+  if (part.point) {
+    const controls = element('div');
+    controls.className = 'point-controls';
+    controls.dataset.point = part.point;
+    if (part.pointAdvice) controls.append(element('p', part.pointAdvice));
+    const pick = element('button', 'Point at it');
+    pick.className = 'point-at-part';
+    pick.onclick = () => point(part.point);
+    controls.append(pick);
+    row.append(controls);
+  } else if (part.pointAdvice) row.append(element('p', part.pointAdvice));
   return row;
 }
 
@@ -88,7 +99,7 @@ function showPlayDetails(content, play, markerOpen) {
   }
 }
 
-export function pageReport(section, content) {
+export function pageReport(section, content, point) {
   let last, lastMarker, expanded = false;
   return (page, play, path, address) => {
     section.hidden = !page;
@@ -122,7 +133,7 @@ export function pageReport(section, content) {
     if (!page.parts?.length) return;
     const list = element('ul');
     list.className = 'page-parts';
-    list.append(...page.parts.slice(0, 8).map(showPart));
+    list.append(...page.parts.slice(0, 8).map(part => showPart(part, point)));
     content.append(list);
 
     const rest = page.parts.slice(8);
@@ -132,7 +143,7 @@ export function pageReport(section, content) {
     fold.open = expanded;
     const remaining = element('ul');
     remaining.className = 'page-parts';
-    remaining.append(...rest.map(showPart));
+    remaining.append(...rest.map(part => showPart(part, point)));
     fold.append(element('summary', `${rest.length} more ${rest.length === 1 ? 'part' : 'parts'}`), remaining);
     content.append(fold);
   };

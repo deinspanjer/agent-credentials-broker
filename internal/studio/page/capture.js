@@ -1,19 +1,9 @@
 // Runs only in the guide content world. Only a capture serializes the document.
 async function guideStudioPage(input) {
-  const { accessibleName, find, norm, role, textOf } = guideMatcher;
+  const { accessibleName, find, labelTexts, norm, rendered, role, textOf } = guideMatcher;
   if (location.protocol !== 'https:' || location.origin !== input.origin) return { page: 'outside' };
   const state = guideStudioListen();
   const mark = 'data-guide-studio';
-  function outline(el) {
-    for (const box of document.querySelectorAll(`[${mark}="pick"]`)) box.remove();
-    if (!el) return;
-    const rect = el.getBoundingClientRect();
-    const box = document.createElement('div');
-    box.setAttribute(mark, 'pick');
-    box.style.cssText = `position:fixed;left:${rect.left - 3}px;top:${rect.top - 3}px;width:${rect.width + 2}px;height:${rect.height + 2}px;` +
-      `border:2px solid #2a6672;border-radius:3px;pointer-events:none;z-index:2147483647;box-sizing:content-box`;
-    document.documentElement.append(box);
-  }
 
   const placeholder = { token: 'TOKEN_PLACEHOLDER', email: 'email-placeholder', session: 'SCRUBBED', ip: '192.0.2.1' };
   const maskInControl = new Set();
@@ -34,16 +24,23 @@ async function guideStudioPage(input) {
   }
   const hovered = ['pointermove', 'pointerover', 'mousemove', 'mouseover'];
 
-  function pick(personal) {
+  function pick(take, target = subject) {
     finishPick(null);
     state.selection = null;
+    state.playOutline?.clear();
     const address = location.href;
+    const shield = input.call === 'point' ? pickShield() : null;
+    if (shield && !shield.attach()) return { page: 'changed' };
     return new Promise(resolve => {
       const block = event => {
         event.stopImmediatePropagation();
         event.preventDefault();
       };
+      const leave = () => finishPick(null);
+      addEventListener('pagehide', leave, { once: true });
       state.pick = {
+        purpose: input.call,
+        shield,
         revision: input.revision,
         // handle takes each event of guideStudioTypes while pick mode is on.
         handle(event) {
@@ -51,29 +48,277 @@ async function guideStudioPage(input) {
             this.finish(null);
             return;
           }
-          if (event.type === 'keydown') {
-            if (event.key !== 'Escape') return;
-            block(event);
-            this.finish(null);
+          if (event.type.startsWith('key')) {
+            if (input.call === 'point' || event.key === 'Escape') block(event);
+            if (event.type === 'keydown' && event.key === 'Escape') this.finish(null);
             return;
           }
           block(event);
-          if (hovered.includes(event.type)) outline(subject(event.target));
-          else if (event.type === 'click') this.finish(subject(event.target));
+          if (hovered.includes(event.type)) {
+            const el = target(shield ? shield.target(event) : event.target);
+            if (el !== this.hovered) {
+              this.hovered = el;
+              state.pickOutline?.clear();
+              if (el) drawOutlines([el], 'pick');
+            }
+          } else if (event.type === 'click') this.finish(target(shield ? shield.target(event) : event.target));
         },
         finish(el) {
-          outline(null);
+          removeEventListener('pagehide', leave);
+          shield?.close();
+          state.pickOutline?.clear();
           state.pick = null;
-          if (!el) return resolve({ page: 'ok', cancelled: true });
-          const sources = valueSources(el, personal);
-          state.selection = { el, sources, revision: input.revision };
-          resolve({ page: 'ok', sources });
+          try {
+            resolve(el ? Promise.resolve(take(el)).catch(() => ({ page: 'changed' })) : { page: 'ok', cancelled: true });
+          } catch {
+            resolve({ page: 'changed' });
+          }
         },
       };
     });
   }
   function finishPick(el) {
     if (state.pick) state.pick.finish(el);
+  }
+
+  // An iframe's input events never reach our listeners, including an
+  // iframe inside a closed shadow root. Intercept the physical gesture in
+  // the top layer, then hit-test underneath for a main-document element.
+  function pickShield() {
+    const box = document.createElement('div');
+    box.setAttribute(mark, 'pick-shield');
+    box.popover = 'manual';
+    box.style.cssText = 'position:fixed;inset:0;margin:0;width:100%;height:100%;max-width:none;max-height:none;' +
+      'padding:0;border:0;background:transparent;overflow:hidden;pointer-events:auto';
+    const modals = new MutationObserver(() => {
+      if (state.pick?.shield === shield && !shield.attach()) finishPick(null);
+    });
+    const shield = {
+      attach() {
+        box.remove();
+        const hosts = [...document.querySelectorAll('dialog:modal')].reverse();
+        if (hosts.length === 0) hosts.push(document.documentElement);
+        for (const host of hosts) {
+          host.append(box);
+          try {
+            box.showPopover();
+            // A popover can be open but inert if it is outside the active
+            // native modal. Prove it receives the gesture before arming.
+            if (document.elementFromPoint(innerWidth / 2, innerHeight / 2) === box) {
+              modals.observe(document, { subtree: true, attributes: true, attributeFilter: ['open'] });
+              return true;
+            }
+          } catch {}
+          box.remove();
+        }
+        return false;
+      },
+      detach() { box.remove(); },
+      close() {
+        modals.disconnect();
+        this.detach();
+      },
+      target(event) {
+        if (event.target !== box) return event.target;
+        box.style.pointerEvents = 'none';
+        try {
+          const el = document.elementFromPoint(event.clientX, event.clientY);
+          return el?.matches('iframe, frame') ? null : el;
+        } finally {
+          box.style.pointerEvents = 'auto';
+        }
+      },
+    };
+    return shield;
+  }
+
+  function withoutPickShield(read) {
+    const shield = state.pick?.shield;
+    shield?.detach();
+    try {
+      return read();
+    } finally {
+      if (shield && !shield.attach()) finishPick(null);
+    }
+  }
+
+  // ---- Pointing ----
+
+  const testIDAttributes = ['data-testid', 'data-test-id', 'data-test'];
+  const stableID = el => pointID.test(el.id) ? el.id : '';
+  const stableTestID = el => testIDAttributes.find(attr => {
+    const value = el.getAttribute(attr);
+    return value && pointTestID.test(value) && !numberedPart.test(value);
+  });
+  const stable = el => stableID(el) || stableTestID(el);
+  const inputIs = (el, ...types) => el instanceof HTMLInputElement &&
+    types.includes((el.getAttribute('type') || 'text').toLowerCase());
+  const textInput = el => inputIs(el, 'text', 'search', 'email', 'url', 'tel', 'password', 'number') || el instanceof HTMLTextAreaElement;
+  const popup = el => role(el) === 'button' && !['', 'false'].includes(norm(el.getAttribute('aria-haspopup')));
+  const radios = (el, fill) => [...el.querySelectorAll(fill ? 'input[type=radio]' : 'input[type=radio], [role=radio]')].filter(rendered);
+  const popups = el => [...el.querySelectorAll('[aria-haspopup]')].filter(b => popup(b) && rendered(b));
+  const submits = el => !!el.closest('a[href]') || inputIs(el, 'submit', 'image') ||
+    el instanceof HTMLButtonElement && el.type === 'submit' && !!el.form;
+  const hasOptionControl = (el, fill) => {
+    if (radios(el, fill).length) return true;
+    const buttons = popups(el);
+    return buttons.length === 1 && (!fill || !submits(buttons[0]));
+  };
+
+  function pointTarget(raw, jobs) {
+    const el = subject(raw);
+    if (!el || !['choose', 'dateOption'].includes(jobs[0])) return el;
+    const ancestors = [];
+    for (let at = el; at && at !== document.body && at !== document.documentElement; at = at.parentElement) ancestors.push(at);
+    if (jobs[0] === 'dateOption') {
+      return ancestors.find(at => stable(at) && hasOptionControl(at, true) && at.querySelector('input[type=date]')) ?? el;
+    }
+    if (popup(el)) {
+      return ancestors.slice(1).find(at => stable(at) && popups(at).length === 1) ?? el;
+    }
+    if (inputIs(el, 'radio') || role(el) === 'radio') {
+      const name = el.getAttribute('name');
+      const complete = name && [...document.querySelectorAll('input[type=radio], [role=radio]')]
+        .filter(radio => radio.getAttribute('name') === name && rendered(radio));
+      if (complete) {
+        const groups = ancestors.slice(1).filter(at => {
+          const members = radios(at, false);
+          return members.length === complete.length && members.every(radio => complete.includes(radio));
+        });
+        return groups.find(stable) ?? groups.find(at => ['group', 'radiogroup'].includes(role(at))) ?? el;
+      }
+    }
+    return el;
+  }
+
+  function serves(el, job) {
+    switch (job) {
+      case 'dateOption': return stable(el) && hasOptionControl(el, true) && !!el.querySelector('input[type=date]');
+      case 'choose':
+        return el instanceof HTMLSelectElement ||
+          (!input.chooseFill && (inputIs(el, 'radio') || role(el) === 'radio')) ||
+          (popup(el) ? !input.chooseFill || !submits(el) : hasOptionControl(el, input.chooseFill));
+      case 'check': return inputIs(el, 'checkbox', 'radio');
+      case 'text': return textInput(el) && !el.readOnly;
+      case 'date': return inputIs(el, 'date') || [...el.querySelectorAll('input[type=date]')].filter(rendered).length === 1;
+      case 'next': return ['button', 'link'].includes(role(el));
+      case 'set': return inputIs(el, 'checkbox', 'radio') || el instanceof HTMLSelectElement || textInput(el) || el.hasAttribute('aria-checked');
+      default: return true;
+    }
+  }
+
+  async function point(el) {
+    const jobs = input.jobs ?? [];
+    const refused = jobs.find(job => !serves(el, job));
+    if (refused) return { page: 'ok', refused };
+    // A scrub source may have changed since Go collected at the start of
+    // the pick. Use its current values here without returning them.
+    await collect();
+    preparePersonal();
+    const candidates = [];
+    const changed = (s, address = false) => scrub(s, personal, {}, 0, address) !== s;
+    const quoteable = s => s && !pointBadQuote.test(s);
+    const held = (shape, reason) => candidates.push({ shape, held: reason });
+    function add(shape, matcher, parts = []) {
+      if (parts.some(s => changed(s)) || changed(JSON.stringify(matcher))) {
+        held(shape, 'value');
+        return;
+      }
+      const found = find(matcher);
+      candidates.push({ shape, matcher, count: Math.min(found.length, 100),
+        ambiguous: !!found.ambiguous, target: found.length === 1 && found[0] === el });
+    }
+    function addressMatcher(tag, attr, raw) {
+      if (!quoteable(raw)) return {};
+      const beforeQuery = raw.split('?')[0].split('#')[0];
+      const authority = pointAuthority.exec(beforeQuery)?.[0] ?? '';
+      let path = beforeQuery.slice(authority.length);
+      let prefix = beforeQuery !== raw;
+      let cut = 0;
+      for (const part of path.split('/')) {
+        if (digitSegment.test(part) || changed(part)) {
+          path = path.slice(0, cut);
+          prefix = true;
+          if (!path || path === '/') return { reason: digitSegment.test(part) ? 'number' : 'value' };
+          break;
+        }
+        cut += part.length + 1;
+      }
+      const address = authority + path;
+      if (!address || prefix && (!path || path === '/')) return { reason: 'value' };
+      if (changed(address, true)) return { reason: 'value' };
+      return { matcher: { css: `${tag}[${attr}${prefix ? '^=' : '='}"${address}"]` }, address };
+    }
+    const form = el.form && addressMatcher('form', 'action', el.form.getAttribute('action'));
+    function scoped(shape, matcher, parts) {
+      if (form?.reason) held(shape, form.reason);
+      if (form?.matcher) add(shape, { ...matcher, within: form.matcher }, [...parts, form.address]);
+    }
+    function id() {
+      const value = stableID(el);
+      if (value) add('id', { css: '#' + value }, [value]);
+    }
+    function testID() {
+      const attr = stableTestID(el);
+      if (!attr) return;
+      const value = el.getAttribute(attr);
+      add('testId', { css: `[${attr}="${value}"]` }, [value]);
+    }
+    const privateName = jobs.includes('token') || protectedPointName(el);
+    const elementRole = knownRoles.has(role(el)) ? role(el) : '';
+    const name = privateName ? '' : spokenName(el);
+    function text() {
+      if (elementRole && name && Array.from(name).length <= 80) add('text', { role: elementRole, text: name }, [name]);
+    }
+    function fieldLabel() {
+      if (privateName) return;
+      const label = labelTexts(el).find(s => s && Array.from(s).length <= 80);
+      if (label) add('label', { label }, [label]);
+    }
+    const control = el.matches('input, textarea, select');
+    const field = el.getAttribute('name');
+    const sharedChoice = inputIs(el, 'radio') ||
+      inputIs(el, 'checkbox') && field && find({ named: field }).length > 1;
+    const job = jobs[0];
+    if (job === 'next') {
+      if (el.matches('a[href]')) {
+        const link = addressMatcher('a', 'href', el.getAttribute('href'));
+        if (link.reason) held('link', link.reason);
+        if (link.matcher) add('link', link.matcher, [link.address]);
+      } else if (el.matches('[type="submit"]')) {
+        scoped('submit', { css: '[type="submit"]' }, []);
+      }
+      testID(); id(); text();
+    } else if (job === 'dateOption' || job === 'choose' && !(el instanceof HTMLSelectElement)) {
+      id(); testID();
+      // A popup's name is its current value, even when it has no container.
+      if (!popup(el) && !control && role(el) !== 'radio') text();
+    } else if (control) {
+      if (quoteable(field)) {
+        if (sharedChoice && ['check', 'set'].includes(job)) {
+          const value = el.getAttribute('value');
+          if (protectedAttribute(el, 'value', credentialCarrier(el))) {
+            held('nameValue', 'value');
+          } else if (quoteable(value)) {
+            const matcher = { css: `input[name="${field}"][value="${value}"]` };
+            scoped('nameValue', matcher, [field, value]);
+            add('nameValue', matcher, [field, value]);
+          }
+        } else {
+          scoped('formField', { named: field }, [field]);
+          add('field', { named: field }, [field]);
+        }
+      }
+      id(); testID(); fieldLabel();
+    } else {
+      testID(); id();
+    }
+    const words = pageWords(el, name);
+    const kind = textInput(el) ? 'text' : inputIs(el, 'date') ? 'date' :
+      el instanceof HTMLSelectElement ? 'select' : popup(el) ? 'popup' :
+      ['checkbox', 'radio', 'button', 'link'].includes(elementRole) ? elementRole :
+      hasOptionControl(el, false) ? 'choices' : 'other';
+    return { page: 'ok', element: { ...words, kind }, candidates };
   }
 
   // ---- Fixtures ----
@@ -112,7 +357,8 @@ async function guideStudioPage(input) {
   function patternFor(value) {
     const words = value.trim().split(/\s+/u).map(escapeRegExp).join('[\\s+]+');
     if (/^\d+$/.test(value)) return new RegExp(`(?<!\\d)${words}(?!\\d)`, 'g');
-    return new RegExp(`(?:(?<![A-Za-z0-9_-])|(?<=<!--))${words}(?:(?![A-Za-z0-9_-])|(?=-->))`, 'giu');
+    const word = ['point', 'inspect'].includes(input.call) ? 'A-Za-z0-9' : 'A-Za-z0-9_-';
+    return new RegExp(`(?:(?<![${word}])|(?<=<!--))${words}(?:(?![${word}])|(?=-->))`, 'giu');
   }
 
   const controls = new Set(['input', 'textarea', 'select', 'button', 'option']);
@@ -529,6 +775,10 @@ async function guideStudioPage(input) {
   const personal = (input.personal ?? []).filter(p => !labels.includes(p.value.toLowerCase()));
   const personalPatterns = new Map();
   const collected = [];
+  function preparePersonal() {
+    personal.sort((a, b) => b.value.length - a.value.length);
+    for (const p of personal) personalPatterns.set(p, patternFor(p.value));
+  }
   async function collect() {
     const next = new Map(Object.entries(input.next ?? {}));
     const known = new Set(personal.map(p => p.value.toLowerCase()));
@@ -538,7 +788,7 @@ async function guideStudioPage(input) {
     playOutline?.detach();
     let values;
     try {
-      values = collectRules(input.collect);
+      values = withoutPickShield(() => collectRules(input.collect));
     } finally {
       if (!state.guideCalls) playOutline?.attach();
     }
@@ -595,19 +845,19 @@ async function guideStudioPage(input) {
     return textOf(el);
   }
 
-  function drawPlayOutlines(elements) {
-    if (elements.size === 0) return;
+  function drawOutlines(elements, purpose) {
     const boxes = [];
     for (const el of elements) {
       const host = document.createElement('span');
-      host.setAttribute(mark, 'play');
+      host.setAttribute(mark, purpose);
       host.style.cssText = 'display:contents !important;pointer-events:none !important';
       const box = document.createElement('div');
       box.style.cssText = 'position:fixed;pointer-events:none;z-index:2147483647;box-sizing:border-box;' +
-        'border:2px dashed #236975;border-radius:4px;box-shadow:0 0 0 1px white';
+        `border:2px ${purpose === 'pick' ? 'solid' : 'dashed'} #236975;border-radius:4px;box-shadow:0 0 0 1px white`;
       host.attachShadow({ mode: 'closed' }).append(box);
       boxes.push({el, host, box});
     }
+    if (!boxes.length) return;
     function position() {
       for (const {el, host, box} of boxes) {
         if (!host.isConnected) continue;
@@ -624,7 +874,8 @@ async function guideStudioPage(input) {
     }
     addEventListener('scroll', position, true);
     addEventListener('resize', position);
-    state.playOutline = {
+    const slot = purpose + 'Outline';
+    state[slot] = {
       revision: input.revision,
       attach() {
         for (const {el, host} of boxes) {
@@ -641,10 +892,73 @@ async function guideStudioPage(input) {
         this.detach();
         removeEventListener('scroll', position, true);
         removeEventListener('resize', position);
-        state.playOutline = null;
+        state[slot] = null;
       },
     };
-    if (!state.guideCalls) state.playOutline.attach();
+    if (!state.guideCalls) state[slot].attach();
+  }
+
+  // An explicit ARIA role is an arbitrary string from the page.
+  const knownRoles = new Set(['textbox', 'combobox', 'menu', 'listbox', 'list', 'listitem', 'option', 'radio',
+    'menuitemradio', 'menuitemcheckbox', 'checkbox', 'switch', 'button', 'link', 'heading', 'group', 'radiogroup',
+    'form', 'dialog', 'alertdialog', 'region', 'tab', 'menuitem', 'cell', 'row', 'img']);
+
+  function protectedName(el, privateText, privateName) {
+    if (privateName.has(el)) return true;
+    const refs = norm(el.getAttribute('aria-labelledby')).split(' ').filter(Boolean);
+    const sources = [el, ...(el.labels ?? []), ...refs.map(id => document.getElementById(id)).filter(Boolean)];
+    const protectedOption = option => option instanceof HTMLOptionElement && protects(credentialCarrier(option), option.value);
+    if (sources.some(source => protectedOption(source) || [...source.querySelectorAll('option')].some(protectedOption))) {
+      return true;
+    }
+    for (const protectedElement of privateText) {
+      if (sources.some(source => protectedElement.contains(source) || source.contains(protectedElement))) return true;
+    }
+    return false;
+  }
+
+  function protectName(el, attribute, privateText, privateName) {
+    if (attribute === '' || (attribute === 'value' && el.matches('textarea, option'))) {
+      privateText.add(el);
+    } else if (['aria-label', 'alt', 'title'].includes(attribute) ||
+               (attribute === 'value' && el.matches('input:is([type=button],[type=submit],[type=reset])'))) {
+      privateName.add(el);
+    }
+  }
+
+  function protectedPointName(el) {
+    const privateText = new Set((input.tokens ?? []).flatMap(matcher => find(matcher)));
+    const privateName = new Set();
+    for (const rule of input.collect ?? []) {
+      for (const source of findWhole(rule.control)) protectName(source, rule.attribute ?? '', privateText, privateName);
+    }
+    return protectedName(el, privateText, privateName);
+  }
+
+  function spokenName(el) {
+    const buttonValue = el instanceof HTMLInputElement && ['button', 'submit', 'reset'].includes(el.type);
+    if (buttonValue && (state.isPassword(el) || credentialCarrier(el))) return '';
+    return norm(accessibleName(el, label => {
+      const text = textOf(label);
+      if (!(el instanceof HTMLSelectElement) || !label.contains(el)) return text;
+      // Only subtract from the rendered text: raw label text can include
+      // content WebKit excludes from the visible name.
+      const options = textOf(el);
+      const offset = text.indexOf(options);
+      if (!options || offset < 0 || offset !== text.lastIndexOf(options)) return text;
+      return norm(text.slice(0, offset) + ' ' + text.slice(offset + options.length));
+    }));
+  }
+
+  function pageWords(el, name) {
+    const tally = Object.create(null);
+    const clean = scrub(name, personal, tally);
+    const hidden = [...new Set([
+      ...personal.filter(p => tally[p.placeholder]).map(p => p.kind),
+      ...Object.keys(placeholder).filter(kind => tally[kind]),
+    ])];
+    const elementRole = role(el);
+    return { role: knownRoles.has(elementRole) ? elementRole : '', name: Array.from(clean).slice(0, 80).join(''), hidden };
   }
 
   function inspect() {
@@ -660,12 +974,7 @@ async function guideStudioPage(input) {
       if (!probe.words) {
         for (const el of found) {
           for (const attribute of probe.privateSources ?? ['']) {
-            if (attribute === '' || (attribute === 'value' && el.matches('textarea, option'))) {
-              privateText.add(el);
-            } else if (['aria-label', 'alt', 'title'].includes(attribute) ||
-                       (attribute === 'value' && el.matches('input:is([type=button],[type=submit],[type=reset])'))) {
-              privateName.add(el);
-            }
+            protectName(el, attribute, privateText, privateName);
           }
         }
       }
@@ -677,58 +986,16 @@ async function guideStudioPage(input) {
       }
       return found;
     });
-    // An explicit ARIA role is an arbitrary string from the page.
-    const roles = new Set(['textbox', 'combobox', 'menu', 'listbox', 'list', 'listitem', 'option', 'radio',
-      'menuitemradio', 'menuitemcheckbox', 'checkbox', 'switch', 'button', 'link', 'heading', 'group',
-      'form', 'dialog', 'alertdialog', 'region', 'tab', 'menuitem', 'cell', 'row', 'img']);
-
-    function protectedName(el) {
-      if (privateName.has(el)) return true;
-      const refs = norm(el.getAttribute('aria-labelledby')).split(' ').filter(Boolean);
-      const sources = [el, ...(el.labels ?? []), ...refs.map(id => document.getElementById(id)).filter(Boolean)];
-      const protectedOption = option => option instanceof HTMLOptionElement && protects(credentialCarrier(option), option.value);
-      if (sources.some(source => protectedOption(source) || [...source.querySelectorAll('option')].some(protectedOption))) {
-        return true;
-      }
-      for (const protectedElement of privateText) {
-        if (sources.some(source => protectedElement.contains(source) || source.contains(protectedElement))) return true;
-      }
-      return false;
-    }
-
     const probes = Object.create(null);
     for (const [i, {id, words}] of input.probes.entries()) {
       const found = matches[i];
       const names = [];
       if (words) for (const el of found.slice(0, 3)) {
-        if (protectedName(el)) continue;
-        const tally = Object.create(null);
-        let clean = '';
-        const buttonValue = el instanceof HTMLInputElement && ['button', 'submit', 'reset'].includes(el.type);
-        if (!buttonValue || !(state.isPassword(el) || credentialCarrier(el))) {
-          const name = accessibleName(el, label => {
-            const text = textOf(label);
-            if (!(el instanceof HTMLSelectElement) || !label.contains(el)) return text;
-            // A wrapped select's options are not part of its displayed label.
-            // Only subtract from the rendered text; reading raw label text
-            // could add content WebKit excludes from the visible name.
-            const options = textOf(el);
-            const offset = text.indexOf(options);
-            if (!options || offset < 0 || offset !== text.lastIndexOf(options)) return text;
-            return norm(text.slice(0, offset) + ' ' + text.slice(offset + options.length));
-          });
-          clean = scrub(norm(name), personal, tally);
-        }
-        const hidden = [...new Set([
-          ...personal.filter(p => tally[p.placeholder]).map(p => p.kind),
-          ...Object.keys(placeholder).filter(kind => tally[kind]),
-        ])];
-        const elementRole = role(el);
-        names.push({ role: roles.has(elementRole) ? elementRole : '', name: Array.from(clean).slice(0, 80).join(''), hidden });
+        if (!protectedName(el, privateText, privateName)) names.push(pageWords(el, spokenName(el)));
       }
       probes[id] = { count: Math.min(100, found.length), ambiguous: !!found.ambiguous, words: names };
     }
-    drawPlayOutlines(elements);
+    if (!state.pick) drawOutlines(elements, 'play');
     return { page: 'ok', probes };
   }
 
@@ -742,13 +1009,20 @@ async function guideStudioPage(input) {
     await new Promise(resolve => document.addEventListener('DOMContentLoaded', resolve, { once: true }));
   }
   if (input.call === 'inspect' && state.inspectEpoch !== inspectEpoch) return { page: 'changed' };
-  if (input.call !== 'pick' && input.call !== 'inspect') await collect();
-  personal.sort((a, b) => b.value.length - a.value.length);
-  for (const p of personal) personalPatterns.set(p, patternFor(p.value));
+  if (input.call === 'point' && input.address && (typeof documentURL === 'string' ? documentURL : location.href) !== input.address) {
+    return { page: 'changed' };
+  }
+  if (!['pick', 'point', 'inspect'].includes(input.call)) await collect();
+  preparePersonal();
   switch (input.call) {
-    case 'inspect': return inspect();
+    case 'inspect': return withoutPickShield(inspect);
     case 'collect': return { page: 'ok', collected };
-    case 'pick': return pick(personal);
+    case 'pick': return pick(el => {
+      const sources = valueSources(el, personal);
+      state.selection = { el, sources, revision: input.revision };
+      return { page: 'ok', sources };
+    });
+    case 'point': return pick(point, el => pointTarget(el, input.jobs ?? []));
     case 'take': {
       const selection = state.selection;
       if (!selection?.el.isConnected) return { page: 'changed' };

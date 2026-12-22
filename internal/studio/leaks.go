@@ -177,23 +177,27 @@ func (v inspection) decode(d decoding) (inspection, bool) {
 }
 
 type personalPattern struct {
-	kind   string
-	number bool
-	re     *regexp.Regexp
+	kind     string
+	number   bool
+	compound bool
+	re       *regexp.Regexp
 }
 
-func makePersonalPattern(p Personal) personalPattern {
+func makePersonalPattern(p Personal, compound bool) personalPattern {
 	words := strings.Fields(p.Value)
 	for i := range words {
 		words[i] = regexp.QuoteMeta(words[i])
 	}
-	return personalPattern{p.Kind, allDigits(p.Value), regexp.MustCompile(`(?i)` + strings.Join(words, `[\s\p{Z}\x{85}\x{b}\x{feff}+]+`))}
+	return personalPattern{p.Kind, allDigits(p.Value), compound, regexp.MustCompile(`(?i)` + strings.Join(words, `[\s\p{Z}\x{85}\x{b}\x{feff}+]+`))}
 }
 
 func (p personalPattern) check(text string, hit func(int, string)) {
 	word := func(b byte) bool {
 		if p.number {
 			return b >= '0' && b <= '9'
+		}
+		if p.compound {
+			return isLetter(b) || b >= '0' && b <= '9'
 		}
 		return isLabel(b) || b == '_'
 	}
@@ -218,6 +222,7 @@ const (
 	contentField
 	addressField
 	filenameField
+	locatorField
 )
 
 func inspectText(where, text string, personal []Personal, mode fieldMode) []Finding {
@@ -236,7 +241,7 @@ func inspectText(where, text string, personal []Personal, mode fieldMode) []Find
 	var patterns []personalPattern
 	for _, p := range personal {
 		if len(strings.Fields(p.Value)) != 0 {
-			patterns = append(patterns, makePersonalPattern(p))
+			patterns = append(patterns, makePersonalPattern(p, mode == locatorField))
 		}
 	}
 	hit := func(pos int, kind string) {

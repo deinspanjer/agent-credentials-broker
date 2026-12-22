@@ -5,6 +5,7 @@ package webkit_test
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -366,16 +367,16 @@ func pageReportDraft(t *testing.T, address, fixture string, after func(time.Dura
 	return window, send, takeIn, recipe
 }
 
-func TestThePanelNamesAFieldThatNoLongerMatches(t *testing.T) {
+func TestPointingRepairsAFieldThatNoLongerMatches(t *testing.T) {
 	window, send, takeIn, recipe := pageReportDraft(t, "/tokens/new", "form", time.After)
 	name, _ := json.Marshal("guide-studio test " + time.Now().Format(time.DateOnly))
 	webkit.EvalPage(window, `document.getElementById("name").value = `+string(name)+`;
 		document.querySelector('select').value = '30'; return 1`)
 	takeIn(recipe)
 	type row struct {
-		Name, Read, Wants, Verdict, LookedFor string
-		Found                                 *int
-		Roles                                 []string
+		Name, Read, Wants, Verdict, LookedFor, Point, PointAdvice string
+		Found                                                     *int
+		Roles                                                     []string
 	}
 	hasRow := func(matches func(row) bool) bool {
 		var work struct {
@@ -400,13 +401,40 @@ func TestThePanelNamesAFieldThatNoLongerMatches(t *testing.T) {
 		})
 	})
 	takeIn(strings.ReplaceAll(recipe, `"Token name"`, `"Token title"`))
-	webkit.WaitFor(t, "missing Token title in studio.work", func() bool {
+	var handle string
+	webkit.WaitFor(t, "pointing offered for the missing Token title in studio.work", func() bool {
 		return hasRow(func(part row) bool {
+			handle = part.Point
 			return part.Found != nil && *part.Found == 0 && part.Verdict == "none" &&
 				strings.Join(part.Roles, ",") == "Fills,Reads" &&
-				part.LookedFor == "Found no field labelled “Token title”. To fix it, change this locator in the recipe file, then press Take in."
+				part.LookedFor == "Found no field labelled “Token title”." && part.Point != "" &&
+				strings.Contains(part.PointAdvice, "Point at it")
 		})
 	})
+	revision, address := window.DocumentRevision(), window.Address()
+	webkit.EvalPage(window, `document.getElementById("name").value = "";
+		document.addEventListener('click', e => { if (e.target.id === 'name') window.clicks.push('name'); }, true); return 1`)
+	start := send(fmt.Sprintf(`{"action":"studio.point.start","body":{"point":%q}}`, handle))
+	if !strings.Contains(string(start), `"name":"Name"`) {
+		t.Fatalf("pointing did not name the recipe part: %s", start)
+	}
+	webkit.EvalPage(window, `document.getElementById("name").click(); return 1`)
+	repair := send(`{"action":"studio.point.result"}`)
+	if !strings.Contains(string(repair), `"locator":"the field named “token_name” in the form that posts to “/settings/tokens”"`) {
+		t.Fatalf("unexpected repair: %s", repair)
+	}
+	webkit.WaitFor(t, "Token name now found once in studio.work", func() bool {
+		return hasRow(func(part row) bool {
+			return part.Name == "Token name" && part.Found != nil && *part.Found == 1 && part.LookedFor == "" && part.Point == ""
+		})
+	})
+	webkit.PressStripForTest(window)
+	webkit.WaitFor(t, "the repaired field to fill", func() bool {
+		return webkit.EvalPage(window, `return document.getElementById("name").value`) == "guide-studio test "+time.Now().Format(time.DateOnly)
+	})
+	if window.DocumentRevision() != revision || window.Address() != address {
+		t.Fatal("pointing navigated instead of repairing the loaded page")
+	}
 	if got := webkit.EvalPage(window, `return window.clicks.join(",")`); got != "" {
 		t.Fatalf("the page received a click: %q", got)
 	}

@@ -7,7 +7,7 @@ const guideStudioTypes = [
   'pointerdown', 'pointerup', 'pointercancel', 'pointerout', 'pointerenter', 'pointerleave',
   'pointermove', 'pointerover', 'mousedown', 'mouseup', 'mouseout', 'mouseenter', 'mouseleave',
   'mousemove', 'mouseover', 'click', 'dblclick', 'auxclick', 'contextmenu',
-  'touchstart', 'touchend', 'touchmove', 'keydown',
+  'touchstart', 'touchend', 'touchmove', 'keydown', 'keypress', 'keyup',
 ];
 
 function guideStudioListen() {

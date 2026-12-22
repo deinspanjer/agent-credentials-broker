@@ -45,7 +45,7 @@ type pageTools struct {
 	values  []Personal
 	next    map[string]int
 	ignored []string
-	mark    *pendingMark
+	pick    *pendingPick
 }
 
 func hostLabel(site, value string) bool {
@@ -316,29 +316,60 @@ func (s library) forget(body json.RawMessage) (any, error) {
 	return nil, errValue
 }
 
-type pendingMark struct {
-	window   Window
+type pendingPick struct {
+	work     *workWindow
+	purpose  string
+	address  string
 	revision uint64
 	done     chan struct{}
 	once     sync.Once
-	answer   pageAnswer
+	data     []byte
 }
 
-func (m *pendingMark) finish(p pageAnswer) { m.once.Do(func() { m.answer = p; close(m.done) }) }
-func (m *pendingMark) current() bool {
-	return !m.window.Closed() && m.revision == m.window.DocumentRevision()
+func newPick(w *workWindow, purpose string) *pendingPick {
+	return &pendingPick{work: w, purpose: purpose, address: w.window.Address(), revision: w.window.DocumentRevision(), done: make(chan struct{})}
 }
 
-func (t *pageTools) clearMark() {
-	if m := t.mark; m != nil {
-		m.finish(pageAnswer{Cancelled: true})
-		if !m.window.Closed() {
-			site, err := addressSite(m.window.Address())
-			if err == nil {
-				dispatch(m.window, pageRequest{Call: "cancel", Origin: "https://" + site}, func(pageAnswer) {})
-			}
+func (p *pendingPick) finish(data []byte, ok bool) {
+	p.once.Do(func() {
+		if ok {
+			p.data = data
 		}
-		t.mark = nil
+		close(p.done)
+	})
+}
+
+func (p *pendingPick) current() bool {
+	w := p.work.window
+	return p.revision != 0 && !w.Closed() && p.revision == w.DocumentRevision() && p.address == w.Address()
+}
+
+// A document can be replaced without WebKit answering its pending promise.
+func (p *pendingPick) wait() {
+	tick := time.NewTicker(10 * time.Millisecond)
+	defer tick.Stop()
+	for p.current() {
+		select {
+		case <-p.done:
+			return
+		case <-tick.C:
+		}
+	}
+}
+
+func (p *pendingPick) markAnswer() (pageAnswer, bool) {
+	var answer pageAnswer
+	err := json.Unmarshal(p.data, &answer)
+	return answer, err == nil && answer.Page == "ok" && !answer.Cancelled
+}
+
+func (t *pageTools) clearPick() {
+	if p := t.pick; p != nil {
+		t.pick = nil
+		p.finish(nil, false)
+		if p.current() {
+			dispatch(p.work.window, pageRequest{Call: "cancel", Origin: "https://" + p.work.view.Site}, func(pageAnswer) {})
+		}
 	}
 }
 
@@ -346,12 +377,12 @@ func (s library) startMark(json.RawMessage) (any, error) {
 	t := s.tools
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	t.clearMark()
+	t.clearPick()
 	w, err := s.page()
 	if err != nil {
 		return nil, err
 	}
-	revision := w.window.DocumentRevision()
+	m := newPick(w, "mark")
 	p, err := pageCall(w.window, t.request(w, "collect"))
 	if err != nil {
 		return nil, err
@@ -359,14 +390,14 @@ func (s library) startMark(json.RawMessage) (any, error) {
 	if err := t.merge(w.view.Site, p.Collected); err != nil {
 		return nil, err
 	}
-	m := &pendingMark{window: w.window, revision: revision, done: make(chan struct{})}
 	if !m.current() {
 		return nil, errPageChanged
 	}
-	t.mark = m
+	t.pick = m
 	in := t.request(w, "pick")
-	in.Revision = strconv.FormatUint(revision, 10)
-	dispatch(w.window, in, m.finish)
+	in.Revision = strconv.FormatUint(m.revision, 10)
+	data, _ := json.Marshal(in)
+	w.window.Run(CallBody(), data, m.finish)
 	return nil, nil
 }
 
@@ -374,38 +405,37 @@ func (s library) cancelMark(json.RawMessage) (any, error) {
 	t := s.tools
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	t.clearMark()
+	if t.pick != nil && t.pick.purpose == "mark" {
+		t.clearPick()
+	}
 	return nil, nil
 }
 
 func (s library) markResult(json.RawMessage) (any, error) {
 	t := s.tools
 	t.mu.Lock()
-	m := t.mark
+	m := t.pick
 	t.mu.Unlock()
 	cancelled := map[string]any{"cancelled": true}
-	if m == nil {
+	if m == nil || m.purpose != "mark" {
 		return cancelled, nil
 	}
-	// WebKit need not deliver an outstanding JS promise when its document
-	// is replaced. Observe the same revision that guards Run, even on reload.
-	tick := time.NewTicker(10 * time.Millisecond)
-	defer tick.Stop()
-	for m.current() {
-		select {
-		case <-m.done:
-			if m.answer.Page != "ok" || m.answer.Cancelled || !m.current() {
-				return cancelled, nil
-			}
-			return map[string]any{"sources": m.answer.Sources}, nil
-		case <-tick.C:
-		}
-	}
+	m.wait()
 	t.mu.Lock()
-	if t.mark == m {
-		t.clearMark()
+	defer t.mu.Unlock()
+	if t.pick == m {
+		if m.current() {
+			// Reading the answer requires the promise to have completed.
+			select {
+			case <-m.done:
+				if answer, ok := m.markAnswer(); ok {
+					return map[string]any{"sources": answer.Sources}, nil
+				}
+			default:
+			}
+		}
+		t.clearPick()
 	}
-	t.mu.Unlock()
 	return cancelled, nil
 }
 
@@ -427,8 +457,8 @@ func (s library) takeMark(body json.RawMessage) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	m := t.mark
-	if m == nil || m.window != w.window || !m.current() {
+	m := t.pick
+	if m == nil || m.purpose != "mark" || m.work != w || !m.current() {
 		return nil, errPageChanged
 	}
 	select {
@@ -436,7 +466,7 @@ func (s library) takeMark(body json.RawMessage) (any, error) {
 	default:
 		return nil, errPageChanged
 	}
-	if m.answer.Page != "ok" || m.answer.Cancelled {
+	if _, ok := m.markAnswer(); !ok {
 		return nil, errPageChanged
 	}
 	in := t.request(w, "take")
@@ -454,6 +484,6 @@ func (s library) takeMark(body json.RawMessage) (any, error) {
 	}
 	v.Placeholder = placeholder(v.Kind, t.next)
 	t.values = append(t.values, v)
-	t.clearMark()
+	t.clearPick()
 	return t.list(w.view.Site), nil
 }
