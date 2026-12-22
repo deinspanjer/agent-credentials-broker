@@ -157,6 +157,8 @@ Locators are distinct by their JSON and whole-page mode. A recipe has a few doze
 
 `internal/studio` runs a page watch for each open draft or guide, in its own goroutine, which ends when the work closes, as the file poll of stage 7 does. Every 500 milliseconds, through `after`, it reads `Seen()`, `Address()`, and `DocumentRevision()`. When `Reads`, the address, or the revision changed since its last inspect, or the recipe or the play changed, it sends one `inspect`, with at most one in flight. Each call in flight belongs to the address and revision that it was sent for. WebKit need not deliver the result of a call whose document is replaced, as `markResult` in `actions.go` already allows for, so when the address or the revision changes, the watch forgets the call in flight, ignores its reply if one comes, and sends a new one. From the reply it builds the page report and the play's view. When either differs from what `studio.work` last returned, it stores them and calls `PanelChanged()`.
 
+During a play the host also queues the recognized step IDs and their Done results. The watch takes this evidence in read order, so a navigation between polls does not turn a visited step into a passed-over step. A recipe change takes the pending reads for the outgoing recipe before replacing it; a late read for a replaced recipe cannot change progress. The queue keeps neither page values nor a saved page. A late inspection of an earlier step on the same document does not replace the parts of the newly shown step.
+
 While no step runs, the watch sends no call. On a page outside the origin it sends none, and the report says that the page is on another site.
 
 The page drops inspections waiting for document readiness when a recipe reload clears the old outlines. A collect or another page action waiting for a reply stops waiting when its document changes or closes, so a dropped reply cannot prevent a later inspect.
@@ -290,7 +292,7 @@ A construct that cannot be verified on the page says so in its words, and no ver
 
 A play is kept on the `workWindow`, in memory:
 
-- `passed` and `passedOver`: step ids, each with its index at the time.
+- `passed` and `passedOver`: step IDs. The panel numbers them by the current outline.
 - `seen`: the step ids whose marker the play has seen the page show, in any read.
 - `expected`: the index of the first step that is neither passed nor passed over; equal to the number of steps when every step is.
 
@@ -301,7 +303,7 @@ After each accepted read on a guide page, with no interruption showing and a sup
 3. A step that the page does not show, while the page shows a later step, is **passed** when it is in `seen`: the page showed it before, and the author moved on. It is **passed over** when it is not in `seen`: the guide showed a later step, and the play never saw this one's marker.
 4. A step that the page does not show, with no later step shown, stops the walk.
 
-A read that shows only steps before `expected` changes nothing: the panel lists that step's parts and says that the play has seen it pass. A recipe that changes on **Take in** or on a save of the guide's file keeps `passed`, `passedOver`, and `seen` by step id, drops ids that the recipe no longer has, and recomputes `expected`. A play ends when the author ends it, starts it again, or leaves the site; navigation keeps it.
+A read that shows only steps before `expected` changes nothing: the panel lists the shown step's parts, and says that the play has seen that step pass if it did. A recipe that changes on **Take in** or on a save of the guide's file keeps progress by step ID, drops IDs removed from the recipe, and recomputes `expected` among the runnable steps. Step numbers refer to the whole outline. A play ends when the author ends it, starts it again, or closes the open site session. Navigation, including a sign-in redirect to another origin within the session, keeps the play. No read outside the guide's origin changes its progress.
 
 `studio.work` gains `play` while one runs:
 
@@ -318,12 +320,17 @@ The panel's play line:
 | Condition | Line |
 | --- | --- |
 | the page shows the expected step | The play expects step N “LABEL”. This page shows it. |
+| it recognizes the expected marker but shows an earlier step | The play expects step N “LABEL”. Its marker is here, but the guide shows an earlier step. |
 | it does not | The play expects step N “LABEL”. This page does not show it. |
 | its marker finds one element off the routes | …and "This page shows its marker, but the page is not on the guide's routes." |
 | a step passed over | Passed over step N “LABEL”: its marker was not found. |
 | every step passed | The play has seen every step pass. |
+| every runnable step passed, with incomplete steps in the outline | The play has seen every runnable step pass. |
+| no step remains expected and at least one was passed over | The play reached the end of the guide. |
 
-Under a line that says the page does not show the step, the marker's row says what it looked for and how many it found, and "If this page should show it, its marker is changed in the recipe file." None of these lines is a failure: the panel shows no alert, and **What is left** is unchanged.
+When the page does not show the expected step, the panel gives the page's context before describing what the marker looked for and how many elements it found. On a page that shows neither a step nor an interruption, it says "If this page should show it, its marker is changed in the recipe file." Where the marker matches off the routes, it points to the guide's routes in the recipe file instead. None of these lines is a failure: the panel shows no alert, and **What is left** is unchanged.
+
+If an earlier step becomes incomplete again while the expected marker is visible, keep the play's expectation and the guide's report for the earlier step. The latter tells the author why the strip returned there.
 
 Alternatives:
 

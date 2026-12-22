@@ -72,6 +72,12 @@ func (w *GuideWindow) Reload(recipe *guide.Recipe, values guide.Values) {
 
 func (w *GuideWindow) Seen() guide.Seen { return w.host.Seen() }
 
+func (w *GuideWindow) TrackPlay(playing bool) { w.host.TrackPlay(playing) }
+
+func (w *GuideWindow) TakePlayReads(through uint64) []guide.PlayRead {
+	return w.host.TakePlayReads(through)
+}
+
 // PanelChanged asks the studio's left column to refresh its work.
 func (w *GuideWindow) PanelChanged() {
 	C.studio_panel_changed(C.uint64_t(w.id))

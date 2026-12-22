@@ -17,6 +17,13 @@ export function showOutline(card, outline) {
     return;
   }
   const steps = labels('ol', outline.steps);
+  const marks = { passed: 'passed', passedOver: 'passed over', expected: 'expected' };
+  for (const [i, mark] of (outline.play?.steps ?? []).entries()) {
+    if (!marks[mark]) continue;
+    const text = element('span', marks[mark]);
+    text.className = 'play-mark';
+    steps.children[i].append(' ', text);
+  }
   for (const { step, place, text } of outline.failures ?? []) {
     if (!step) continue;
     const description = place === 'by-hand sentence' && text === 'a required value is missing'

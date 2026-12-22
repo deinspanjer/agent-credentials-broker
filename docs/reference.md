@@ -647,6 +647,12 @@ When the guide offers a next action, the panel says “Press LABEL on the page. 
 
 The report contains no text field value. Its token row shows the match count and says “The studio reads no token.” The page scrubs names before sending them to Go. For a hidden page name, the row keeps the recipe's label and gives the kind below it, for example “Page name (hidden: login)” or “Page name (hidden: name)”. If Go independently finds sensitive text, the line says “Page name (hidden)”. The report stays in memory.
 
+**Play** in **This page** starts at the first runnable step. **Play again** clears progress and starts over. **End play** clears the play and its marks from **Outline**. A play survives navigation in the open window, including sign-in redirects. **Back to Home** closes the session and ends the play. **Take in** and saves of an open guide keep progress for step IDs still in the recipe.
+
+The play names its expected step and says whether the guide shows it. If the guide does not show it, the panel describes the marker and its match count on this page. A marker found once off the recipe's routes gets its own explanation. Missing and passed-over markers are observations; they do not add anything to **What is left**. Change a marker in the recipe file.
+
+**Outline** marks each step **expected**, **passed**, or **passed over** when applicable. A shown step passes when its Done conditions hold, or when it disappears and the page shows a later step. A step the play has never seen is passed over when the page shows a later step. An interruption, an unsupported language, or a discarded read does not advance the play. If no step runs, the **Play** control is absent; a request to start returns “No step of this guide runs yet.”
+
 A draft or written guide can open even if its recipe has missing requirements. **What is left** lists failures outside steps and points to marked steps in **Outline**, directly below it. Each marked row shows its own failures. The guide runs the complete steps when the recipe has a usable origin, routes, and languages. A recipe with no usable HTTPS origin opens for inspection without loading a site. A file that is not a recipe cannot open.
 
 While a written guide is open, the studio checks `guides/NAME.json` twice a second. It applies a saved recipe without reloading the page and reports the change. If the file disappears, is unreadable, or no longer describes the same guide and site, the studio reports the problem and keeps the running guide.

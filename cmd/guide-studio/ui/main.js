@@ -151,6 +151,8 @@ const actions = {
     proposal = undefined;
   }),
   capture: () => workAction('studio.page.capture'),
+  startPlay: () => workAction('studio.play.start'),
+  endPlay: () => workAction('studio.play.end'),
   writeRecipe: (replace, apply) => workAction('studio.handoff.write', replace ? { replace: true } : undefined, apply),
   takeRecipe: apply => workAction('studio.handoff.take', undefined, apply),
   writeCaptures: () => workAction('studio.captures.write'),

@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -315,12 +316,13 @@ func TestATakenInStepReachesTheStrip(t *testing.T) {
 	}
 }
 
-func TestThePanelNamesAFieldThatNoLongerMatches(t *testing.T) {
+func pageReportDraft(t *testing.T, address, fixture string, after func(time.Duration) <-chan time.Time) (*webkit.GuideWindow, func(string) []byte, func(string), string) {
+	t.Helper()
 	clone, store := studioClone(t), filepath.Join(t.TempDir(), "store")
 	t.Setenv("GUIDE_STUDIO_STATE", store)
 	var host *webkit.TestStudio
 	var window *webkit.GuideWindow
-	controls, err := studio.NewControls(clone, store, false, time.After, studio.GuideOpener(func(g webkit.StudioGuide) *webkit.GuideWindow {
+	controls, err := studio.NewControls(clone, store, false, after, studio.GuideOpener(func(g webkit.StudioGuide) *webkit.GuideWindow {
 		window = host.Open(g, webkit.NewRecorder())
 		return window
 	}))
@@ -339,18 +341,18 @@ func TestThePanelNamesAFieldThatNoLongerMatches(t *testing.T) {
 	host = webkit.OpenStudioForTest(webkit.Studio{Title: "Guide studio", Page: "index.html",
 		Files:  fstest.MapFS{"index.html": {Data: []byte("<!doctype html><title>Fixture studio</title>")}},
 		Handle: router.Handle, BackToHome: controls.BackToHome}, t)
-	send(`{"action":"studio.explore","body":{"address":"https://guide.test/tokens/new"}}`)
-	webkit.WaitFor(t, "the token form", func() bool {
+	send(`{"action":"studio.explore","body":{"address":"https://guide.test` + address + `"}}`)
+	webkit.WaitFor(t, "the fixture page", func() bool {
 		return window.DocumentRevision() != 0 && webkit.EvalPage(window, `return document.readyState`) == "complete"
 	})
 	send(`{"action":"studio.draft.start","body":{"name":"fixture-draft"}}`)
 	send(`{"action":"studio.handoff.write"}`)
 	path := filepath.Join(clone, ".studio", "handoff", "guide.test", "fixture-draft", "recipe.json")
-	data, err := os.ReadFile("../../testdata/guide-pages/form.json")
+	data, err := os.ReadFile("../../testdata/guide-pages/" + fixture + ".json")
 	if err != nil {
 		t.Fatal(err)
 	}
-	recipe := strings.Replace(string(data), `"name": "test-form"`, `"name": "fixture-draft"`, 1)
+	recipe := strings.Replace(string(data), `"name": "test-`+fixture+`"`, `"name": "fixture-draft"`, 1)
 	takeIn := func(text string) {
 		t.Helper()
 		if err := os.WriteFile(path, []byte(text), 0600); err != nil {
@@ -361,6 +363,11 @@ func TestThePanelNamesAFieldThatNoLongerMatches(t *testing.T) {
 			t.Fatalf("take-in did not apply: %s", reply)
 		}
 	}
+	return window, send, takeIn, recipe
+}
+
+func TestThePanelNamesAFieldThatNoLongerMatches(t *testing.T) {
+	window, send, takeIn, recipe := pageReportDraft(t, "/tokens/new", "form", time.After)
 	name, _ := json.Marshal("guide-studio test " + time.Now().Format(time.DateOnly))
 	webkit.EvalPage(window, `document.getElementById("name").value = `+string(name)+`;
 		document.querySelector('select').value = '30'; return 1`)
@@ -400,6 +407,91 @@ func TestThePanelNamesAFieldThatNoLongerMatches(t *testing.T) {
 	})
 	if got := webkit.EvalPage(window, `return window.clicks.join(",")`); got != "" {
 		t.Fatalf("the page received a click: %q", got)
+	}
+}
+
+func TestAPlayFollowsAWizard(t *testing.T) {
+	// Leave the panel's first poll pending until the guide has read page two.
+	// The accepted read of page one must still count after navigation.
+	hold := make(chan time.Time)
+	var firstPoll atomic.Bool
+	after := func(delay time.Duration) <-chan time.Time {
+		if delay == 500*time.Millisecond && firstPoll.CompareAndSwap(false, true) {
+			return hold
+		}
+		return time.After(delay)
+	}
+	window, send, takeIn, recipe := pageReportDraft(t, "/wizard/1", "wizard", after)
+	takeIn(recipe)
+	type work struct {
+		Address string
+		Play    *struct {
+			Expects int
+			Shown   bool
+			Steps   []string
+			Line    string
+			Marker  *struct {
+				LookedFor string
+				Found     *int
+			}
+		}
+		Page struct {
+			Parts []struct {
+				Name  string
+				Found *int
+			}
+		}
+	}
+	readWork := func(reply []byte) work {
+		t.Helper()
+		var response struct{ Result work }
+		if err := json.Unmarshal(reply, &response); err != nil {
+			t.Fatal(err)
+		}
+		return response.Result
+	}
+	read := func() work { return readWork(send(`{"action":"studio.work"}`)) }
+	start := readWork(send(`{"action":"studio.play.start"}`))
+	if start.Play == nil || start.Play.Expects != 1 {
+		t.Fatalf("Play did not start at step 1: %+v", start)
+	}
+	webkit.WaitFor(t, "the host to see the first step", func() bool {
+		_, shown := window.Seen().Steps["name"]
+		return shown
+	})
+	webkit.PressStripForTest(window)
+	webkit.WaitFor(t, "Fill this step to set the token name", func() bool {
+		return webkit.EvalPage(window, `return String(!!document.getElementById("name").value)`) == "true"
+	})
+	webkit.EvalPage(window, `document.querySelector('a[href="/wizard/2"]').click(); return 1`)
+	webkit.WaitFor(t, "the host to see the second step", func() bool {
+		_, shown := window.Seen().Steps["access"]
+		return shown
+	})
+	close(hold)
+	webkit.WaitFor(t, "the second step and its Access group", func() bool {
+		result := read()
+		if !strings.HasSuffix(result.Address, "/wizard/2") || result.Play == nil ||
+			result.Play.Expects != 2 || !result.Play.Shown || result.Play.Steps[0] != "passed" {
+			return false
+		}
+		for _, part := range result.Page.Parts {
+			if part.Name == "Access" && part.Found != nil && *part.Found == 1 {
+				return true
+			}
+		}
+		return false
+	})
+	takeIn(strings.Replace(recipe, `"text": "Choose access"`, `"text": "Choose permissions"`, 1))
+	webkit.WaitFor(t, "the missing expected marker on page two", func() bool {
+		play := read().Play
+		return play != nil && play.Expects == 2 && play.Steps[0] == "passed" && !play.Shown &&
+			strings.Contains(play.Line, "This page does not show it.") && play.Marker != nil &&
+			play.Marker.Found != nil && *play.Marker.Found == 0 &&
+			play.Marker.LookedFor == "the heading “Choose permissions”"
+	})
+	if got := webkit.EvalPage(window, `return String(!!window.created)`); got != "false" {
+		t.Fatalf("the Create button was clicked: %q", got)
 	}
 }
 

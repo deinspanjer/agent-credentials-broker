@@ -44,7 +44,7 @@ Names, texts, and shapes are those of design.md. Groups 1 and 2 are the first pu
 
 ## 3. The author plays the guide
 
-- [ ] 3.1 Add the play of design.md to `internal/studio`: its state on the `workWindow`, the walk after each accepted read, and its kept place across a recipe change. Verify with Go tests of the walk, driven by scripted `Seen` values:
+- [x] 3.1 Add the play of design.md to `internal/studio`: its state on the `workWindow`, the walk after each accepted read, and its kept place across a recipe change. Verify with Go tests of the walk, driven by scripted `Seen` values:
   - `TestAPlayStartsAtTheFirstStep`, `TestAPageInBetween` (a page off the routes and a page with no step leave `expected` unchanged and report no failure), and `TestAnInterruptionIsNoFailure`.
   - `TestAWizardMovesOn`: step 1 shown, then step 2 shown with step 1 not shown, counts step 1 as passed.
   - `TestAStepWithoutDonePasses`: a step that stays open while shown counts as passed once a later step shows.
@@ -53,17 +53,17 @@ Names, texts, and shapes are those of design.md. Groups 1 and 2 are the first pu
   - `TestARecipeChangeKeepsThePlace`: a reload that renames a step's label keeps `passed`; one that removes a passed step drops it and recomputes `expected`.
   - `TestThePlayEnds`: **End play**, **Play** again, and going back to Home each clear it; a navigation does not.
   - `TestEveryStepPassed`: after the last step passes, `expects` is 0.
-- [ ] 3.2 Add `studio.play.start` and `studio.play.end`, `play` in `studio.work`, the expected step's locators in each `inspect`, and the marker's count on any page of the origin. Verify with Go tests: `TestPlayNeedsASteppingRecipe` (the two refusals of design.md, and no state changes); `TestTheExpectedMarkerIsProbedEverywhere` (on a page off the routes, the expected step's marker is probed, and one element found gives `offRoute`); `TestPlayLines` (each line of design.md's table); `TestPassedOverNamesTheMarker` (the passed over step's marker words and count).
+- [x] 3.2 Add `studio.play.start` and `studio.play.end`, `play` in `studio.work`, the expected step's locators in each `inspect`, and the marker's count on any page of the origin. Verify with Go tests: `TestPlayNeedsASteppingRecipe` (the two refusals of design.md, and no state changes); `TestTheExpectedMarkerIsProbedEverywhere` (on a page off the routes, the expected step's marker is probed, and one element found gives `offRoute`); `TestPlayLines` (each line of design.md's table); `TestPassedOverNamesTheMarker` (the passed over step's marker words and count).
 - [ ] 3.3 In `cmd/guide-studio/ui`, add **Play**, **Play again**, and **End play** to **This page**, the play's lines, and the marks of **Outline**, and describe them in `docs/reference.md`, section `cmd/guide-studio`. Verify with interface tests at 400 by 600 points, each writing a screenshot when `STUDIO_SCREENSHOTS` names a directory:
   - **Play** sends `studio.play.start` and shows the expected step; **Play again** sends it again; **End play** sends `studio.play.end` and the marks go.
   - A play on a page in between, a play with a step passed over, and a play whose expected marker shows off the routes each show their lines, with no element of `role="alert"`.
   - A 40-step outline shows each mark as a word, and with the column scrolled, the last action's result is in view.
   Render the states, check each image against `docs/ui-review.md`, fix each finding, and attach the final images to the second pull request.
-- [ ] 3.4 Verify end to end with a tagged page test in `app/webkit`, `TestAPlayFollowsAWizard`: the real router and opener open a draft taken in from a copy of `wizard.json`; after **Play**, the panel expects step 1 on `wizard/1`; after the fill and the test's click of the page's Next, the play counts step 1 as passed, expects step 2, and lists its parts on `wizard/2`; after the file's step 2 marker changes to a heading that the page does not have and the file is taken in, the panel says that the play expects step 2, that this page does not show it, and that the heading was not found.
+- [x] 3.4 Verify end to end with a tagged page test in `app/webkit`, `TestAPlayFollowsAWizard`: the real router and opener open a draft taken in from a copy of `wizard.json`; after **Play**, the panel expects step 1 on `wizard/1`; after the fill and the test's click of the page's Next, the play counts step 1 as passed, expects step 2, and lists its parts on `wizard/2`; after the file's step 2 marker changes to a heading that the page does not have and the file is taken in, the panel says that the play expects step 2, that this page does not show it, and that the heading was not found.
 
 ## 4. Documentation, review, and demo
 
-- [ ] 4.1 Update the documentation, then verify with `node tools/check-doc-links.mjs`:
+- [x] 4.1 Update the documentation, then verify with `node tools/check-doc-links.mjs`:
   - **`docs/design.md`, the guide studio section.** Add that the panel judges a page with the guide's own host and matcher, and that the studio's page call only counts and names, scrubbed in the page and checked in Go, with the lost alternative of a second engine.
   - **`design/guide-studio/requirements.md`.** Under stage 8, say that the change `add-studio-play` holds the wording as built. Move what this stage does not do, each to stage 9 with its wording: the offer to point at a part's element, and the offer to say that this page should show the expected step. Every standing requirement still sits under exactly one stage.
   - **`design/guide-studio/roadmap.md`.** Name stage 8's change in the list of change names. In stage 8's demo, replace "offers to point at it" with "says that its locator is changed in the recipe file", as its "Leaves stubbed" already says.

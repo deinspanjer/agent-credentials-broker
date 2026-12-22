@@ -50,6 +50,8 @@ func NewControls(dir, store string, selfCheck bool, after func(time.Duration) <-
 		"studio.handoff.take":   studio.takeRecipeIn,
 		"studio.captures.write": studio.writeCapturesOut,
 		"studio.work":           studio.describe,
+		"studio.play.start":     studio.startPlay,
+		"studio.play.end":       studio.endPlay,
 		"studio.page.collect":   studio.collect,
 		"studio.page.capture":   studio.capturePage,
 		"studio.mark.start":     studio.startMark,

@@ -50,17 +50,48 @@ function showPart(part) {
   return row;
 }
 
+function markerCount(found) {
+  if (found == null) return 'count unavailable';
+  return found === 0 ? 'not found' : found === 1 ? 'found once' : `found ${found}`;
+}
+
+function showPlayDetails(content, play) {
+  if (play.earlier) content.append(element('p', play.earlier));
+  if (play.marker) {
+    const { lookedFor, found, offRoute, checkOnly } = play.marker;
+    if (offRoute) content.append(element('p', "This page shows its marker, but the page is not on the guide's routes."));
+    content.append(element('p', `Looked for ${lookedFor}: ${markerCount(found)}.`));
+    if (!checkOnly) {
+      content.append(element('p', offRoute ? "If this page should show it, check the guide's routes in the recipe file."
+        : 'If this page should show it, its marker is changed in the recipe file.'));
+    }
+  }
+  for (const { step, label, lookedFor, found } of play.passedOver ?? []) {
+    const reason = found === 0 ? 'its marker was not found' : 'the guide never showed its marker';
+    content.append(element('p', `Passed over step ${step} “${label}”: ${reason}.`));
+    if (lookedFor) content.append(element('p', `Looked for ${lookedFor}${found === 0 ? '' : `: ${markerCount(found)}`}.`));
+  }
+}
+
 export function pageReport(section, content) {
   let last, expanded = false;
-  return page => {
+  return (page, play) => {
     section.hidden = !page;
-    const current = JSON.stringify(page);
+    const current = JSON.stringify([page, play]);
     if (current === last) return;
     last = current;
     expanded = content.querySelector('details')?.open ?? expanded;
     content.replaceChildren();
     if (!page) return;
-    content.append(element('p', page.line));
+    if (play) {
+      const line = element('p', play.line);
+      line.className = 'play-line';
+      content.append(line);
+    }
+    if (!play?.shown && !play?.marker?.offRoute && !(play?.marker && page.line === 'The guide shows no step on this page.')) {
+      content.append(element('p', page.line));
+    }
+    if (play) showPlayDetails(content, play);
     if (page.notice) content.append(element('p', page.notice));
     if (!page.parts?.length) return;
     const list = element('ul');

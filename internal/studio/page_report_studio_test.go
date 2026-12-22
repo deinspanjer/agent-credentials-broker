@@ -106,7 +106,7 @@ func TestAPartsVerdict(t *testing.T) {
 			step.Readings["expiry"] = guide.ReadingSeen{Known: true, Selection: "30"}
 			step.DoneHolds[1] = false
 		}
-		plan := planPage(recipe, seen, testValues(), nil)
+		plan := planPage(recipe, seen, testValues(), nil, nil)
 		probe := plan.byLocator[matcherKey(recipe.Steps[0].Fill[1].Control, false)]
 		parts := probeReplies(plan.probes, func(p *pageProbe) int {
 			if p == probe {
@@ -149,7 +149,7 @@ func TestCountsThatAreNoFailure(t *testing.T) {
 		seen := guide.Seen{Place: "page", Supported: true, Current: i, Steps: map[string]guide.StepSeen{
 			step.ID: {Readings: map[string]guide.ReadingSeen{tc.reading: {Known: true, Count: tc.count}}, DoneHolds: []bool{true, true, true}},
 		}}
-		p := planPage(recipe, seen, testValues(), nil)
+		p := planPage(recipe, seen, testValues(), nil, nil)
 		probe := p.byLocator[matcherKey(step.Read[tc.reading].Control, false)]
 		reply := probeReplies(p.probes, func(n *pageProbe) int {
 			switch {
@@ -181,7 +181,7 @@ func TestTheShownStepWhenAllAreDone(t *testing.T) {
 	seen.Current = -1
 	seen.Steps["name-expiry"] = guide.StepSeen{Done: true}
 	seen.Steps["permissions"] = guide.StepSeen{Done: true}
-	p := planPage(recipe, seen, testValues(), nil)
+	p := planPage(recipe, seen, testValues(), nil, nil)
 	got := p.report(probeReplies(p.probes, func(*pageProbe) int { return 1 }), nil)
 	if got.Line != "The guide shows step 3 “Permissions”, and it is done." || len(got.Parts) < 2 || got.Parts[0].Name != "Permissions" {
 		t.Fatalf("wrong completed step: %+v", got)
@@ -192,7 +192,7 @@ func TestTheNextActionIsOutlinedWhenOffered(t *testing.T) {
 	recipe := reportRecipe(t, "form")
 	for _, offers := range []bool{false, true} {
 		seen := guide.Seen{Place: "page", Supported: true, Current: 3, Offers: offers}
-		p := planPage(recipe, seen, testValues(), nil)
+		p := planPage(recipe, seen, testValues(), nil, nil)
 		probe := p.byLocator[matcherKey(recipe.Steps[3].Next.Control, false)]
 		got := p.report(probeReplies(p.probes, func(*pageProbe) int { return 1 }), nil)
 		index := slices.IndexFunc(got.Parts, func(part pagePart) bool { return part.Action != "" })
@@ -209,7 +209,7 @@ func TestTheNextActionIsOutlinedWhenOffered(t *testing.T) {
 func TestTheTokenRowHasNoWords(t *testing.T) {
 	recipe := reportRecipe(t, "form")
 	seen := guide.Seen{Place: "page", Supported: true, Current: 4}
-	p := planPage(recipe, seen, testValues(), nil)
+	p := planPage(recipe, seen, testValues(), nil, nil)
 	tokenProbe := p.byLocator[matcherKey(recipe.Steps[4].Token, false)]
 	report := p.report(probeReplies(p.probes, func(*pageProbe) int { return 1 }), nil)
 	token := reportPart(t, report, "Token field")
@@ -220,7 +220,7 @@ func TestTheTokenRowHasNoWords(t *testing.T) {
 
 func TestAHiddenName(t *testing.T) {
 	personal := []Personal{{Kind: "login", Value: "fixture-marked-login", Placeholder: "login-placeholder"}}
-	p := planPage(reportRecipe(t, "form"), formSeen(), testValues(), personal)
+	p := planPage(reportRecipe(t, "form"), formSeen(), testValues(), personal, nil)
 	for _, tc := range []struct {
 		name, want string
 		hidden     []string
@@ -278,7 +278,7 @@ func TestFileOnlyConstructs(t *testing.T) {
 			step.Done = append(step.Done, &guide.Condition{Reading: readings[0], Op: guide.OpAtLeast, Value: 1})
 			tc.notes = append(tc.notes, "at least 1")
 		}
-		p := planPage(r, guide.Seen{Place: "page", Supported: true, Current: i}, testValues(), nil)
+		p := planPage(r, guide.Seen{Place: "page", Supported: true, Current: i}, testValues(), nil, nil)
 		report := p.report(probeReplies(p.probes, func(*pageProbe) int { return 1 }), nil)
 		var notes []string
 		for _, part := range report.Parts {

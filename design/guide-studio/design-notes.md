@@ -292,13 +292,13 @@ For a menu or a group of choices set from an app value, the second question is w
 
 ### What the panel says about a page
 
-For each count of the page the studio already asks the page script's matcher code how many elements each matcher finds. The panel turns that into a verdict per part and per step, and it describes a part by what its matcher names: "the field labelled Token name", "the button Generate token in the dialog New personal access token", "the element with the id token-expiration". The matcher itself shows under the part's details.
+The guide's own host supplies the recognized steps, readings, and condition results. A separate call uses the guide's matcher to count matches and name the elements. The page scrubs names, and Go checks them again before display. The panel describes a failed locator in words, such as "the field labelled Token name" or "the element with the id token-expiration".
 
 **Should this page show the step? The play says what it expects, and the author decides.** A play keeps the steps that it has seen pass, in order, and expects the first step after them. On each page the engine reads the page as for its user, and the panel compares what it shows with what the play expects:
 
 - The guide shows the expected step: the panel lists its parts. A part not found, or found twice, is a failure, with what was looked for.
 - The guide shows no step: the panel says that the play expects that step and that this page does not show it. That is not a failure: the author may be passing through the settings page. If this is the step's page, the author says so and points at the marker (stage 9), or adds a step before it (stage 20).
-- The guide shows a later step: the engine passed over the steps between, because their markers did not show. The panel names each one, without calling it broken: a renamed marker and a variant that this account does not see look the same, and the author knows which it is.
+- The guide shows a later step: a missing step passes if the play saw its marker before. If the play never saw the marker, the step is passed over. The panel names it without calling it broken: a renamed marker and a variant that this account does not see look the same, and the author knows which it is.
 - On a site whose profile names a signed-in signal, a page without the signal is a sign-in, not a missing step (stage 13).
 
 Alternative: decide from saved pages, as these notes first planned. Each capture would record which steps' markers its page showed, and a step not found on a page whose saved pages all showed it would be broken. Lost on 2026-12-05: it needed a capture of every page in every condition before a repair could be told apart from a page in between, and the author, who plays the guide on the live page, can tell at once.
@@ -479,7 +479,7 @@ Alternative: privacy evidence per capture, as these notes first planned: the sav
 
 ### Variants
 
-A **variant** is a page that only some accounts see, such as a notice that an organization's policy shows before the token form. The engine already passes over a step whose marker the page does not show, and counts it as passed when a later step shows. So a variant needs no new recipe construct: it is a step of its own, placed before the step it leads to, whose marker is what only that variant shows, and whose next action or by-hand sentence leads on, such as "if this notice is present, click its link first". The author adds it in a play, on the account that shows the variant, when the play expects the next step and the page does not show it (stage 20). It is verified there, live. On an account that does not show the variant, the play lists it as passed over, without a failure, and it keeps its verified state.
+A **variant** is a page that only some accounts see, such as a notice that an organization's policy shows before the token form. A variant needs no new recipe construct. It is a step whose marker only the variant shows and whose next action or by-hand sentence leads on, such as "if this notice is present, click its link first". The author adds it in a play, on the account that shows the variant, when the play expects the next step and the page does not show it (stage 20). It is verified there, live. On an account that does not show the variant, the play lists it as passed over, without a failure, and it keeps its verified state.
 
 A step that the engine passes over looks the same whether it is a variant that this account does not see or a step whose marker broke. The play names it in both cases and the author, who knows which, decides; nothing is decided from saved pages.
 

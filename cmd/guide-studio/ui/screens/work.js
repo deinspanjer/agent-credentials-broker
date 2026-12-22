@@ -258,6 +258,20 @@ export function showWork(screen, work, suggested, actions) {
   notice.setAttribute('aria-live', 'polite');
   const reportContent = element('div');
   const reportSection = section('This page', reportContent);
+  const playHeader = element('div');
+  playHeader.className = 'play-header';
+  const playButtons = element('div');
+  const startPlay = button('Play', async () => {
+    await actions.startPlay();
+    startPlay.focus({ preventScroll: true });
+  });
+  const endPlay = button('End play', async () => {
+    await actions.endPlay();
+    (endPlay.hidden ? startPlay : endPlay).focus({ preventScroll: true });
+  });
+  playButtons.append(startPlay, endPlay);
+  playHeader.append(reportSection.firstElementChild, playButtons);
+  reportSection.prepend(playHeader);
   const showReport = pageReport(reportSection, reportContent);
   const failures = element('div');
   const whatIsLeft = section('What is left', failures);
@@ -289,7 +303,10 @@ export function showWork(screen, work, suggested, actions) {
     address.textContent = next.site ? (next.address || 'Loading') : 'This guide has no site to load.';
     capture.hidden = picker.hidden = !next.site;
     showNotices(notice, next);
-    showReport(next.runs ? next.page : undefined);
+    const playing = Boolean(next.play);
+    startPlay.textContent = playing ? 'Play again' : 'Play';
+    endPlay.hidden = !playing;
+    showReport(next.runs ? next.page : undefined, next.play);
     failures.replaceChildren();
     details.hidden = true;
     detailList.replaceChildren();

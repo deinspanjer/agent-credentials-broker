@@ -6,11 +6,58 @@ type studioMode struct {
 	noRelay   bool
 	reads     uint64
 	discarded readDiscard
+	playing   bool
+	playReads []PlayRead
 }
 
 func (h *Host) noteRead(discard readDiscard) {
 	h.reads++
 	h.discarded = discard
+	h.keepPlayRead()
+}
+
+// PlayRead is the progress evidence an accepted read leaves behind, even
+// when a navigation replaces the host's snapshot before the panel polls it.
+type PlayRead struct {
+	Number uint64
+	Recipe *Recipe
+	Done   map[string]bool
+}
+
+func (h *Host) keepPlayRead() {
+	if !h.playing || h.place != placePage || h.snap == nil || h.unsupported() || len(h.snap.states) != 0 {
+		return
+	}
+	read := PlayRead{Number: h.reads, Recipe: h.recipe, Done: make(map[string]bool, len(h.snap.steps))}
+	for _, step := range h.recipe.Steps {
+		if values, shown := h.snap.steps[step.ID]; shown {
+			read.Done[step.ID] = h.done(step, values)
+		}
+	}
+	h.playReads = append(h.playReads, read)
+}
+
+func (h *Host) TrackPlay(playing bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.playing, h.playReads = playing, nil
+	h.keepPlayRead()
+}
+
+func (h *Host) TakePlayReads(through uint64) []PlayRead {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	n := 0
+	for n < len(h.playReads) && h.playReads[n].Number <= through {
+		n++
+	}
+	reads := h.playReads[:n:n]
+	if n == len(h.playReads) {
+		h.playReads = nil
+	} else {
+		h.playReads = h.playReads[n:]
+	}
+	return reads
 }
 
 // NoRelay puts the host in the guide studio's mode: the strip relays no

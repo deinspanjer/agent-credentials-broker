@@ -111,6 +111,35 @@ h3 {
   margin-top: 8px;
 }
 
+.play-header, .play-header > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.play-header {
+  justify-content: space-between;
+}
+
+.play-header h2 {
+  margin: 0;
+}
+
+.play-line {
+  font-weight: 600;
+}
+
+.play-mark {
+  display: inline-block;
+  margin-inline-start: 4px;
+  padding-inline: 6px;
+  border-radius: 4px;
+  background: var(--code);
+  color: var(--mu);
+  font-size: 0.9em;
+}
+
 #work-message {
   flex: none;
   max-height: 45vh;

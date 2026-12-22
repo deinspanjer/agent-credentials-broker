@@ -21,8 +21,15 @@ type pageWindow interface {
 	Seen() guide.Seen
 }
 
+type playWindow interface {
+	pageWindow
+	TrackPlay(bool)
+	TakePlayReads(uint64) []guide.PlayRead
+}
+
 type pageView struct {
 	Page *pageReport `json:"page,omitempty"`
+	Play *playView   `json:"play,omitempty"`
 }
 
 type pageReport struct {
@@ -177,7 +184,7 @@ func (p *pagePlan) protect(rule *guide.Collect) {
 	}
 }
 
-func planPage(recipe *guide.Recipe, seen guide.Seen, values guide.Values, personal []Personal) pagePlan {
+func planPage(recipe *guide.Recipe, seen guide.Seen, values guide.Values, personal []Personal, expected *guide.Step) pagePlan {
 	line, index := pageLine(recipe, seen)
 	p := pagePlan{line: line, discarded: seen.Discarded != nil, byLocator: make(map[probeKey]*pageProbe)}
 	for _, state := range recipe.States {
@@ -195,6 +202,17 @@ func planPage(recipe *guide.Recipe, seen guide.Seen, values guide.Values, person
 	if recipe.Scrub != nil {
 		for _, rule := range recipe.Scrub.Collect {
 			p.protect(rule)
+		}
+	}
+	if expected != nil && (index < 0 || recipe.Steps[index] != expected) {
+		for _, fill := range expected.Fill {
+			p.probe(fill.Control, true, false)
+		}
+		for _, key := range slices.Sorted(maps.Keys(expected.Read)) {
+			p.probe(expected.Read[key].Control, true, false)
+		}
+		if expected.Next != nil {
+			p.probe(expected.Next.Control, true, false)
 		}
 	}
 	if index < 0 {
@@ -329,6 +347,20 @@ func planPage(recipe *guide.Recipe, seen guide.Seen, values guide.Values, person
 		}
 	}
 	return p
+}
+
+func (p pagePlan) playMarkers(recipe *guide.Recipe, probes map[string]probeReply, personal []Personal) map[*guide.Step]playMarker {
+	markers := make(map[*guide.Step]playMarker, len(recipe.Steps))
+	for _, step := range recipe.Steps {
+		probe := p.byLocator[matcherKey(step.Recognize, false)]
+		result := probes[probe.ID]
+		markers[step] = playMarker{
+			LookedFor: safePageText(locatorWords(step.Recognize), personal),
+			Found:     result.Count,
+			ambiguous: result.Ambiguous != nil && *result.Ambiguous,
+		}
+	}
+	return markers
 }
 
 func joinParts(first, next string) string {

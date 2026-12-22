@@ -54,7 +54,7 @@ func (file recipeFile) work(kind, name string) (Work, *outline) {
 	runnable.Name = name
 
 	result := &outline{Name: name, Title: r.Title, Service: r.Service, Version: r.Version,
-		Steps: make([]string, 0, len(r.Steps))}
+		Steps: make([]string, 0, len(r.Steps)), recipeSteps: r.Steps}
 	for _, state := range r.States {
 		result.Interruptions = append(result.Interruptions, state.Label)
 	}
@@ -114,10 +114,11 @@ func (file recipeFile) work(kind, name string) (Work, *outline) {
 	switch {
 	case site == "":
 		runnable.Origin, runnable.Open = "", ""
-	case kind == "draft":
-		runnable.Origin, runnable.Open = "https://"+site, "https://"+site+"/"
-	case !openReady:
-		runnable.Open = "https://" + site + "/"
+	default:
+		runnable.Origin = "https://" + site
+		if kind == "draft" || !openReady {
+			runnable.Open = runnable.Origin + "/"
+		}
 	}
 	var values guide.Values
 	if kind == "guide" || len(r.Steps) != 0 {

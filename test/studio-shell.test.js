@@ -223,6 +223,102 @@ test('the page report is absent when no step runs and separate from the recipe c
   assert.ok((await report.boundingBox()).y < (await left.boundingBox()).y);
 });
 
+const playWork = { ...guideWork, runs: true, page: { line: pageStep, parts: [asWanted] } };
+const firstPlay = {
+  expects: 1, shown: true, steps: ['expected', '', ''],
+  line: 'The play expects step 1 “Choose a name”. This page shows it.',
+};
+const secondPlay = {
+  expects: 2, shown: true, steps: ['passed', 'expected', ''],
+  line: 'The play expects step 2 “Set access”. This page shows it.',
+};
+
+test('play starts, starts over, and ends from This page', async t => {
+  const work = play => ({ result: { ...playWork, play } });
+  const page = await studioPage(t, browser, { width: 400, height: 600 }, 'index.html', {
+    'studio.work': [work(), work(firstPlay), work(secondPlay), work(firstPlay), work()],
+    'studio.play.start': [work(firstPlay), work(firstPlay)],
+    'studio.play.end': work(),
+  });
+  const region = page.getByRole('region', { name: 'This page' });
+  const outline = page.getByRole('region', { name: 'Outline' });
+  await region.getByRole('button', { name: 'Play', exact: true }).click({ timeout: 1500 });
+  await region.getByText(firstPlay.line, { exact: true }).waitFor();
+  await studioScreenshot(page, 'play-start');
+  await page.evaluate(() => window.guidePanel.changed());
+  await region.getByText(secondPlay.line, { exact: true }).waitFor();
+  await region.getByRole('button', { name: 'Play again' }).click();
+  await region.getByText(firstPlay.line, { exact: true }).waitFor();
+  await studioScreenshot(page, 'play-restarted');
+  await region.getByRole('button', { name: 'End play' }).press('Enter');
+  await region.getByRole('button', { name: 'Play', exact: true }).waitFor();
+  await page.locator('button:focus', { hasText: /^Play$/ }).waitFor();
+  assert.doesNotMatch(await outline.innerText(), /expected|passed/);
+  assert.deepEqual(await page.evaluate(() => studioActions.filter(({ action }) => action.startsWith('studio.play.'))),
+    [{ action: 'studio.play.start' }, { action: 'studio.play.start' }, { action: 'studio.play.end' }]);
+  await studioScreenshot(page, 'play-ended');
+});
+
+test('play names what is shown and what was skipped without a failure', async t => {
+  const marker = { lookedFor: 'the heading “Choose a name”', found: 0 };
+  const notShown = { ...firstPlay, shown: false, line: 'The play expects step 1 “Choose a name”. This page does not show it.' };
+  for (const [name, play, report, words] of [
+    ['between', { ...notShown, marker }, { line: 'The guide shows no step on this page.' }, /does not show it[\s\S]*Looked for the heading “Choose a name”[\s\S]*not found/],
+    ['off-route', { ...notShown, marker: { ...marker, found: 1, offRoute: true } },
+      { line: "This page is not on the guide's routes." }, /shows its marker, but the page is not on the guide's routes/],
+    ['other-origin', { ...firstPlay, shown: false, line: 'The play expects step 1 “Choose a name”.' },
+      { line: 'This page is on another site. The guide reads nothing here.' }, /expects step 1[\s\S]*on another site/],
+    ['interruption', { ...notShown, marker: { ...marker, checkOnly: true } },
+      { line: 'This page is the interruption “Sign in”.' }, /interruption “Sign in”[\s\S]*Looked for/],
+    ['passed-over', { ...secondPlay, steps: ['passedOver', 'expected', ''], passedOver: [{ ...marker, step: 1, label: 'Choose a name' }] },
+      { line: 'The guide shows step 2 “Set access”.', parts: [{ name: 'Access', kind: 'group', found: 1 }] },
+      /Passed over step 1 “Choose a name”: its marker was not found/],
+    ['earlier-step', { ...secondPlay, shown: false, marker: { lookedFor: 'the heading “Set access”', found: 0, checkOnly: true },
+      line: 'The play expects step 2 “Set access”. This page does not show it.',
+      earlier: 'The play has already seen the step on this page pass.' }, playWork.page, /guide shows step 1[\s\S]*already seen the step on this page pass[\s\S]*Looked for/],
+    ['earlier-incomplete', { ...secondPlay, shown: false,
+      line: 'The play expects step 2 “Set access”. Its marker is here, but the guide shows an earlier step.' },
+      { line: pageStep, parts: [{ name: 'Token name', kind: 'field', found: 1, read: 'another value',
+        wants: 'the test token name', verdict: 'differs' }] }, /shows an earlier step[\s\S]*guide shows step 1[\s\S]*differs: shows another value/],
+    ['complete', { expects: 0, shown: false, steps: ['passed', 'passed', 'passed'], line: 'The play has seen every step pass.' },
+      { line: 'The guide shows step 3 “Copy the token”, and it is done.' }, /seen every step pass/],
+  ]) {
+    await t.test(name, async t => {
+      const page = await openPanel(t, { result: { ...playWork, play, page: report } });
+      const region = page.getByRole('region', { name: 'This page' });
+      const text = await region.innerText();
+      assert.match(text, words);
+      if (play.marker?.checkOnly) assert.doesNotMatch(text, /changed in the recipe file/);
+      assert.equal(await page.getByRole('alert').count(), 0);
+      await studioScreenshot(page, `play-${name}`);
+    });
+  }
+});
+
+test('play marks a long outline in words and keeps an action result in view', async t => {
+  const steps = Array.from({ length: 40 }, (_, i) => `Step ${i + 1}`);
+  const marks = steps.map((_, i) => i === 36 ? 'passedOver' : i < 38 ? 'passed' : i === 38 ? 'expected' : '');
+  const work = { ...playWork, steps, play: { ...secondPlay, expects: 39, steps: marks,
+    line: 'The play expects step 39 “Step 39”. This page shows it.' } };
+  const page = await studioPage(t, browser, { width: 400, height: 600 }, 'index.html', {
+    'studio.work': { result: work }, 'studio.page.capture': { result: { capture } },
+  });
+  const outline = page.getByRole('region', { name: 'Outline' });
+  const rows = outline.getByRole('listitem').filter({ hasText: /^Step (3[7-9]|40)\b/ });
+  await rows.last().waitFor();
+  assert.deepEqual((await rows.allInnerTexts()).map(text => text.replace(/\s+/g, ' ')), [
+    'Step 37 passed over', 'Step 38 passed', 'Step 39 expected', 'Step 40',
+  ]);
+  await holdReply(page, 'studio.page.capture');
+  await page.getByRole('button', { name: 'Capture this page' }).click();
+  await rows.last().scrollIntoViewIfNeeded();
+  await page.evaluate(capture => answer({ capture }), capture);
+  const message = page.locator('#work-message').getByText(/Captured 003-settings.html/);
+  await message.waitFor();
+  assert.ok((await message.boundingBox()).y >= 0);
+  await studioScreenshot(page, 'play-long-outline');
+});
+
 test('the page report keeps the scroll position and expanded parts on refresh', async t => {
   const report = { line: pageStep, parts: Array.from({ length: 20 }, (_, i) => ({ ...asWanted, name: `Field ${i + 1}` })) };
   const work = { ...guideWork, runs: true, page: report };
