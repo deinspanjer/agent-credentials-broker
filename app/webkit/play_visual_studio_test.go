@@ -252,10 +252,13 @@ func TestStudioPlayVisualWalk(t *testing.T) {
 		waitPanel("Repository access · ready")
 	}
 
+	continueButton := &guide.Matcher{Role: "button", Text: "Continue"}
 	recipe.Steps = append(recipe.Steps, &guide.Step{
 		ID: "review", Label: "Review access",
 		Recognize: &guide.Matcher{Role: "heading", Text: "Review access"},
-		Next:      &guide.Next{Label: "Continue", Control: &guide.Matcher{Role: "button", Text: "Continue"}},
+		Next:      &guide.Next{Label: "Continue", Control: continueButton},
+		Read:      map[string]*guide.Reading{"continue": {Kind: guide.ReadCount, Control: continueButton}},
+		Done:      []*guide.Condition{{Reading: "continue", Op: guide.OpEquals, Value: 0}},
 		ByHand:    "Press Continue on the page.",
 	})
 	take()
@@ -274,6 +277,9 @@ func TestStudioPlayVisualWalk(t *testing.T) {
 			!!document.querySelector('dialog:modal > [data-guide-studio="play"]'))`) == "true"
 	})
 	shot("modal", "Press this on the page.", "3. Review access")
+	if strings.Contains(panel(), "Set this on the page yourself.") {
+		t.Fatalf("the next action's completion check appeared as a second action: %s", panel())
+	}
 }
 
 func studioVisualTab(t *testing.T, host *webkit.TestStudio, label string) {

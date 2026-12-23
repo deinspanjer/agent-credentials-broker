@@ -570,6 +570,21 @@ test('a failed reading does not repeat the match count as a reading', async t =>
   assert.doesNotMatch(rows.join('\n'), /not read|exactly one element/i);
 });
 
+test('a next action’s completion count stays in Technical details', async t => {
+  const parts = [
+    asWanted,
+    { name: 'Next', roles: ['Reads'], unnamed: true, found: 1, nextCount: true, verdict: 'differs',
+      wants: 'equals 0', notes: ['Completion check: equals 0 (does not pass).'] },
+    { name: 'Next', roles: ['Next'], found: 1, action: 'Press this on the page.' },
+  ];
+  const page = await openPanel(t, { result: { ...playWork, page: shown(parts) } });
+  const region = page.getByRole('region', { name: reportTitle });
+  assert.doesNotMatch(await region.innerText(), /set .* on the page yourself/i);
+  assert.equal(await region.getByRole('listitem').filter({ hasText: 'Next' }).count(), 1);
+  await region.getByText('Technical details', { exact: true }).click();
+  assert.match(await region.locator('.technical-details').innerText(), /Completion check: equals 0/);
+});
+
 test('a valid host reading stays visible with empty or unavailable inspection counts', async t => {
   const parts = [
     { name: 'Selected repositories', kind: 'list', roles: ['Reads'], found: 0, verdict: 'differs', read: 'missing octo/fixture', wants: 'all of octo/fixture' },

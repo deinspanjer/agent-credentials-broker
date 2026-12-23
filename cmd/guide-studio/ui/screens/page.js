@@ -2,6 +2,7 @@ import { element } from '../elements.js';
 
 const uses = (part, role) => part.roles?.includes(role);
 const justStep = part => uses(part, 'Marker') && part.roles.length === 1;
+const justNextCount = part => part.nextCount && uses(part, 'Reads') && part.roles.length === 1;
 const openDraft = 'This guide has a draft. Go back to Home and open the draft to repair it.';
 const editFile = 'Edit the recipe file, then press Take in on the Recipe tab.';
 const plural = (count, thing) => `${count} ${thing}${count === 1 ? '' : 's'}`;
@@ -174,7 +175,7 @@ function headline(parent, words, warning = false) {
 function shownStep(parent, page, play, context, expanded, otherRepair) {
   const rows = page.parts ?? [];
   const step = rows.find(justStep);
-  const current = rows.map(part => ({
+  const current = rows.filter(part => !justNextCount(part)).map(part => ({
     part,
     problem: fieldProblem(part, Boolean(context.selection)),
     byHand: uses(part, 'Reads') && !uses(part, 'Fills') && part.wants && ['pending', 'differs'].includes(part.verdict),
@@ -235,8 +236,8 @@ function shownStep(parent, page, play, context, expanded, otherRepair) {
     parent.append(fold);
   }
   return rows.map(part => ({
-    title: justStep(part) ? `Step “${page.title}”` : part.name,
-    selector: part.selector, part,
+    title: justStep(part) ? `Step “${page.title}”` : justNextCount(part) ? 'Completion check for the next action' : part.name,
+    selector: justNextCount(part) ? '' : part.selector, part,
   }));
 }
 

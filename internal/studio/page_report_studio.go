@@ -93,6 +93,7 @@ type pagePart struct {
 	PointAdvice  string         `json:"pointAdvice,omitempty"`
 	Selector     string         `json:"selector,omitempty"`
 	Choice       string         `json:"choice,omitempty"`
+	NextCount    bool           `json:"nextCount,omitempty"`
 	Unnamed      bool           `json:"unnamed,omitempty"`
 	Set          bool           `json:"set,omitempty"`
 	FillIssue    *fillIssue     `json:"fillIssue,omitempty"`
@@ -133,6 +134,7 @@ type partPlan struct {
 	one     bool
 	token   bool
 	offered bool
+	read    bool
 }
 
 type probeKey struct {
@@ -347,6 +349,10 @@ func planPage(recipe *guide.Recipe, seen guide.Seen, values guide.Values, person
 		}
 		rule := step.Read[name]
 		read := seenStep.Readings[name]
+		nextCount := rule.Kind == guide.ReadCount && step.Next != nil &&
+			matcherKey(rule.Control, false) == matcherKey(step.Next.Control, false)
+		part.view.NextCount = nextCount && (!part.read || part.view.NextCount)
+		part.read = true
 		part.view.Read = joinParts(part.view.Read, readingWords(rule, read, values))
 		for i, condition := range step.Done {
 			if condition.Reading != name {
