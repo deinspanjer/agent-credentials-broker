@@ -36,7 +36,7 @@ type pageWatchState struct {
 	pageStarted bool
 	point       *pointSession
 	handles     pointHandles
-	repaired    map[pointKey]*guide.Matcher
+	repaired    map[pointKey]savedPoint
 }
 
 // Called under workWindows.mu by Take in and the guide's file watch.
@@ -55,9 +55,9 @@ func (w *workWindow) replaceRecipe(work Work, outline *outline, takenIn bool) {
 	w.recipe = work.Recipe
 	w.handles = pointHandles{}
 	if len(w.repaired) != 0 {
-		for key, locator := range w.repaired {
+		for key, repair := range w.repaired {
 			i := slices.IndexFunc(w.recipe.Steps, func(step *guide.Step) bool { return step.ID == key.step })
-			if i < 0 || len(locatorPlaces(w.recipe.Steps[i], locator, work.Values)) == 0 {
+			if i < 0 || len(locatorPlaces(w.recipe.Steps[i], repair.locator, work.Values)) == 0 {
 				delete(w.repaired, key)
 			}
 		}
@@ -102,19 +102,19 @@ func (w *workWindow) pageAt(address string) pageView {
 	source := pageSource{doc, w.recipe, w.play}
 	view := pageView{Page: w.reportAt(source), Play: w.playAt(source)}
 	if w.play != nil && w.play.read.source == source && w.play.read.line != "" && view.Page.Line != w.play.read.line {
-		view.Page = &pageReport{Line: w.play.read.line}
+		view.Page = &pageReport{Line: w.play.read.line, State: w.play.read.place}
 	}
 	return view
 }
 
 func (w *workWindow) reportAt(source pageSource) *pageReport {
 	if source.address != "" && !onPageOrigin(source.address, source.recipe.Origin) {
-		return &pageReport{Line: pageOutside}
+		return &pageReport{Line: pageOutside, State: "outside"}
 	}
 	if w.source.pageDocument == source.pageDocument && w.source.recipe == source.recipe && w.report != nil {
 		return w.report
 	}
-	return &pageReport{Line: pageLoading}
+	return &pageReport{Line: pageLoading, State: "loading"}
 }
 
 func (w *workWindow) playAt(source pageSource) *playView {
@@ -225,6 +225,7 @@ func (s library) watchPage(stop <-chan struct{}, current *workWindow, window pag
 	}
 	var last pageSource
 	var reads uint64
+	var lastStop guide.FillStop
 	var flight *pageFlight
 	tick := s.windows.after(500 * time.Millisecond)
 	for {
@@ -243,25 +244,29 @@ func (s library) watchPage(stop <-chan struct{}, current *workWindow, window pag
 		sample, sampled := s.samplePage(current, window)
 		if sampled {
 			source := sample.source
+			var stop guide.FillStop
+			if sample.seen.FillStop != nil {
+				stop = *sample.seen.FillStop
+			}
 			if flight != nil && flight.pageChanged(source) {
 				flight = nil // WebKit may never answer on a replaced document.
 			}
 			if flight != nil && flight.ready {
-				if source == flight.source {
+				if source == flight.source && stop == flight.plan.fillStop {
 					probes := inspectReply(flight.data, flight.plan.probes, sample.personal)
 					var markers map[*guide.Step]playMarker
 					if source.play != nil {
 						markers = flight.plan.playMarkers(source.recipe, probes, sample.personal, sample.values)
 					}
-					s.publishPage(current, source, flight.plan.report(probes, sample.personal), markers)
+					s.publishPage(current, source, flight.plan.report(probes, sample.personal), markers, sample.personal)
 				}
 				flight = nil
 			}
-			if flight == nil && (source != last || sample.seen.Reads != reads) {
+			if flight == nil && (source != last || sample.seen.Reads != reads || stop != lastStop) {
 				var sent bool
 				flight, sent = s.inspectPage(current, window, sample)
 				if sent {
-					last, reads = source, sample.seen.Reads
+					last, reads, lastStop = source, sample.seen.Reads, stop
 				}
 			}
 		}
@@ -281,11 +286,11 @@ func (s library) inspectPage(current *workWindow, window pageWindow, sample page
 		return nil, true
 	}
 	if source.address != "" && !onPageOrigin(source.address, source.recipe.Origin) {
-		s.publishPage(current, source, &pageReport{Line: pageOutside}, nil)
+		s.publishPage(current, source, &pageReport{Line: pageOutside, State: "outside"}, nil, nil)
 		return nil, true
 	}
 	if source.revision == 0 {
-		s.publishPage(current, source, &pageReport{Line: pageLoading}, nil)
+		s.publishPage(current, source, &pageReport{Line: pageLoading, State: "loading"}, nil, nil)
 		return nil, true
 	}
 	plan := planPage(source.recipe, sample.seen, sample.values, sample.personal, sample.expected)
@@ -325,7 +330,7 @@ func (s library) inspectPage(current *workWindow, window pageWindow, sample page
 	return f, true
 }
 
-func (s library) publishPage(current *workWindow, source pageSource, report *pageReport, markers map[*guide.Step]playMarker) {
+func (s library) publishPage(current *workWindow, source pageSource, report *pageReport, markers map[*guide.Step]playMarker, personal []Personal) {
 	s.windows.mu.Lock()
 	if s.windows.current() != current || current.closeRequested || current.recipe != source.recipe || current.play != source.play ||
 		current.window.DocumentRevision() != source.revision || current.window.Address() != source.address {
@@ -339,7 +344,11 @@ func (s library) publishPage(current *workWindow, source pageSource, report *pag
 		return
 	}
 	before := current.reportAt(source)
+	if report.step != nil {
+		report.Step = slices.IndexFunc(current.outlineSteps(), func(step *guide.Step) bool { return step.ID == report.step.ID }) + 1
+	}
 	current.offerPoints(report)
+	current.showRepairDetails(report, personal)
 	current.source, current.report, current.markers = source, report, markers
 	play := current.playAt(source)
 	changed := !reflect.DeepEqual(before, report) || !reflect.DeepEqual(current.notified, play)

@@ -61,6 +61,12 @@ func (v *pageView) namePage(address, site string, tools *pageTools) {
 
 type pageReport struct {
 	Line      string     `json:"line"`
+	State     string     `json:"state,omitempty"`
+	Step      int        `json:"step,omitempty"`
+	Title     string     `json:"title,omitempty"`
+	ByHand    string     `json:"byHand,omitempty"`
+	Done      bool       `json:"done,omitempty"`
+	Stopped   bool       `json:"stopped,omitempty"`
 	Parts     []pagePart `json:"parts,omitempty"`
 	Discarded bool       `json:"discarded,omitempty"`
 	Notice    string     `json:"notice,omitempty"`
@@ -68,23 +74,37 @@ type pageReport struct {
 }
 
 type pagePart struct {
-	Name        string   `json:"name"`
-	Kind        string   `json:"kind"`
-	Roles       []string `json:"roles,omitempty"`
-	Hidden      string   `json:"hidden,omitempty"`
-	Found       *int     `json:"found,omitempty"`
-	Scope       *int     `json:"scope,omitempty"`
-	Read        string   `json:"read,omitempty"`
-	Wants       string   `json:"wants,omitempty"`
-	Verdict     string   `json:"verdict,omitempty"`
-	LookedFor   string   `json:"lookedFor,omitempty"`
-	Notes       []string `json:"notes,omitempty"`
-	Action      string   `json:"action,omitempty"`
-	Names       []string `json:"names,omitempty"`
-	Point       string   `json:"point,omitempty"`
-	Repaired    bool     `json:"repaired,omitempty"`
-	PointAdvice string   `json:"pointAdvice,omitempty"`
-	locator     *guide.Matcher
+	Name         string         `json:"name"`
+	Kind         string         `json:"kind"`
+	Roles        []string       `json:"roles,omitempty"`
+	Hidden       string         `json:"hidden,omitempty"`
+	Found        *int           `json:"found,omitempty"`
+	Scope        *int           `json:"scope,omitempty"`
+	Read         string         `json:"read,omitempty"`
+	Wants        string         `json:"wants,omitempty"`
+	Verdict      string         `json:"verdict,omitempty"`
+	LookedFor    string         `json:"lookedFor,omitempty"`
+	Notes        []string       `json:"notes,omitempty"`
+	Action       string         `json:"action,omitempty"`
+	Names        []string       `json:"names,omitempty"`
+	Point        string         `json:"point,omitempty"`
+	Repaired     bool           `json:"repaired,omitempty"`
+	PointAdvice  string         `json:"pointAdvice,omitempty"`
+	Selector     string         `json:"selector,omitempty"`
+	Choice       string         `json:"choice,omitempty"`
+	Unnamed      bool           `json:"unnamed,omitempty"`
+	Set          bool           `json:"set,omitempty"`
+	FillIssue    *fillIssue     `json:"fillIssue,omitempty"`
+	Repair       *repairDetails `json:"repair,omitempty"`
+	Ambiguous    bool           `json:"ambiguous,omitempty"`
+	Outlined     bool           `json:"outlined,omitempty"`
+	LocatorIssue string         `json:"locatorIssue,omitempty"`
+	locator      *guide.Matcher
+}
+
+type fillIssue struct {
+	Reason guide.FillStopReason `json:"reason"`
+	Option string               `json:"option,omitempty"`
 }
 
 type inspectRequest struct {
@@ -120,6 +140,11 @@ type probeKey struct {
 
 type pagePlan struct {
 	line      string
+	state     string
+	title     string
+	number    int
+	stepDone  bool
+	fillStop  guide.FillStop
 	discarded bool
 	probes    []*pageProbe
 	byLocator map[probeKey]*pageProbe
@@ -225,7 +250,24 @@ func (p *pagePlan) protect(rule *guide.Collect) {
 
 func planPage(recipe *guide.Recipe, seen guide.Seen, values guide.Values, personal []Personal, expected *guide.Step) pagePlan {
 	line, index := pageLine(recipe, seen)
-	p := pagePlan{line: line, discarded: seen.Discarded != nil, byLocator: make(map[probeKey]*pageProbe)}
+	p := pagePlan{line: line, state: seen.Place, discarded: seen.Discarded != nil, byLocator: make(map[probeKey]*pageProbe)}
+	if seen.FillStop != nil {
+		p.fillStop = *seen.FillStop
+	}
+	if seen.Place == "page" {
+		switch {
+		case p.discarded || !seen.Supported:
+			p.state = "unavailable"
+		case index < 0:
+			p.state = "between"
+			for _, state := range recipe.States {
+				if slices.Contains(seen.States, state.ID) {
+					p.state, p.title = "interruption", state.Label
+					break
+				}
+			}
+		}
+	}
 	for _, state := range recipe.States {
 		p.probe(state.Recognize, true, false)
 	}
@@ -259,8 +301,9 @@ func planPage(recipe *guide.Recipe, seen guide.Seen, values guide.Values, person
 	}
 
 	step := recipe.Steps[index]
-	p.step = step
+	p.step, p.number, p.title, p.state = step, index+1, step.Label, "step"
 	seenStep := seen.Steps[step.ID]
+	p.stepDone = seenStep.Done || seen.Current != index
 	type partKey struct {
 		id  string
 		one bool
@@ -273,10 +316,9 @@ func planPage(recipe *guide.Recipe, seen guide.Seen, values guide.Values, person
 		key := partKey{probe.ID, one}
 		part := parts[key]
 		if part == nil {
-			if name == "" {
-				name = locatorWords(locator)
-			}
-			part = &partPlan{probe: probe, one: one, view: pagePart{Name: name, Kind: kind, Notes: locatorNotes(locator, personal)}}
+			part = &partPlan{probe: probe, one: one, view: pagePart{
+				Name: name, Kind: kind, Unnamed: name == "", Notes: locatorNotes(locator, personal),
+			}}
 			parts[key] = part
 			p.parts = append(p.parts, part)
 		} else if name != "" && !strings.EqualFold(name, part.view.Name) && !slices.Contains(part.view.Names, name) {
@@ -335,6 +377,20 @@ func planPage(recipe *guide.Recipe, seen guide.Seen, values guide.Values, person
 		}
 		part := add(fill.Control, fill.Label, matcherKind(fill.Control, kind), "Fills", true, false)
 		reading := step.Read[fill.Reading]
+		if p.fillStop.Step == step.ID && p.fillStop.Field == fill.Field && (&p.fillStop).Repairable() {
+			part.view.FillIssue = &fillIssue{Reason: p.fillStop.Reason, Option: p.fillStop.Option}
+		}
+		if reading.Kind == guide.ReadSelection {
+			part.view.Choice = reading.Options[seenStep.Readings[fill.Reading].Selection]
+		}
+		checked, matches := false, true
+		for i, condition := range step.Done {
+			if condition.Reading == fill.Reading {
+				checked = true
+				matches = matches && i < len(seenStep.DoneHolds) && seenStep.DoneHolds[i]
+			}
+		}
+		part.view.Set = checked && matches
 		if readingNeedsOne(reading) && matcherKey(fill.Control, false) == matcherKey(reading.Control, false) {
 			addReading(part, fill.Reading)
 		}
@@ -385,6 +441,7 @@ func planPage(recipe *guide.Recipe, seen guide.Seen, values guide.Values, person
 		switch {
 		case seen.Offers && open:
 			offered = part.probe.ID
+			part.view.Action = "Press this on the page."
 		case open && len(next.When) == 0 && !next.AfterFill:
 			part.view.Action = "The guide offers this action after the step's fields are done."
 		}
@@ -574,12 +631,24 @@ func inspectReply(data []byte, probes []*pageProbe, personal []Personal) map[str
 }
 
 func (p pagePlan) report(probes map[string]probeReply, personal []Personal) *pageReport {
-	report := &pageReport{Line: p.line, Discarded: p.discarded, step: p.step}
+	report := &pageReport{Line: p.line, State: p.state, Step: p.number, Title: safePointText(p.title, personal),
+		Done: p.stepDone, Discarded: p.discarded, step: p.step}
+	if p.step != nil {
+		report.ByHand = safePointText(p.step.ByHand, personal)
+		report.Stopped = p.fillStop.Step == p.step.ID
+	}
 	if probes == nil && p.step != nil {
 		report.Notice = pageUnread
 	}
 	for _, part := range p.parts {
 		view := part.view
+		view.Selector = safePointText(locatorWords(part.probe.Matcher), personal)
+		switch {
+		case slices.Contains(view.Notes, personalLocatorNote):
+			view.LocatorIssue = "personal"
+		case slices.Contains(view.Notes, numberLocatorNote):
+			view.LocatorIssue = "account"
+		}
 		if !part.probe.Whole && (part.one || slices.Contains(view.Roles, "Next")) {
 			view.locator = part.probe.Matcher
 		}
@@ -595,10 +664,12 @@ func (p pagePlan) report(probes map[string]probeReply, personal []Personal) *pag
 			view.Found = found.Count
 			view.Scope = p.scopeCount(part.probe.Matcher, probes)
 			ambiguous := *found.Ambiguous || view.Scope != nil && *view.Scope > 1
+			view.Ambiguous = ambiguous
+			view.Outlined = part.one && *found.Count > 1
 			if *found.Count == 1 && !ambiguous && len(found.Words) > 0 && !part.token {
 				word := found.Words[0]
 				view.Hidden = word.redaction
-				if *word.Name != "" {
+				if view.Unnamed && *word.Name != "" {
 					view.Name = strings.TrimSuffix(*word.Name, " *")
 				}
 				view.Kind = roleKind(*word.Role)
@@ -630,12 +701,21 @@ func (p pagePlan) report(probes map[string]probeReply, personal []Personal) *pag
 		}
 		// Already-scrubbed page names are checked by inspectReply. The
 		// fallback words can come from a file opened directly from guides/.
+		if view.Name == "" {
+			view.Name = view.Selector
+		}
 		view.Name = safePointText(view.Name, personal)
 		view.Read = safePointText(view.Read, personal)
 		view.Wants = safePointText(view.Wants, personal)
 		view.Action = safePointText(view.Action, personal)
 		view.Names = safePartTexts(view.Names, personal)
 		view.Notes = safePartTexts(view.Notes, personal)
+		view.Choice = safePointText(view.Choice, personal)
+		if view.FillIssue != nil {
+			issue := *view.FillIssue
+			issue.Option = safePointText(issue.Option, personal)
+			view.FillIssue = &issue
+		}
 		report.Parts = append(report.Parts, view)
 	}
 	return report

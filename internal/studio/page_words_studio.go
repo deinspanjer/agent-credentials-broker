@@ -20,8 +20,7 @@ const (
 	locatorEditAdvice   = "To fix it, change this locator in the recipe file, then press Take in."
 )
 
-// The fixed shapes describe the whole selector. Other selectors remain
-// hand-written CSS, even if they contain one of these shapes.
+// The fixed shapes describe the whole selector, not part of a longer CSS selector.
 const quotedCSS = `("[^"]*"|'[^']*')`
 const cssSubmit = `[type="submit"]`
 
@@ -128,7 +127,7 @@ func cssWords(css string) (words, path string, ids []string, manual bool) {
 	case css == cssSubmit || css == `[type='submit']`:
 		return "the submit button", "", nil, false
 	default:
-		return "elements matching the hand-written CSS selector " + literal(css), "", nil, true
+		return "elements matching the CSS selector " + literal(css), "", nil, true
 	}
 }
 

@@ -111,7 +111,7 @@ func (f *repairFixture) show(step int, gone *guide.Matcher) *pageReport {
 		return 1
 	})
 	report := plan.report(probes, personal)
-	f.studio.publishPage(w, sample, report, nil)
+	f.studio.publishPage(w, sample, report, nil, nil)
 	return report
 }
 

@@ -87,7 +87,7 @@ func testPointingAMarker(t *testing.T, path, fixture, previous, broken, locator 
 	}
 	address, revision := window.Address(), window.DocumentRevision()
 	reply := send(fmt.Sprintf(`{"action":"studio.point.start","body":{"point":%q}}`, handle))
-	if !strings.Contains(string(reply), `"name":"the step's marker"`) {
+	if !strings.Contains(string(reply), fmt.Sprintf(`"name":%q`, previous)) {
 		t.Fatalf("could not point at marker: %s", reply)
 	}
 	webkit.EvalPage(window, `document.querySelector('[name=token_name]').click(); return 1`)
@@ -101,7 +101,7 @@ func testPointingAMarker(t *testing.T, path, fixture, previous, broken, locator 
 			return false
 		}
 		for _, part := range got.Page.Parts {
-			if part.Name == "Token name" {
+			if part.Name == "Name" {
 				return true
 			}
 		}

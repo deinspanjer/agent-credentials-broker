@@ -345,7 +345,7 @@ For the page in the window, the panel SHALL name the step that the guide sees th
   - **THEN** the panel lists the expiry as found and says that it differs
 
 ### New: A play names the step it expects
-While a play runs, the panel SHALL name the step that the play expects. Where the guide shows that step, the panel SHALL list its parts. During the walk between steps, the panel SHALL tell the author to go on and keep marker details under a disclosure. Only a multiple match on a page the guide checks for steps SHALL open the diagnosis automatically. Where the guide shows a later step, the panel SHALL name each step that the guide passed over to reach it because its marker was not found. No saved page SHALL decide whether a step is expected or missing. Stage 9's `add-studio-repair` change holds the wording for pages off the routes.
+While a play runs, the panel SHALL name the step that the play expects. Where the guide shows that step, the panel SHALL list its parts. During the walk between steps, the panel SHALL tell the author to go on and keep recognition details under a disclosure. Only a multiple match on a page the guide checks for steps SHALL open the diagnosis automatically. Where the guide shows a later step, the panel SHALL name each step that the guide didn't recognize on the page and passed over to reach it. No saved page SHALL decide whether a step is expected or missing. Stage 9's `add-studio-repair` change holds the wording for pages off the routes.
 
 - Scenario: A page in between
   - **WHEN** a play expects the token form's first step and the author passes through the site's settings page off the routes
@@ -361,7 +361,7 @@ While a play runs, the panel SHALL name the step that the play expects. Where th
 
 - Scenario: A later step of a form
   - **WHEN** a form shows four steps' markers at once, the play has seen the first two pass, and the provider renamed the marker of the third
-  - **THEN** the guide shows the fourth step, and the panel says that the guide passed over the third because its marker was not found
+  - **THEN** the guide shows the fourth step, and the panel names the third step and says the guide passed over it because it didn't recognize that step on the page
 
 ### New: A failure says what is missing
 For a part of a shown step that the guide requires to find exactly one element, the panel SHALL describe what the guide looked for when it finds none or more than one. It SHALL give the count, outline each element found, and say that the recipe file holds the locator. When the guide discards the page's reply, the panel SHALL say which rule the reply broke.

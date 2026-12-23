@@ -202,7 +202,7 @@ func TestCountsThatAreNoFailure(t *testing.T) {
 		count              int
 		reading            string
 	}{
-		{"review", "repositories", "elements matching the hand-written CSS selector “li” inside the list “Selected repositories”", 3, "listed"},
+		{"review", "repositories", "elements matching the CSS selector “li” inside the list “Selected repositories”", 3, "listed"},
 		{"menus", "permissions", "Metadata: Read-only, added by the page", 0, "metadata"},
 	} {
 		recipe := reportRecipe(t, tc.recipe)
@@ -381,7 +381,10 @@ func TestAHiddenName(t *testing.T) {
 				t.Errorf("redaction status %q, want %q", part.Hidden, tc.want)
 			}
 		} else {
-			reportPart(t, got, tc.want)
+			part := reportPart(t, got, "Name")
+			if part.Hidden != "" || strings.Contains(part.Name, tc.want) {
+				t.Errorf("the page name replaced the recipe label: %+v", part)
+			}
 		}
 		encoded, _ := json.Marshal(got)
 		captureprobes.AssertFixtureAbsent(t, "inspect/panel-name", string(encoded))
@@ -394,7 +397,7 @@ func TestFileOnlyConstructs(t *testing.T) {
 		notes        []string
 	}{
 		{"review", "expiry", []string{"the element with ID “expires” meets this check: before", "does not pass"}},
-		{"review", "repositories", []string{"inside the list", "hand-written CSS selector"}},
+		{"review", "repositories", []string{"inside the list", "CSS selector"}},
 		{"menus", "expiry", []string{"Chooses “Custom”, then types the date"}},
 		{"menus", "permissions", []string{"The page adds Metadata: Read-only by itself"}},
 		{"form", "name-expiry", []string{"can set this field from “name” in the opening address", "The page cannot confirm where the value came from"}},
