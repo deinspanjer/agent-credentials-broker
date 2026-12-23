@@ -1259,9 +1259,10 @@ async function guideStudioPage(input) {
           const preferred = [beside ? right : aligned, rect.height > 110 ? rect.top + 6 : beside ? rect.top : rect.top > 30 ? above : below];
           const bounds = occupied.filter(other => other !== el).map(paintedRect);
           const target = rect.height <= 110 ? [rect] : [];
+          const belowLabels = Math.max(below, ...pointLabels(el).map(text => paintedRect(text).bottom + 6));
           const places = [preferred, [right, above], [right, below], [aligned, above], [aligned, below],
             [rect.left - width - 8, rect.top], [right, above - height - 12], [right, below + height + 12],
-            [aligned, below + height + 26]]
+            [aligned, below + height + 26], [aligned, belowLabels]]
             .map(([x, y]) => [Math.max(4, Math.min(x, innerWidth - width - 4)), Math.max(3, Math.min(y, innerHeight - height - 3))]);
           const overlaps = ([x, y], obstacles) => obstacles.some(other =>
             x < other.right && x + width > other.left && y < other.bottom && y + height > other.top);

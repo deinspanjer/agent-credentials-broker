@@ -170,6 +170,35 @@ func TestSelectionKeepsASharedWrapperInactiveAndShowsOnlySafeWords(t *testing.T)
 	}
 }
 
+func TestSelectionLabelLeavesTheNeighboringMenuAndItsLabelsClear(t *testing.T) {
+	w := pageWindow(t, "/cases/selection")
+	isolated := selectionOverlays(t, w)
+	pending := startPagePointWith(t, w, map[string]any{"jobs": []string{"choose"}, "name": "Expiration"})
+	webkit.EvalPage(w, `const wrapper = document.querySelector('#token-expiry .inside');
+		const rect = wrapper.getBoundingClientRect();
+		wrapper.dispatchEvent(new MouseEvent('mousemove', {bubbles: true,
+			clientX: rect.left + rect.width * .8, clientY: rect.top + rect.height / 2})); return 1`)
+	got := isolated(`const entry = [...fixtureOverlays].find(([el]) => el.isConnected && el.dataset.guideStudio === 'pick');
+		const label = entry?.[1].querySelector('span');
+		if (!label || label.textContent !== 'Use this menu for Expiration' ||
+			getComputedStyle(label).visibility !== 'visible') return 'no visible selection label';
+		const rect = label.getBoundingClientRect();
+		const obstacles = document.querySelectorAll('#token-expiry button, #token-owner button, #expiry-label, #expiry-hint, #owner-label');
+		for (const obstacle of obstacles) {
+			const other = obstacle.getBoundingClientRect();
+			if (rect.left < other.right && rect.right > other.left && rect.top < other.bottom && rect.bottom > other.top) {
+				const hint = document.querySelector('#expiry-hint').getBoundingClientRect();
+				return JSON.stringify({obstacle: obstacle.id || obstacle.parentElement.parentElement.id, label: rect, covered: other, hint});
+			}
+		}
+		return 'clear';`)
+	pageResult(t, runPage(t, w, "cancel", nil))
+	pointPageResult(t, pending)
+	if got != "clear" {
+		t.Fatalf("selection label did not get a clear position: %s", got)
+	}
+}
+
 func TestSelectionUsesTheNearestTextButDoesNotUseHelpLinksAsFields(t *testing.T) {
 	w := pageWindow(t, "/cases/selection")
 	webkit.EvalPage(w, `document.querySelector('form label').insertAdjacentHTML('beforeend',' <a id="field-help" href="/settings">Help</a>');
