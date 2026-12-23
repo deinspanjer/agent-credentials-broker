@@ -1,0 +1,167 @@
+--- Archived spec: The home screen lists recipes and starts new ones
++++ Stage 9a: The home screen lists recipes and starts new ones
+@@ -6,4 +6,8 @@
+ - **THEN** the right side loads that address, and the left column shows that `example.com` is being explored
+ - **AND** the left column proposes the name `example-` for the author to finish
++
++#### Scenario: Exploring an address without a scheme
++- **WHEN** the author explores `example.com/settings`
++- **THEN** the right side loads `https://example.com/settings`, and the left column shows that `example.com` is being explored
+ 
+ #### Scenario: Starting a draft
+
+--- Archived spec: The author opens a draft or a guide
++++ Stage 9a: The author opens a draft or a guide
+@@ -1,8 +1,24 @@
+ The author opens a draft or a guide
+-At most one draft, `guides/` recipe, or site SHALL be open. The right side SHALL load a draft at its site root and a guide at its opening address with test values, or at its root if that address fails the check. The left column SHALL show the recipe's title and site and put states and ordered step labels on **Recipe**. Its only step edit SHALL be a repair by selecting on the page. A draft SHALL change only on **Take in** or a repair.
++At most one draft, `guides/` recipe, or site SHALL be open. The right side SHALL load a draft or a guide at its opening address with test values, or at its site root if it has none or that address fails the check. The left column SHALL show the recipe's title and site and put states and ordered step labels on **Recipe**. Its only step edit SHALL be a repair by selecting on the page. A draft SHALL change only on **Take in** or a repair.
+ 
+ #### Scenario: Opening a new draft
+-- **WHEN** the author opens the draft `example-new-token` of the site `example.com`
++- **WHEN** the author opens the draft `example-new-token` of the site `example.com`, which **Explore a site** started and which has no opening address
+ - **THEN** the right side loads `https://example.com/`, and the left column shows `example-new-token`, the site `example.com`, and that the draft has no steps yet
++
++#### Scenario: A draft with an opening address
++- **WHEN** the author takes in a file whose opening address is `https://example.com/settings/tokens/new`, goes back to Home, and opens the draft
++- **THEN** the right side loads `https://example.com/settings/tokens/new`
++
++#### Scenario: A draft whose opening address has preset fields
++- **WHEN** the author opens a draft whose opening address holds the token name in its query
++- **THEN** the right side loads that address with the test token name
++
++#### Scenario: A draft with an opening address and no steps
++- **WHEN** the author opens a draft that has no steps yet and whose opening address holds the token name in its query
++- **THEN** the right side loads that address with the test token name
++
++#### Scenario: A draft whose opening address fails the check
++- **WHEN** the author opens a draft whose opening address is on none of its routes
++- **THEN** the right side loads the draft's site root, and the left column lists the opening address in what is left
+ 
+ #### Scenario: Opening a written guide
+
+--- Archived spec: The provider's page and the studio's panel share one window
++++ Stage 9a: The provider's page and the studio's panel share one window
+@@ -1,4 +1,4 @@
+ The provider's page and the studio's panel share one window
+-The studio SHALL show its controls in a fixed-width left column and, while something is open, the provider's page with the guide's strip on the right, in one window. Each result, question, and refusal SHALL show in the left column, beside its action, while the page stays in view. Going back to Home SHALL clear the right side and show the home screen. The provider's page SHALL NOT be able to call any action of the studio.
++The studio SHALL show its controls in a fixed-width left column. While something is open, the right side SHALL show an address bar, the guide's strip, and the provider's page, from top to bottom. Each result, question, and refusal of the left column SHALL show there, beside its action, while the page stays in view. The left column SHALL NOT show the page's address. Going back to Home SHALL clear the right side and show Home. The provider's page SHALL NOT be able to call any action of the studio.
+ 
+ #### Scenario: A refused action
+@@ -16,9 +16,9 @@
+ #### Scenario: Another page
+ - **WHEN** the page on the right side goes to another address
+-- **THEN** the left column shows that address
++- **THEN** the bar above the page shows that address, and the left column does not
+ 
+ #### Scenario: A resized window
+ - **WHEN** the author makes the window wider or narrower, with something open or nothing open
+-- **THEN** the left column keeps its width, and the right side takes the change
++- **THEN** the left column keeps its width, and the right side, its address bar included, takes the change
+ 
+ #### Scenario: A draft without steps
+@@ -28,5 +28,5 @@
+ #### Scenario: Going back to Home
+ - **WHEN** a draft is open and the author presses **Back to Home** in the left column, or ⌘W
+-- **THEN** the right side shows no page and says that nothing is open, the left column shows the home screen, and the studio stays open
++- **THEN** the right side shows no page and no address bar and says that nothing is open, the left column shows the home screen, and the studio stays open
+ 
+ #### Scenario: Quitting
+
+--- Archived spec: A play names the step it expects
++++ Stage 9a: A play names the step it expects
+@@ -1,10 +1,22 @@
+ A play names the step it expects
+-The panel SHALL name the expected step and mark steps in the outline as **passed earlier**, **passed over**, or **expected**. If the guide shows the expected step, the panel SHALL list its parts. Between steps with no marker match or ambiguity, the panel SHALL tell the author to go on to the page that shows the expected step. On the guide's origin but off its routes, the panel SHALL give that instruction regardless of match count. No saved page SHALL determine which step is expected or missing.
++The panel SHALL name the expected step and mark steps in the outline as **passed earlier**, **passed over**, or **expected**. If the guide shows the expected step, the panel SHALL list its parts. Off the routes, it SHALL say that the step is on another page. Where the guide cannot find the expected step on its routes, the panel SHALL offer **Select on page** when that step can be repaired there. No saved page SHALL determine which step is expected or missing.
+ 
+ #### Scenario: A page in between
+ - **WHEN** a play expects the token form's first step and the author passes through the site's settings page outside the recipe's routes
+-- **THEN** the panel names the expected step and tells the author to go on to the page that shows it, without visible failure or repair text
++- **THEN** the panel names the expected step and says that it is on another page, without visible failure or repair text, and the strip offers the token page
+ 
+ #### Scenario: A wizard's second page
+ - **WHEN** a play has seen a wizard's first step pass and the author clicks the page's Next
+ - **THEN** the panel expects the second step and lists its parts where the guide shows it
++
++#### Scenario: The page where the guide starts
++- **WHEN** the page at the opening address is there, and the marker of the expected first step, “Fine-grained token form”, finds nothing on it
++- **THEN** the panel says that the guide can't find “Fine-grained token form” on this page, says to select the step if this is the right page, and offers **Select on page**
++
++#### Scenario: A page after the form was sent
++- **WHEN** the author has sent the form, the play expects **Generate token**, and the page that follows is on the routes and matches no marker
++- **THEN** the panel says that the form may have been sent after **Generate token**, the last step on the form, and offers **Select on page** for the step after it
++
++#### Scenario: A form sent with a field open
++- **WHEN** the author sends the one-page form while the play still expects its permissions step, and the page that follows is on the routes and matches no marker
++- **THEN** the panel offers **Select on page** for the token step, which was not on the form, and for no step that was
+
+--- Archived spec: Marker diagnostics are under a disclosure
++++ Stage 9a: Marker diagnostics are under a disclosure
+@@ -16,4 +16,4 @@
+ #### Scenario: A marker on a page off the routes
+ - **WHEN** the play expects a step and the author visits a page of the guide's origin that none of its routes matches, even if the marker or its container finds several elements
+-- **THEN** the disclosure starts closed and the panel says to go on to the page that shows the expected step
+-- **AND** opening the disclosure shows the route diagnosis and match count but no pointing
++- **THEN** the disclosure starts closed and the panel says that the step is on another page
++- **AND** opening the disclosure shows the route diagnosis and match count but no selection
+
+--- Archived spec: The studio keeps what the developer typed
++++ Stage 9a: The studio keeps what the developer typed
+@@ -1,4 +1,4 @@
+ The studio keeps what the developer typed
+-The studio SHALL keep the text, choices, and rows that the author entered into a field of the studio's interface and that no action has taken yet, across every redraw of its screen: after another action, after a refused action, after a change of the studio's state, and after something is opened and closed. It SHALL forget such input once the action that takes it succeeds, and SHALL keep it in the interface's memory only, apart from the draft in the store.
++The studio SHALL keep the text, choices, and rows that the author entered into a field of the left column and that no action has taken yet, across every redraw of its screen: after another action, after a refused action, after a change of the studio's state, and after something is opened and closed. It SHALL forget such input once the action that takes it succeeds, and SHALL keep it in the interface's memory only, apart from the draft in the store.
+ 
+ #### Scenario: A name that fails the rule
+
+--- Archived spec: The panel reports the current page in the page's words
++++ Stage 9a: The panel reports the current page in the page's words
+@@ -12,9 +12,13 @@
+ #### Scenario: A page with no step
+ - **WHEN** the window shows a page of the guide's routes on which no step's marker is found
+-- **THEN** during a play, the panel names the expected step and offers **Select on page** if this is the step's page
++- **THEN** during a play, the panel names the expected step and offers **Select on page** if this is the step's page and a repair is allowed
+ 
+ #### Scenario: A page off the guide's routes
+ - **WHEN** no play is active and the window shows a page of the guide's site that none of its routes matches
+-- **THEN** the panel offers **Play** without showing route failure or repair advice
++- **THEN** the panel offers **Play** without showing route failure or repair advice, and the strip offers the token page when it knows where the next step is
++
++#### Scenario: A page on its way to another site
++- **WHEN** a load to another origin has begun and the old page is still in view
++- **THEN** the panel says that it reads the page, and does not yet say that the page is on another site
+ 
+ #### Scenario: A page on another origin
+
+--- Archived spec: The panel's report holds no value of the page's fields
++++ Stage 9a: The panel's report holds no value of the page's fields
+@@ -1,4 +1,4 @@
+ The panel's report holds no value of the page's fields
+-No text field's value and no token SHALL reach the panel. A name that the panel takes from the page SHALL be scrubbed in the page and checked with the session's personal values before it reaches the panel, and a name with a finding SHALL be hidden. The page path SHALL omit the query and fragment and SHALL be hidden if it contains sensitive text or a known personal value. Nothing of the report SHALL be written to a file.
++No text field's value, no token, and no address of the current page SHALL reach the panel. A name that the panel takes from the page SHALL be scrubbed in the page and checked with the session's personal values before it reaches the panel, and a name with a finding SHALL be hidden. Nothing of the report SHALL be written to a file.
+ 
+ #### Scenario: A text field's value
+@@ -13,2 +13,6 @@
+ - **WHEN** a button's text holds the login that the author marked
+ - **THEN** the panel shows that button's name hidden
++
++#### Scenario: The page's address
++- **WHEN** the page's address holds the login that the author marked
++- **THEN** nothing that the panel receives holds the address or a part of it
+
+--- Archived spec: The scaffold submits nothing on the provider
++++ Stage 9a: The scaffold submits nothing on the provider
+@@ -1,4 +1,4 @@
+ The scaffold submits nothing on the provider
+-The studio SHALL NOT relay a next action, press a submitting control, or submit a form. **Fill this step** MAY press menu buttons, choices, and other non-submitting controls to set fields. Only the developer's click on the page, outside marking and pointing, SHALL move the page on. Where the guide would relay a next action, the studio SHALL outline the element that the relay would click and say how many match. Finding, counting, outlining, and pointing SHALL NOT click or change any control.
++The studio SHALL NOT relay a next action, press a submitting control, or submit a form. **Fill this step** MAY press menu buttons, choices, and other non-submitting controls to set fields. Only the developer's click on the page, outside marking and selection, and the developer's own loads SHALL move the page on. Where the guide would relay a next action, the studio SHALL outline its target and say how many match. Inspection and selection SHALL NOT click or change controls.
+ 
+ #### Scenario: The studio's window
+@@ -23,2 +23,6 @@
+ - **WHEN** the author points at a link or at a button that submits a form
+ - **THEN** the page does not navigate, receives no click, and submits nothing
++
++#### Scenario: Play again on a form
++- **WHEN** the token form shows a filled name and the author presses **Play again**
++- **THEN** the window loads the opening address, and the form receives no click and no submission
