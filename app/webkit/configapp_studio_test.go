@@ -407,8 +407,7 @@ func TestPointingRepairsAFieldThatNoLongerMatches(t *testing.T) {
 			handle = part.Point
 			return part.Found != nil && *part.Found == 0 && part.Verdict == "none" &&
 				strings.Join(part.Roles, ",") == "Fills,Reads" &&
-				part.LookedFor == "Found no field labelled “Token title”." && part.Point != "" &&
-				strings.Contains(part.PointAdvice, "Point at it")
+				part.LookedFor == "Found no field labelled “Token title”." && part.Point != ""
 		})
 	})
 	revision, address := window.DocumentRevision(), window.Address()
@@ -425,7 +424,7 @@ func TestPointingRepairsAFieldThatNoLongerMatches(t *testing.T) {
 	}
 	webkit.WaitFor(t, "Token name now found once in studio.work", func() bool {
 		return hasRow(func(part row) bool {
-			return part.Name == "Token name" && part.Found != nil && *part.Found == 1 && part.LookedFor == "" && part.Point == ""
+			return part.Name == "Token name" && part.Found != nil && *part.Found == 1 && part.LookedFor == "" && part.Point != ""
 		})
 	})
 	webkit.PressStripForTest(window)

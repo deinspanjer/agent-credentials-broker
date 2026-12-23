@@ -36,6 +36,8 @@ const guideStudioGuideCall = `
 		studio.guideCalls = (studio.guideCalls ?? 0) + 1;
 		studio.playOutline?.detach();
 		studio.pickOutline?.detach();
+		studio.selectOutline?.detach();
+		for (const note of studio.pickNotes ?? []) note.detach();
 		try {
 			// A guide call starts synchronously. Leave the barrier off the
 			// document for that lookup, never for an asynchronous fill.
@@ -52,6 +54,8 @@ const guideStudioGuideCall = `
 			if (--studio.guideCalls === 0) {
 				studio.playOutline?.attach();
 				studio.pickOutline?.attach();
+				studio.selectOutline?.attach();
+				for (const note of studio.pickNotes ?? []) note.attach();
 			}
 		}
 	};

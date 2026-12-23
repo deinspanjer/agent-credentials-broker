@@ -175,27 +175,47 @@ const actions = {
     });
   }),
   point: handle => workAction('studio.point.start', { point: handle }, started => {
-    const waiting = { point: handle, name: started.name };
-    document.querySelector('#work-message').replaceChildren();
+    const message = document.querySelector('#work-message');
+    message.replaceChildren();
+    if (started.unusable) {
+      setPick(null);
+      showResult(message, started, 'studio.point.result', work);
+      return;
+    }
+    const waiting = { point: handle, prompt: started.prompt };
     setPick(waiting);
-    call('studio.point.result').then(async result => {
+    void selectionResult(waiting);
+  }),
+  cancelPoint: () => workAction('studio.point.cancel', undefined, () => setPick(null)),
+};
+
+async function selectionResult(waiting) {
+  try {
+    while (pick === waiting) {
+      const result = await call('studio.point.result');
       if (pick !== waiting) return;
+      if (result.pending) {
+        waiting.reason = result.unusable;
+        waiting.prompt = result.prompt;
+        waiting.skipped = result.skipped;
+        setPick(waiting);
+        continue;
+      }
       setPick(null);
       if (result.cancelled) return;
       showResult(document.querySelector('#work-message'), result, 'studio.point.result', work);
       if (result.repair) screen.scrollTop = 0;
       if (acting) notified = true;
       else await refresh();
-    }).catch(error => {
-      if (pick !== waiting) return;
-      setPick(null);
-      const message = document.querySelector('#work-message');
-      message.replaceChildren();
-      showError(message, error.message);
-    });
-  }),
-  cancelPoint: () => workAction('studio.point.cancel', undefined, () => setPick(null)),
-};
+    }
+  } catch (error) {
+    if (pick !== waiting) return;
+    setPick(null);
+    const message = document.querySelector('#work-message');
+    message.replaceChildren();
+    showError(message, error.message);
+  }
+}
 
 function setPick(next) {
   pick = next;
@@ -213,9 +233,10 @@ function showActivePoint() {
 }
 
 document.addEventListener('keydown', event => {
-  if (event.key !== 'Escape' || !pick?.point) return;
+  if (event.key !== 'Escape' || !pick) return;
   event.preventDefault();
-  actions.cancelPoint();
+  if (pick.point) actions.cancelPoint();
+  else actions.cancel();
 });
 
 function workAction(action, body, apply) {

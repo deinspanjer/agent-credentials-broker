@@ -62,7 +62,9 @@ func newRepairFixture(t *testing.T, kind, source string) *repairFixture {
 				}
 				f.run = append(f.run, req)
 				switch req.Call {
-				case "point":
+				case "point.scan":
+					done([]byte(`{"page":"ok","choices":[{"kind":"field","candidates":[{"shape":"id","matcher":{"css":"#fixture-preflight-control"},"count":1,"ambiguous":false,"target":true}]}]}`), true)
+				case "point", "point.next":
 					f.click = done
 				case "collect":
 					buf, _ := json.Marshal(pageAnswer{Page: "ok", Collected: f.collect})
@@ -185,7 +187,7 @@ func TestAPointAndAMarkCancelEachOther(t *testing.T) {
 	for _, r := range f.run {
 		calls = append(calls, r.Call)
 	}
-	if !slices.Equal(calls, []string{"collect", "pick", "cancel", "collect", "point", "cancel", "collect", "pick"}) {
+	if !slices.Equal(calls, []string{"collect", "pick", "cancel", "collect", "point.scan", "point", "cancel", "collect", "pick"}) {
 		t.Fatalf("pick dispatches: %v", calls)
 	}
 }
@@ -194,7 +196,7 @@ func TestAPointCollectsFirst(t *testing.T) {
 	f := newRepairFixture(t, "draft", guideFixture(t))
 	f.collect = []Personal{{Kind: "login", Value: "fixture-marked-login", Placeholder: "login-placeholder"}}
 	f.start(f.handle())
-	if len(f.run) != 2 || f.run[0].Call != "collect" || f.run[1].Call != "point" ||
+	if len(f.run) != 3 || f.run[0].Call != "collect" || f.run[1].Call != "point.scan" || f.run[2].Call != "point" ||
 		len(f.run[1].Personal) != 1 || f.run[1].Personal[0].Value != f.collect[0].Value {
 		t.Fatal("the page did not get the collected login before picking")
 	}
@@ -352,8 +354,9 @@ func TestARepairThatLeaksIsRefused(t *testing.T) {
 		f.start(f.handle())
 		f.answer(login.Value)
 		f.studio.tools.values = []Personal{login}
-		if _, err := f.studio.pointResult(nil); err != errPointPrivate || string(readFixtureBytes(t, f.draft)) != original {
-			t.Fatalf("repair accepted a newly learned value: %v", err)
+		reply, err := f.studio.pointResult(nil)
+		if err != nil || reply.(map[string]any)["pending"] != true || string(readFixtureBytes(t, f.draft)) != original {
+			t.Fatalf("a newly learned value did not refuse the repair and keep selection active: %v %v", reply, err)
 		}
 	})
 }

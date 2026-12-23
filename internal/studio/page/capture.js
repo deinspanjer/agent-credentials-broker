@@ -24,13 +24,14 @@ async function guideStudioPage(input) {
   }
   const hovered = ['pointermove', 'pointerover', 'mousemove', 'mouseover'];
 
-  function pick(take, target = subject, outline = el => el) {
+  function pick(take, target = subject, selection = null) {
     finishPick(null);
     state.selection = null;
     state.playOutline?.clear();
     const address = location.href;
     const shield = input.call === 'point' ? pickShield() : null;
     if (shield && !shield.attach()) return { page: 'changed' };
+    const escapeHint = showEscapeHint();
     return new Promise(resolve => {
       const block = event => {
         event.stopImmediatePropagation();
@@ -42,6 +43,16 @@ async function guideStudioPage(input) {
         purpose: input.call,
         shield,
         revision: input.revision,
+        id: input.selectionId,
+        resolve,
+        next(update, approvals) {
+          if (!selection || this.resolve) return { page: 'changed' };
+          return new Promise(resolve => {
+            this.resolve = resolve;
+            if (update) selection.update(update, approvals);
+            selection.check(this);
+          });
+        },
         // handle takes each event of guideStudioTypes while pick mode is on.
         handle(event) {
           if (location.href !== address) {
@@ -54,31 +65,91 @@ async function guideStudioPage(input) {
             return;
           }
           block(event);
+          if (selection) {
+            selection.handle(this, event, shield.target(event));
+            return;
+          }
           if (hovered.includes(event.type)) {
-            const el = target(shield ? shield.target(event) : event.target);
+            const el = target(shield ? shield.target(event) : event.target, event);
             if (el !== this.hovered) {
               this.hovered = el;
               state.pickOutline?.clear();
-              if (el) drawOutlines([outline(el)], 'pick');
+              if (el) drawOutlines([el], 'pick', { words: 'Mark this value' });
             }
-          } else if (event.type === 'click') this.finish(target(shield ? shield.target(event) : event.target));
+          } else if (event.type === 'click') this.finish(target(shield ? shield.target(event) : event.target, event));
         },
         finish(el) {
           removeEventListener('pagehide', leave);
           shield?.close();
+          escapeHint();
           state.pickOutline?.clear();
+          selection?.close();
           state.pick = null;
+          if (!this.resolve) return;
           try {
-            resolve(el ? Promise.resolve(take(el)).catch(() => ({ page: 'changed' })) : { page: 'ok', cancelled: true });
+            this.resolve(el ? Promise.resolve(take(el)).catch(() => ({ page: 'changed' })) : { page: 'ok', cancelled: true });
           } catch {
-            resolve({ page: 'changed' });
+            this.resolve({ page: 'changed' });
           }
         },
       };
+      selection?.start(state.pick);
     });
   }
   function finishPick(el) {
     if (state.pick) state.pick.finish(el);
+  }
+
+  function showEscapeHint() {
+    const host = noteHost('selection-escape');
+    const pill = noteText('Esc to exit selection');
+    pill.style.cssText += 'position:fixed;top:12px;left:50%;transform:translateX(-50%);border-radius:20px;padding:5px 11px';
+    host.shadow.append(pill);
+    const fade = !matchMedia('(prefers-reduced-motion: reduce)').matches;
+    let removal;
+    const timer = setTimeout(() => {
+      if (fade) {
+        pill.style.transition = 'opacity 200ms';
+        pill.style.opacity = '0';
+        removal = setTimeout(() => host.remove(), 200);
+      } else host.remove();
+    }, fade ? 1800 : 2000);
+    return () => {
+      clearTimeout(timer);
+      clearTimeout(removal);
+      host.remove();
+    };
+  }
+
+  function noteHost(purpose, el) {
+    const element = document.createElement('span');
+    element.setAttribute(mark, purpose);
+    element.style.cssText = 'display:contents !important;pointer-events:none !important';
+    const shadow = element.attachShadow({ mode: 'closed' });
+    state.pickNotes ??= new Set();
+    const host = {
+      shadow,
+      attach() {
+        if (element.isConnected) return;
+        (el?.closest('dialog:modal') ?? [...document.querySelectorAll('dialog:modal')].at(-1) ?? document.documentElement).append(element);
+      },
+      detach() { element.remove(); },
+      remove() {
+        this.detach();
+        state.pickNotes.delete(this);
+      },
+    };
+    state.pickNotes.add(host);
+    if (!state.guideCalls) host.attach();
+    return host;
+  }
+
+  function noteText(text) {
+    const note = document.createElement('span');
+    note.textContent = text;
+    note.style.cssText = 'z-index:2147483647;pointer-events:none;display:block;width:max-content;max-width:calc(100vw - 16px);' +
+      'box-sizing:border-box;background:#26373e;color:white;font:600 12px system-ui;padding:3px 6px;border-radius:4px;';
+    return note;
   }
 
   // An iframe's input events never reach our listeners, including an
@@ -134,10 +205,16 @@ async function guideStudioPage(input) {
 
   function withoutPickShield(read) {
     const shield = state.pick?.shield;
+    const decorations = [state.playOutline, state.pickOutline, state.selectOutline, ...(state.pickNotes ?? [])].filter(Boolean);
     shield?.detach();
+    for (const item of decorations) item.detach();
     try {
       return read();
     } finally {
+      for (const item of decorations) {
+        if (!state.guideCalls && (item === state.pickOutline || item === state.selectOutline ||
+            item === state.playOutline || state.pickNotes?.has(item))) item.attach();
+      }
       if (shield && !shield.attach()) finishPick(null);
     }
   }
@@ -165,31 +242,112 @@ async function guideStudioPage(input) {
     return buttons.length === 1 && (!fill || !submits(buttons[0]));
   };
 
-  function pointTarget(raw, jobs) {
-    if (jobs[0] === 'marker') return raw instanceof Element ? raw : null;
-    const el = subject(raw);
-    if (!el || !['choose', 'dateOption'].includes(jobs[0])) return el;
-    const ancestors = [];
-    for (let at = el; at && at !== document.body && at !== document.documentElement; at = at.parentElement) ancestors.push(at);
-    if (jobs[0] === 'dateOption') {
-      return ancestors.find(at => stable(at) && hasOptionControl(at, true) && at.querySelector('input[type=date]')) ?? el;
+  const zoneEnd = 'form, section, dialog, [role=dialog], [role=alertdialog], body, html';
+  const fields = 'input, textarea, select, [aria-haspopup], [aria-checked], [role=radio]';
+  const isField = el => el.matches('textarea, select, [aria-checked], [role=radio]') ||
+    inputIs(el, 'text', 'search', 'email', 'url', 'tel', 'password', 'number', 'checkbox', 'radio', 'date') || popup(el);
+  const liveFields = () => find({ css: fields }).filter(isField);
+  const inZone = (el, x, y) => {
+    const rect = el.getBoundingClientRect();
+    return Math.hypot(Math.max(rect.left - x, 0, x - rect.right), Math.max(rect.top - y, 0, y - rect.bottom)) <= 200;
+  };
+
+  function radioGroup(el, visible) {
+    const name = el.getAttribute('name');
+    if (!name) return el;
+    const members = visible.filter(radio => role(radio) === 'radio' &&
+      radio.getAttribute('name') === name && (radio.form ?? null) === (el.form ?? null));
+    let smallest;
+    for (let at = el.parentElement; at && !at.matches(zoneEnd); at = at.parentElement) {
+      const inside = visible.filter(field => at.contains(field));
+      if (inside.some(field => !members.includes(field))) break;
+      if (inside.length !== members.length) continue;
+      if (at.matches('fieldset, [role=group], [role=radiogroup]')) return at;
+      smallest ??= at;
     }
-    if (popup(el)) {
-      return ancestors.slice(1).find(at => stable(at) && popups(at).length === 1) ?? el;
+    return smallest ?? el;
+  }
+
+  function pointControls(job, visible) {
+    if (job === 'marker') return find({ css: 'form,h1,h2,h3,h4,h5,h6,[role=heading],input,textarea,select,[data-testid],[data-test-id],[data-test]' })
+      .filter(el => el.matches('form') || role(el) === 'heading' || !el.closest('form'));
+    if (job === 'next') {
+      return find({ css: 'button,a[href],input,[role=button],[role=link]' }).filter(el => ['button', 'link'].includes(role(el)));
     }
-    if (inputIs(el, 'radio') || role(el) === 'radio') {
-      const name = el.getAttribute('name');
-      const complete = name && [...document.querySelectorAll('input[type=radio], [role=radio]')]
-        .filter(radio => radio.getAttribute('name') === name && rendered(radio));
-      if (complete) {
-        const groups = ancestors.slice(1).filter(at => {
-          const members = radios(at, false);
-          return members.length === complete.length && members.every(radio => complete.includes(radio));
-        });
-        return groups.find(stable) ?? groups.find(at => ['group', 'radiogroup'].includes(role(at))) ?? el;
+    switch (job) {
+      case 'choose':
+      case 'dateOption':
+        return [...new Set(visible.flatMap(el => {
+          if (role(el) === 'radio') return [radioGroup(el, visible)];
+          return popup(el) || job === 'choose' && el instanceof HTMLSelectElement ? [el] : [];
+        }))];
+      case 'check': return visible.filter(el => inputIs(el, 'checkbox', 'radio') || role(el) === 'checkbox');
+      case 'text': return visible.filter(textInput);
+      case 'date': return visible.filter(el => inputIs(el, 'date'));
+      case 'set': return visible.filter(el => serves(el, 'set'));
+      default: return [...new Set([...visible, ...find({ css: '[id],[data-testid],[data-test-id],[data-test]' })
+        .filter(el => !el.matches(zoneEnd) && stable(el) && !visible.some(field => el.contains(field)))])];
+    }
+  }
+
+  function dateAlias(control, visible) {
+    for (let at = control.parentElement; at && !at.matches(zoneEnd); at = at.parentElement) {
+      const outside = visible.filter(el => at.contains(el) && !control.contains(el));
+      if (outside.some(el => !inputIs(el, 'date')) || outside.length > 1) break;
+      const dates = at.querySelectorAll('input[type=date]');
+      if (dates.length === 1) return dates[0];
+      if (dates.length > 1) break;
+    }
+    return null;
+  }
+
+  function pointTarget(raw, job, available, visible, event) {
+    if (!(raw instanceof Element)) return null;
+    if (job === 'marker') return raw.closest('h1,h2,h3,h4,h5,h6,[role=heading]') ?? raw.closest('form') ?? raw;
+    const direct = subject(raw);
+    const entries = available.filter(el => el.contains(direct));
+    if (entries.length === 1) return entries[0];
+    if (entries.length > 1) return null;
+    if (raw.closest('a[href], button, [role=button], [role=link]')) return null;
+    const associated = available.filter(el => {
+      const members = [el, ...visible.filter(field => field !== el && el.contains(field))];
+      if (job === 'dateOption') {
+        const date = dateAlias(el, visible);
+        if (date) members.push(date);
+      }
+      return members.some(field => {
+        const refs = [field.getAttribute('aria-labelledby'), field.getAttribute('aria-describedby')]
+          .flatMap(value => norm(value).split(' ')).filter(Boolean);
+        const labels = [...(field.labels ?? []), ...refs.map(id => document.getElementById(id)), field.querySelector(':scope > legend')];
+        return field === raw || labels.some(label => label?.contains(raw));
+      });
+    });
+    if (associated.length) return associated.length === 1 ? associated[0] : null;
+    if (job === 'dateOption') {
+      const options = available.filter(el => dateAlias(el, visible) === direct);
+      if (options.length) return options.length === 1 ? options[0] : null;
+    }
+    for (let at = raw; at && !at.matches(zoneEnd); at = at.parentElement) {
+      const inside = available.filter(el => at.contains(el));
+      if (inside.length > 1) return null;
+      if (inside.length === 1) {
+        const control = inside[0];
+        const rect = raw.getBoundingClientRect();
+        // Synthetic events in fixtures have no viewport coordinates.
+        const x = event.clientX || rect.left + rect.width / 2;
+        const y = event.clientY || rect.top + rect.height / 2;
+        const companion = job === 'dateOption' ? dateAlias(control, visible) : null;
+        return inZone(control, x, y) && !visible.some(field =>
+          at.contains(field) && !control.contains(field) && field !== companion) ? control : null;
+      }
+      if (visible.some(field => at.contains(field))) break;
+    }
+    if (['token', 'read'].includes(job) && !raw.matches(zoneEnd)) {
+      for (let at = raw; at && !at.matches(zoneEnd); at = at.parentElement) {
+        if (stable(at) && !visible.some(field => at.contains(field))) return at;
       }
     }
-    return el;
+    return null;
   }
 
   function serves(el, job) {
@@ -213,14 +371,18 @@ async function guideStudioPage(input) {
     }
   }
 
-  async function point(el) {
+  function point(el, visible = liveFields()) {
     const jobs = input.jobs ?? [];
-    const refused = jobs.find(job => !serves(el, job));
+    const job = jobs[0];
+    const date = job === 'dateOption' ? dateAlias(el, visible) : null;
+    const ancestors = [];
+    for (let at = el; at && !at.matches('body, html'); at = at.parentElement) {
+      if (visible.some(field => at.contains(field) && !el.contains(field) && field !== date)) break;
+      if (jobs.every(job => serves(at, job))) ancestors.push(at);
+      if (at.matches(zoneEnd)) break;
+    }
+    const refused = !ancestors.length && (jobs.find(job => !serves(el, job)) ?? job);
     if (refused) return { page: 'ok', refused };
-    // A scrub source may have changed since Go collected at the start of
-    // the pick. Use its current values here without returning them.
-    await collect();
-    preparePersonal();
     const candidates = [];
     const changed = (s, address = false) => scrub(s, personal, {}, 0, address) !== s;
     const quoteable = s => s && !pointBadQuote.test(s);
@@ -260,15 +422,15 @@ async function guideStudioPage(input) {
       if (form?.reason) held(shape, form.reason);
       if (form?.matcher) add(shape, { ...matcher, within: form.matcher }, [...parts, form.address]);
     }
-    function id() {
-      const value = stableID(el);
-      if (value) add('id', { css: '#' + value }, [value]);
+    function id(target = el) {
+      const value = stableID(target);
+      if (value) add('id', { css: '#' + value }, [value], target);
     }
-    function testID() {
-      const attr = stableTestID(el);
+    function testID(target = el) {
+      const attr = stableTestID(target);
       if (!attr) return;
-      const value = el.getAttribute(attr);
-      add('testId', { css: `[${attr}="${value}"]` }, [value]);
+      const value = target.getAttribute(attr);
+      add('testId', { css: `[${attr}="${value}"]` }, [value], target);
     }
     const privateName = jobs.includes('token') || protectedPointName(el);
     const elementRole = knownRoles.has(role(el)) ? role(el) : '';
@@ -285,7 +447,6 @@ async function guideStudioPage(input) {
     const field = el.getAttribute('name');
     const sharedChoice = inputIs(el, 'radio') ||
       inputIs(el, 'checkbox') && field && find({ named: field }).length > 1;
-    const job = jobs[0];
     if (job === 'marker') {
       const markerForm = el.closest('form');
       const action = addressMatcher('form', 'action', markerForm?.getAttribute('action'));
@@ -304,7 +465,7 @@ async function guideStudioPage(input) {
       }
       testID(); id(); text();
     } else if (job === 'dateOption' || job === 'choose' && !(el instanceof HTMLSelectElement)) {
-      id(); testID();
+      for (const at of ancestors) { id(at); testID(at); }
       // A popup's name is its current value, even when it has no container.
       if (!popup(el) && !control && role(el) !== 'radio') text();
     } else if (control) {
@@ -323,7 +484,8 @@ async function guideStudioPage(input) {
           add('field', { named: field }, [field]);
         }
       }
-      id(); testID(); fieldLabel();
+      for (const at of ancestors) { id(at); testID(at); }
+      fieldLabel();
     } else {
       testID(); id();
     }
@@ -333,6 +495,140 @@ async function guideStudioPage(input) {
       ['checkbox', 'radio', 'button', 'link'].includes(elementRole) ? elementRole :
       hasOptionControl(el, false) ? 'choices' : 'other';
     return { page: 'ok', element: { ...words, kind }, candidates };
+  }
+
+  const pointKind = el => popup(el) ? 'menu' :
+    el instanceof HTMLSelectElement ? 'menu' :
+    el.matches('form') ? 'form' : role(el) === 'heading' ? 'heading' :
+    inputIs(el, 'checkbox') || el.hasAttribute('aria-checked') && role(el) !== 'radio' ? 'checkbox' :
+    role(el) === 'radio' ? 'choice' : ['button', 'link'].includes(role(el)) ? role(el) :
+    textInput(el) || inputIs(el, 'date') ? 'field' :
+    radios(el, false).length ? 'group of choices' : 'text';
+
+  function pointMarkable(el, job) {
+    if (job === 'marker') return el.matches('form') || role(el) === 'heading';
+    return !['token', 'read'].includes(job) || isField(el);
+  }
+
+  function scanPoints() {
+    const job = input.jobs[0];
+    const visible = liveFields();
+    const elements = pointControls(job, visible);
+    const choices = elements.map(el => {
+      const reply = point(el, visible);
+      return { kind: pointKind(el), mark: pointMarkable(el, job), candidates: reply.candidates ?? [] };
+    });
+    state.pointScan = { id: input.selectionId, elements, visible };
+    return { page: 'ok', choices };
+  }
+
+  function selectPoint(scan) {
+    const job = input.jobs[0];
+    let entries;
+    let visible;
+    let hint;
+    let busy = false;
+    let changed = false;
+    let timer;
+    let highlighted;
+    const observer = new MutationObserver(changes => {
+      const content = changes.some(change => {
+        const target = change.target instanceof Element ? change.target : change.target.parentElement;
+        if (target?.closest(`[${mark}]`)) return false;
+        if (change.type !== 'childList') return true;
+        return [...change.addedNodes, ...change.removedNodes].some(node => !(node instanceof Element && node.hasAttribute(mark)));
+      });
+      if (!content) return;
+      changed = true;
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        if (state.pick?.id === input.selectionId) selection.check(state.pick);
+      }, 120);
+    });
+    // Every label on the provider page uses a fixed kind and a scrubbed recipe name.
+    const recipeName = input.name ?? '';
+    const name = recipeName !== '(hidden)' && scrub(recipeName, personal, {}) === recipeName ? recipeName : '';
+    const noTarget = {
+      dateOption: 'Not a menu that shows a date field', choose: 'Not a menu or a group of choices',
+      check: 'Not a checkbox or a choice', text: 'Not a text field', date: 'Not a date field',
+      next: 'Not a button or a link', set: 'Not a field, a checkbox, or a list',
+      token: 'No usable field or text here', read: 'No usable field or text here', marker: 'No usable form or heading here',
+    }[job];
+    const selection = {
+      start() {
+        this.update(scan, input.approved);
+        observer.observe(document, { subtree: true, childList: true, characterData: true, attributes: true,
+          attributeFilter: ['id', ...testIDAttributes, 'hidden', 'class', 'style', 'open', 'role', 'name', 'type',
+            'disabled', 'readonly', 'href', 'action', 'value', 'aria-label', 'aria-labelledby', 'aria-describedby',
+            'aria-haspopup', 'aria-checked', 'aria-hidden', 'aria-disabled'] });
+      },
+      update(scan, approvals) {
+        entries = new Map(scan.elements.map((el, i) => [el, { usable: approvals[i], index: i }]));
+        visible = scan.visible;
+        highlighted = null;
+        state.pickOutline?.clear();
+        state.selectOutline?.clear();
+        hint?.remove();
+        const usable = scan.elements.filter((el, i) => approvals[i] && pointMarkable(el, job));
+        if (approvals.filter(Boolean).length <= 12) drawOutlines(usable, 'select', { countOutside: true });
+      },
+      check(pick) {
+        if (!changed || !pick.resolve || busy) return;
+        changed = false;
+        const answer = pick.resolve;
+        pick.resolve = null;
+        answer({ page: 'ok', rescan: true });
+      },
+      handle(pick, event, raw) {
+        if (!hovered.includes(event.type) && event.type !== 'click') return;
+        const el = pointTarget(raw, job, [...entries.keys()], visible, event);
+        const entry = entries.get(el);
+        const usable = entry?.usable && el.isConnected;
+        const kind = el && pointKind(el);
+        if (hovered.includes(event.type)) {
+          if (usable && el === highlighted) return;
+          highlighted = usable ? el : null;
+          state.pickOutline?.clear();
+          hint?.remove();
+          if (usable) {
+          const label = `Use this ${kind}${name && !['form', 'heading'].includes(kind) ? ' for ' + name : ''}`;
+            const refs = norm(el.getAttribute('aria-labelledby')).split(' ').map(id => document.getElementById(id)).filter(Boolean);
+            const occupied = [...visible.filter(field => field !== el && !el.contains(field)), ...(el.labels ?? []), ...refs];
+            drawOutlines([el], 'pick', { words: label, occupied });
+          } else {
+            const host = noteHost('selection-note', raw);
+            const note = noteText(el ? `The guide can’t use this ${kind}` : noTarget);
+            note.style.position = 'fixed';
+            note.style.left = `${Math.max(4, Math.min(event.clientX + 10, innerWidth - 205))}px`;
+            note.style.top = `${Math.max(4, Math.min(event.clientY + 14, innerHeight - 42))}px`;
+            host.shadow.append(note);
+            hint = host;
+          }
+          return;
+        }
+        if (!pick.resolve || busy) return;
+        busy = true;
+        const active = () => state.pick === pick;
+        // At click time even previously valid candidates may hold a new value.
+        Promise.resolve(collect()).then(() => {
+          if (!active()) return;
+          preparePersonal();
+          const reply = el ? withoutPickShield(() => point(el)) : { page: 'ok', refused: job };
+          if (!active()) return;
+          if (!usable) reply.blocked = entry ? entry.index + 1 : 0;
+          const answer = pick.resolve;
+          pick.resolve = null;
+          answer(reply);
+        }).catch(() => { if (active()) pick.finish(null); }).finally(() => { busy = false; });
+      },
+      close() {
+        observer.disconnect();
+        clearTimeout(timer);
+        hint?.remove();
+        state.selectOutline?.clear();
+      },
+    };
+    return selection;
   }
 
   // ---- Fixtures ----
@@ -371,7 +667,7 @@ async function guideStudioPage(input) {
   function patternFor(value) {
     const words = value.trim().split(/\s+/u).map(escapeRegExp).join('[\\s+]+');
     if (/^\d+$/.test(value)) return new RegExp(`(?<!\\d)${words}(?!\\d)`, 'g');
-    const word = ['point', 'inspect'].includes(input.call) ? 'A-Za-z0-9' : 'A-Za-z0-9_-';
+    const word = input.call.startsWith('point') || input.call === 'inspect' ? 'A-Za-z0-9' : 'A-Za-z0-9_-';
     return new RegExp(`(?:(?<![${word}])|(?<=<!--))${words}(?:(?![${word}])|(?=-->))`, 'giu');
   }
 
@@ -859,21 +1155,40 @@ async function guideStudioPage(input) {
     return textOf(el);
   }
 
-  function drawOutlines(elements, purpose) {
+  function drawOutlines(elements, purpose, { words, occupied = [], countOutside } = {}) {
     const boxes = [];
     for (const el of elements) {
       const host = document.createElement('span');
       host.setAttribute(mark, purpose);
       host.style.cssText = 'display:contents !important;pointer-events:none !important';
       const box = document.createElement('div');
+      const border = purpose === 'select' ? '1px solid #517c85' : `2px ${purpose === 'pick' ? 'solid' : 'dashed'} #236975`;
       box.style.cssText = 'position:fixed;pointer-events:none;z-index:2147483647;box-sizing:border-box;' +
-        `border:2px ${purpose === 'pick' ? 'solid' : 'dashed'} #236975;border-radius:4px;box-shadow:0 0 0 1px white`;
-      host.attachShadow({ mode: 'closed' }).append(box);
-      boxes.push({el, host, box});
+        `border:${border};border-radius:4px;box-shadow:0 0 0 1px white`;
+      const label = words ? noteText(words) : null;
+      const shadow = host.attachShadow({ mode: 'closed' });
+      shadow.append(box);
+      if (label) {
+        label.style.cssText += 'position:fixed;background:#236975;';
+        shadow.append(label);
+      }
+      boxes.push({el, host, box, label});
     }
     if (!boxes.length) return;
+    const edge = countOutside ? document.createElement('span') : null;
+    const edgeNotes = edge ? ['top', 'bottom'].map(side => {
+      const note = noteText('');
+      note.style.cssText += `position:fixed;right:12px;${side}:8px;`;
+      return [side, note];
+    }) : [];
+    if (edge) {
+      edge.setAttribute(mark, 'selection-edge');
+      edge.style.cssText = 'display:contents !important;pointer-events:none !important';
+      edge.attachShadow({ mode: 'closed' }).append(...edgeNotes.map(([, note]) => note));
+    }
     function position() {
-      for (const {el, host, box} of boxes) {
+      let above = 0, below = 0;
+      for (const {el, host, box, label} of boxes) {
         if (!host.isConnected) continue;
         const rect = el.getBoundingClientRect();
         box.hidden = !el.isConnected || el.getClientRects().length === 0;
@@ -884,7 +1199,27 @@ async function guideStudioPage(input) {
         box.style.top = `${rect.top - base.top - 3}px`;
         box.style.width = `${rect.width + 6}px`;
         box.style.height = `${rect.height + 6}px`;
+        if (!box.hidden && rect.bottom < 0) above++;
+        if (!box.hidden && rect.top > innerHeight) below++;
+        if (label) {
+          label.hidden = box.hidden;
+          const { width, height } = label.getBoundingClientRect();
+          const beside = rect.width < width && rect.right + width + 10 < innerWidth;
+          const x = Math.min(innerWidth - width - 4, Math.max(4, beside ? rect.right + 8 : rect.right - width));
+          let y = rect.height > 110 ? rect.top + 6 : beside ? rect.top : rect.top > 30 ? rect.top - 26 : rect.bottom + 6;
+          if (occupied.some(el => {
+            const other = el.getBoundingClientRect();
+            return x < other.right && x + width > other.left && y < other.bottom && y + height > other.top;
+          })) y = rect.bottom + 6;
+          label.style.left = `${x - base.left}px`;
+          label.style.top = `${Math.max(3, y) - base.top}px`;
+        }
       }
+      edgeNotes.forEach(([side, note], i) => {
+        const count = i === 0 ? above : below;
+        note.style.display = count ? 'block' : 'none';
+        note.textContent = count ? `${count} more ${side === 'top' ? 'above' : 'below'}` : '';
+      });
     }
     addEventListener('scroll', position, true);
     addEventListener('resize', position);
@@ -897,10 +1232,12 @@ async function guideStudioPage(input) {
           const modal = el.closest('dialog:modal,dialog[open][aria-modal=true],[role=dialog][aria-modal=true],[role=alertdialog][aria-modal=true]');
           (modal ?? document.documentElement).append(host);
         }
+        if (edge) (boxes[0].el.closest('dialog:modal') ?? document.documentElement).append(edge);
         position();
       },
       detach() {
         for (const {host} of boxes) host.remove();
+        edge?.remove();
       },
       clear() {
         this.detach();
@@ -1016,14 +1353,22 @@ async function guideStudioPage(input) {
   if (input.call === 'cancel') {
     finishPick(null);
     state.selection = null;
+    state.pointScan = null;
     return { page: 'ok' };
+  }
+  if (input.call === 'point.next') {
+    if (state.pick?.id !== input.selectionId) return { page: 'ok', cancelled: true };
+    const scan = input.approved ? state.pointScan : null;
+    if (input.approved && (scan?.id !== input.selectionId || input.approved.length !== scan.elements.length)) return { page: 'changed' };
+    state.pointScan = null;
+    return state.pick.next(scan, input.approved);
   }
   const inspectEpoch = state.inspectEpoch;
   if (document.readyState === 'loading') {
     await new Promise(resolve => document.addEventListener('DOMContentLoaded', resolve, { once: true }));
   }
   if (input.call === 'inspect' && state.inspectEpoch !== inspectEpoch) return { page: 'changed' };
-  if (input.call === 'point' && input.address && (typeof documentURL === 'string' ? documentURL : location.href) !== input.address) {
+  if (input.call.startsWith('point') && input.address && (typeof documentURL === 'string' ? documentURL : location.href) !== input.address) {
     return { page: 'changed' };
   }
   if (!['pick', 'point', 'inspect'].includes(input.call)) await collect();
@@ -1031,13 +1376,18 @@ async function guideStudioPage(input) {
   switch (input.call) {
     case 'inspect': return withoutPickShield(inspect);
     case 'collect': return { page: 'ok', collected };
+    case 'point.scan': return withoutPickShield(scanPoints);
     case 'pick': return pick(el => {
       const sources = valueSources(el, personal);
       state.selection = { el, sources, revision: input.revision };
       return { page: 'ok', sources };
     });
-    case 'point': return pick(point, el => pointTarget(el, input.jobs ?? []),
-      el => input.jobs?.[0] === 'marker' ? el.closest('form') ?? el : el);
+    case 'point': {
+      const scan = state.pointScan;
+      state.pointScan = null;
+      if (scan?.id !== input.selectionId || input.approved.length !== scan.elements.length) return { page: 'changed' };
+      return pick(null, null, selectPoint(scan));
+    }
     case 'take': {
       const selection = state.selection;
       if (!selection?.el.isConnected) return { page: 'changed' };

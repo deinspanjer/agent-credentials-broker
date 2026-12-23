@@ -105,7 +105,7 @@ The page SHALL mark only usable controls and place the hover highlight on the vi
 
 #### Scenario: A form that belongs to another step
 - **WHEN** a marker selection considers a form whose action already marks another step
-- **THEN** the form is not marked unless another safe selector can identify it, and an unusable click keeps selection active and explains why
+- **THEN** the form is not marked, and an unusable click keeps selection active and explains why
 
 #### Scenario: Too many controls to mark
 - **WHEN** more than twelve controls can be used

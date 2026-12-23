@@ -218,7 +218,7 @@ func TestAMarkerThatIsAFieldIsRepairedAsAField(t *testing.T) {
 				marker = &view.PassedOver[0]
 			}
 			handle := markerPoint(t, marker)
-			if handle == "" || !strings.Contains(marker.Advice, "also Name") {
+			if handle == "" || !strings.Contains(marker.Advice, "select Name") {
 				t.Fatalf("the shared marker is not offered as a field: %+v", marker)
 			}
 			f.start(handle)
@@ -231,10 +231,9 @@ func TestAMarkerThatIsAFieldIsRepairedAsAField(t *testing.T) {
 			}
 			f.click([]byte(`{"page":"ok","refused":"text"}`), true)
 			reply, err := f.studio.pointResult(nil)
-			if err != nil || !strings.Contains(reply.(map[string]string)["unusable"], "cannot type into this element") {
+			if err != nil || reply.(map[string]any)["pending"] != true || reply.(map[string]any)["unusable"] != "That is not a text field." {
 				t.Fatalf("a heading was not refused: %v, %v", reply, err)
 			}
-			f.start(handle)
 			f.answer("token_name")
 			if _, err := f.studio.pointResult(nil); err != nil {
 				t.Fatal(err)

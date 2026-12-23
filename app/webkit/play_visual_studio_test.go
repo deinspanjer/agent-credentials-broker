@@ -94,7 +94,7 @@ func TestStudioPlayVisualWalk(t *testing.T) {
 	checkWalk := func(name string) {
 		t.Helper()
 		if text := panel(); strings.Contains(text, "not found") ||
-			strings.Contains(text, "recipe file, then press Take in") || strings.Contains(text, "Point at") {
+			strings.Contains(text, "recipe file, then press Take in") || strings.Contains(text, "Select on page") {
 			t.Fatalf("%s reads as a failure during the walk:\n%s", name, text)
 		}
 		if got := left(`const screen = document.querySelector('#screen');
