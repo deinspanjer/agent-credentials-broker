@@ -45,6 +45,12 @@ func (h *Host) TrackPlay(playing bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.playing, h.playReads = playing, nil
+	if playing {
+		clear(h.observedDone)
+		if h.snap != nil {
+			h.noteCompletion()
+		}
+	}
 	h.keepPlayRead()
 }
 
@@ -83,7 +89,7 @@ func (h *Host) Reload(recipe *Recipe, values Values) Effect {
 	h.values = values
 	h.setRecipe(recipe)
 	h.pending, h.run, h.snap = nil, nil, nil
-	h.stopped, h.relayed, h.mismatch, h.tokenFailed = "", "", false, false
+	h.stopped, h.failedRelay, h.relayed, h.mismatch, h.tokenFailed = nil, "", "", false, false
 	if h.address != "" {
 		h.place = h.placeOf(h.address)
 	}
@@ -115,6 +121,8 @@ func (h *Host) OnOrigin(address string) bool {
 func (h *Host) studioOpenAddress() (string, bool) {
 	return h.recipe.Open, h.noRelay && len(h.recipe.Routes) == 0
 }
+
+func (h *Host) studioRepairsFill(stop *FillStop) bool { return h.noRelay && stop.Repairable() }
 
 func (h *Host) studioEmptyStrip() (Strip, bool) {
 	if !h.noRelay || len(h.recipe.Steps) != 0 || (h.place != placeElsewhere && h.place != placePage) {

@@ -83,7 +83,7 @@ func TestStudioPlayVisualWalk(t *testing.T) {
 		if out == "" {
 			return
 		}
-		data, err := host.Snapshot()
+		data, err := host.NativeSnapshot()
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -176,7 +176,7 @@ func TestStudioPlayVisualWalk(t *testing.T) {
 	goTo("/play/token")
 	shot("form", "found once · not set yet", "0 of 1 set")
 	goTo("/play/two-markers")
-	shot("ambiguous-marker", "found 2", "The page shows no open step")
+	shot("ambiguous-marker", "found 2", "The guide can't find its next step on this page.")
 	if got := strings.Count(panel(), "the field named “token_name”"); got != 1 {
 		t.Fatalf("the marker locator appeared %d times in its diagnosis", got)
 	}
@@ -184,18 +184,19 @@ func TestStudioPlayVisualWalk(t *testing.T) {
 	marker.Within = &guide.Matcher{CSS: "form"}
 	webkit.EvalPage(window, `document.querySelectorAll('input')[1].name = 'other'; return 1`)
 	take()
-	shot("ambiguous-container", "2 matching containers", "The page shows no open step")
+	shot("ambiguous-container", "2 matching containers", "The guide can't find its next step on this page.")
 	marker.Within = nil
 	take()
 	goTo("/play/token")
 	waitPanel("found once · not set yet")
 	webkit.PressStripForTest(window)
-	shot("first-done", "Step 1 “Token name” is done on this page.", "The page shows no open step")
+	const nextStep = "Step 1 is done. Next is step 2, “Repository access”. Continue on the page."
+	shot("first-done", "Step 1 “Token name” is done on this page.", nextStep)
 	if !strings.Contains(panel(), "Continue until the next step appears.") {
 		t.Fatal("the play did not say what to do after the first step passed")
 	}
 	left(`document.querySelector('.play-mark').scrollIntoView({block: 'center'}); return 1`)
-	shot("scrolled-progress", "passed earlier", "The page shows no open step")
+	shot("scrolled-progress", "passed earlier", nextStep)
 
 	step := recipe.Steps[0]
 	step.Read["name"].Control.Named = "missing_name"
@@ -213,6 +214,15 @@ func TestStudioPlayVisualWalk(t *testing.T) {
 	}
 	shot("take-in-outline", "Draft updated from recipe.json. 2 steps.", "0 of 1 set")
 	left(`document.querySelector('#screen').scrollTop = 0; return 1`)
+	if out != "" {
+		webkit.PressStripForTest(window)
+		shot("fill-stop-repair", "Found no field named “missing_name”",
+			"The guide couldn't find Token name. Repair it in the panel.")
+		if got := webkit.EvalStrip(window, `const b=document.querySelector('#button');
+			return b.textContent + "|" + getComputedStyle(b).backgroundColor`); got != "Retry|rgba(0, 0, 0, 0)" {
+			t.Fatalf("studio recovery button: %s", got)
+		}
+	}
 	step.Read["name"].Control.Named = "token_name"
 	step.Fill[0].Control.Named = "token_name"
 	take()
@@ -225,14 +235,24 @@ func TestStudioPlayVisualWalk(t *testing.T) {
 		t.Fatal("the select's name included its options or hidden text")
 	}
 	webkit.PressStripForTest(window)
-	shot("complete", "The play has seen every step pass.", "The page shows no open step")
+	shot("complete", "The play has seen every step pass.", "The guide's last step is done.")
 	click("Play again")
-	shot("restarted", "Passed over step 1 “Token name”", "The page shows no open step")
+	shot("restarted", "Passed over step 1 “Token name”", "The guide's last step is done.")
 	click("End play")
 	webkit.WaitFor(t, "End play to restore the Play button and clear progress", func() bool {
 		return left(`return String([...document.querySelectorAll('.play-header button')].some(b => b.textContent === 'Play' && !b.disabled) && !document.querySelector('.play-mark'))`) == "true"
 	})
-	shot("ended", "Step 2 “Repository access” is done on this page.", "The page shows no open step")
+	shot("ended", "Step 2 “Repository access” is done on this page.", "The guide's last step is done.")
+	if out != "" {
+		webkit.EvalPage(window, `location.assign('/play/both'); return 1`)
+		shot("before-completion", "not set yet", "1. Token name")
+		webkit.PressStripForTest(window)
+		shot("before-last-fill", "not set yet", "2. Repository access")
+		webkit.PressStripForTest(window)
+		shot("every-step-done", "Step 2 “Repository access” is done on this page.", "Every step of this guide is done.")
+		goTo("/play/access")
+		waitPanel("Page: /play/access")
+	}
 
 	recipe.Steps = append(recipe.Steps, &guide.Step{
 		ID: "review", Label: "Review access",

@@ -403,9 +403,9 @@ func TestSignInAndOtherPagesOfferNoFill(t *testing.T) {
 	}
 	s.visit("/settings")
 	strip = s.waitStrip("the elsewhere strip", func(strip guide.Strip) bool {
-		return strings.Contains(strip.Status, "The guide fills nothing on this page.")
+		return strip.Status == "Open the token page."
 	})
-	if strip.Button != "" || strip.Status != "Open the token page. The guide fills nothing on this page." {
+	if strip.Button != "" {
 		t.Fatalf("elsewhere strip: %+v", strip)
 	}
 	waitFor(t, "the rendered elsewhere strip", func() bool {
@@ -436,11 +436,37 @@ func TestTwoMatchingControlsStopTheFill(t *testing.T) {
 	s.waitStep(1, guide.ButtonFill)
 	s.press()
 	strip := s.waitStep(1, guide.ButtonRetry)
-	if strip.ByHand == "" {
+	if strip.Status != "The guide found more than one Name. Set the open fields on the page, or press Retry." || strip.ByHand != "" {
 		t.Fatalf("strip: %+v", strip)
 	}
 	if got := s.eval(`return [...document.querySelectorAll('input[type=text]')].map(i => i.value).join("|")`); got != "|" {
 		t.Fatalf("a matching control was set: %q", got)
+	}
+}
+
+func TestTwoMatchingOptionsAreDistinguishedFromTwoControls(t *testing.T) {
+	s := open(t, testRecipe(t, "form.json"))
+	s.waitStep(2, guide.ButtonFill)
+	s.eval(`const expiry = document.getElementById('expiry'); expiry.value = '7';
+		expiry.append(new Option('90 days', 'different')); return 1`)
+	s.waitStep(1, guide.ButtonFill)
+	s.press()
+	if strip := s.waitStep(1, guide.ButtonRetry); strip.Status !=
+		"The guide found more than one “90 days” in Expiry. Set it on the page, or press Retry." {
+		t.Fatalf("strip: %+v", strip)
+	}
+}
+
+func TestFillStopsWhenThePageDoesNotKeepTheValue(t *testing.T) {
+	s := open(t, testRecipe(t, "form.json"))
+	s.waitStep(2, guide.ButtonFill)
+	s.eval(`const expiry = document.getElementById('expiry'); expiry.value = '7';
+		expiry.addEventListener('change', () => { expiry.value = '7'; }); return 1`)
+	s.waitStep(1, guide.ButtonFill)
+	s.press()
+	if strip := s.waitStep(1, guide.ButtonRetry); strip.Status !=
+		"The guide set Expiry, but the page doesn't show the value. Set it on the page, or press Retry." {
+		t.Fatalf("strip: %+v", strip)
 	}
 }
 
@@ -453,7 +479,8 @@ func TestADisabledControlStopsAndRetrySetsOnlyWhatIsLeft(t *testing.T) {
 	mark := s.rec.mark()
 	s.press()
 	strip := s.waitStep(3, guide.ButtonRetry)
-	if strip.ByHand != "Set the open permissions to Read and write on the page." {
+	if strip.Status != "The guide set 1 of 3 fields. The page doesn't allow a change to Issues now. Set the open fields on the page, or press Retry." ||
+		strip.ByHand != "" {
 		t.Fatalf("strip: %+v", strip)
 	}
 	if got := s.rec.fills(mark); !slices.Equal(got, []string{"contents", "issues"}) {
@@ -567,7 +594,7 @@ func TestANavigationDuringAFillDiscardsItsResult(t *testing.T) {
 	mark := s.rec.mark()
 	s.press()
 	s.waitStrip("the page elsewhere", func(strip guide.Strip) bool {
-		return strings.Contains(strip.Status, "The guide fills nothing on this page.")
+		return strip.Status == "Open the token page."
 	})
 	time.Sleep(500 * time.Millisecond)
 	if got := s.rec.fills(mark); !slices.Equal(got, []string{"name"}) {

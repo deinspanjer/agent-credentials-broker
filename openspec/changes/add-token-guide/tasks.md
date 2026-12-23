@@ -37,6 +37,11 @@ The owner decided on 2026-12-23 that a reader whom the guide could send to a kno
 
 - [ ] 3c.1 After that pull request is merged, confirm that its page tests of the strip run without the studio tag and cover each scenario of "The strip opens the token page" and "The strip never hurries the user off a page that may matter". Add a test for each scenario that they do not cover.
 
+## 3d. Fill stops and completion in the strip
+
+- [x] 3d.1 Show the cause, verified progress and next action after a fill stops in either app, and remove the cause once the field shows as set. Keep by-hand instructions for actions the user does on the page. Give studio authors a quiet **Retry** and a panel repair prompt when pointing can help, and expose the active failure to the panel. Verify each stop reason, partial fill, manual stop, a value the page reverts, and retry after a field is fixed without using a live provider.
+- [x] 3d.2 Distinguish an on-route page with no step, a completed step with a later one still open, the last step done with earlier steps unconfirmed, and every step confirmed done. Off the routes, ask only to open the token page until `add-studio-start-page` adds the button and link. Verify the strip in both apps, including navigating back to a step that is open again.
+
 ## 4. The GitHub recipes
 
 - [ ] 4.1 Complete the change that stage 23 of the studio's roadmap, the GitHub guides, proposes, which authors `guides/github-new-token.json` and `guides/github-review-token.json` by playing them on GitHub's live pages with the guide studio, and writes GitHub's profile in `guides/sites/`. It writes no fixtures. Verify with the recipe check of each file in `guides/` with its site's profile, and with a test run in the studio on GitHub's live pages in which every step of each guide passes. The test run needs the owner: it signs in to GitHub with the owner's own account, which no test can do.

@@ -17,7 +17,7 @@ async function guidePage(input) {
   }
   // The host checked the address before the call; check it again here.
   const onPage = () => location.protocol === 'https:' && location.origin === tables.origin && routeMatches(location.pathname);
-  if (!onPage()) return { page: 'outside' };
+  if (!onPage()) return input.call === 'fill' ? { stopped: 'navigated' } : { page: 'outside' };
 
   const stepOf = id => tables.steps.find(step => step.id === id);
   const one = matcher => {
@@ -106,7 +106,7 @@ async function guidePage(input) {
     });
     if (!items || items.length !== 1) {
       if (button.getAttribute('aria-expanded') === 'true') button.click();
-      return items ? 'many' : 'option';
+      return items ? 'many-options' : 'option';
     }
     const item = items[0];
     if (submits(item)) {
@@ -153,6 +153,7 @@ async function guidePage(input) {
       const inputs = dateInputsOf(el);
       if (inputs.length === 1 && inputs[0].value) el = inputs[0];
     }
+    if (isInput(el, 'date') && !el.validity.valid) return null;
     const text = el.getAttribute('datetime') || (el instanceof HTMLInputElement ? el.value : '') || textOf(el);
     let m = /\b(\d{4})-(\d{2})-(\d{2})\b/.exec(text);
     if (m) return isoDate(+m[1], +m[2], +m[3]);
@@ -235,14 +236,15 @@ async function guidePage(input) {
   async function apply(el, set, value, option) {
     switch (set) {
       case 'text':
-        if (!textInput(el) || el.readOnly) return 'kind';
+        if (!textInput(el)) return 'kind';
+        if (el.readOnly) return 'disabled';
         setValue(el, Object.getPrototypeOf(el), 'value', value);
         return null;
       case 'option': {
         if (el instanceof HTMLSelectElement) {
           const options = [...el.options].filter(option => textOf(option) === norm(value));
-          if (options.length !== 1) return options.length ? 'many' : 'option';
-          if (options[0].disabled) return 'disabled';
+          if (options.length !== 1) return options.length ? 'many-options' : 'option';
+          if (options[0].disabled || options[0].parentElement?.matches('optgroup:disabled')) return 'disabled';
           setValue(el, HTMLSelectElement.prototype, 'selectedIndex', options[0].index);
           return null;
         }
@@ -250,7 +252,7 @@ async function guidePage(input) {
         const popup = all.length === 0 ? popupButtonOf(el) : null;
         if (popup) return choose(popup, value);
         const radios = all.filter(radio => accessibleName(radio) === norm(value));
-        if (radios.length !== 1) return radios.length ? 'many' : 'option';
+        if (radios.length !== 1) return radios.length ? 'many-options' : 'option';
         if (disabled(radios[0])) return 'disabled';
         if (!radios[0].checked) radios[0].click();
         return null;
@@ -295,6 +297,7 @@ async function guidePage(input) {
     addEventListener('beforeunload', leave);
     try {
       const stopped = await apply(el, f.set, value, f.option);
+      if (left || !onPage()) return { stopped: 'navigated' };
       if (stopped) return { stopped };
       // Let the page react before the result counts.
       await new Promise(resolve => setTimeout(resolve, 50));

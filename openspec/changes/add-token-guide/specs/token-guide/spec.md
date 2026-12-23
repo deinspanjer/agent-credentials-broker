@@ -74,11 +74,22 @@ The guide SHALL decide the current step from what the page shows, and SHALL NOT 
 - **THEN** the strip says to sign in on the page and offers no fill
 
 #### Scenario: The user goes elsewhere
-- **WHEN** the user follows a link to another page of the provider
+- **WHEN** the user follows a link from an unfinished token form to the provider's settings, and the next step is on the opening page
 - **THEN** the strip names the next step, offers **Open the token page**, and offers no fill
 
+#### Scenario: The page shows none of the guide's steps
+- **WHEN** a page within the guide's routes shows neither a step nor an interruption
+- **THEN** the strip says it cannot find the next step and does not claim completion
+- **AND** offers navigation or tells the user when to stay as specified below
+
+#### Scenario: The page shows only completed steps
+- **WHEN** the page shows a completed step and no current step
+- **THEN** the strip says every step is done only if the guide has observed every step done
+- **AND** if it has reached the done last step without seeing an earlier step pass, the strip says only that the last step is done
+- **AND** if a later step is open, the strip names the completed step and the next open step and says to continue on the page
+
 ### Requirement: The strip's one button follows the step
-The strip's button SHALL read **Fill this step** while fields are left, **Stop** while a fill runs, **Retry** after a stop, **Next** on an instruction step, the page's own label of its next action once the fields are done, and **Open the token page** off the guide's pages. Pressing a page action's label SHALL relay one click to it, or, for **Use this token**, read the token field once. Before a relayed click that submits a form, the strip SHALL show how the page's values compare with the app's.
+The button SHALL offer **Fill this step** for open fields, **Stop** during a fill, **Retry** after a stop that needs recovery, **Next** on an instruction, or the page's exact next-action label after the fields are set. A page action SHALL relay one click, except **Use this token**, which reads the token once. Before relaying a submit, the strip SHALL compare the page's values with the app's. Where the opening address is offered as a button, it SHALL read **Open the token page**.
 
 #### Scenario: Generate
 - **WHEN** every field matches and the user presses **Generate token** in the strip
@@ -189,17 +200,37 @@ A fill of a date SHALL type it into the date field that its control shows, choos
 - **WHEN** GitHub's form shows its expiry menu at 30 days and the app's expiry is 45 days
 - **THEN** **Fill this step** chooses **Custom** in the menu and types the date 45 days ahead into the date field, and the expiry reads as that date
 
-### Requirement: Every stop ends in a by-hand sentence
-A stopped step SHALL show the sentence from its recipe that says how to finish it on the page, and SHALL offer **Retry**. A retry SHALL start from what the page shows and SHALL NOT redo what is already set. The app's step list SHALL mark the stopped step and name what is left to do by hand.
+### Requirement: A stopped fill explains why and how to continue
+While fields are still open after a fill stops, the strip SHALL explain why, name the affected field or choice, and count the fields it set out of those open at the start. It SHALL offer **Retry** and say to set the open fields on the page in place of the whole step's by-hand sentence. The step list SHALL mark the stopped step and name the fields still open.
 
 #### Scenario: A permission cannot be set
 - **WHEN** a fill sets the first permission and stops on the second
-- **THEN** the strip says to set the open permissions on the page and offers **Retry**
+- **THEN** the strip counts the first permission, explains why it stopped on the second, says to set the open permissions on the page, and offers **Retry**
 - **AND** the step list names the permissions that are still open
 
 #### Scenario: Retry after a fix
 - **WHEN** the user sets the second permission by hand and presses **Retry**
-- **THEN** the fill sets only the third permission
+- **THEN** the failure for the second permission disappears when the page shows it set, and the fill sets only the third permission
+
+#### Scenario: The studio can repair the control
+- **WHEN** a fill in the studio stops for a cause that pointing at the right control can repair
+- **THEN** the strip tells the author to repair it in the panel and shows a quiet **Retry**
+- **AND** the panel can read which field was missing and why the fill stopped
+
+#### Scenario: The user stops a fill
+- **WHEN** the user presses **Stop** and some fields remain open
+- **THEN** the strip says the user stopped the guide, with how many fields it set or that it set none
+
+#### Scenario: A next action cannot be pressed
+- **WHEN** the guide cannot press the step's next action
+- **THEN** the strip names the action it could not press, shows the step's by-hand sentence, and offers **Retry**
+
+### Requirement: The guide confirms a fill from the page
+The guide SHALL only count a field as set when the page shows the value after the fill. If the page does not show the value, the fill SHALL stop. A fill that prepares a control for a later fill may wait for that later fill to set the value.
+
+#### Scenario: The page does not keep the value
+- **WHEN** the guide sets an expiry and the next read still does not show that value
+- **THEN** the strip offers **Retry**, names the expiry as still open, and does not count it as set
 
 ### Requirement: The token is read once, on the user's click, and never shown
 The guide SHALL read a new token only when the page shows it and the user presses **Use this token**, and SHALL read that one field once into the app's memory. Every other reading of the page SHALL return states, counts, and dates, and never the text of a field. The host SHALL accept the value only if it has the provider's token form.

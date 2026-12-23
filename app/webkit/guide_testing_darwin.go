@@ -8,6 +8,7 @@ import "C"
 
 import (
 	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"io"
 	"os"
@@ -91,4 +92,10 @@ func terminateGuidePage(w *GuideWindow) chan string {
 	token, done := evalWait()
 	C.guide_test_terminate_page(C.uint64_t(w.id), C.uint64_t(token))
 	return done
+}
+
+func snapshotGuide(w *GuideWindow) ([]byte, error) {
+	token, done := evalWait()
+	C.guide_test_snapshot(C.uint64_t(w.id), C.uint64_t(token))
+	return base64.StdEncoding.DecodeString(<-done)
 }

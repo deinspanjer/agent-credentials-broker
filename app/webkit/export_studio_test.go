@@ -44,6 +44,10 @@ func (w *TestStudio) Snapshot() ([]byte, error) {
 	return base64.StdEncoding.DecodeString(<-testStudioAction(w.id, "snapshot"))
 }
 
+func (w *TestStudio) NativeSnapshot() ([]byte, error) {
+	return base64.StdEncoding.DecodeString(<-testStudioAction(w.id, "snapshot-native"))
+}
+
 func PressStripForTest(w *GuideWindow) { w.apply(w.host.Press()) }
 
 func ReadGuideForTest(w *GuideWindow) {

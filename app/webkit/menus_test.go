@@ -88,9 +88,28 @@ func TestAMenuChoiceThatIsMissingStopsTheFill(t *testing.T) {
 	s.visit("/cases/menus?expires_in=90&contents=write&issues=read&pull_requests=write")
 	s.waitStep(2, guide.ButtonFill)
 	s.press()
-	s.waitStep(2, guide.ButtonRetry)
+	if strip := s.waitStep(2, guide.ButtonRetry); strip.Status !=
+		"The guide couldn't find “Admin” in Issues. Set the open fields on the page, or press Retry." {
+		t.Fatalf("strip: %+v", strip)
+	}
 	if got := s.eval(`return document.querySelector('[data-permission=Issues] .level').textContent + "|" + !!document.getElementById('level-menu')`); got != "Read-only|false" {
 		t.Fatalf("Issues on the page: %s", got)
+	}
+}
+
+func TestAnOutOfRangeDateNeverCountsAsSet(t *testing.T) {
+	s := open(t, testRecipe(t, "menus.json"))
+	s.waitStep(3, "Generate token")
+	s.visit("/cases/menus?expires_in=30&contents=write&issues=write&pull_requests=write")
+	s.waitStep(1, guide.ButtonFill)
+	s.eval(`document.querySelector('#custom-date').max = ` + quote(expiryDate(45)) + `; return 1`)
+	s.press()
+	if strip := s.waitStep(1, guide.ButtonRetry); strip.Status !=
+		"The guide couldn't set Expiry. Set it on the page, or press Retry." || strip.Items[0].Same {
+		t.Fatalf("strip: %+v", strip)
+	}
+	if got := s.eval(`const date=document.querySelector('#custom-date'); return date.value + "|" + date.validity.rangeOverflow`); got != expiryDate(90)+"|true" {
+		t.Fatalf("the fixture did not retain the rejected value: %s", got)
 	}
 }
 

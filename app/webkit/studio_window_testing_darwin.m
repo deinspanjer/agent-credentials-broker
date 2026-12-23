@@ -11,37 +11,6 @@ static void report(uint64_t token, NSString *text) {
     goGuideEval(token, (void *)data.bytes, data.length);
 }
 
-static void snapshotStudio(StudioWindow *studio, uint64_t token) {
-    NSView *content = studio.window.contentView;
-    [studio.window setContentSize:NSMakeSize(1200, 600)];
-    NSArray<WKWebView *> *views = @[studio.column.view, studio.guide.strip, studio.guide.page];
-    NSMutableDictionary<NSValue *, NSImage *> *images = [NSMutableDictionary new];
-    dispatch_group_t pending = dispatch_group_create();
-    for (WKWebView *view in views) {
-        NSValue *frame = [NSValue valueWithRect:[view convertRect:view.bounds toView:content]];
-        dispatch_group_enter(pending);
-        [view takeSnapshotWithConfiguration:nil completionHandler:^(NSImage *image, NSError *error) {
-            if (image) images[frame] = image;
-            dispatch_group_leave(pending);
-        }];
-    }
-    dispatch_group_notify(pending, dispatch_get_main_queue(), ^{
-        if (images.count != views.count) {
-            report(token, @"incomplete snapshot");
-            return;
-        }
-        NSImage *window = [NSImage imageWithSize:content.bounds.size flipped:NO drawingHandler:^BOOL(NSRect rect) {
-            [NSColor.separatorColor setFill];
-            NSRectFill(rect);
-            for (NSValue *frame in images) [images[frame] drawInRect:frame.rectValue];
-            return YES;
-        }];
-        NSBitmapImageRep *bitmap = [NSBitmapImageRep imageRepWithData:window.TIFFRepresentation];
-        NSData *png = [bitmap representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
-        report(token, [png base64EncodedStringWithOptions:0] ?: @"snapshot could not be encoded");
-    });
-}
-
 // Record the real delegate's decision for one request. A navigation that
 // fails to load for some other reason must not look like a policy refusal.
 @interface GuideNavigationProbe : NSObject <WKNavigationDelegate>
@@ -141,8 +110,9 @@ void studio_test_action(uintptr_t handle, uint64_t token, const char *action) {
             result = @"disposed";
         } else if (!s.window) {
             result = @"closed";
-        } else if ([name isEqual:@"snapshot"] && s.guide.page && s.guide.strip) {
-            snapshotStudio(s, token);
+        } else if (([name isEqual:@"snapshot"] || [name isEqual:@"snapshot-native"]) && s.guide.page && s.guide.strip) {
+            if ([name isEqual:@"snapshot"]) [s.window setContentSize:NSMakeSize(1200, 600)];
+            guide_test_snapshot_views(s.window.contentView, @[s.column.view, s.guide.strip, page], token);
             return;
         } else if ([name isEqual:@"title"]) {
             result = s.window.title;
