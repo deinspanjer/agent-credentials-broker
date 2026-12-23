@@ -294,7 +294,9 @@ func (p *pointSession) approve(w *workWindow) (any, error) {
 				}
 			}
 		}
-		return map[string]any{"unusable": "The guide has no reliable way to find these controls. Edit the recipe file, then press Take in.", "skipped": skipped}, nil
+		reason := fmt.Sprintf("The guide can’t reliably find %s on this page.", kind)
+		next := fmt.Sprintf("To repair %s, edit the recipe file, then press Take in.", p.request.Name)
+		return map[string]any{"unusable": reason + " " + next, "skipped": skipped}, nil
 	}
 	p.prompt = pointPrompt(p.request.Name, p.jobs[0], count, marked, forms)
 	return nil, nil
@@ -500,6 +502,7 @@ func (s library) pointResult(json.RawMessage) (any, error) {
 	locator, skipped := point.choose(answer.Candidates, personal, pointConflict(w, point.pointPart, personal))
 	if locator == nil || answer.Blocked != nil || answer.Refused != "" {
 		reason := noPointLocator
+		form := slices.ContainsFunc(answer.Candidates, func(candidate pointCandidate) bool { return candidate.Shape == "form" })
 		if answer.Blocked != nil && *answer.Blocked > 0 && *answer.Blocked <= len(point.refusals) && len(skipped) == 0 {
 			skipped = point.refusals[*answer.Blocked-1]
 		}
@@ -509,11 +512,17 @@ func (s library) pointResult(json.RawMessage) (any, error) {
 				reason = "That control’s selector contains a personal value."
 			case detail.Reason == reasonNumber:
 				reason = "That selector may name one account or token."
+			case form && strings.HasPrefix(detail.Reason, "Step "):
+				reason = strings.Replace(detail.Reason, " uses it as its marker.", " already uses this form.", 1)
 			case strings.HasPrefix(detail.Reason, "Step ") || strings.HasPrefix(detail.Reason, "The interruption "):
-				reason = strings.Replace(detail.Reason, " uses it as its marker.", " already uses it.", 1)
+				reason = detail.Reason
 			}
 		}
-		next := "Select another control, or edit the recipe file."
+		name := point.request.Name
+		next := fmt.Sprintf("If that is %s, edit the recipe file; otherwise select %s.", name, name)
+		if point.jobs[0] == pointMarker {
+			next = fmt.Sprintf("Select a heading unique to “%s”, or edit the recipe file.", name)
+		}
 		if answer.Refused != "" && (answer.Blocked == nil || *answer.Blocked == 0) {
 			reason = "That is not " + pointKinds[answer.Refused] + "."
 			next = point.prompt

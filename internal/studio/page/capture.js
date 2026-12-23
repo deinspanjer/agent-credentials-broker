@@ -152,6 +152,13 @@ async function guideStudioPage(input) {
     return note;
   }
 
+  function paintedRect(el) {
+    if (role(el) !== 'heading') return el.getBoundingClientRect();
+    const text = document.createRange();
+    text.selectNodeContents(el);
+    return text.getBoundingClientRect();
+  }
+
   // An iframe's input events never reach our listeners, including an
   // iframe inside a closed shadow root. Intercept the physical gesture in
   // the top layer, then hit-test underneath for a main-document element.
@@ -621,14 +628,23 @@ async function guideStudioPage(input) {
             const label = `Use this ${kind}${name && !['form', 'heading'].includes(kind) ? ' for ' + name : ''}`;
             const occupied = visible.filter(field => field !== el).flatMap(field => [field, ...pointLabels(field)]);
             occupied.push(...pointLabels(el));
+            occupied.push(...document.querySelectorAll('h1,h2,h3,h4,h5,h6,[role=heading]'));
             drawOutlines([el], 'pick', { words: label, occupied });
           } else {
             const host = noteHost('selection-note', raw);
             const note = noteText(el ? `The guide can’t use this ${kind}` : noTarget);
             note.style.position = 'fixed';
-            note.style.left = `${Math.max(4, Math.min(event.clientX + 10, innerWidth - 205))}px`;
-            note.style.top = `${Math.max(4, Math.min(event.clientY + 14, innerHeight - 42))}px`;
             host.shadow.append(note);
+            const width = note.getBoundingClientRect().width;
+            const text = raw?.closest('h1,h2,h3,h4,h5,h6,[role=heading],button,label');
+            const rect = text && paintedRect(text);
+            let x = event.clientX + 10, y = event.clientY + 14;
+            if (rect && x < rect.right && x + width > rect.left && y < rect.bottom) {
+              if (rect.right + width + 12 < innerWidth) x = rect.right + 10;
+              else y = rect.bottom + 6;
+            }
+            note.style.left = `${Math.max(4, Math.min(x, innerWidth - width - 4))}px`;
+            note.style.top = `${Math.max(4, Math.min(y, innerHeight - 30))}px`;
             hint = host;
           }
         }
@@ -1221,12 +1237,7 @@ async function guideStudioPage(input) {
       let above = 0, below = 0;
       for (const {el, host, box, label} of boxes) {
         if (!host.isConnected) continue;
-        let rect = el.getBoundingClientRect();
-        if (purpose !== 'play' && role(el) === 'heading') {
-          const text = document.createRange();
-          text.selectNodeContents(el);
-          rect = text.getBoundingClientRect();
-        }
+        const rect = purpose === 'play' ? el.getBoundingClientRect() : paintedRect(el);
         box.hidden = !el.isConnected || el.getClientRects().length === 0;
         box.style.left = '0px';
         box.style.top = '0px';
@@ -1246,14 +1257,21 @@ async function guideStudioPage(input) {
           const above = rect.top - height - 6;
           const below = rect.bottom + 6;
           const preferred = [beside ? right : aligned, rect.height > 110 ? rect.top + 6 : beside ? rect.top : rect.top > 30 ? above : below];
-          const bounds = occupied.map(el => el.getBoundingClientRect());
+          const bounds = occupied.filter(other => other !== el).map(paintedRect);
+          const target = rect.height <= 110 ? [rect] : [];
           const places = [preferred, [right, above], [right, below], [aligned, above], [aligned, below],
-            [rect.left - width - 8, rect.top], [right, below + height + 12], [aligned, below + height + 26]]
+            [rect.left - width - 8, rect.top], [right, above - height - 12], [right, below + height + 12],
+            [aligned, below + height + 26]]
             .map(([x, y]) => [Math.max(4, Math.min(x, innerWidth - width - 4)), Math.max(3, Math.min(y, innerHeight - height - 3))]);
-          const [x, y] = places.find(([x, y]) => !bounds.some(other =>
-            x < other.right && x + width > other.left && y < other.bottom && y + height > other.top)) ?? places[0];
-          label.style.left = `${x - base.left}px`;
-          label.style.top = `${Math.max(3, y) - base.top}px`;
+          const overlaps = ([x, y], obstacles) => obstacles.some(other =>
+            x < other.right && x + width > other.left && y < other.bottom && y + height > other.top);
+          const outsideTarget = places.filter(place => !overlaps(place, target));
+          const place = outsideTarget.find(place => !overlaps(place, bounds)) ?? outsideTarget[0];
+          label.style.visibility = place ? '' : 'hidden';
+          if (place) {
+            label.style.left = `${place[0] - base.left}px`;
+            label.style.top = `${place[1] - base.top}px`;
+          }
         }
       }
       edgeNotes.forEach(([side, note], i) => {

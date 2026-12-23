@@ -229,8 +229,10 @@ func TestStudioRepairVisualWalk(t *testing.T) {
 	shot("marker-finished", "Marker: the heading “Choose repository access” · not found.", nextStep)
 	click("Select on page")
 	waitPanel("Click something that only this step’s page has")
-	webkit.EvalPage(window, `document.querySelector('[name=token_name]').click(); return 1`)
-	shot("marker-reserved-form", "already uses it", nextStep)
+	webkit.EvalPage(window, `const field = document.querySelector('[name=token_name]');
+		const box = field.getBoundingClientRect();
+		for (const type of ['mousemove','click']) field.dispatchEvent(new MouseEvent(type, {bubbles:true,cancelable:true,clientX:box.right-5,clientY:box.top+8})); return 1`)
+	shot("marker-reserved-form", "already uses this form", nextStep)
 	webkit.EvalPage(window, `document.querySelector('#access h2').click(); return 1`)
 	waitPanel("The play expects step 2 “Repository access”. This page shows it.")
 	shot("marker-finished-repaired", "Repaired step 2 “Repository access”", accessStep)

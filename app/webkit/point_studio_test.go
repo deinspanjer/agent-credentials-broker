@@ -150,7 +150,10 @@ func TestSelectionKeepsASharedWrapperInactiveAndShowsOnlySafeWords(t *testing.T)
 		got := isolated(`const [host, root] = [...fixtureOverlays].filter(([el]) => el.isConnected && el.dataset.guideStudio === 'pick').at(-1) ?? [];
 			if (!host) return "";
 			const box = root.querySelector('div').getBoundingClientRect();
+			const label = root.querySelector('span').getBoundingClientRect();
 			const button = document.querySelector('#token-expiry button').getBoundingClientRect();
+			if (label.left < button.right && label.right > button.left &&
+				label.top < button.bottom && label.bottom > button.top) return "label covers control";
 			return (Math.abs(box.left - button.left + 3) < 1 && Math.abs(box.width - button.width - 6) < 1 ? "control|" : "wrapper|") + root.textContent;`)
 		captureprobes.AssertFixtureAbsent(t, "point/selection-overlay", got)
 		if got != "control|Use this menu" {
