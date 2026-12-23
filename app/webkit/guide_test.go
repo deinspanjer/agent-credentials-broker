@@ -403,9 +403,9 @@ func TestSignInAndOtherPagesOfferNoFill(t *testing.T) {
 	}
 	s.visit("/settings")
 	strip = s.waitStrip("the elsewhere strip", func(strip guide.Strip) bool {
-		return strip.Status == "Open the token page."
+		return strip.Button == guide.ButtonOpenPage
 	})
-	if strip.Button != "" {
+	if strip.OpenLink {
 		t.Fatalf("elsewhere strip: %+v", strip)
 	}
 	waitFor(t, "the rendered elsewhere strip", func() bool {
@@ -594,13 +594,13 @@ func TestANavigationDuringAFillDiscardsItsResult(t *testing.T) {
 	mark := s.rec.mark()
 	s.press()
 	s.waitStrip("the page elsewhere", func(strip guide.Strip) bool {
-		return strip.Status == "Open the token page."
+		return strings.Contains(strip.Status, "token page") && strip.Number == 0
 	})
 	time.Sleep(500 * time.Millisecond)
 	if got := s.rec.fills(mark); !slices.Equal(got, []string{"name"}) {
 		t.Fatalf("fills %v", got)
 	}
-	if strip := s.strip(); strip.Button != "" {
+	if strip := s.strip(); strip.Button != "" && strip.Button != guide.ButtonOpenPage {
 		t.Fatalf("strip: %+v", strip)
 	}
 }
@@ -629,7 +629,9 @@ func TestAFederatedSignInRunsNoScript(t *testing.T) {
 	s.visit("/login")
 	s.waitStrip("the sign-in state", func(strip guide.Strip) bool { return strip.Title == "Sign in" })
 	s.eval(`document.getElementById('sso').click(); return 1`)
-	strip := s.waitStrip("the identity provider", func(strip guide.Strip) bool { return strings.HasPrefix(strip.Status, "The guide runs nothing") })
+	strip := s.waitStrip("the identity provider", func(strip guide.Strip) bool {
+		return strings.HasPrefix(strip.Status, "The guide does nothing on this site.")
+	})
 	if strip.Button != "" {
 		t.Fatalf("strip: %+v", strip)
 	}

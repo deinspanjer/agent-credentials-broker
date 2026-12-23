@@ -116,15 +116,11 @@ func (file recipeFile) work(kind, name string) (Work, *outline) {
 		runnable.Origin, runnable.Open = "", ""
 	default:
 		runnable.Origin = "https://" + site
-		if kind == "draft" || !openReady {
-			runnable.Open = runnable.Origin + "/"
+		if !openReady {
+			runnable.Open = ""
 		}
 	}
-	var values guide.Values
-	if kind == "guide" || len(r.Steps) != 0 {
-		values = testValues()
-	}
-	return Work{Kind: kind, Site: site, Name: name, Recipe: &runnable, Values: values, failures: failures}, result
+	return Work{Kind: kind, Site: site, Name: name, Recipe: &runnable, Values: testValues(), failures: failures}, result
 }
 
 func keepComplete[T any](parts []T, bad map[int]bool) []T {

@@ -45,7 +45,7 @@ In the studio, the strip SHALL offer **Open the token page** by the token guide'
 - **THEN** the strip names the next step and the fields to look for, and offers no button and no link
 
 ### Requirement: A sign-in on the way to the opening address is part of the walk
-When the site answers the opening address with a sign-in, at that address or another, the play SHALL keep the step that it expects. The strip SHALL say to do a sign-in first, before it offers the token page. The panel SHALL NOT say that the guide can't find the step without saying that a sign-in comes first. When a page then shows the step, the play SHALL go on with it.
+When the site answers the opening address with a sign-in, at that address or another, the play SHALL keep the step that it expects. The strip SHALL say to do a sign-in first, before it offers the token page. The panel SHALL offer selection at that address only for the case that the author has signed in and is on the right page. When a page then shows the step, the play SHALL go on with it.
 
 #### Scenario: Signed out
 - **WHEN** the author opens a draft, signed out, and presses **Play**, and the site redirects the opening address to a sign-in page that the recipe does not name
@@ -61,7 +61,12 @@ When the site answers the opening address with a sign-in, at that address or ano
 
 #### Scenario: A sign-in at the opening address itself
 - **WHEN** the site answers the opening address with a page to confirm the sign-in, without a redirect
-- **THEN** the strip and the panel say to do that first, and the strip offers no page
+- **THEN** the strip says to do that first and offers no page, and the panel's selection advice applies after sign-in
+
+#### Scenario: A missing or ambiguous step on the form after a visit
+- **WHEN** the guide has seen a step at the opening address and cannot find the expected step there now, or cannot choose it from multiple matches
+- **THEN** the strip names the step and directs the author to repair it in the panel if the panel offers selection there
+- **AND** otherwise the strip shows the step's by-hand sentence, if it has one
 
 #### Scenario: An identity provider's page
 - **WHEN** the sign-in goes through a page on another origin
@@ -196,7 +201,7 @@ With nothing open, Home SHALL list `guides/` guides by service, version, and ste
 - **AND** **Explore** on its row loads `https://example.org/` and shows the site's flow
 
 ### Requirement: The author opens a draft or a guide
-At most one draft, `guides/` recipe, or site SHALL be open. The right side SHALL load a draft or a guide at its opening address with test values, or at its site root if it has none or that address fails the check. The left column SHALL show the draft's name, site, and step labels (or that it has none), or the guide's title, service, version, site, interruptions, and ordered step labels. Its only step edit SHALL be a repair by pointing. A draft SHALL change only on **Take in** or a repair.
+At most one draft, `guides/` recipe, or site SHALL be open. The right side SHALL load a draft or a guide at its opening address with test values, or at its site root if it has none or that address fails the check. The left column SHALL show the recipe's title and site and put states and ordered step labels on **Recipe**. Its only step edit SHALL be a repair by selecting on the page. A draft SHALL change only on **Take in** or a repair.
 
 #### Scenario: Opening a new draft
 - **WHEN** the author opens the draft `example-new-token` of the site `example.com`, which **Explore a site** started and which has no opening address
@@ -220,7 +225,7 @@ At most one draft, `guides/` recipe, or site SHALL be open. The right side SHALL
 
 #### Scenario: Opening a written guide
 - **WHEN** the author opens a guide in `guides/` with a sign-in page state and three steps
-- **THEN** the right side loads the guide's opening address, and the left column shows the guide's title, service, version, and site, the sign-in as an interruption, and the three steps' labels in order, and offers no action that changes a step but a repair by pointing
+- **THEN** the right side loads the guide's opening address, and the left column shows the guide's title and site, with the sign-in state and three ordered step labels on **Recipe**
 
 #### Scenario: A second work window
 - **WHEN** a draft is open
@@ -275,7 +280,7 @@ The studio SHALL show its controls in a fixed-width left column. While something
 - **THEN** the right side says that nothing is open, and the left column shows the home screen
 
 ### Requirement: A play names the step it expects
-The panel SHALL name the step the play expects and mark steps in the list as **passed earlier**, **passed over**, or **expected**. If the guide shows it, the panel SHALL list its parts. Off the routes, it SHALL say that the step is on another page. On a page of the routes where the step's marker finds nothing, it SHALL say so by the step's name and offer **Select on page** for the case that this is the right page. No saved page SHALL determine which step is expected or missing.
+The panel SHALL name the expected step and mark steps in the outline as **passed earlier**, **passed over**, or **expected**. If the guide shows the expected step, the panel SHALL list its parts. Off the routes, it SHALL say that the step is on another page. Where the guide cannot find the expected step on its routes, the panel SHALL offer **Select on page** when that step can be repaired there. No saved page SHALL determine which step is expected or missing.
 
 #### Scenario: A page in between
 - **WHEN** a play expects the token form's first step and the author passes through the site's settings page outside the recipe's routes
@@ -291,11 +296,31 @@ The panel SHALL name the step the play expects and mark steps in the list as **p
 
 #### Scenario: A page after the form was sent
 - **WHEN** the author has sent the form, the play expects **Generate token**, and the page that follows is on the routes and matches no marker
-- **THEN** the panel says that this page may come after **Generate token**, and offers **Select on page** for the step after it, not for **Generate token**
+- **THEN** the panel says that the form may have been sent after **Generate token**, the last step on the form, and offers **Select on page** for the step after it
 
 #### Scenario: A form sent with a field open
 - **WHEN** the author sends the one-page form while the play still expects its permissions step, and the page that follows is on the routes and matches no marker
 - **THEN** the panel offers **Select on page** for the token step, which was not on the form, and for no step that was
+
+### Requirement: Marker diagnostics are under a disclosure
+On a page that the guide checks for steps, the block SHALL name a missing expected step or say why its matches are ambiguous. It SHALL offer **Select on page** when allowed. **Technical details** SHALL hold the marker selector and match evidence. Off the routes, **Already on the step’s page?** SHALL start closed and explain how to check the routes when opened. It SHALL offer no selection there.
+
+#### Scenario: A renamed heading
+- **WHEN** the provider renames the heading that marks the step that the play expects, and the window shows that step's page
+- **THEN** the panel says it cannot find the named expected step and shows **Select on page** with advice if this is the right page
+
+#### Scenario: A marker with multiple matches
+- **WHEN** the expected step's marker finds two headings on a page on the routes
+- **THEN** the block says that two places match the step and offers **Select on page**
+
+#### Scenario: A marker in an ambiguous container
+- **WHEN** the marker's container finds two elements on a page on the routes, even if the marker itself finds none or one
+- **THEN** the block says that the studio cannot tell which part of the page to look in and offers **Select on page**
+
+#### Scenario: A marker on a page off the routes
+- **WHEN** the play expects a step and the author visits a page of the guide's origin that none of its routes matches, even if the marker or its container finds several elements
+- **THEN** the disclosure starts closed and the panel says that the step is on another page
+- **AND** opening the disclosure shows the route diagnosis and match count but no selection
 
 ### Requirement: The studio keeps what the developer typed
 The studio SHALL keep the text, choices, and rows that the author entered into a field of the left column and that no action has taken yet, across every redraw of its screen: after another action, after a refused action, after a change of the studio's state, and after something is opened and closed. It SHALL forget such input once the action that takes it succeeds, and SHALL keep it in the interface's memory only, apart from the draft in the store.
@@ -322,23 +347,23 @@ The studio SHALL keep the text, choices, and rows that the author entered into a
 - **THEN** the chosen part and kind are still chosen
 
 ### Requirement: The panel reports the current page in the page's words
-While a draft or a guide whose steps run is open, **What the guide sees on this page** SHALL say which step is open in the guide above the page, or why none is open. For each part of the shown step, the panel SHALL name the part by its job and by what the page shows, such as a field's label or a button's text. It SHALL report the match and reading together without repeating a missing match as a reading. Each judgment SHALL be the guide's own.
+**This page** SHALL show one actionable step: the unfinished step the guide shows, otherwise the step the play expects. A part's row SHALL use its recipe name and say whether it is ready, repaired, correctly set, or needs action. The report SHALL rely on the guide's own readings. It SHALL show no diagnosis when a no-play page is off the routes.
 
 #### Scenario: A step that passes
 - **WHEN** the page shows the name step with the token name that the guide wants
-- **THEN** the panel says that the step is done on this page, and lists the field labelled Token name as found and as wanted
+- **THEN** the panel says that the step's fields are set correctly and lists Token name as set correctly
 
 #### Scenario: A field that differs
 - **WHEN** the page shows another expiry than the guide wants
-- **THEN** the panel lists the expiry as found, says what it shows and what the guide wants, and says that it differs
+- **THEN** the panel lists the expiry as ready and names the current choice only if the guide reads a recognized option
 
 #### Scenario: A page with no step
 - **WHEN** the window shows a page of the guide's routes on which no step's marker is found
-- **THEN** the panel says that the guide shows no step on this page
+- **THEN** during a play, the panel names the expected step and offers **Select on page** if this is the step's page and a repair is allowed
 
 #### Scenario: A page off the guide's routes
 - **WHEN** no play is active and the window shows a page of the guide's site that none of its routes matches
-- **THEN** the strip offers the token page, and the panel shows no repair advice
+- **THEN** the panel offers **Play** without showing route failure or repair advice, and the strip offers the token page when it knows where the next step is
 
 #### Scenario: A page on its way to another site
 - **WHEN** a load to another origin has begun and the old page is still in view
@@ -372,7 +397,7 @@ No text field's value, no token, and no address of the current page SHALL reach 
 - **THEN** nothing that the panel receives holds the address or a part of it
 
 ### Requirement: The scaffold submits nothing on the provider
-The studio SHALL NOT relay a next action, press a submitting control, or submit a form. **Fill this step** MAY press non-submitting controls to set fields. Only the developer's click on the page, outside marking and pointing, and the developer's own loads SHALL move the page on. Where the guide would relay a next action, the studio SHALL outline the element that the relay would click and say how many match. Finding, counting, outlining, and pointing SHALL NOT click or change any control.
+The studio SHALL NOT relay a next action, press a submitting control, or submit a form. **Fill this step** MAY press menu buttons, choices, and other non-submitting controls to set fields. Only the developer's click on the page, outside marking and selection, and the developer's own loads SHALL move the page on. Where the guide would relay a next action, the studio SHALL outline its target and say how many match. Inspection and selection SHALL NOT click or change controls.
 
 #### Scenario: The studio's window
 - **WHEN** the studio is started and nothing is open
@@ -385,7 +410,7 @@ The studio SHALL NOT relay a next action, press a submitting control, or submit 
 
 #### Scenario: The next action outlined
 - **WHEN** the current step's fields are done and its next action is **Generate token**
-- **THEN** the panel names the page's **Generate token** button with a match count of one, and the page outlines it, also when the button is inside an open modal dialog
+- **THEN** the panel names the page's **Generate token** button, and the page outlines it, also when the button is inside an open modal dialog
 - **AND** the button receives no click until the developer clicks it on the page, and that click reaches the button through the outline
 
 #### Scenario: A fill uses a custom menu

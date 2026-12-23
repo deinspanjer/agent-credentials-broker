@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -319,6 +320,12 @@ func TestATakenInStepReachesTheStrip(t *testing.T) {
 
 func pageReportDraft(t *testing.T, address, fixture string, after func(time.Duration) <-chan time.Time) (*webkit.GuideWindow, func(string) []byte, func(string), string) {
 	t.Helper()
+	window, send, takeIn, recipe := pageReportDraftWithResponse(t, address, fixture, after, nil)
+	return *window, send, takeIn, recipe
+}
+
+func pageReportDraftWithResponse(t *testing.T, address, fixture string, after func(time.Duration) <-chan time.Time, respond func(http.ResponseWriter, *http.Request) bool) (**webkit.GuideWindow, func(string) []byte, func(string), string) {
+	t.Helper()
 	clone, store := studioClone(t), filepath.Join(t.TempDir(), "store")
 	t.Setenv("GUIDE_STUDIO_STATE", store)
 	var host *webkit.TestStudio
@@ -339,9 +346,9 @@ func pageReportDraft(t *testing.T, address, fixture string, after func(time.Dura
 		}
 		return reply
 	}
-	host = webkit.OpenStudioForTest(webkit.Studio{Title: "Guide studio", Page: "index.html",
+	host = webkit.OpenStudioWithResponse(webkit.Studio{Title: "Guide studio", Page: "index.html",
 		Files:  fstest.MapFS{"index.html": {Data: []byte("<!doctype html><title>Fixture studio</title>")}},
-		Handle: router.Handle, BackToHome: controls.BackToHome}, t)
+		Handle: router.Handle, BackToHome: controls.BackToHome}, t, respond)
 	send(`{"action":"studio.explore","body":{"address":"https://guide.test` + address + `"}}`)
 	webkit.WaitFor(t, "the fixture page", func() bool {
 		return window.DocumentRevision() != 0 && webkit.EvalPage(window, `return document.readyState`) == "complete"
@@ -364,7 +371,133 @@ func pageReportDraft(t *testing.T, address, fixture string, after func(time.Dura
 			t.Fatalf("take-in did not apply: %s", reply)
 		}
 	}
-	return window, send, takeIn, recipe
+	return &window, send, takeIn, recipe
+}
+
+func TestADraftOpensAtItsOpeningAddress(t *testing.T) {
+	window, send, takeIn, recipe := pageReportDraftWithResponse(t, "/", "form", time.After, nil)
+	takeIn(formBeforeFilling(recipe))
+	send(`{"action":"studio.work.close"}`)
+	send(`{"action":"studio.draft.open","body":{"site":"guide.test","name":"fixture-draft"}}`)
+	webkit.WaitFor(t, "the first step at the draft's opening address", func() bool {
+		win := *window
+		seen := win.Seen()
+		_, first := seen.Steps["name-expiry"]
+		return strings.HasPrefix(win.Address(), "https://guide.test/tokens/new") && first && seen.Current == 0
+	})
+}
+
+func formBeforeFilling(recipe string) string {
+	return strings.Replace(recipe, "name={tokenName}&expires_in={expiryDays}", "name=unfinished&expires_in=90", 1)
+}
+
+func TestASignInOnTheWayToTheForm(t *testing.T) {
+	for _, next := range []string{"/tokens/new", "/"} {
+		t.Run(next, func(t *testing.T) {
+			window, send, takeIn, recipe := pageReportDraftWithResponse(t, "/settings", "form", time.After, func(w http.ResponseWriter, r *http.Request) bool {
+				switch r.URL.Path {
+				case "/tokens/new":
+					if _, err := r.Cookie("fixture_signed_in"); err != nil {
+						http.Redirect(w, r, "https://idp.test/fixture-sign-in", http.StatusFound)
+						return true
+					}
+				case "/fixture-sign-in":
+					fmt.Fprint(w, `<h1>Sign in</h1><a href="https://guide.test/fixture-return">Continue</a>`)
+					return true
+				case "/fixture-return":
+					http.SetCookie(w, &http.Cookie{Name: "fixture_signed_in", Value: "yes", Path: "/"})
+					http.Redirect(w, r, next, http.StatusFound)
+					return true
+				}
+				return false
+			})
+			takeIn(formBeforeFilling(recipe))
+			send(`{"action":"studio.work.close"}`)
+			send(`{"action":"studio.draft.open","body":{"site":"guide.test","name":"fixture-draft"}}`)
+			win := *window
+			send(`{"action":"studio.play.start"}`)
+			webkit.WaitFor(t, "the sign-in link in the strip", func() bool {
+				return strings.HasPrefix(win.Address(), "https://idp.test/") && win.Host().Strip().OpenLink
+			})
+			webkit.EvalPage(win, `document.querySelector('a').click(); return 1`)
+			if next == "/" {
+				webkit.WaitFor(t, "the signed-in start page", func() bool {
+					return win.Address() == "https://guide.test/" && win.Host().Strip().OpenLink
+				})
+				webkit.WaitFor(t, "the rendered link", func() bool {
+					return webkit.EvalStrip(win, `const link = document.getElementById('open'); if (link.hidden) return "hidden"; link.click(); return "clicked"`) == "clicked"
+				})
+			}
+			webkit.WaitFor(t, "the first step's parts after sign-in", func() bool {
+				reply := string(send(`{"action":"studio.work"}`))
+				return strings.Contains(reply, `"parts":[`) &&
+					strings.Contains(reply, `"title":"Name and expiry"`) &&
+					strings.HasPrefix(win.Address(), "https://guide.test/tokens/new")
+			})
+		})
+	}
+}
+
+func TestThePanelAfterAFormWasSent(t *testing.T) {
+	for _, openPermissions := range []bool{false, true} {
+		name, expected := "generate", 4
+		if openPermissions {
+			name, expected = "permissions", 3
+		}
+		t.Run(name, func(t *testing.T) {
+			window, send, takeIn, recipe := pageReportDraft(t, "/tokens/new", "form", time.After)
+			broken := strings.Replace(recipe, `"text": "Token created"`, `"text": "Here is your token"`, 1)
+			takeIn(broken)
+			send(`{"action":"studio.play.start"}`)
+			name, _ := json.Marshal("guide-studio test " + time.Now().Format(time.DateOnly))
+			script := `document.getElementById('name').value = ` + string(name) + `;
+				const expiry = document.getElementById('expiry');
+				expiry.value = '7'; expiry.dispatchEvent(new Event('change'));
+				document.querySelector('[value=selected]').checked = true;`
+			if !openPermissions {
+				script += `for (const field of document.querySelectorAll('[data-permission]')) field.value = 'read';`
+			}
+			webkit.EvalPage(window, script+` return 1`)
+			type playReport struct {
+				Expects   int
+				AfterForm string
+				Marker    *struct {
+					Step  int
+					Point string
+				}
+			}
+			read := func() *playReport {
+				var reply struct{ Result struct{ Play *playReport } }
+				if err := json.Unmarshal(send(`{"action":"studio.work"}`), &reply); err != nil {
+					t.Fatal(err)
+				}
+				return reply.Result.Play
+			}
+			webkit.WaitFor(t, "the form step to become expected", func() bool {
+				play := read()
+				return play != nil && play.Expects == expected
+			})
+			webkit.EvalPage(window, `document.getElementById("generate").click(); return 1`)
+			var handle string
+			webkit.WaitFor(t, "only the token step offered for selection", func() bool {
+				play := read()
+				if play == nil || play.Expects != expected || play.AfterForm != "Generate token" || play.Marker == nil || play.Marker.Step != 5 {
+					return false
+				}
+				handle = play.Marker.Point
+				return handle != ""
+			})
+			send(fmt.Sprintf(`{"action":"studio.point.start","body":{"point":%q}}`, handle))
+			webkit.EvalPage(window, `document.querySelector('h1').click(); return 1`)
+			repair := send(`{"action":"studio.point.result"}`)
+			if !strings.Contains(string(repair), `"repair":`) {
+				t.Fatalf("the selection did not repair the token step: %s", repair)
+			}
+			webkit.WaitFor(t, "the repaired token step to show", func() bool {
+				return window.Seen().Current == 4
+			})
+		})
+	}
 }
 
 func TestPointingRepairsAFieldThatNoLongerMatches(t *testing.T) {
@@ -515,7 +648,7 @@ func TestAPlayFollowsAWizard(t *testing.T) {
 	webkit.WaitFor(t, "the missing expected marker on page two", func() bool {
 		play := read().Play
 		return play != nil && play.Expects == 2 && play.Steps[0] == "passed" && !play.Shown &&
-			strings.Contains(play.Line, "Go on to the page that shows it.") && play.Marker != nil &&
+			play.Marker != nil &&
 			play.Marker.Found != nil && *play.Marker.Found == 0 &&
 			play.Marker.LookedFor == "the heading “Choose permissions”"
 	})

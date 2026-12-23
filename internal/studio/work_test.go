@@ -173,14 +173,20 @@ func TestADraftOpensOnTheRootOfItsSite(t *testing.T) {
 	result[state](t, startAt(t, home, "https://example.com/private?value=fixture", "example-token"))
 	openTestDraft(t, home)
 	want := Work{Kind: "draft", Site: "example.com", Name: "example-token", Recipe: &guide.Recipe{
-		Name: "example-token", Title: "example-token", Origin: "https://example.com", Open: "https://example.com/",
+		Name: "example-token", Title: "example-token", Origin: "https://example.com",
 	}}
 	want.failures = emptyDraftFailures()
 	got := rec.work
 	got.recipeDigest = ""
 	got.guideHasDraft = false
+	got.Values = guide.Values{}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("draft work: %+v, recipe %+v", rec.work, rec.work.Recipe)
+	}
+	host := guide.NewHost(rec.work.Recipe, rec.work.Values)
+	host.NoRelay()
+	if got := host.OpenAddress(); got != "https://example.com/" {
+		t.Fatalf("draft opens at %q, want its site root", got)
 	}
 }
 
@@ -263,7 +269,7 @@ func TestExplicitDefaultPortDraftsUseOneSite(t *testing.T) {
 	}
 	for _, row := range got.Drafts {
 		assertOpened(t, callStudio(t, home, "studio.draft.open", map[string]string{"site": row.Site, "name": row.Name}))
-		if rec.work.Recipe.Open != "https://example.com/" || rec.work.Recipe.Origin != "https://example.com" || rec.work.Name != row.Name {
+		if rec.work.Recipe.Open != "" || rec.work.Recipe.Origin != "https://example.com" || rec.work.Name != row.Name {
 			t.Fatalf("opening %s: %+v", row.Name, rec.work.Recipe)
 		}
 		rec.closed()

@@ -26,6 +26,13 @@ void guide_call(uint64_t id, uint64_t seq, const char *body, const char *input);
 
 // Shows a strip state, as JSON, in the strip view.
 void guide_strip(uint64_t id, const char *json);
+void guide_load_opening(uint64_t id, const char *url);
+
+typedef enum {
+    GuideDocumentCurrent,
+    GuideOpeningArrived,
+    GuideOpeningFailed,
+} guide_document_event;
 
 // Closes the window. goGuideClosed follows.
 void guide_close(uint64_t id);
@@ -49,6 +56,7 @@ void guide_test_close_and_check_page(uint64_t id, uint64_t token);
 // For tests: simulates a content-process termination for the fixture page.
 void guide_test_terminate_page(uint64_t id, uint64_t token);
 void guide_test_snapshot(uint64_t id, uint64_t token);
+void guide_test_appearance(uint64_t id, int dark);
 
 #ifdef __OBJC__
 #import <AppKit/AppKit.h>
@@ -72,8 +80,10 @@ void guide_test_snapshot(uint64_t id, uint64_t token);
 - (void)dismiss;
 - (void)finishClosing;
 - (void)layoutViewsInRect:(NSRect)rect;
+- (void)loadPage:(NSURLRequest *)request;
+- (void)loadOpeningPage:(NSURL *)url;
 - (void)pageAddressDidChange:(NSURL *)url;
-- (void)pageDocumentDidActivate;
+- (void)pageDocumentDidActivate:(NSURL *)url;
 - (void)evaluatePage:(NSString *)body input:(NSString *)input completion:(void (^)(NSString *))completion;
 - (void)closeViews;
 @end
@@ -84,4 +94,5 @@ void guide_serve_asset(id<WKURLSchemeTask> task, BOOL (^read)(char *, void **, s
 GuideWindow *guideFor(uint64_t ident);
 void guide_test_eval_view(WKWebView *view, uint64_t token, NSString *script);
 void guide_test_snapshot_views(NSView *content, NSArray<WKWebView *> *views, uint64_t token);
+void guide_test_set_appearance(NSWindow *window, BOOL dark);
 #endif

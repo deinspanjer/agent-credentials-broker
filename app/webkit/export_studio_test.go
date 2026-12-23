@@ -36,10 +36,11 @@ func (w *TestStudio) Open(g StudioGuide, r *recorder) *GuideWindow {
 
 func EvalStrip(w *GuideWindow, js string) string { return <-evalStrip(w, js) }
 
-func (w *TestStudio) Left(js string) string { return <-evalStudioLeft(w.id, js) }
-func (w *TestStudio) Right() string         { return <-testStudioAction(w.id, "right") }
-func (w *TestStudio) Focus() string         { return <-testStudioAction(w.id, "focus") }
-func (w *TestStudio) CommandW() string      { return <-testStudioAction(w.id, "command-w") }
+func (w *TestStudio) Left(js string) string  { return <-evalStudioLeft(w.id, js) }
+func (w *TestStudio) Right() string          { return <-testStudioAction(w.id, "right") }
+func (w *TestStudio) Appearance(mode string) { <-testStudioAction(w.id, mode) }
+func (w *TestStudio) Focus() string          { return <-testStudioAction(w.id, "focus") }
+func (w *TestStudio) CommandW() string       { return <-testStudioAction(w.id, "command-w") }
 func (w *TestStudio) Snapshot() ([]byte, error) {
 	return base64.StdEncoding.DecodeString(<-testStudioAction(w.id, "snapshot"))
 }

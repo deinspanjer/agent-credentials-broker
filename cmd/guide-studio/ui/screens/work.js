@@ -456,7 +456,7 @@ export function showWork(screen, work, suggested, actions) {
     playHeader.classList.toggle('play-introduction', introduction);
     playPosition.textContent = introduction ? 'Press Play, then go through the site yourself. The panel shows what needs repair.'
       : !playing ? '' : step ? `Playing · step ${step} of ${next.steps.length}`
-      : next.play.end === 'complete' ? 'Play complete' : next.play.end ? 'Play ended' : 'Playing';
+      : next.play.end === 'complete' ? 'Play complete' : next.play.end ? 'At the end of the guide' : 'Playing';
     reportSection.hidden = !next.runs;
     if (next.runs) showReport(next, selection, feedback);
     noStep.hidden = next.runs;

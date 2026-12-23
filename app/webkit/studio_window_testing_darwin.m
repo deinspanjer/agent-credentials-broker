@@ -116,6 +116,9 @@ void studio_test_action(uintptr_t handle, uint64_t token, const char *action) {
             return;
         } else if ([name isEqual:@"title"]) {
             result = s.window.title;
+        } else if ([name isEqual:@"dark"] || [name isEqual:@"light"]) {
+            guide_test_set_appearance(s.window, [name isEqual:@"dark"]);
+            result = name;
         } else if ([name isEqual:@"right"]) {
             int count = 0;
             NSMutableArray *labels = [NSMutableArray new];

@@ -8,6 +8,45 @@ import (
 	"testing"
 )
 
+func TestTheStripNamesThePlaysStep(t *testing.T) {
+	h := testHost(t, "form.json")
+	h.NoRelay()
+	reply(t, h, "https://guide.test/tokens/new", formRead)
+	h.TrackPlay(true)
+	h.Expect("permissions")
+	h.Navigated("https://guide.test/settings", 2)
+	if got := h.Strip(); got.Button != ButtonOpenPage || !strings.Contains(got.Status, "step 3, “Permissions”") {
+		t.Fatalf("strip did not follow the play ahead of the page: %+v", got)
+	}
+	changed := *h.recipe
+	changed.Steps = append([]*Step(nil), changed.Steps...)
+	step := *changed.Steps[1]
+	step.Recognize = &Matcher{Role: "heading", Text: "Repository scope"}
+	changed.Steps[1] = &step
+	h.Reload(&changed, h.values)
+	h.Expect("repository-access")
+	if got := h.Strip(); got.Button != "" || got.OpenLink || !strings.Contains(got.Status, "step 2, “Repository access”") {
+		t.Fatalf("strip kept the old step's address after an edit: %+v", got)
+	}
+}
+
+func TestPostFormEvidenceDoesNotCoverThePagesOwnState(t *testing.T) {
+	for name, data := range map[string]string{
+		"named interruption": `{"page":"ok","lang":"en","states":["sign-in"],"steps":{}}`,
+		"discarded reading":  `{"unexpected":true}`,
+		"unsupported page":   `{"page":"ok","lang":"de","states":[],"steps":{}}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := testHost(t, "form.json")
+			reply(t, h, "https://guide.test/tokens/new", generateRead)
+			reply(t, h, "https://guide.test/login", data)
+			if got := h.Seen().AfterForm; len(got) != 0 {
+				t.Errorf("post-form advice covered %s: %v", name, got)
+			}
+		})
+	}
+}
+
 func TestARecipeWithoutStepsSaysSo(t *testing.T) {
 	for _, tc := range []struct{ name, title, status string }{
 		{"draft", "draft", "This guide has no steps yet."},
@@ -18,7 +57,7 @@ func TestARecipeWithoutStepsSaysSo(t *testing.T) {
 			h.NoRelay()
 			for _, page := range []struct{ address, status string }{
 				{"https://guide.test/settings", tc.status},
-				{"https://idp.test/sign-in", "The guide runs nothing on this page. It continues when the page returns to guide.test."},
+				{"https://idp.test/sign-in", "The guide does nothing on this site. It goes on when you are back on guide.test."},
 			} {
 				h.Navigated(page.address, 1)
 				if h.Tick().Call != nil || h.Press().Call != nil {

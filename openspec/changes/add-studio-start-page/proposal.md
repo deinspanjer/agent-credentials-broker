@@ -41,7 +41,7 @@ None.
 
 ## Depends on
 
-- `add-studio-repair` (stage 9), with its three pull requests that are agreed and not built: selecting on the page, the panel in three tabs, and the strip's texts. Task 1.1 archives it.
+- `add-studio-repair` (stage 9), which added selection on the page and the three-tab author panel. Stage 9 also refined the shared strip. This change builds on those behaviors.
 - `add-token-guide`, which is open, specifies the strip for the configuration app. This change edits its spec, design, and tasks in place, and builds the button in the shared strip.
 
 ## Impact

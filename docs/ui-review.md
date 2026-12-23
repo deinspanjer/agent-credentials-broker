@@ -7,7 +7,7 @@ Review each new or changed screen state at its real size. Include the result of 
 - Sticky and floating elements leave content and headings unobstructed while scrolling.
 - The last action's result is visible without scrolling. Main content comes before secondary lists.
 - Counts and lists group equivalent items and use the user's words. Each row says a result once. Internal kinds and placeholders stay out of summaries.
-- Text matches the user's situation. For example, say “Open the token page” when the user may never have visited it. A page the user is passing through reads as part of the walk. Show repair advice when the author asks for it or there is evidence of a problem.
+- Text matches the user's situation. Where the guide knows a page's address, give the reader an action that opens it. Use a link below the advice where the reader may need to stay on the current page. A page the user is passing through reads as part of the walk. Show repair advice when the author asks for it or there is evidence of a problem.
 - A walk fixture uses routes as narrow as a real recipe's. Pages the author passes through stay off the routes.
 - Every sentence tells the user a state, a result, or what to do. An instruction names the action, where to take it, and what to do next.
 - Every line shown by default helps the reader decide or act on their goal. Put mechanics in one details area, without a separate fold on every row.

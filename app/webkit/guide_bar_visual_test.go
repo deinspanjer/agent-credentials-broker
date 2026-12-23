@@ -124,9 +124,9 @@ func TestGuideBarVisualStates(t *testing.T) {
 
 	s.visit("/tokens/new?case=no-step")
 	s.eval(`document.querySelector('#name-heading').remove(); document.querySelector('#generate-heading').remove(); return 1`)
-	shot("on-route-no-step", "The guide can't find its next step on this page.")
+	shot("on-route-no-step", "Every step of this guide is done.")
 	s.visit("/settings")
-	shot("off-route", "Open the token page.")
+	shot("off-route", "Every step of this guide is done.")
 
 	// A fresh guide opens the last step without reading the first one.
 	s = open(t, recipe)

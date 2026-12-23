@@ -29,31 +29,35 @@ type playState struct {
 }
 
 type playObservation struct {
-	source   pageSource
-	reads    uint64
-	document uint64
-	place    string
-	line     string
-	shown    bool
-	onRoute  bool
-	doneHere bool
-	ahead    bool
-	later    bool
-	reopened *guide.Step
-	between  bool
+	source        pageSource
+	reads         uint64
+	document      uint64
+	place         string
+	line          string
+	shown         bool
+	onRoute       bool
+	doneHere      bool
+	ahead         bool
+	later         bool
+	reopened      *guide.Step
+	between       bool
+	afterForm     []string
+	unseenOpening bool
 }
 
 type playView struct {
-	Expects     int          `json:"expects"`
-	Shown       bool         `json:"shown"`
-	Between     bool         `json:"between,omitempty"`
-	Steps       []string     `json:"steps"`
-	Line        string       `json:"line"`
-	Earlier     string       `json:"earlier,omitempty"`
-	EarlierOpen bool         `json:"earlierOpen,omitempty"`
-	End         string       `json:"end,omitempty"`
-	PassedOver  []playMarker `json:"passedOver,omitempty"`
-	Marker      *playMarker  `json:"marker,omitempty"`
+	Expects       int          `json:"expects"`
+	Shown         bool         `json:"shown"`
+	Between       bool         `json:"between,omitempty"`
+	Steps         []string     `json:"steps"`
+	Line          string       `json:"line"`
+	Earlier       string       `json:"earlier,omitempty"`
+	EarlierOpen   bool         `json:"earlierOpen,omitempty"`
+	End           string       `json:"end,omitempty"`
+	PassedOver    []playMarker `json:"passedOver,omitempty"`
+	Marker        *playMarker  `json:"marker,omitempty"`
+	AfterForm     string       `json:"afterForm,omitempty"`
+	UnseenOpening bool         `json:"unseenOpening,omitempty"`
 }
 
 type playMarker struct {
@@ -213,7 +217,7 @@ func (p *playState) observe(source pageSource, seen guide.Seen, reads []guide.Pl
 	line, shown := pageLine(source.recipe, seen)
 	p.read = playObservation{source: source, reads: seen.Reads, document: seen.Document,
 		place: seen.Place, onRoute: playCanRead(seen),
-		doneHere: shown >= 0 && seen.Current < 0}
+		doneHere: shown >= 0 && seen.Current < 0, afterForm: seen.AfterForm, unseenOpening: seen.UnseenOpening}
 	p.readProgress(source.recipe, seen.Document, reads)
 	if source.revision == 0 || seen.Place == "loading" {
 		p.read.place = ""
@@ -297,10 +301,29 @@ func (p *playState) view(recipe *guide.Recipe, outline []*guide.Step, read *play
 		marker, measured := markers[next]
 		missing := marker.Found != nil && *marker.Found == 0 && !marker.Ambiguous
 		offRoute := read.place == "elsewhere"
-		if v.Between && (offRoute || missing) {
-			v.Line += " Go on to the page that shows it."
+		v.UnseenOpening = read.unseenOpening
+		if slices.Contains(read.afterForm, next.ID) {
+			last := slices.IndexFunc(recipe.Steps, func(step *guide.Step) bool {
+				return step.ID == read.afterForm[len(read.afterForm)-1]
+			})
+			if last >= 0 {
+				v.AfterForm = recipe.Steps[last].Label
+				if read.onRoute {
+					for _, later := range recipe.Steps[last+1:] {
+						if slices.Contains(read.afterForm, later.ID) {
+							continue
+						}
+						if target, ok := markers[later]; ok {
+							target.target, target.Label = later, later.Label
+							target.Step = slices.Index(outline, later) + 1
+							v.Marker = &target
+						}
+						break
+					}
+				}
+			}
 		}
-		if measured && !v.Shown && (read.onRoute || offRoute) &&
+		if v.AfterForm == "" && measured && !v.Shown && (read.onRoute || offRoute) &&
 			(v.Between || marker.Ambiguous || marker.Found != nil && *marker.Found >= 2 ||
 				missing && (read.doneHere || read.later)) {
 			marker.target = next
@@ -372,9 +395,20 @@ func (s library) setPlay(start bool) (any, error) {
 	}
 	if window, ok := w.window.(playWindow); ok {
 		window.TrackPlay(start)
+		w.expectStep(window)
 	}
 	view := w.snapshot()
 	s.windows.mu.Unlock()
 	s.tools.mu.Unlock()
 	return s.describeWork(view)
+}
+
+func (w *workWindow) expectStep(window playWindow) {
+	step := ""
+	if w.play != nil {
+		if next := w.play.expected(w.recipe); next >= 0 {
+			step = w.recipe.Steps[next].ID
+		}
+	}
+	window.Expect(step)
 }

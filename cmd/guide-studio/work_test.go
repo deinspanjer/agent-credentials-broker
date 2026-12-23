@@ -53,9 +53,14 @@ func TestTheStudioOpensTheConfigurationAppsGuide(t *testing.T) {
 	if got := string(home.Handle(open)); got != `{"result":null}` {
 		t.Fatalf("opening the draft: %s", got)
 	}
-	wantRecipe := &guide.Recipe{Name: "example-token", Title: "example-token", Origin: "https://example.com", Open: "https://example.com/"}
-	if !reflect.DeepEqual(description.Recipe, wantRecipe) || !reflect.DeepEqual(description.Values, guide.Values{}) {
+	wantRecipe := &guide.Recipe{Name: "example-token", Title: "example-token", Origin: "https://example.com"}
+	if !reflect.DeepEqual(description.Recipe, wantRecipe) || description.Values.ExpiryDays != 7 {
 		t.Fatalf("the window got recipe %+v and values %+v", description.Recipe, description.Values)
+	}
+	host := guide.NewHost(description.Recipe, description.Values)
+	host.NoRelay()
+	if got := host.OpenAddress(); got != "https://example.com/" {
+		t.Fatalf("the draft opens at %q, want its site root", got)
 	}
 	if !slices.Equal(description.Scripts, []string{guide.PageScript()}) || !slices.Equal(description.StartScripts, []string{studio.StartScript()}) {
 		t.Fatal("the work window must run the guide page script and add the studio listeners at document start")

@@ -4,10 +4,12 @@ package studio
 
 import (
 	"encoding/json"
+	"net/url"
 	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/deinspanjer/agent-credentials-broker/internal/guide"
@@ -37,6 +39,57 @@ func stepLabels(recipe *guide.Recipe) []string {
 	return labels
 }
 
+func TestWhereARecipeOpens(t *testing.T) {
+	t.Setenv("GUIDE_STUDIO_STATE", t.TempDir())
+	const root = "https://guide.test/"
+	const form = root + "tokens/new"
+	preset := strings.ReplaceAll(url.QueryEscape(testValues().TokenName), "+", "%20")
+	for _, kind := range []string{"draft", "guide"} {
+		for _, tc := range []struct {
+			name, open, want  string
+			noRoutes, noSteps bool
+		}{
+			{name: "valid", open: form, want: form},
+			{name: "preset", open: form + "?name={tokenName}", want: form + "?name=" + preset},
+			{name: "none", want: root},
+			{name: "another origin", open: "https://idp.test/tokens/new", want: root},
+			{name: "off routes", open: root + "settings", want: root},
+			{name: "unknown preset", open: form + "?name={unknown}", want: root},
+			{name: "no routes", open: form + "?name={tokenName}", want: root, noRoutes: true},
+			{name: "no steps", open: form + "?name={tokenName}", want: form + "?name=" + preset, noSteps: true},
+		} {
+			t.Run(kind+"/"+tc.name, func(t *testing.T) {
+				data := editFixture(t, func(doc map[string]any, _ []any) {
+					doc["open"] = tc.open
+					if tc.noRoutes {
+						delete(doc, "routes")
+					}
+					if tc.noSteps {
+						doc["steps"] = []any{}
+					}
+				})
+				file, ok := parseRecipeFile([]byte(data))
+				if !ok {
+					t.Fatal("could not parse fixture")
+				}
+				work, _ := file.work(kind, file.recipe.Name)
+				host := guide.NewHost(work.Recipe, work.Values)
+				host.NoRelay()
+				if got := host.OpenAddress(); got != tc.want {
+					t.Errorf("opening address = %q, want %q", got, tc.want)
+				}
+				if want := tc.open; tc.want == root {
+					if work.Recipe.Open != "" {
+						t.Errorf("missing or unusable opening address became %q", work.Recipe.Open)
+					}
+				} else if work.Recipe.Open != want {
+					t.Errorf("recipe open = %q, want %q", work.Recipe.Open, want)
+				}
+			})
+		}
+	}
+}
+
 func TestAFailingDraftRunsItsCompleteSteps(t *testing.T) {
 	clone, store := makeClone(t), filepath.Join(t.TempDir(), "store")
 	t.Setenv("GUIDE_STUDIO_STATE", store)
@@ -56,7 +109,7 @@ func TestAFailingDraftRunsItsCompleteSteps(t *testing.T) {
 	if got := stepLabels(rec.work.Recipe); !slices.Equal(got, []string{"Name and expiry", "Permissions"}) {
 		t.Errorf("running steps = %v", got)
 	}
-	if rec.work.Recipe.Open != "https://example.com/" {
+	if rec.work.Recipe.Open != "https://example.com/tokens/new?name=x&expires_in=7&contents=write&issues=write&pull_requests=write" {
 		t.Errorf("draft address = %q", rec.work.Recipe.Open)
 	}
 }
@@ -158,8 +211,10 @@ func TestAFailingOpeningAddressOpensTheRoot(t *testing.T) {
 	rec := new(workRecorder)
 	home := routerWithOpener(t, clone, store, rec.open)
 	openTestGuide(t, home)
-	if rec.work.Recipe.Open != "https://guide.test/" || len(rec.work.Recipe.Steps) != 3 {
-		t.Errorf("opening address=%q, running=%v", rec.work.Recipe.Open, stepLabels(rec.work.Recipe))
+	host := guide.NewHost(rec.work.Recipe, rec.work.Values)
+	host.NoRelay()
+	if address := host.OpenAddress(); address != "https://guide.test/" || len(rec.work.Recipe.Steps) != 3 {
+		t.Errorf("opening address=%q, running=%v", address, stepLabels(rec.work.Recipe))
 	}
 }
 

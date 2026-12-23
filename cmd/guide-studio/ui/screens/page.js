@@ -143,10 +143,13 @@ function stepOffer(parent, target, label, context, skipped, lead) {
   } else if (target.found > 1) {
     message = `${target.found} places match this step. The guide can't tell which is right.`;
   } else {
-    message = `The guide can't find "${label}" on this page.`;
+    message = `The guide can't find “${label}” on this page.`;
   }
   block.append(element('p', message));
-  if (target.advice && (!target.point || context.selection?.point !== target.point)) block.append(element('p', target.advice));
+  const advice = target.unseenOpening && target.point
+    ? "If you've signed in and this is the right page, select the step on it."
+    : target.advice;
+  if (advice && (!target.point || context.selection?.point !== target.point)) block.append(element('p', advice));
   selectionControls(block, target, context);
   if (!lead) {
     block.className = 'step-repair-row';
@@ -254,7 +257,7 @@ export function pageReport(content, actions) {
     const expected = play?.expects;
     const target = play?.marker;
     const passedOver = play?.passedOver ?? [];
-    const label = target?.label || work.steps?.[expected - 1];
+    const label = work.steps?.[expected - 1];
     const shown = page?.state === 'step' && (!page.done || !expected);
     const current = JSON.stringify([page, play, work.steps, pagePath, address, selection, [...feedback]]);
     if (current === last) return;
@@ -281,17 +284,25 @@ export function pageReport(content, actions) {
     content.append(lead);
     let details = [];
     const canShowOffers = page && !['outside', 'unavailable', 'loading', 'page', 'interruption'].includes(page.state);
-    if (!page || ['outside', 'unavailable', 'loading', 'page'].includes(page.state)) {
+    if (play?.afterForm) {
+      headline(lead, `The form may have been sent. The last step on it was “${play.afterForm}”.`);
+      if (target?.point) {
+        if (selection?.point !== target.point) lead.append(element('p', `If this is the page for “${target.label}”, select that step on this page.`));
+        selectionControls(lead, target, context);
+        details.push({ title: `Step “${target.label}”`, selector: target.lookedFor, part: target });
+      }
+    } else if (!page || ['outside', 'unavailable', 'loading', 'page'].includes(page.state)) {
       headline(lead, page?.line || 'Reading the page…');
     } else if (page.state === 'interruption') {
-      headline(lead, `The guide sees “${page.title}” here. Do that on the page${play ? '; the play goes on afterwards' : ''}.`);
+      headline(lead, play ? `The play keeps its place during “${page.title}”.`
+        : `Press Play to follow the guide through “${page.title}”.`);
     }
-    if (canShowOffers) {
+    if (canShowOffers && !play?.afterForm) {
       const continuing = !shown && expected && page.done && !target?.ambiguous && !(target?.found > 1);
       if (continuing && !selection) headline(lead, `Step ${page.step} is done. Continue on the page until this step appears.`);
       const offers = passedOver.map(part => ({ part, label: part.label, skipped: true }));
       if (target && !target.offRoute) {
-        offers.unshift({ part: target, label, skipped: false });
+        offers.unshift({ part: { ...target, unseenOpening: play.unseenOpening }, label, skipped: false });
       }
       const earlierIsOpen = shown && (play?.earlier || play?.earlierOpen);
       const first = selection ? offers.find(({ part }) => part.point === selection.point)
@@ -302,9 +313,11 @@ export function pageReport(content, actions) {
         details.push({ title: `Step “${label}”`, selector: part.lookedFor, part });
       }
       if (!shown && expected && !offers.length) {
-        headline(lead, page.done ? `Step ${page.step} is done. Continue on the page until this step appears.`
-          : 'Go on to the page that shows this step.');
-        if (target?.offRoute || page.state === 'elsewhere') walkDetails(content, pagePath, target, expanded.walk);
+        if (page.done) headline(lead, `Step ${page.step} is done. Continue on the page until this step appears.`);
+        if (target?.offRoute || page.state === 'elsewhere') {
+          headline(lead, 'This step is on another page.');
+          walkDetails(content, pagePath, target, expanded.walk);
+        }
       }
     }
     if (shown) details.push(...shownStep(content, lead, page, play, context, expanded));
