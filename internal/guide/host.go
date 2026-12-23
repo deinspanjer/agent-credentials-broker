@@ -35,11 +35,11 @@ type Call struct {
 	Input []byte
 }
 
-// Effect is what the window does after an event: run a call in the page,
-// or close.
+// Effect is what the window does after an event.
 type Effect struct {
 	Call  *Call
 	Close bool
+	Open  bool
 }
 
 // Host runs one guide: it decides which calls of the page script to make,
@@ -80,7 +80,11 @@ type Host struct {
 	byHand      bool
 
 	// address is the last address reported for CanCall and for a reload.
-	address string
+	address    string
+	document   uint64
+	opening    openingPage
+	form       lastForm
+	loadFailed bool
 }
 
 type pending struct {
@@ -97,6 +101,7 @@ func NewHost(recipe *Recipe, values Values) *Host {
 }
 
 func (h *Host) setRecipe(recipe *Recipe) {
+	h.keepOpeningSteps(recipe)
 	h.recipe = recipe
 	origin, _ := url.Parse(recipe.Origin)
 	h.origin = HTTPSOrigin(origin)
@@ -108,15 +113,17 @@ func (h *Host) setRecipe(recipe *Recipe) {
 	}
 }
 
-// OpenAddress returns the recipe's opening address with each app value
-// in place, query-encoded with %20 for a space. A route-free studio recipe
-// carries a literal address.
+// OpenAddress returns the address the window loads on open.
 func (h *Host) OpenAddress() string {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if address, literal := h.studioOpenAddress(); literal {
 		return address
 	}
+	return h.recipeOpenAddress()
+}
+
+func (h *Host) recipeOpenAddress() string {
 	return placeholder.ReplaceAllStringFunc(h.recipe.Open, func(match string) string {
 		value, _ := h.values.text(match[1 : len(match)-1])
 		return strings.ReplaceAll(url.QueryEscape(value), "+", "%20")
@@ -138,21 +145,39 @@ func (h *Host) placeOf(address string) string {
 // there is no active document. The document ID stays stable across changes
 // of address within the same document.
 func (h *Host) Navigated(address string, document uint64) {
-	h.navigated(address, document, false)
+	h.navigated(address, document, false, false, false)
 }
 
 // Loading suspends reads while a navigation has yet to commit.
 func (h *Host) Loading() {
-	h.navigated("", 0, true)
+	h.navigated("", 0, true, false, false)
+}
+
+// OpeningArrived reports a document from a load of the opening address,
+// including a redirect from that address.
+func (h *Host) OpeningArrived(address string, document uint64) {
+	h.navigated(address, document, false, true, false)
+}
+
+// OpeningFailed reports the retained document after the opening address
+// did not load, or an empty address if there is no document.
+func (h *Host) OpeningFailed(address string, document uint64) {
+	h.navigated(address, document, false, false, true)
 }
 
 // Both navigation events discard any call in flight and stop a fill.
-func (h *Host) navigated(address string, document uint64, loading bool) {
+func (h *Host) navigated(address string, document uint64, loading, opened, failed bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if !loading {
-		h.noteNavigation(document)
+		h.document = document
 	}
+	h.clearStudioStepRepair()
+	if opened {
+		h.opening.reached = false
+		h.form = lastForm{}
+	}
+	h.loadFailed = failed
 	h.pending = nil
 	h.finishFill(FillStopNavigated)
 	h.failedRelay = ""
@@ -242,6 +267,7 @@ func (h *Host) Result(seq uint64, output []byte, ok bool) Effect {
 		call := h.continueRun(current)
 		h.refreshStop(current)
 		h.updateSteps(current)
+		h.noteStepPage()
 		return Effect{Call: call}
 	case "fill":
 		if reason := fillResult(output, ok); reason != "" {
@@ -257,6 +283,7 @@ func (h *Host) Result(seq uint64, output []byte, ok bool) Effect {
 		}
 		if !ok || !strict(output, &reply) || !reply.OK {
 			h.relayed, h.failedRelay = "", p.step
+			h.form.relayed = false
 		}
 		return Effect{Call: h.call("read", nil, nil)}
 	case "token":
@@ -285,6 +312,9 @@ func (h *Host) Press() Effect {
 	if h.pending != nil && h.pending.call != "read" && strip.Button != ButtonStop {
 		return Effect{} // An action is in flight.
 	}
+	if strip.OpenButton {
+		return Effect{Open: true}
+	}
 	switch strip.Button {
 	case "":
 		return Effect{}
@@ -305,8 +335,16 @@ func (h *Host) Press() Effect {
 		return Effect{Call: h.call("token", h.recipe.Steps[current], nil)}
 	default:
 		h.relayed = h.recipe.Steps[current].ID
+		h.form.relayed = true
 		return Effect{Call: h.call("relay", h.recipe.Steps[current], nil)}
 	}
+}
+
+// OpenTokenPage is the strip's link below its advice.
+func (h *Host) OpenTokenPage() Effect {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return Effect{Open: h.strip().OpenLink}
 }
 
 // Copied is the strip's I copied it myself: the user copied the token on
@@ -507,7 +545,7 @@ func (h *Host) Steps() []StepView {
 // updateSteps recomputes the step list from an accepted reading of the
 // guide's pages. On any other page the list keeps what it last showed.
 func (h *Host) updateSteps(current int) {
-	if h.place != placePage || h.snap == nil || len(h.snap.states) > 0 {
+	if h.place != placePage || h.snap == nil || len(h.snap.steps) == 0 || len(h.snap.states) > 0 || h.unsupported() {
 		return
 	}
 	// A step that the page does not show counts as passed when it comes
@@ -549,9 +587,11 @@ type Strip struct {
 	Status string `json:"status"`
 	ByHand string `json:"byHand,omitempty"`
 	// Items compare the page with the app's values, field by field.
-	Items  []Item `json:"items,omitempty"`
-	Button string `json:"button,omitempty"`
-	Quiet  bool   `json:"quiet,omitempty"`
+	Items      []Item `json:"items,omitempty"`
+	Button     string `json:"button,omitempty"`
+	OpenButton bool   `json:"-"`
+	OpenLink   bool   `json:"openLink,omitempty"`
+	Quiet      bool   `json:"quiet,omitempty"`
 	// Busy is set while a fill runs; Done of Total fields are set.
 	Busy  bool `json:"busy,omitempty"`
 	Done  int  `json:"done,omitempty"`
@@ -574,8 +614,6 @@ type Item struct {
 // The strip's fixed texts.
 const (
 	textLoading      = "Reading the page…"
-	textOutside      = "The guide runs nothing on this page. It continues when the page returns to "
-	textElsewhere    = "Open the token page."
 	textMismatch     = "The page does not match the guide."
 	textNoStep       = "The guide can't find its next step on this page."
 	textPageLanguage = "The guide cannot fill this page in this language"
@@ -621,11 +659,8 @@ func (h *Host) guideStrip() (Strip, int) {
 	case placeLoading:
 		s.Status = textLoading
 		return s, offerNone
-	case placeOutside:
-		s.Status = textOutside + strings.TrimPrefix(h.origin, "https://") + "."
-		return s, offerNone
-	case placeElsewhere:
-		s.Status = textElsewhere
+	case placeOutside, placeElsewhere:
+		h.offerOpeningPage(&s)
 		return s, offerNone
 	}
 	if h.mismatch {
@@ -668,6 +703,10 @@ func (h *Host) guideStrip() (Strip, int) {
 		}
 	}
 	if current < 0 {
+		if len(h.snap.steps) == 0 && len(h.recipe.Steps) > 0 {
+			h.offerOpeningPage(&s)
+			return s, offer
+		}
 		s.Status = h.completion()
 		return s, offer
 	}

@@ -99,3 +99,11 @@ func snapshotGuide(w *GuideWindow) ([]byte, error) {
 	C.guide_test_snapshot(C.uint64_t(w.id), C.uint64_t(token))
 	return base64.StdEncoding.DecodeString(<-done)
 }
+
+func setGuideTestAppearance(w *GuideWindow, dark bool) {
+	var mode C.int
+	if dark {
+		mode = 1
+	}
+	C.guide_test_appearance(C.uint64_t(w.id), mode)
+}

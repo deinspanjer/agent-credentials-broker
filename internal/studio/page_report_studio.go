@@ -28,6 +28,8 @@ type playWindow interface {
 	pageWindow
 	TrackPlay(bool)
 	TakePlayReads(uint64) []guide.PlayRead
+	Expect(string)
+	OfferStepRepair(revision uint64, step string, available bool)
 }
 
 type pageView struct {
@@ -159,9 +161,10 @@ type pagePlan struct {
 }
 
 const (
-	pageLoading = "Reading the page…"
-	pageOutside = "This page is on another site. The guide reads nothing here."
-	pageUnread  = "The studio could not read this page."
+	pageLoading   = "Reading the page…"
+	pageNotLoaded = "No page has loaded yet."
+	pageOutside   = "This page is on another site. The guide reads nothing here."
+	pageUnread    = "The studio could not read this page."
 )
 
 func pageLine(recipe *guide.Recipe, seen guide.Seen) (string, int) {
@@ -169,7 +172,9 @@ func pageLine(recipe *guide.Recipe, seen guide.Seen) (string, int) {
 	case seen.Place == "outside":
 		return pageOutside, -1
 	case seen.Place == "elsewhere":
-		return "Open the token page.", -1
+		return "", -1
+	case seen.Place == "noDocument":
+		return pageNotLoaded, -1
 	case seen.Discarded != nil:
 		return "The guide discarded the page's reply: " + discardWords(recipe, seen.Discarded), -1
 	case seen.Place != "page":

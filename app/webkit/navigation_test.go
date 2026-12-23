@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -40,6 +41,127 @@ func tokenFormHTML(t *testing.T) string {
 func responseGate() (<-chan struct{}, func()) {
 	release := make(chan struct{})
 	return release, sync.OnceFunc(func() { close(release) })
+}
+
+func clickNewWindowLink(s *session, path string) {
+	s.t.Helper()
+	if got := s.eval(`const link = document.createElement("a");
+		link.href = ` + quote(path) + `; link.target = "_blank";
+		document.body.append(link); link.click(); return "clicked";`); got != "clicked" {
+		s.t.Fatalf("fixture link: %s", got)
+	}
+}
+
+func TestALinkToANewWindowKeepsTheOldDocument(t *testing.T) {
+	release, unblock := responseGate()
+	defer unblock()
+	var requested atomic.Bool
+	s := navigationFixture(t, map[string]http.HandlerFunc{
+		"/tokens/created": func(w http.ResponseWriter, _ *http.Request) {
+			requested.Store(true)
+			<-release
+			fmt.Fprint(w, "<p>A new document</p>")
+		},
+	})
+	s.waitStep(2, guide.ButtonFill)
+	documents := len(s.rec.all("document"))
+	calls := len(s.rec.all("call"))
+	clickNewWindowLink(s, "/tokens/created")
+	waitFor(t, "the held navigation request", requested.Load)
+	s.waitStrip("a provisional navigation", func(strip guide.Strip) bool {
+		return strip.Status == "Reading the page…"
+	})
+	if got := s.rec.all("document")[documents:]; len(got) != 0 {
+		t.Fatalf("reported documents while waiting on the new one: %v", got)
+	}
+	if got := s.rec.all("call")[calls:]; len(got) != 0 {
+		t.Fatalf("made %d page calls while waiting on the new document", len(got))
+	}
+	unblock()
+	want := []string{"https://guide.test/tokens/created"}
+	waitFor(t, "the new document", func() bool { return slices.Contains(s.rec.all("document")[documents:], want[0]) })
+	if got := s.rec.all("document")[documents:]; !slices.Equal(got, want) {
+		t.Fatalf("document reports = %v, want %v", got, want)
+	}
+}
+
+func TestALoadThatAnotherReplacesReportsNoDocument(t *testing.T) {
+	first, releaseFirst := responseGate()
+	defer releaseFirst()
+	second, releaseSecond := responseGate()
+	defer releaseSecond()
+	var firstRequested, secondRequested atomic.Bool
+	s := navigationFixture(t, map[string]http.HandlerFunc{
+		"/first": func(w http.ResponseWriter, _ *http.Request) {
+			firstRequested.Store(true)
+			<-first
+			fmt.Fprint(w, "<p>First document</p>")
+		},
+		"/second": func(w http.ResponseWriter, _ *http.Request) {
+			secondRequested.Store(true)
+			<-second
+			fmt.Fprint(w, "<p>Second document</p>")
+		},
+	})
+	s.waitStep(2, guide.ButtonFill)
+	documents := len(s.rec.all("document"))
+	clickNewWindowLink(s, "/first")
+	waitFor(t, "the first request", firstRequested.Load)
+	clickNewWindowLink(s, "/second")
+	waitFor(t, "the second request", secondRequested.Load)
+	releaseFirst()
+	releaseSecond()
+	want := []string{"https://guide.test/second"}
+	waitFor(t, "the second document", func() bool { return slices.Contains(s.rec.all("document")[documents:], want[0]) })
+	if got := s.rec.all("document")[documents:]; !slices.Equal(got, want) {
+		t.Fatalf("document reports = %v, want %v", got, want)
+	}
+}
+
+func TestALoadWithinThePageStaysReadable(t *testing.T) {
+	slow, releaseSlow := responseGate()
+	defer releaseSlow()
+	form, releaseForm := responseGate()
+	defer releaseForm()
+	var formRequests atomic.Int32
+	var slowRequested atomic.Bool
+	body := tokenFormHTML(t)
+	s := navigationFixture(t, map[string]http.HandlerFunc{
+		"/tokens/new": func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Cache-Control", "no-store")
+			if formRequests.Add(1) == 2 {
+				<-form
+			}
+			fmt.Fprint(w, body)
+		},
+		"/slow": func(w http.ResponseWriter, _ *http.Request) {
+			slowRequested.Store(true)
+			<-slow
+			fmt.Fprint(w, "<p>Unused document</p>")
+		},
+	})
+	s.waitStep(2, guide.ButtonFill)
+	original := s.win.Address()
+	clickNewWindowLink(s, original+"#first")
+	waitFor(t, "a read after adding a fragment", func() bool {
+		return slices.Contains(s.rec.all("call-at"), original+"#first")
+	})
+	clickNewWindowLink(s, "/slow")
+	waitFor(t, "the slow request", slowRequested.Load)
+	clickNewWindowLink(s, original+"#second")
+	waitFor(t, "a read when the fragment replaces the pending navigation", func() bool {
+		return slices.Contains(s.rec.all("call-at"), original+"#second")
+	})
+	releaseSlow()
+	documents := len(s.rec.all("document"))
+	clickNewWindowLink(s, original)
+	waitFor(t, "a request when removing the fragment", func() bool { return formRequests.Load() == 2 })
+	if got := s.rec.all("document")[documents:]; len(got) != 0 {
+		t.Fatalf("reported documents before the new form arrived: %v", got)
+	}
+	releaseForm()
+	waitFor(t, "the new form", func() bool { return slices.Contains(s.rec.all("document")[documents:], original) })
+	s.waitStep(2, guide.ButtonFill)
 }
 
 func TestGuideReadsACommittedFormWithAnUnfinishedImage(t *testing.T) {
@@ -137,7 +259,7 @@ func TestGuideReportsNoPageWhenTheInitialNavigationFails(t *testing.T) {
 		"/tokens/new": func(w http.ResponseWriter, r *http.Request) { panic(http.ErrAbortHandler) },
 	})
 	s.waitStrip("the initial failure message", func(strip guide.Strip) bool {
-		return strings.HasPrefix(strip.Status, "The guide runs nothing on this page.") && strip.Button == ""
+		return strings.HasPrefix(strip.Status, "The token page didn't open.") && strip.Button == guide.ButtonOpenPage
 	})
 }
 

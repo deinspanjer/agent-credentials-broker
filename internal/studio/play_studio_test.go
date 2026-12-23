@@ -251,7 +251,7 @@ func TestTheExpectedMarkerIsProbedEverywhere(t *testing.T) {
 	awaitPage(t, f.changes, "play and page report")
 	play := currentPlay(t, f)
 	if play == nil || play.Expects != 1 || play.Shown || play.Marker == nil || !play.Marker.OffRoute ||
-		play.Marker.Found == nil || *play.Marker.Found != 1 || !strings.HasSuffix(play.Line, "Go on to the page that shows it.") {
+		play.Marker.Found == nil || *play.Marker.Found != 1 {
 		t.Fatalf("off-route marker: %+v", play)
 	}
 }
@@ -372,7 +372,9 @@ type queuedPlayWindow struct {
 	reads []guide.PlayRead
 }
 
-func (w *queuedPlayWindow) TrackPlay(bool) { w.reads = nil }
+func (w *queuedPlayWindow) TrackPlay(bool)                       { w.reads = nil }
+func (w *queuedPlayWindow) Expect(string)                        {}
+func (w *queuedPlayWindow) OfferStepRepair(uint64, string, bool) {}
 
 func (w *queuedPlayWindow) TakePlayReads(uint64) []guide.PlayRead {
 	reads := w.reads
@@ -416,7 +418,7 @@ func TestPlayLines(t *testing.T) {
 		seen       guide.Seen
 		found      *int
 	}{
-		{"between", "The play expects step 1 “Name”. Go on to the page that shows it.", playObservation{place: "page", between: true}, guide.Seen{}, &none},
+		{"between", "The play expects step 1 “Name”.", playObservation{place: "page", between: true}, guide.Seen{}, &none},
 		{"ambiguous", "The play expects step 1 “Name”.", playObservation{place: "page", between: true}, guide.Seen{}, &two},
 		{"done with no next marker", "The play expects step 2 “Access”. Continue until the next step appears.", playObservation{place: "page", doneHere: true}, playSeen(nil, []string{"Name"}), &none},
 		{"done with ambiguous next marker", "The play expects step 2 “Access”.", playObservation{place: "page", doneHere: true}, playSeen(nil, []string{"Name"}), &two},

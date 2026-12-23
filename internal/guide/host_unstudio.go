@@ -4,10 +4,12 @@ package guide
 
 type studioMode struct{}
 
-func (*Host) noteRead(readDiscard)  {}
-func (*Host) noteNavigation(uint64) {}
+func (*Host) noteRead(readDiscard) {}
 
-func (*Host) studioOpenAddress() (string, bool) { return "", false }
+func (*Host) studioOpenAddress() (string, bool)  { return "", false }
+func (*Host) studioExpected() (int, bool)        { return -1, false }
+func (*Host) clearStudioStepRepair()             {}
+func (*Host) studioOffersStepRepair(string) bool { return false }
 
 func (*Host) studioEmptyStrip() (Strip, bool) { return Strip{}, false }
 

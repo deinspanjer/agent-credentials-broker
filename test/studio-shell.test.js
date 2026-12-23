@@ -426,7 +426,7 @@ test('This page shows actionable facts and keeps recipe mechanics in Technical d
     ['ambiguous-scope', shown([{ ...missing, name: 'Access', found: 1, ambiguous: true, verdict: 'many' }]), /can't tell which part of the page/],
     ['discarded-reply', { state: 'unavailable', line: "The guide discarded the page's reply: The page reported a check that step 1 does not define." }, /discarded the page's reply/],
     ['next-action', shown([{ name: 'Generate token', roles: ['Next'], found: 1, verdict: 'ok', action: 'The guide offers this action after the step’s fields are done.' }]), /Generate token[\s\S]*fields are done/],
-    ['interruption', { state: 'interruption', title: 'Sign in' }, /The guide sees “Sign in”/],
+    ['interruption', { state: 'interruption', title: 'Sign in' }, /Press Play to follow the guide through “Sign in”/],
     ['off-route', { state: 'elsewhere' }, /Press Play, then go through the site yourself/],
     ['other-origin', { state: 'outside', line: 'This page is on another site. The guide reads nothing here.' }, /on another site/],
     ['loading', { state: 'loading', line: 'Reading the page…' }, /Reading the page…/],
@@ -549,7 +549,7 @@ test('selecting a named step uses its own handle, including when it was passed o
         await studioScreenshot(page, 'marker-off-routes');
         return;
       }
-      if (play.marker) await region.getByText(`The guide can't find "${label}" on this page.`, { exact: true }).waitFor();
+      if (play.marker) await region.getByText(`The guide can't find “${label}” on this page.`, { exact: true }).waitFor();
       if (state === 'finished-step') {
         assert.equal(await region.locator('.step-advice').innerText(), 'Step 1 is done. Continue on the page until this step appears.');
       }
@@ -584,12 +584,12 @@ test('ambiguity is visible on the routes and quiet while walking off the routes'
   const page = await openPanel(t, [makeWork('/settings', 0), makeWork('/settings/apps', 2), makeWork('/settings/profile', 2, true), makeWork('/settings', 0)]);
   const region = page.getByRole('region', { name: reportTitle });
   const disclosure = region.getByText('Already on the step’s page?', { exact: true });
-  await region.getByText(`The guide can't find "Choose a name" on this page.`, { exact: true }).waitFor();
+  await region.getByText(`The guide can't find “Choose a name” on this page.`, { exact: true }).waitFor();
   await page.evaluate(() => window.guidePanel.navigated());
   assert.match(await region.innerText(), /2 places match this step/i);
   assert.doesNotMatch(await region.innerText(), /Go on to the page/);
   await page.evaluate(() => window.guidePanel.navigated());
-  assert.match(await region.innerText(), /Go on to the page/);
+  assert.match(await region.innerText(), /This step is on another page/);
   assert.doesNotMatch(await region.innerText(), /2 matches|outside the guide’s routes/i);
   await disclosure.click();
   assert.match(await region.innerText(), /\/settings\/profile[\s\S]*outside the guide’s routes[\s\S]*2 matches/i);
@@ -671,13 +671,13 @@ test('play names what is shown and what was skipped without a failure', async t 
   const between = { ...notShown, between: true };
   for (const [name, play, report, words] of [
     ['between', { ...between, marker: { ...marker, advice: repairLocator } },
-      { state: 'between' }, /The guide can't find "Choose a name"/],
+      { state: 'between' }, /The guide can't find “Choose a name”/],
     ['off-route', { ...between, marker: { ...marker, found: 1, offRoute: true, advice: routeAdvice } },
-      { state: 'elsewhere' }, /Go on to the page that shows this step/],
+      { state: 'elsewhere' }, /This step is on another page/],
     ['other-origin', { ...firstPlay, shown: false, line: 'The play expects step 1 “Choose a name”.' },
       { state: 'outside', line: 'This page is on another site. The guide reads nothing here.' }, /Choose a name[\s\S]*on another site/],
     ['interruption', notShown,
-      { state: 'interruption', title: 'Sign in' }, /The guide sees “Sign in”/],
+      { state: 'interruption', title: 'Sign in' }, /The play keeps its place during “Sign in”/],
     ['passed-over', { ...secondPlay, steps: ['passedOver', 'expected', ''], passedOver: [{ ...marker, step: 1, label: 'Choose a name', point: '1.9' }] },
       shown([{ name: 'Access', kind: 'group', roles: ['Fills'], found: 1 }], 'Set access', 2),
       /The guide skipped step 1 “Choose a name”: it doesn't recognize it on this page[\s\S]*Select on page[\s\S]*Access · ready/],
@@ -703,14 +703,36 @@ test('play names what is shown and what was skipped without a failure', async t 
       const region = page.getByRole('region', { name: reportTitle });
       const text = await region.innerText();
       assert.match(text, words);
+      assert.doesNotMatch(text, /Go on to the page|Open the token page/);
+      assert.equal(await region.getByRole('button', { name: 'Open the token page' }).count(), 0);
       if (name === 'passed-over') assert.doesNotMatch(text, /Everything is ready|Press Fill this step/);
       if (name === 'reopened-after-completion') assert.doesNotMatch(text, /Every step has passed/);
       if (name === 'skipped' || name === 'incomplete') {
-        await page.getByText('Play ended', { exact: true }).waitFor();
+        await page.getByText('At the end of the guide', { exact: true }).waitFor();
         assert.equal(await page.getByText('Play complete', { exact: true }).count(), 0);
+        await page.keyboard.press('Tab');
+        await region.getByRole('button', { name: 'End play' }).focus();
       }
       assert.equal(await page.getByRole('alert').count(), 0);
       await studioScreenshot(page, `play-${name}`);
+    });
+  }
+});
+
+test('selection advice accounts for sign-in and a possibly submitted form', async t => {
+  const expected = { ...firstPlay, shown: false, between: true };
+  const marker = { lookedFor: 'the heading “Choose a name”', found: 0, point: '1.8', advice: repairLocator };
+  for (const [name, play, words] of [
+    ['sign-in-at-opening', { ...expected, unseenOpening: true, marker },
+      /The guide can't find “Choose a name”[\s\S]*If you've signed in and this is the right page, select the step on it\./],
+    ['after-form', { ...expected, afterForm: 'Generate token', marker: { ...marker, label: 'Use the new token' } },
+      /The form may have been sent\. The last step on it was “Generate token”\.[\s\S]*If this is the page for “Use the new token”, select that step on this page\./],
+  ]) {
+    await t.test(name, async t => {
+      const page = await openPanel(t, { result: { ...playWork, play, page: { state: 'between' } } });
+      const region = page.getByRole('region', { name: reportTitle });
+      assert.match(await region.innerText(), words);
+      assert.equal(await region.getByRole('button', { name: 'Select on page' }).count(), 1);
     });
   }
 });

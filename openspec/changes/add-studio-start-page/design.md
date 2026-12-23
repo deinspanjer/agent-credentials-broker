@@ -2,10 +2,10 @@
 
 ## Context
 
-See proposal.md, Why. The code named here is main at `6d42ff6`. Three pull requests of stage 9 come before this change: selecting on the page, the panel in three tabs, and new texts in the strip. Their design is agreed (owner, 2026-12-23) but not built. This change quotes their texts, and task 1.2 compares them with what was merged.
+See proposal.md, Why. This change starts from stage 9 as merged at `5ab9934`: selecting on the page, the panel in three tabs, and the shared strip's texts and fill-stop feedback.
 
 - **Where a recipe opens.** `recipeFile.work` in `internal/studio/recipe.go` builds the recipe that runs. It sets `Open` to the site root for every draft, and for a guide whose `open` fails the check. `Host.OpenAddress` puts the values into `Open`, and the window loads the result once, when it opens. `checkOpen` in `internal/guide/check.go` already requires an HTTPS address of the recipe's origin, on one of its routes, without a fragment and without a user name.
-- **The strip.** `Host.guideStrip` in `internal/guide/host.go` decides its text and its one button, for the configuration app and the studio alike. On a page off the routes it says "Open the token page. The guide fills nothing on this page." and offers nothing, although the host knows that page's address. `Host.updateSteps` keeps the step list on such a page. On a page of the routes that shows no step, it sets every step back to open.
+- **The strip.** `Host.guideStrip` in `internal/guide/host.go` decides its text and its one button, for the configuration app and the studio alike. On a page of the site off the routes it says "Open the token page." and offers nothing, although the host knows that page's address. `Host.updateSteps` keeps the step list on such a page. On a page of the routes that shows no step, it sets every step back to open.
 - **The configuration app** has no caller of the guide window yet. `add-token-guide` holds its spec, and adds the caller.
 - **The play.** `setPlay` in `internal/studio/play_studio.go` replaces the play's state and calls `Host.TrackPlay`. That call keeps the host's current reading as the play's first evidence. The play decides the step that it expects from its own progress. That differs from the host's step list when the author goes back to an earlier page, or repairs a step.
 - **The page's address.** `studio.work` sends the live, unscrubbed address to the left column as `address`, and a scrubbed path as `pagePath`.
@@ -44,7 +44,7 @@ Checked on macOS 27.2 with small programs that load pages from a local server, w
 
 ### Stage 9 is archived first
 
-Task 1.1 archives `add-studio-repair` after its last pull request and its owner demo, because this change's delta modifies requirements that stage 9 adds or changes. Its design has two candidate ADRs: "Locate a recipe's parts by what the page submits, chosen on the live page" and "A studio edit changes the draft's file in place". The task judges each by what was built, writes those that clear the bar under "Decision records" in `AGENTS.md`, and names a declined one with its reason in the pull request.
+Task 1.1 archives `add-studio-repair` after its last pull request merges, because this change's delta modifies requirements that stage 9 adds or changes. The owner decided on 2026-12-23 that the demo after the third stage 9a pull request covers the stage 9 panel and all of stage 9a. Its design has two candidate ADRs: "Locate a recipe's parts by what the page submits, chosen on the live page" and "A studio edit changes the draft's file in place". The task judges each by what was built, writes those that clear the bar under "Decision records" in `AGENTS.md`, and names a declined one with its reason in the pull request.
 
 ### A draft opens where its recipe says
 
@@ -61,6 +61,8 @@ A recipe without routes always fails `checkOpen`, so its address with placeholde
 3. tells the host that a load began, as `didStartProvisionalNavigation` does, so the host drops its reading and any call in flight at once.
 
 `pageDocumentDidActivate` gains the document's address as its argument, or nil when there is none. Both names say nothing about the studio, and no page check moves.
+
+Loads preserve their `NSURLRequest`, so opening a link targeted at a new window keeps the link's request semantics. The native window associates an opening load with its `WKNavigation`; only that navigation can report an opening arrival or failure. A superseded navigation reports neither. The host uses the same committed document identifier in both builds.
 
 Alternative: keep this in the studio's subclass. Lost: the provisional flag and the current navigation are private to the shared class, and the shared path for new windows needs the same rule.
 
@@ -82,6 +84,8 @@ The strip offers the page itself: a button in the strip's fixed place, or a link
 
 A wizard that changes nothing in the address cannot be told from a one-page form. The button then loads its first page.
 
+Path escapes that spell the same segment compare equal. An escaped slash stays within its segment, so it does not make a different path the opening page.
+
 **What the strip shows.** The first row that applies wins. NEXT stands for "step 2, “Repository access”". STAY stands for "If this page shows your new token or asks you to confirm something, stay on it."
 
 | The page | Text, when the step's address is known | Offer | Text, when it is not |
@@ -90,7 +94,8 @@ A wizard that changes nothing in the address cannot be told from a one-page form
 | Every step is done | Every step of this guide is done. | none | the same |
 | The form may have been sent | STAY To start again with a new form, open the token page: | link | Next is NEXT. STAY To start again with a new form, open the token page: (with the link; a recipe without an opening address ends after STAY) |
 | Another site | The guide does nothing on this site. If you are asked to sign in or confirm that it's you, do that first. If the token page doesn't open after that, open it here: | link | The guide does nothing on this site. It goes on when you are back on github.com. |
-| The page at the opening address, without a step | The guide sees none of its steps on this page. If you are asked to sign in or confirm that it's you, do that first. | none | the same |
+| The page at the opening address, without a step, before the guide saw a step there | The guide sees none of its steps on this page. If you are asked to sign in or confirm that it's you, do that first. | none | the same |
+| The page at the opening address, without a step, after the guide saw one there | The guide can't find NEXT on this page. In the studio, if the panel offers selection for the step: Repair it in the panel. Otherwise, the step's by-hand sentence, if it has one. | none | the same |
 | Nothing loaded | The token page didn't open. Check your connection, then try again. | button | The page didn't open. Check your connection. |
 | A page of the provider, before the opening page was reached | If this page asks you to sign in or confirm that it's you, do that first. If the token page doesn't open after that, open it here: | link | as in the next row |
 | A page of the provider, after it was reached | Next is NEXT, on the token page. | button | Next is NEXT. Go on to the page that has All repositories. |
@@ -104,6 +109,7 @@ A wizard that changes nothing in the address cannot be told from a one-page form
   - A field was open, and the page now in view is on the guide's routes. The reader may have sent the form with other values, or before the next reading, which runs once a second.
 
   So the reader who leaves an unfinished form for the settings, which are off the routes, gets the button. A step in view, or the arrival of a document that the guide loaded, ends this state.
+  The guide checks the document and address before inferring that the reader left the last form. Losing a match while editing a recipe on that same document is not navigation. A reported submission is associated with the last form's address, since WebKit can announce the destination before delivering the submission callback.
 - **A link, not a button, wherever leaving can lose something.** The button is where the reader has just pressed **Generate token**. A second press of an impatient reader must not hit **Open the token page** on the page that shows a token once. The link stands under the sentence that says when to stay.
 - **After a failed load** WebKit keeps the page that was there. The host sees that a load it asked for ended on the same document. Until the next navigation, the row that applies then says so first. With the button, the text is "The token page didn't open. Check your connection, then try again." With the link or without an offer, "The token page didn't open. Check your connection." stands before the row's text, and the offer stays what it was. A failure never turns a link into a button. A step in view keeps its own text and button. The configuration app's reader has no address bar to tell them.
 - **No "Load this page again".** On the opening page itself the reader is where the button would lead. In the studio, **Play again** loads it afresh.
@@ -127,14 +133,14 @@ The panel does not repeat the strip's button or its sentence. It says only what 
 | --- | --- |
 | never loaded | No page has loaded yet. |
 | is on its way | Reading the page… |
-| may follow a form that was sent, and the expected step was on the last page that showed a step | This page may come after “Generate token”, the last step on that page. On the routes, when a later step was not on that page: If it is the page for “Use the new token”, select that step on it. **Select on page** |
+| may follow a form that was sent, and the expected step was on the last page that showed a step | The form may have been sent. The last step on it was “Generate token”. On the routes, when a later step was not on that page: If this is the page for “Use the new token”, select that step on this page. **Select on page** |
 | is off the guide's routes | the step's name, "This step is on another page.", and the closed **Already on the step's page?** |
-| is the page at the opening address, before the guide saw a step there | The guide can't find “Fine-grained token form” on this page. If you are asked to sign in or confirm that it's you, do that first. If this is the right page, select the step on it. **Select on page** |
+| is the page at the opening address, before the guide saw a step there | The guide can't find “Fine-grained token form” on this page. If you've signed in and this is the right page, select the step on it. **Select on page** |
 | is on the routes, and the step's marker finds nothing | The guide can't find “Fine-grained token form” on this page. If this is the right page, select the step on it. **Select on page** |
 
 - "Go on to the page that shows this step." and "Its address is …" go. For a step without a known address, the strip says what to look for.
 - **After a form was sent** the play still expects the step that sent it. To offer that step for repair on the next page would move its marker to the wrong page. So the panel offers the first later step that was not on that page, and nothing when there is none. The step after the expected one is not enough: a form sent with a field open leaves the play at that field's step, and the steps after it were on the form too. The studio's repair already takes any step's number. The host tells the play that the form may have been sent, through a tagged method.
-- **A sign-in at the opening address** cannot be told from a form whose marker is broken. So the panel says both, the sign-in first.
+- **A sign-in at the opening address** cannot be told from a form whose marker is broken. The strip tells the reader to sign in first if asked. The panel offers selection for after the sign-in, if this is the right page.
 - "Step 1 is done. Continue on the page until this step appears." stays. It is about the page in view.
 - **While a page is on its way**, today's panel checks the origin of the requested address first and says that the page is on another site, while the old page is still in view. `reportAt` and `inspectPage` now check first whether a document is there.
 

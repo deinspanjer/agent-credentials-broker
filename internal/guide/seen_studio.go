@@ -8,18 +8,20 @@ import (
 )
 
 type Seen struct {
-	Reads     uint64
-	Document  uint64
-	Place     string
-	Discarded *Discard
-	Lang      string
-	Supported bool
-	States    []string
-	Steps     map[string]StepSeen
-	Current   int
-	Offers    bool
-	CanFill   bool
-	FillStop  *FillStop
+	Reads         uint64
+	Document      uint64
+	Place         string
+	Discarded     *Discard
+	Lang          string
+	Supported     bool
+	States        []string
+	Steps         map[string]StepSeen
+	Current       int
+	Offers        bool
+	CanFill       bool
+	FillStop      *FillStop
+	AfterForm     []string
+	UnseenOpening bool
 }
 
 type StepSeen struct {
@@ -69,7 +71,13 @@ func (h *Host) Seen() Seen {
 	defer h.mu.Unlock()
 
 	seen := Seen{Reads: h.reads, Document: h.document, Place: h.place, Current: -1}
+	if h.place != placeLoading && h.address == "" {
+		seen.Place = "noDocument"
+	}
 	if h.place != placePage {
+		if h.place != placeLoading && h.address != "" && h.formMayHaveBeenSent() {
+			seen.AfterForm = slices.Clone(h.form.steps)
+		}
 		return seen
 	}
 	if h.mismatch {
@@ -81,9 +89,13 @@ func (h *Host) Seen() Seen {
 		seen.Place = placeLoading
 		return seen
 	}
+	seen.UnseenOpening = len(h.snap.steps) == 0 && !h.opening.reached && h.atOpeningPage()
 
 	seen.Lang, seen.Supported = h.snap.lang, !h.unsupported()
 	seen.States = slices.Clone(h.snap.states)
+	if seen.Supported && len(seen.States) == 0 && len(h.snap.steps) == 0 && h.formMayHaveBeenSent() {
+		seen.AfterForm = slices.Clone(h.form.steps)
+	}
 	seen.Current = h.current()
 	if h.stopped != nil && h.stopped.cause != nil {
 		stop := *h.stopped.cause

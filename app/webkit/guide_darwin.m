@@ -21,6 +21,7 @@ static BOOL isStripURL(NSURL *url) {
 // separately, including when a navigation away from it fails.
 @property(strong) NSURL *documentURL;
 @property(strong) WKNavigation *pageNavigation;
+@property(strong) WKNavigation *openingNavigation;
 @property BOOL provisional;
 @property(readwrite) uint64_t pageRevision;
 @property uint64_t documentIdentity;
@@ -80,7 +81,7 @@ WKWebsiteDataStore *guide_data_store(int proxyPort) {
     [self presentContent:content visible:visible];
 
     [self.strip loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:[NSString stringWithFormat:@"%@://%@/index.html", stripScheme, stripHost]]]];
-    [self.page loadRequest:[NSURLRequest requestWithURL:url]];
+    [self loadOpeningPage:url];
 
     // Read the page again each second, so a field the user sets counts.
     uint64_t ident = self.ident;
@@ -121,6 +122,34 @@ WKWebsiteDataStore *guide_data_store(int proxyPort) {
     [self layoutViewsInRect:self.window.contentView.bounds];
 }
 
+- (void)loadPage:(NSURLRequest *)request {
+    self.openingNavigation = nil;
+    NSURL *url = request.URL;
+    if (url.fragment != nil && self.documentURL != nil && ![url isEqual:self.documentURL]) {
+        NSURLComponents *next = [NSURLComponents componentsWithURL:url resolvingAgainstBaseURL:YES];
+        NSURLComponents *current = [NSURLComponents componentsWithURL:self.documentURL resolvingAgainstBaseURL:YES];
+        next.fragment = current.fragment = nil;
+        if ([next.URL isEqual:current.URL]) {
+            // WebKit cancels a provisional load for a fragment change
+            // without starting a new navigation.
+            self.provisional = NO;
+            self.pageNavigation = nil;
+            [self.page loadRequest:request];
+            return;
+        }
+    }
+    // loadRequest changes URL before WebKit sends its provisional callback.
+    // Revoke access to the old document synchronously.
+    self.provisional = YES;
+    self.pageNavigation = [self.page loadRequest:request];
+    goGuideLoading(self.ident);
+}
+
+- (void)loadOpeningPage:(NSURL *)url {
+    [self loadPage:[NSURLRequest requestWithURL:url]];
+    self.openingNavigation = self.pageNavigation;
+}
+
 - (void)observeValueForKeyPath:(NSString *)keyPath ofObject:(id)object change:(NSDictionary *)change context:(void *)context {
     if (object != self.page || self.closed) {
         return;
@@ -145,19 +174,27 @@ WKWebsiteDataStore *guide_data_store(int proxyPort) {
 }
 
 - (void)activateDocument:(NSURL *)url {
-    self.documentURL = url;
-    self.pageRevision++;
-    [self readDocument];
-    [self pageDocumentDidActivate];
+    [self activateDocument:url event:GuideDocumentCurrent];
 }
 
-- (void)pageDocumentDidActivate {
+- (void)activateDocument:(NSURL *)url event:(guide_document_event)event {
+    self.documentURL = url;
+    self.pageRevision++;
+    [self readDocumentWithEvent:event];
+    [self pageDocumentDidActivate:url];
+}
+
+- (void)pageDocumentDidActivate:(NSURL *)url {
 }
 
 - (void)readDocument {
+    [self readDocumentWithEvent:GuideDocumentCurrent];
+}
+
+- (void)readDocumentWithEvent:(guide_document_event)event {
     NSURL *url = self.documentURL;
     goGuideDocument(self.ident, url == nil ? 0 : self.pageRevision, url == nil ? 0 : self.documentIdentity,
-                    (char *)(url.absoluteString ?: @"").UTF8String);
+                    (char *)(url.absoluteString ?: @"").UTF8String, event);
 }
 
 - (BOOL)canEvaluatePage {
@@ -206,7 +243,16 @@ WKWebsiteDataStore *guide_data_store(int proxyPort) {
     }
     BOOL https = [url.scheme isEqualToString:@"https"];
     BOOL subframeAbout = [url.scheme isEqualToString:@"about"] && !action.targetFrame.isMainFrame && action.targetFrame != nil;
+    if (https && action.targetFrame.isMainFrame) {
+        [self noteFormSubmission:action];
+    }
     decisionHandler(https || subframeAbout ? WKNavigationActionPolicyAllow : WKNavigationActionPolicyCancel);
+}
+
+- (void)noteFormSubmission:(WKNavigationAction *)action {
+    if (action.navigationType == WKNavigationTypeFormSubmitted || action.navigationType == WKNavigationTypeFormResubmitted) {
+        goGuideFormSubmitted(self.ident, (char *)(action.sourceFrame.request.URL.absoluteString ?: @"").UTF8String);
+    }
 }
 
 - (void)webView:(WKWebView *)webView decidePolicyForNavigationResponse:(WKNavigationResponse *)response decisionHandler:(void (^)(WKNavigationResponsePolicy))decisionHandler {
@@ -214,7 +260,8 @@ WKWebsiteDataStore *guide_data_store(int proxyPort) {
 }
 
 - (void)webView:(WKWebView *)webView didStartProvisionalNavigation:(WKNavigation *)navigation {
-    if (webView == self.page && !self.closed) {
+    if (webView == self.page && !self.closed && !(self.provisional && self.pageNavigation == navigation)) {
+        self.openingNavigation = nil;
         self.pageNavigation = navigation;
         self.provisional = YES;
         goGuideLoading(self.ident);
@@ -225,7 +272,9 @@ WKWebsiteDataStore *guide_data_store(int proxyPort) {
     if (webView == self.page && !self.closed && self.pageNavigation == navigation) {
         self.provisional = NO;
         self.documentIdentity = self.pageRevision + 1;
-        [self activateDocument:webView.URL];
+        guide_document_event event = self.openingNavigation == navigation ? GuideOpeningArrived : GuideDocumentCurrent;
+        self.openingNavigation = nil;
+        [self activateDocument:webView.URL event:event];
     }
 }
 
@@ -240,9 +289,11 @@ WKWebsiteDataStore *guide_data_store(int proxyPort) {
     if (webView == self.page && !self.closed && self.pageNavigation == navigation && self.provisional) {
         self.pageNavigation = nil;
         self.provisional = NO;
+        guide_document_event event = self.openingNavigation == navigation ? GuideOpeningFailed : GuideDocumentCurrent;
+        self.openingNavigation = nil;
         // WebKit restores the retained document's URL before this callback.
         // It may include a history change made while the request was pending.
-        [self activateDocument:self.documentURL != nil ? webView.URL : nil];
+        [self activateDocument:self.documentURL != nil ? webView.URL : nil event:event];
     }
 }
 
@@ -256,7 +307,8 @@ WKWebsiteDataStore *guide_data_store(int proxyPort) {
 // A link that opens a new window opens in the page view, if it is HTTPS.
 - (WKWebView *)webView:(WKWebView *)webView createWebViewWithConfiguration:(WKWebViewConfiguration *)configuration forNavigationAction:(WKNavigationAction *)action windowFeatures:(WKWindowFeatures *)features {
     if (webView == self.page && [action.request.URL.scheme isEqualToString:@"https"]) {
-        [self.page loadRequest:action.request];
+        [self noteFormSubmission:action];
+        [self loadPage:action.request];
     }
     return nil;
 }
@@ -418,6 +470,21 @@ void guide_close(uint64_t ident) {
     });
 }
 
+void guide_load_opening(uint64_t ident, const char *address) {
+    NSURL *url = [NSURL URLWithString:@(address)];
+    void (^load)(void) = ^{
+        GuideWindow *guide = guideFor(ident);
+        if (guide != nil && !guide.closed && [url.scheme isEqualToString:@"https"]) {
+            [guide loadOpeningPage:url];
+        }
+    };
+    if (NSThread.isMainThread) {
+        load();
+    } else {
+        dispatch_async(dispatch_get_main_queue(), load);
+    }
+}
+
 void guide_test_loop(void) {
     @autoreleasepool {
         [NSApplication sharedApplication];
@@ -480,6 +547,18 @@ void guide_test_snapshot(uint64_t ident, uint64_t token) {
             return;
         }
         guide_test_snapshot_views(guide.window.contentView, @[guide.strip, guide.page], token);
+    });
+}
+
+void guide_test_set_appearance(NSWindow *window, BOOL dark) {
+    window.appearance = [NSAppearance appearanceNamed:dark ? NSAppearanceNameDarkAqua : NSAppearanceNameAqua];
+}
+
+void guide_test_appearance(uint64_t ident, int dark) {
+    dispatch_sync(dispatch_get_main_queue(), ^{
+        NSWindow *window = guideFor(ident).window;
+        guide_test_set_appearance(window, dark != 0);
+        [window setContentSize:window.contentMinSize];
     });
 }
 

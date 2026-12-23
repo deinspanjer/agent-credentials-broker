@@ -239,6 +239,9 @@ func TestTheCaptureScrubsEachKind(t *testing.T) {
 func TestCapturePrivacyLayers(t *testing.T) {
 	w := pageWindow(t, "/cases/privacy")
 	webkit.EvalPage(w, `history.replaceState(null,'','/a%2Ffixturelogin/x?access_token=fixture-query-value');return 1`)
+	webkit.WaitFor(t, "the updated address to become readable", func() bool {
+		return w.DocumentRevision() != 0 && strings.Contains(w.Address(), "/a%2Ffixturelogin/x")
+	})
 	got, _ := pageResult(t, runPage(t, w, "capture", map[string]any{"personal": []studio.Personal{
 		{Value: "fixturelogin", Kind: "login", Placeholder: "login-placeholder"},
 		{Value: "7654321", Kind: "id", Placeholder: "id-placeholder"},

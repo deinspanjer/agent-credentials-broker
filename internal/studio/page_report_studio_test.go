@@ -34,7 +34,7 @@ func TestThePageReportsFirstLine(t *testing.T) {
 	}{
 		{guide.Seen{Place: "loading"}, pageLoading},
 		{guide.Seen{Place: "outside"}, pageOutside},
-		{guide.Seen{Place: "elsewhere"}, "Open the token page."},
+		{guide.Seen{Place: "elsewhere"}, ""},
 		{guide.Seen{Place: "page"}, "The page did not say what language it uses."},
 		{guide.Seen{Place: "page", Lang: "fr"}, "This page is in French, which the recipe does not support."},
 		{guide.Seen{Place: "page", Supported: true, States: []string{"sign-in"}}, "This page shows “Sign in”."},

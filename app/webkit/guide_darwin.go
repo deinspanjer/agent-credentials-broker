@@ -140,6 +140,12 @@ func (w *GuideWindow) apply(effect guide.Effect) {
 		w.Close()
 		return
 	}
+	if effect.Open {
+		address := C.CString(w.host.OpenAddress())
+		C.guide_load_opening(C.uint64_t(w.id), address)
+		C.free(unsafe.Pointer(address))
+		return
+	}
 	if call := effect.Call; call != nil {
 		body := C.CString(w.body)
 		input := C.CString(string(call.Input))
@@ -201,7 +207,7 @@ func goGuideLoading(id C.uint64_t) {
 }
 
 //export goGuideDocument
-func goGuideDocument(id, page, document C.uint64_t, address *C.char) {
+func goGuideDocument(id, page, document C.uint64_t, address *C.char, event C.guide_document_event) {
 	if w := guideWindow(id); w != nil {
 		url := C.GoString(address)
 		w.mu.Lock()
@@ -209,9 +215,24 @@ func goGuideDocument(id, page, document C.uint64_t, address *C.char) {
 		w.url, w.page = url, uint64(page)
 		w.mu.Unlock()
 		if changed || page == 0 {
-			w.host.Navigated(url, uint64(document))
+			w.observe("document", []byte(url))
+			switch event {
+			case C.GuideOpeningArrived:
+				w.host.OpeningArrived(url, uint64(document))
+			case C.GuideOpeningFailed:
+				w.host.OpeningFailed(url, uint64(document))
+			default:
+				w.host.Navigated(url, uint64(document))
+			}
 		}
 		w.apply(w.host.Tick())
+	}
+}
+
+//export goGuideFormSubmitted
+func goGuideFormSubmitted(id C.uint64_t, address *C.char) {
+	if w := guideWindow(id); w != nil {
+		w.host.FormSubmitted(C.GoString(address))
 	}
 }
 
@@ -241,8 +262,7 @@ func goGuideResult(id C.uint64_t, seq C.uint64_t, bytes unsafe.Pointer, length C
 	w.apply(effect)
 }
 
-// goGuideStrip takes one command of the strip. The strip can press its one
-// button and say that the user copied the token by hand; nothing else.
+// goGuideStrip takes a command from the guide's strip.
 //
 //export goGuideStrip
 func goGuideStrip(id C.uint64_t, bytes unsafe.Pointer, length C.size_t) {
@@ -261,6 +281,8 @@ func goGuideStrip(id C.uint64_t, bytes unsafe.Pointer, length C.size_t) {
 		w.showStrip()
 	case "press":
 		w.apply(w.host.Press())
+	case "open":
+		w.apply(w.host.OpenTokenPage())
 	case "copied":
 		w.apply(w.host.Copied())
 	}

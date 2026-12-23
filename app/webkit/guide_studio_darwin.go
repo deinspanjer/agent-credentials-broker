@@ -91,7 +91,25 @@ func (w *GuideWindow) Reload(recipe *guide.Recipe, values guide.Values) {
 
 func (w *GuideWindow) Seen() guide.Seen { return w.host.Seen() }
 
-func (w *GuideWindow) TrackPlay(playing bool) { w.host.TrackPlay(playing) }
+func (w *GuideWindow) TrackPlay(playing bool) {
+	w.host.TrackPlay(playing)
+	w.showStrip()
+}
+
+func (w *GuideWindow) Expect(step string) {
+	if w.host.Expect(step) {
+		w.showStrip()
+	}
+}
+
+func (w *GuideWindow) OfferStepRepair(revision uint64, step string, available bool) {
+	w.mu.Lock()
+	changed := !w.closed && w.page == revision && w.host.OfferStepRepair(step, available)
+	w.mu.Unlock()
+	if changed {
+		w.showStrip()
+	}
+}
 
 func (w *GuideWindow) TakePlayReads(through uint64) []guide.PlayRead {
 	return w.host.TakePlayReads(through)

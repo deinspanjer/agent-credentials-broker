@@ -2,12 +2,15 @@
 
 package guide
 
+import "slices"
+
 type studioMode struct {
 	noRelay   bool
 	reads     uint64
-	document  uint64
 	discarded readDiscard
 	playing   bool
+	expected  string
+	repair    bool
 	playReads []PlayRead
 }
 
@@ -26,8 +29,6 @@ type PlayRead struct {
 	Done     map[string]bool
 }
 
-func (h *Host) noteNavigation(document uint64) { h.document = document }
-
 func (h *Host) keepPlayRead() {
 	if !h.playing || h.place != placePage || h.snap == nil || h.unsupported() || len(h.snap.states) != 0 {
 		return
@@ -45,6 +46,11 @@ func (h *Host) TrackPlay(playing bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.playing, h.playReads = playing, nil
+	h.expected = ""
+	h.repair = false
+	if playing && len(h.recipe.Steps) > 0 {
+		h.expected = h.recipe.Steps[0].ID
+	}
 	if playing {
 		clear(h.observedDone)
 		if h.snap != nil {
@@ -52,6 +58,42 @@ func (h *Host) TrackPlay(playing bool) {
 		}
 	}
 	h.keepPlayRead()
+}
+
+// Expect names the step that the active play expects. An empty ID means that
+// the play has reached the end.
+func (h *Host) Expect(id string) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.expected == id {
+		return false
+	}
+	h.expected = id
+	h.repair = false
+	return true
+}
+
+// OfferStepRepair tells the strip when the panel offers selection for
+// the step the play expects on the active document.
+func (h *Host) OfferStepRepair(id string, available bool) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	offer := h.playing && id == h.expected && available
+	if offer == h.repair {
+		return false
+	}
+	h.repair = offer
+	return true
+}
+
+func (h *Host) clearStudioStepRepair() { h.repair = false }
+
+func (h *Host) studioOffersStepRepair(id string) bool {
+	return h.noRelay && h.playing && h.expected == id && h.repair
+}
+
+func (h *Host) studioExpected() (int, bool) {
+	return slices.IndexFunc(h.recipe.Steps, func(step *Step) bool { return step.ID == h.expected }), h.playing
 }
 
 func (h *Host) TakePlayReads(through uint64) []PlayRead {
@@ -87,6 +129,7 @@ func (h *Host) Reload(recipe *Recipe, values Values) Effect {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.values = values
+	h.clearStudioStepRepair()
 	h.setRecipe(recipe)
 	h.pending, h.run, h.snap = nil, nil, nil
 	h.stopped, h.failedRelay, h.relayed, h.mismatch, h.tokenFailed = nil, "", "", false, false
@@ -119,6 +162,9 @@ func (h *Host) OnOrigin(address string) bool {
 }
 
 func (h *Host) studioOpenAddress() (string, bool) {
+	if h.noRelay && h.recipe.Open == "" && h.origin != "" {
+		return h.origin + "/", true
+	}
 	return h.recipe.Open, h.noRelay && len(h.recipe.Routes) == 0
 }
 

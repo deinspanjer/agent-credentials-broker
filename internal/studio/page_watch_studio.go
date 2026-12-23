@@ -72,6 +72,9 @@ func (w *workWindow) replaceRecipe(work Work, outline *outline, takenIn bool) {
 		}
 		w.play.keep(steps)
 		w.play.read = playObservation{}
+		if window, ok := w.window.(playWindow); ok {
+			w.expectStep(window)
+		}
 	}
 }
 
@@ -108,6 +111,12 @@ func (w *workWindow) pageAt(address string) pageView {
 }
 
 func (w *workWindow) reportAt(source pageSource) *pageReport {
+	if source.revision == 0 {
+		if window, ok := w.window.(pageWindow); ok && window.Seen().Place == "noDocument" {
+			return &pageReport{Line: pageNotLoaded, State: "unavailable"}
+		}
+		return &pageReport{Line: pageLoading, State: "loading"}
+	}
 	if source.address != "" && !onPageOrigin(source.address, source.recipe.Origin) {
 		return &pageReport{Line: pageOutside, State: "outside"}
 	}
@@ -198,10 +207,15 @@ func (s library) samplePage(current *workWindow, window pageWindow) (pageSample,
 			reads = window.TakePlayReads(seen.Reads)
 		}
 		playSeen := seen
-		if doc.address != "" && !onPageOrigin(doc.address, current.recipe.Origin) {
+		if doc.revision != 0 && doc.address != "" && !onPageOrigin(doc.address, current.recipe.Origin) {
+			afterForm := playSeen.AfterForm
 			playSeen = guide.Seen{Reads: seen.Reads, Document: seen.Document, Place: "outside", Current: -1}
+			playSeen.AfterForm = afterForm
 		}
 		current.play.observe(sample.source, playSeen, reads)
+		if window, ok := window.(playWindow); ok {
+			current.expectStep(window)
+		}
 		if index := current.play.expected(current.recipe); index >= 0 {
 			sample.expected = current.recipe.Steps[index]
 		}
@@ -225,6 +239,7 @@ func (s library) watchPage(stop <-chan struct{}, current *workWindow, window pag
 	}
 	var last pageSource
 	var reads uint64
+	var place string
 	var lastStop guide.FillStop
 	var lastCanFill bool
 	var flight *pageFlight
@@ -263,11 +278,11 @@ func (s library) watchPage(stop <-chan struct{}, current *workWindow, window pag
 				}
 				flight = nil
 			}
-			if flight == nil && (source != last || sample.seen.Reads != reads || stop != lastStop || sample.seen.CanFill != lastCanFill) {
+			if flight == nil && (source != last || sample.seen.Reads != reads || sample.seen.Place != place || stop != lastStop || sample.seen.CanFill != lastCanFill) {
 				var sent bool
 				flight, sent = s.inspectPage(current, window, sample)
 				if sent {
-					last, reads, lastStop, lastCanFill = source, sample.seen.Reads, stop, sample.seen.CanFill
+					last, reads, place, lastStop, lastCanFill = source, sample.seen.Reads, sample.seen.Place, stop, sample.seen.CanFill
 				}
 			}
 		}
@@ -286,12 +301,16 @@ func (s library) inspectPage(current *workWindow, window pageWindow, sample page
 	if len(source.recipe.Steps) == 0 {
 		return nil, true
 	}
-	if source.address != "" && !onPageOrigin(source.address, source.recipe.Origin) {
-		s.publishPage(current, source, &pageReport{Line: pageOutside, State: "outside"}, nil, nil)
+	if source.revision == 0 {
+		line, state := pageLoading, "loading"
+		if sample.seen.Place == "noDocument" {
+			line, state = pageNotLoaded, "unavailable"
+		}
+		s.publishPage(current, source, &pageReport{Line: line, State: state}, nil, nil)
 		return nil, true
 	}
-	if source.revision == 0 {
-		s.publishPage(current, source, &pageReport{Line: pageLoading, State: "loading"}, nil, nil)
+	if source.address != "" && !onPageOrigin(source.address, source.recipe.Origin) {
+		s.publishPage(current, source, &pageReport{Line: pageOutside, State: "outside"}, nil, nil)
 		return nil, true
 	}
 	plan := planPage(source.recipe, sample.seen, sample.values, sample.personal, sample.expected)
@@ -352,6 +371,13 @@ func (s library) publishPage(current *workWindow, source pageSource, report *pag
 	current.showRepairDetails(report, personal)
 	current.source, current.report, current.markers = source, report, markers
 	play := current.playAt(source)
+	if window, ok := current.window.(playWindow); ok && play != nil {
+		id, offered := "", false
+		if marker := play.Marker; marker != nil && marker.Step == play.Expects && marker.target != nil {
+			id, offered = marker.target.ID, marker.Point != ""
+		}
+		window.OfferStepRepair(source.revision, id, offered)
+	}
 	changed := !reflect.DeepEqual(before, report) || !reflect.DeepEqual(current.notified, play)
 	current.notified = play
 	s.windows.mu.Unlock()

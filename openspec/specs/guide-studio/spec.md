@@ -653,7 +653,7 @@ The play SHALL keep progress for unchanged steps when the recipe changes. On **T
 - **AND** a read of the later step's page does not pass it over before it is seen again
 
 ### Requirement: A play names the step it expects
-The panel SHALL name the step the play expects and mark steps in the outline as **passed earlier**, **passed over**, or **expected**. If the guide shows the expected step, the panel SHALL list its parts. Between steps with no marker match or ambiguity, the panel SHALL tell the author to go on to the page that shows the expected step. On the guide's origin but off its routes, the panel SHALL give that instruction regardless of the marker's match count. No saved page SHALL determine which step is expected or missing.
+The panel SHALL name the expected step and mark steps in the outline as **passed earlier**, **passed over**, or **expected**. If the guide shows the expected step, the panel SHALL list its parts. Between steps with no marker match or ambiguity, the panel SHALL tell the author to go on to the page that shows the expected step. On the guide's origin but off its routes, the panel SHALL give that instruction regardless of match count. No saved page SHALL determine which step is expected or missing.
 
 #### Scenario: A page in between
 - **WHEN** a play expects the token form's first step and the author passes through the site's settings page outside the recipe's routes

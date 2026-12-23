@@ -157,13 +157,13 @@ func TestGuideReportsOnlyCompletionItHasSeen(t *testing.T) {
 	for _, tc := range []struct {
 		path, data, status string
 	}{
-		{"/settings", "", "Open the token page."},
-		{"/tokens/new", noSteps, "The guide can't find its next step on this page."},
+		{"/settings", "", "If this page asks you to sign in or confirm that it's you, do that first. " + signInAndOpen},
+		{"/tokens/new", noSteps, "The guide sees none of its steps on this page. " + signInFirst},
 		{"/tokens/created", lastDone, "The guide's last step is done."},
 		{"/tokens/new", firstDone, "Step 3 is done. Next is step 4, “Generate token”. Continue on the page."},
 		{"/tokens/new", earlierDone, "Every step of this guide is done."},
 		{"/tokens/created", lastDone, "Every step of this guide is done."},
-		{"/tokens/new", noSteps, "The guide can't find its next step on this page."},
+		{"/tokens/new", noSteps, "Every step of this guide is done."},
 		{"/tokens/new", formRead, ""},
 		{"/tokens/created", lastDone, "The guide's last step is done."},
 	} {

@@ -1,5 +1,4 @@
-// The guide's strip. It shows the host's state and sends the host only its
-// commands: press the one button, or say the user copied the token.
+// The guide's strip shows host state and sends only named commands.
 const send = command => window.webkit?.messageHandlers?.guide?.postMessage(JSON.stringify({ command }));
 const $ = id => document.getElementById(id);
 
@@ -22,6 +21,7 @@ window.guideStrip = {
     button.textContent = state.button ?? '';
     button.hidden = !state.button;
     button.classList.toggle('quiet', state.quiet === true);
+    $('open').hidden = !state.openLink;
     const progress = $('progress');
     progress.hidden = !state.busy;
     progress.max = state.total || 1;
@@ -31,5 +31,9 @@ window.guideStrip = {
 };
 
 $('button').addEventListener('click', () => send('press'));
+$('open').addEventListener('click', event => {
+  event.preventDefault();
+  send('open');
+});
 $('copied').addEventListener('click', () => send('copied'));
 send('ready');

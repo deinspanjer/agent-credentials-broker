@@ -239,7 +239,7 @@ void studio_reply(void *handler, const void *bytes, size_t length) {
     [studio.column.view evaluateJavaScript:@"window.guidePanel?.navigated()" completionHandler:nil];
 }
 
-- (void)pageDocumentDidActivate {
+- (void)pageDocumentDidActivate:(NSURL *)url {
     goStudioDocumentActivated(self.ident);
     [self.studio.column.view evaluateJavaScript:@"window.guidePanel?.navigated()" completionHandler:nil];
 }

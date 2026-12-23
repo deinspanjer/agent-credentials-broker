@@ -115,9 +115,13 @@ When the page shows no step of the guide and the next step is on the page at the
 - **WHEN** the user goes to the settings page from a wizard's second page, which has a field still to set and is not at the opening address
 - **THEN** the strip names that step and the fields to look for, and offers no page
 
-#### Scenario: The page is already there
-- **WHEN** the page at the opening address shows none of the guide's steps
+#### Scenario: The page is already there before sign-in
+- **WHEN** the page at the opening address shows none of the guide's steps and the guide has not seen a step there since it last loaded that address
 - **THEN** the strip says so, says to do a sign-in first if the page asks for one, and does not offer to open it
+
+#### Scenario: A step cannot be found on the page after a visit
+- **WHEN** the guide has seen a step at the opening address and cannot find the next step there now, or cannot choose it from multiple matches
+- **THEN** the strip names the step and shows its by-hand sentence, if it has one, without offering the page again
 
 #### Scenario: The token page does not open
 - **WHEN** the user presses **Open the token page** without a network connection

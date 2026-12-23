@@ -15,6 +15,46 @@ import (
 	"github.com/deinspanjer/agent-credentials-broker/testdata/captureprobes"
 )
 
+func TestALoadToAnotherSiteIsStillLoading(t *testing.T) {
+	f := newPageFixture(t)
+	f.open(t, reportRecipe(t, "form"))
+	f.change(func(doc *scriptedDocument) {
+		doc.address, doc.revision = "https://idp.test/sign-in", 0
+		doc.seen = guide.Seen{Place: "loading"}
+	})
+	if got := f.view(t); got.State != "loading" || got.Line != pageLoading {
+		t.Fatalf("a provisional address was treated as the active page: %+v", got)
+	}
+	f.change(func(doc *scriptedDocument) {
+		doc.revision = 2
+		doc.seen.Place = "outside"
+	})
+	if got := f.view(t); got.State != "outside" || got.Line != pageOutside {
+		t.Fatalf("the active identity provider page was not reported: %+v", got)
+	}
+	f.change(func(doc *scriptedDocument) {
+		doc.address, doc.revision = "", 0
+		doc.seen = guide.Seen{Place: "noDocument"}
+	})
+	if got := f.view(t); got.Line != pageNotLoaded {
+		t.Fatalf("a failed first load was not reported: %+v", got)
+	}
+}
+
+func TestASignInAtTheOpeningAddress(t *testing.T) {
+	r := reportRecipe(t, "form")
+	p := newPlay()
+	source := pageSource{pageDocument: pageDocument{address: r.Open, revision: 1}, recipe: r, play: p}
+	p.observe(source, guide.Seen{Place: "page", Supported: true, Current: -1, UnseenOpening: true}, nil)
+	found := 0
+	view := p.view(r, r.Steps, &p.read, map[*guide.Step]playMarker{
+		r.Steps[0]: {Found: &found},
+	})
+	if view.Expects != 1 || !view.UnseenOpening || view.Marker == nil {
+		t.Fatalf("the same-address sign-in did not preserve the expected step and its advice: %+v", view)
+	}
+}
+
 type scriptedDocument struct {
 	pageDocument
 	seen guide.Seen

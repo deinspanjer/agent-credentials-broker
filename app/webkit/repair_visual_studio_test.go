@@ -148,15 +148,15 @@ func TestStudioRepairVisualWalk(t *testing.T) {
 	waitPanel("Draft updated from recipe.json.")
 	studioVisualTab(t, host, "This page")
 	click("Play")
-	shot("signed-out", "The guide sees “Sign in to Orchard” here.", "Sign in to Orchard")
+	shot("signed-out", "The play keeps its place during “Sign in to Orchard”.", "Sign in to Orchard")
 	follow("https://idp.test/play/authorize")
-	follow("https://guide.test/")
+	follow("https://guide.test/play/signed-in")
 	follow("/settings")
 	follow("/settings/developer")
 	follow("/settings/tokens")
-	shot("off-routes", "Go on to the page that shows this step.", "Open the token page.")
+	shot("off-routes", "This step is on another page.", "open it here:")
 	follow("/play/token")
-	const noOpenStep = "The guide can't find its next step on this page."
+	const noOpenStep = "The guide can't find step 1, “Token name”, on this page. Repair it in the panel."
 	const tokenStep = "1. Token name|Fill this step"
 	const accessStep = "2. Repository access|Fill this step"
 	shot("missing-part", "The guide can't find it on this page.", tokenStep)
@@ -203,7 +203,7 @@ func TestStudioRepairVisualWalk(t *testing.T) {
 	write()
 	click("Take in")
 	studioVisualTab(t, host, "This page")
-	shot("step-between", `The guide can't find "Token name" on this page.`, noOpenStep)
+	shot("step-between", `The guide can't find “Token name” on this page.`, noOpenStep)
 	click("Select on page")
 	waitPanel("Click anywhere in the form")
 	outline("[name=token_name]")
@@ -213,7 +213,7 @@ func TestStudioRepairVisualWalk(t *testing.T) {
 
 	webkit.PressStripForTest(window)
 	const nextStep = "Step 1 is done. Next is step 2, “Repository access”. Continue on the page."
-	shot("step-finished", `The guide can't find "Repository access" on this page.`, nextStep)
+	shot("step-finished", `The guide can't find “Repository access” on this page.`, nextStep)
 	click("Select on page")
 	waitPanel("Click something that only this step’s page has")
 	webkit.EvalPage(window, `const field = document.querySelector('[name=token_name]');
@@ -237,7 +237,7 @@ func TestStudioRepairVisualWalk(t *testing.T) {
 	click("Take in")
 	waitPanel("Draft updated from recipe.json. 2 steps.")
 	studioVisualTab(t, host, "This page")
-	waitPanel(`The guide can't find "Token name" on this page.`)
+	waitPanel(`The guide can't find “Token name” on this page.`)
 	click("Play again")
 	shot("step-passed-over", "The guide skipped step 1 “Token name”", accessStep)
 	click("Select on page")
