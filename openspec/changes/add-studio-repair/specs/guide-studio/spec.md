@@ -8,7 +8,7 @@ A change that the author makes in the studio SHALL apply to the running guide at
 - **THEN** the strip shows the step with the repaired field, and the page was not loaded again
 
 ### Requirement: A repair re-points one part and keeps what it means
-The author SHALL be able to point at an element as the new place of a part of the shown step where the panel reports a problem with its locator. The element SHALL be one that the guide can use for every job of the part. A repair SHALL replace the locator wherever that step used it and keep each part's kind, value, options, and Done condition. The panel SHALL show at once whether the step passes.
+**Select on page** SHALL let the author repair a part that needs a different locator. The selected control SHALL serve every job of the part. A repair SHALL replace the locator wherever that step used it and keep each part's kind, value, options, and Done condition. A repaired part SHALL keep **Select again** while its draft is open in the same window, including after **Play again**.
 
 #### Scenario: Re-pointing a field
 - **WHEN** the author points at the renamed token name field as the place of the token name
@@ -16,7 +16,11 @@ The author SHALL be able to point at an element as the new place of a part of th
 
 #### Scenario: An element that cannot serve the part
 - **WHEN** the author points at a heading as the place of the token name field
-- **THEN** the draft does not change, and the panel says that the guide cannot type into that element
+- **THEN** the draft does not change, selection stays active, and the panel says to select a text field
+
+#### Scenario: Selecting again after restarting a play
+- **WHEN** the author repairs Token name and presses **Play again**
+- **THEN** the Token name row retains **Select again** without a warning that compares its page label to the recipe name
 
 #### Scenario: A field that is also the marker
 - **WHEN** one locator is both a step's marker and its token name field, the provider renames the field, and the author points at it from the play's marker
@@ -35,19 +39,19 @@ On a page of the guide's routes, the author SHALL be able to point at the marker
 
 #### Scenario: The next step on the same page
 - **WHEN** the page still shows a finished step, the play expects the next step, and the provider renamed the heading that marks it on the same page
-- **THEN** **If this page should show it** offers **Point at its marker**, and pointing at an element of the next step makes the guide show it
+- **THEN** the next step's block offers **Select on page**, and selecting an element of that step makes the guide show it
 
 #### Scenario: An edit that broke an earlier marker
 - **WHEN** the author takes in a file that breaks the marker of a step that passed, and the page shows a later step
-- **THEN** the play expects the edited step, and **If this page should show it** offers **Point at its marker**
+- **THEN** the play expects the edited step and offers **Select on page**
 
 #### Scenario: Two broken markers on one page
 - **WHEN** the play passed over two steps on a page, and the author repairs the marker of the first
-- **THEN** the panel still names the second as passed over and offers **Point at its marker** for it
+- **THEN** the panel still names the second as passed over and offers **Select on page** for it
 
 #### Scenario: A file taken in after a step was passed over
 - **WHEN** the play passed over a step on a page, and the author takes in a file that changes only another step
-- **THEN** the panel still names the step as passed over and offers **Point at its marker** for it
+- **THEN** the panel still names the step as passed over and offers **Select on page** for it
 
 #### Scenario: A step passed over on a one-page form
 - **WHEN** the provider renamed the heading that marks a form's first step, the guide shows the second step, and the author points at the marker of the first
@@ -69,24 +73,63 @@ After a repair, the draft's file SHALL differ from before only in the locators t
 - **THEN** only the first step loses **passed earlier**, and the second keeps it
 
 ### Requirement: Pick mode keeps the click from the page and proposes a matcher
-In pick mode, a click on the page SHALL select an element for the studio and SHALL NOT reach the page or follow a link. The studio SHALL choose a locator that finds exactly that element, and only it, on the live page, and SHALL describe the choice in the page's words. It SHALL say why it did not use each locator that comes before the chosen one in the order of preference. No saved page SHALL be needed to choose a locator.
+During selection, clicks SHALL reach only the studio. The studio SHALL choose a locator that finds exactly the intended element on the live page and SHALL report it and the skipped candidates in **Technical details**. A click that cannot repair the part SHALL keep selection active and say what the author can do. When none of the page's controls can repair the part, selection SHALL stay off and the panel SHALL explain why.
 
 #### Scenario: Picking a field
 - **WHEN** the author points at the token name field, whose `name` is unique in its form
-- **THEN** the studio locates it by that `name` within the form, and the panel names it as the field labelled Token name
+- **THEN** the studio locates it by that `name` within the form and reports the selector in **Technical details**
 
 #### Scenario: Picking a button
 - **WHEN** the author points at the page's **Generate token** button
 - **THEN** the page does not submit, and the button receives no click
-- **AND** the panel names the button Generate token, with the locator that the studio chose
+- **AND** the panel reports the selector for Generate token in **Technical details**
 
 #### Scenario: Leaving pick mode
-- **WHEN** the author presses **Esc** in pick mode
-- **THEN** pick mode ends with nothing selected, the draft does not change, and the next click reaches the page
+- **WHEN** the author presses **Esc** in either pane while selecting or marking a personal value
+- **THEN** the interaction ends with nothing selected, the draft does not change, and the next click reaches the page
 
 #### Scenario: No locator finds one element
 - **WHEN** the author points at one of two identical unnamed buttons with no link target, form, or test id
-- **THEN** the draft does not change, and the panel says that no locator finds only that element
+- **THEN** the draft does not change, and the panel says that it cannot find a selector that identifies just that control
+
+### Requirement: The page previews the control that selection will use
+The page SHALL mark only usable controls and place the hover highlight on the visible control. Its own area, label, hint, and wrappers SHALL select the same control while they contain only that control and remain within its zone. No shared space between competing controls SHALL select either one. The studio SHALL distinguish an unusable control from space outside the zone and display only fixed words and recipe names that contain no personal value.
+
+#### Scenario: A menu inside nearly identical wrappers
+- **WHEN** the author selects an expiry menu from its label, its button, or blank space in a wrapper that belongs only to that menu
+- **THEN** the same button is highlighted and the same locator is chosen, even if only one wrapper has a usable ID
+
+#### Scenario: Several controls in one region
+- **WHEN** the pointer is in blank space shared by two menus
+- **THEN** neither menu is highlighted, and clicking keeps selection active
+
+#### Scenario: A form that belongs to another step
+- **WHEN** a marker selection considers a form whose action already marks another step
+- **THEN** the form is not marked unless another safe selector can identify it, and an unusable click keeps selection active and explains why
+
+#### Scenario: Too many controls to mark
+- **WHEN** more than twelve controls can be used
+- **THEN** the page omits its marks and highlights a usable control when the author moves over its zone
+
+#### Scenario: Selection starts
+- **WHEN** the author starts selection or **Mark a personal value**
+- **THEN** “Esc to exit selection” appears at the top of the page area without taking pointer events and disappears after about two seconds, without fading when reduced motion is set
+
+### Requirement: The panel puts results beside their actions
+The work panel SHALL put the current step on **This page**, recipe checks and files on **Recipe**, and capture tools on **Captures**. An action's prompt, progress, refusal, and result SHALL appear beside that action. Whole-work notices SHALL stay above the tabs. Changing tabs SHALL cancel selection. A draft without a runnable step SHALL open on **Recipe** with the outstanding count in the tab label.
+
+#### Scenario: Repairing a row
+- **WHEN** the author starts and completes a selection from Expiration
+- **THEN** its row shows the prompt and then the repair result, and the other rows keep their own state
+
+#### Scenario: A fill stops at one field
+- **WHEN** a fill stops because the selected menu lacks the configured option
+- **THEN** that field's row names the missing option and offers **Select again** if the menu may be wrong
+- **AND** a cleared stop leaves no failure in the row
+
+#### Scenario: Taking a file in
+- **WHEN** the author presses **Take in** and the file is refused
+- **THEN** the refusal and its reasons appear under **Recipe file**
 
 ### Requirement: The pick prefers what the page submits
 The studio SHALL prefer: for a single-value field, its `name` within its form; for a choice of a group, its `name` and value, or the group's container; for a widget, a stable id or test id of its container; for a button or a link, its target, its form's action, or a test id; for a marker, its form's action, a test id, or a field `name`. Text or a label SHALL come last.
@@ -115,7 +158,7 @@ The studio SHALL NOT use a locator that holds a personal value of the session, a
 - **THEN** the studio does not locate it by its target, chooses the next locator in the order that finds exactly one, and says why it skipped the target
 
 ### Requirement: A control that shows its value is located by the element around it
-Where the element's own text is the value that it shows, such as a menu button named for its chosen item, the studio SHALL choose the element around it that holds whatever value the control shows.
+Where the control's own text is its displayed value, the studio SHALL choose the first usable ID or test ID starting at the control and moving outward while the element contains just that control. When a date is set through an option, its selector SHALL identify the option control with the date field the option reveals.
 
 #### Scenario: A date field that an option shows
 - **WHEN** a step chooses Custom and then types the date, and the author points at the date field
@@ -154,7 +197,7 @@ A repair SHALL also write the repaired recipe to the work area's recipe file of 
 ## MODIFIED Requirements
 
 ### Requirement: The author opens a draft or a guide
-At most one draft, `guides/` recipe, or site SHALL be open. The right side SHALL load a draft at its site root and a guide at its opening address with test values, or at its root if that address fails the check. The left column SHALL show the draft's name, site, and step labels (or that it has none), or the guide's title, service, version, site, interruptions, and ordered step labels. Its only step edit SHALL be a repair by pointing. A draft SHALL change only on **Take in** or a repair.
+At most one draft, `guides/` recipe, or site SHALL be open. The right side SHALL load a draft at its site root and a guide at its opening address with test values, or at its root if that address fails the check. The left column SHALL show the recipe's title and site and put states and ordered step labels on **Recipe**. Its only step edit SHALL be a repair by selecting on the page. A draft SHALL change only on **Take in** or a repair.
 
 #### Scenario: Opening a new draft
 - **WHEN** the author opens the draft `example-new-token` of the site `example.com`
@@ -162,7 +205,7 @@ At most one draft, `guides/` recipe, or site SHALL be open. The right side SHALL
 
 #### Scenario: Opening a written guide
 - **WHEN** the author opens a guide in `guides/` with a sign-in page state and three steps
-- **THEN** the right side loads the guide's opening address, and the left column shows the guide's title, service, version, and site, the sign-in as an interruption, and the three steps' labels in order, and offers no action that changes a step but a repair by pointing
+- **THEN** the right side loads the guide's opening address, and the left column shows the guide's title and site, with the sign-in state and three ordered step labels on **Recipe**
 
 #### Scenario: A second work window
 - **WHEN** a draft is open
@@ -224,19 +267,19 @@ The studio SHALL keep drafts and captures only in its store for the user, outsid
 - **THEN** the studio says that the work area holds something that it did not write, and no file of the clone changes
 
 ### Requirement: A failure says what is missing
-For a part of a shown step that must match exactly once but finds none or more than one, the panel SHALL say what the guide looked for and how many elements it found. It SHALL outline the matches and offer **Point at it**, unless the open guide has a draft. A part that pointing cannot repair, such as a count or a list, SHALL keep the advice to change the locator in the recipe file, then press **Take in**.
+For a part that must match once but does not, the row SHALL describe the problem and next action in the recipe's terms. It SHALL outline multiple matches of a shown step and offer **Select on page** when the repair is allowed. A count or list SHALL direct the author to the recipe file. The selector and checks SHALL be in **Technical details**, not repeated on the row.
 
 #### Scenario: A renamed field
 - **WHEN** the provider renames the token name field's `name` in its form
-- **THEN** the panel says that it found no field of that name in the form and offers **Point at it**
+- **THEN** the row names the field, says that the guide cannot find it, and offers **Select on page**
 
 #### Scenario: Two matches
 - **WHEN** a part's locator finds two buttons
-- **THEN** the panel says that two were found, outlines both on the page, and offers **Point at it**
+- **THEN** the panel says that two match, outlines both on the page, and offers **Select on page**
 
 #### Scenario: A located field still needs its expected value
 - **WHEN** a part is found exactly once and the guide has read only that its expected value is not set
-- **THEN** the row says “found once · not set yet, expected …” without the warning color used for missing or multiple matches
+- **THEN** the row says “ready” without the warning color used for missing or multiple matches
 - **AND** it does not claim that a text field is blank or holds another value
 
 #### Scenario: A list that finds several items
@@ -244,23 +287,23 @@ For a part of a shown step that must match exactly once but finds none or more t
 - **THEN** the panel lists the reading as as wanted, outlines nothing, reports no failure, and offers no pointing
 
 ### Requirement: The panel reports the current page in the page's words
-While a draft or a guide whose steps run is open, **What the guide sees on this page** SHALL identify the current page by its scrubbed path and say which step is open in the guide above the page, or why none is open. For each part of the shown step, the panel SHALL name the part by its job and by what the page shows, such as a field's label or a button's text. It SHALL report the match and reading together without repeating a missing match as a reading. Each judgment SHALL be the guide's own.
+**This page** SHALL show one actionable step: the unfinished step the guide shows, otherwise the step the play expects. A part's row SHALL use its recipe name and say whether it is ready, repaired, correctly set, or needs action. The report SHALL rely on the guide's own readings. It SHALL show no diagnosis when a no-play page is off the routes.
 
 #### Scenario: A step that passes
 - **WHEN** the page shows the name step with the token name that the guide wants
-- **THEN** the panel says that the step is done on this page, and lists the field labelled Token name as found and as wanted
+- **THEN** the panel says that the step's fields are set correctly and lists Token name as set correctly
 
 #### Scenario: A field that differs
 - **WHEN** the page shows another expiry than the guide wants
-- **THEN** the panel lists the expiry as found, says what it shows and what the guide wants, and says that it differs
+- **THEN** the panel lists the expiry as ready and names the current choice only if the guide reads a recognized option
 
 #### Scenario: A page with no step
 - **WHEN** the window shows a page of the guide's routes on which no step's marker is found
-- **THEN** the panel says that the guide shows no step on this page
+- **THEN** during a play, the panel names the expected step and offers **Select on page** if this is the step's page
 
 #### Scenario: A page off the guide's routes
 - **WHEN** no play is active and the window shows a page of the guide's site that none of its routes matches
-- **THEN** the panel says “Open the token page.”, as the guide above the page does, without showing repair advice
+- **THEN** the panel offers **Play** without showing route failure or repair advice
 
 #### Scenario: A page on another origin
 - **WHEN** the window shows a page on another origin, such as an account sign-in redirect
@@ -282,19 +325,19 @@ The panel SHALL name the step the play expects and mark steps in the outline as 
 - **THEN** the panel expects the second step and lists its parts where the guide shows it
 
 ### Requirement: Marker diagnostics are under a disclosure
-**If this page should show it** SHALL describe the expected step's marker and its match count. On a page of the guide's routes it SHALL offer **Point at its marker**, unless the open guide has a draft. The disclosure SHALL start open and the panel SHALL omit the instruction to go on when the marker or its container matches multiple elements on a page of the routes that the guide is checking for steps. Otherwise the disclosure SHALL start closed. Off the routes, opening it SHALL explain that the page is off the routes and tell the author to check the recipe's routes if they expected the step here. It SHALL offer no pointing there.
+On a page that the guide checks for steps, the block SHALL name a missing expected step or say why its matches are ambiguous. It SHALL offer **Select on page** when allowed. **Technical details** SHALL hold the marker selector and match evidence. Off the routes, **Already on the step’s page?** SHALL start closed and explain how to check the routes when opened. It SHALL offer no selection there.
 
 #### Scenario: A renamed heading
 - **WHEN** the provider renames the heading that marks the step that the play expects, and the window shows that step's page
-- **THEN** the panel names the expected step, and opening **If this page should show it** shows the old heading text, the zero match count, and **Point at its marker**
+- **THEN** the panel says it cannot find the named expected step and shows **Select on page** with advice if this is the right page
 
 #### Scenario: A marker with multiple matches
 - **WHEN** the expected step's marker finds two headings on a page on the routes
-- **THEN** the disclosure starts open, reports that the marker found two, and offers **Point at its marker**
+- **THEN** the block says that two places match the step and offers **Select on page**
 
 #### Scenario: A marker in an ambiguous container
 - **WHEN** the marker's container finds two elements on a page on the routes, even if the marker itself finds none or one
-- **THEN** the disclosure starts open, reports the marker and container counts, and offers **Point at its marker**
+- **THEN** the block says that the studio cannot tell which part of the page to look in and offers **Select on page**
 
 #### Scenario: A marker on a page off the routes
 - **WHEN** the play expects a step and the author visits a page of the guide's origin that none of its routes matches, even if the marker or its container finds several elements
@@ -345,7 +388,7 @@ The studio SHALL NOT relay a next action, press a submitting control, or submit 
 
 #### Scenario: The next action outlined
 - **WHEN** the current step's fields are done and its next action is **Generate token**
-- **THEN** the panel names the page's **Generate token** button with a match count of one, and the page outlines it, also when the button is inside an open modal dialog
+- **THEN** the panel names the page's **Generate token** button, and the page outlines it, also when the button is inside an open modal dialog
 - **AND** the button receives no click until the developer clicks it on the page, and that click reaches the button through the outline
 
 #### Scenario: A fill uses a custom menu
