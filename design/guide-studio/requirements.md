@@ -610,7 +610,7 @@ The home screen SHALL list, for each guide, whether it has a draft and how much 
 ## Stage 11: Build: parts
 
 ### Returns, with this wording: Pick mode asks what the element is
-After a pick, the panel SHALL ask in one form for the part's name, where the author has not given it yet, and then for what the guide does with the element. It SHALL propose the second from the common patterns of values and controls, for the author to confirm or to choose another of what fits the element's kind: mark the page, type an app value, choose an option for an app value or a fixed option, check a box, press it to move on, read the new token from it, only check that it shows, or tell the user what to do by hand. It SHALL derive the reading and the Done condition of a field that the guide fills. A fill SHALL take its value only from the app's fixed list of values or a fixed option label.
+After a pick, the panel SHALL ask in one form for the part's name, where the author has not given it yet, and then for what the guide does with the element. It SHALL propose the second from the common patterns of values and controls, for the author to confirm or to choose another of what fits the element's kind: recognize the step by it, type an app value, choose an option for an app value or a fixed option, check a box, press it to move on, read the new token from it, only check that it shows, or tell the user what to do by hand. It SHALL derive the reading and the Done condition of a field that the guide fills. A fill SHALL take its value only from the app's fixed list of values or a fixed option label.
 
 - Scenario: A field to fill
   - **WHEN** the author picks the token name field and confirms that the guide types the token name there
@@ -630,7 +630,7 @@ A part other than the marker SHALL join its step only with a name. Where the pag
 
 The author SHALL be able to change a name later, which changes nothing else of the part. A repair SHALL keep the name and ask for none.
 
-A marker SHALL have no name of its own: the studio calls it the marker of its step, such as the marker of "Generate token", and a part MAY have the same name as its step. When the author answers that the element marks the page, the panel SHALL stop asking for a name, and SHALL say that a name already given is not used.
+A marker SHALL have no name of its own: what the guide recognizes a step by goes by the step's name, and no text that the author reads SHALL use the word "marker". The panel says, for example, "The guide can't find “Fine-grained token form” on this page" and "Click anywhere in the form for “Fine-grained token form”". A part MAY have the same name as its step. A text about either SHALL then say which it means, such as the step “Generate token” or the button “Generate token”. When the author answers that the guide recognizes the step by the element, the panel SHALL stop asking for a name, and SHALL say that a name already given is not used.
 
 The strip's button for a next action SHALL read as the page's button does, whatever the author named it. The studio SHALL take that text from the page when the author selects the button, and again at a repair, which changes only that text and the locator. Where the button has no text, or its text holds a personal value of the session, the strip SHALL show the part's name.
 
@@ -665,12 +665,16 @@ The strip's button for a next action SHALL read as the page's button does, whate
   - **WHEN** the provider changes a field's label from Token name to Name, and the author repairs the part named Token name
   - **THEN** the studio asks them to select the element for Token name, and the part keeps that name
 
+- Scenario: A button with the name of its step
+  - **WHEN** a step and its button are both named Generate token, and the author repairs first what the guide recognizes the step by and then the button
+  - **THEN** the studio asks them to click anywhere in the form for the step “Generate token”, and then to click the button “Generate token”
+
 - Scenario: A repaired button
   - **WHEN** the provider renames its Generate token button to Create token, and the author repairs the part named Generate token
   - **THEN** the panel still calls the part Generate token, and the strip's button reads Create token
 
 ### Changes a requirement that exists then: The panel reports the current page in the page's words
-The panel SHALL name each part of the shown step by its name in the recipe, whether or not the page shows the part. Only where the recipe gives a part no name, as a recipe written by hand may, SHALL the panel name it by what the page shows, such as a field's label or a button's text. The rest of the requirement stays as it is.
+The panel SHALL name each part of the shown step by its name in the recipe, and what the guide recognizes the step by with the step's name, whether or not the page shows it. Only where the recipe gives another part no name, as a recipe written by hand may, SHALL the panel name it by what the page shows, such as a field's label or a button's text. The rest of the requirement stays as it is.
 
 - Scenario: A label that the provider changed
   - **WHEN** the recipe names a field Token name and the page now labels it Name
@@ -1291,7 +1295,7 @@ Where a field needs a value that the app does not provide, the author SHALL be a
   - **THEN** the step fills the field with the stand-in, the gap is listed with its name and kind, and **Write guide** is not available
 
 ### Changes a requirement that exists then: Pick mode asks what the element is
-After a pick, the panel SHALL ask in one form for the part's name, where the author has not given it yet, and then for what the guide does with the element. It SHALL propose the second from the common patterns of values and controls, for the author to confirm or to choose another of what fits the element's kind: mark the page, type an app value, choose an option for an app value or a fixed option, check a box, press it to move on, read the new token from it, only check that it shows, or tell the user what to do by hand. It SHALL derive the reading and the Done condition of a field that the guide fills. A fill SHALL take its value only from the app's fixed list of values, a fixed option label, or a gap of the draft. Where the author would rather write the guide now, a field whose value the app lacks MAY be an instruction by hand in place of a gap.
+After a pick, the panel SHALL ask in one form for the part's name, where the author has not given it yet, and then for what the guide does with the element. It SHALL propose the second from the common patterns of values and controls, for the author to confirm or to choose another of what fits the element's kind: recognize the step by it, type an app value, choose an option for an app value or a fixed option, check a box, press it to move on, read the new token from it, only check that it shows, or tell the user what to do by hand. It SHALL derive the reading and the Done condition of a field that the guide fills. A fill SHALL take its value only from the app's fixed list of values, a fixed option label, or a gap of the draft. Where the author would rather write the guide now, a field whose value the app lacks MAY be an instruction by hand in place of a gap.
 
 - Scenario: A field to fill
   - **WHEN** the author picks the token name field and confirms that the guide types the token name there

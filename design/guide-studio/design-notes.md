@@ -81,7 +81,7 @@ The panel uses the words of someone who walks through a provider's pages:
 | **Flow** | The pages of a site in the order they were visited, and the guide's steps on them. |
 | **Page the guide works on** | One or more steps of the recipe that the page shows. |
 | **Interruption** | A page state: a page that can come at any time and that the guide waits on, such as a sign-in. |
-| **Part** of a step | Its marker (Recognize), a field it fills, something it reads, the button that moves on (next action), or the token field. Each but the marker has a name that the author gave it; the marker is called the marker of its step. |
+| **Part** of a step | Its marker (Recognize), a field it fills, something it reads, the button that moves on (next action), or the token field. Each but the marker has a name that the author gave it; the marker goes by its step's name, and no text that the author reads says "marker". |
 | **Locator** | How the guide finds a part: a matcher of the recipe, chosen as "Which locator" says. A single-value field by its `name` within its form; a choice by its `name` and value; a widget by its id or test id; a button or link by its link target, its form's action, or a test id; text last. |
 | **Play** | A walk of the guide on the live site with the author, which names the step it expects next and what no longer matches. |
 | **Capture** | A scrubbed, saved page in the store: an optional aid for a person or an agent. Nothing is judged, verified, or tested on one. |
@@ -217,7 +217,7 @@ For a menu or a group of choices set from an app value, the second question is w
                                  |                                      |
  THIS PAGE                       |      THIS PAGE                       |
  1 Name and expiry        FAILS  |      shows no step of the guide.     |
-   ok  marked by its form,       |      The play expects 1 Name and     |
+   ok  recognized by its form,   |      The play expects 1 Name and     |
        found by its action       |      expiry. If this page should     |
    ok  Token name: found,        |      show it, select the step on it. |
        as wanted                 |      [ Select on page ]              |
