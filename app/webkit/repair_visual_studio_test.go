@@ -172,6 +172,9 @@ func TestStudioRepairVisualWalk(t *testing.T) {
 
 	webkit.EvalPage(window, `document.querySelector('[name=token_name]').click(); return 1`)
 	shot("repaired", "Token name · repaired", tokenStep)
+	webkit.WaitFor(t, "focus on the repaired Token name row", func() bool {
+		return host.Left(`return document.activeElement.textContent`) == "Select again"
+	})
 	host.Left(`document.querySelector('.technical-details').open = true; return 1`)
 	shot("locator-choice", "Before the repair: the field named “missing_name”.", tokenStep)
 	host.Left(`document.querySelector('.technical-details').open = false; return 1`)

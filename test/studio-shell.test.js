@@ -322,7 +322,7 @@ test('pointing from a scrolled row keeps Cancel in view', async t => {
 
 test('selection shows the result beside the part and puts selector history in Technical details', async t => {
   const locator = 'the field named “token_name”';
-  const repair = { step: 1, label: 'Choose a name', name: 'Token name', locator,
+  const repair = { step: 1, label: 'Choose a name', name: 'Token name', locator, point: '2.1',
     role: 'field', pageName: 'Token name', previous: 'the field labelled “Token title”',
     changed: ['the Token name fill', 'the name check'],
     skipped: [{ shape: 'its name within its form', reason: 'It contains a personal value from this session.' }] };
@@ -353,7 +353,9 @@ test('selection shows the result beside the part and puts selector history in Te
       if (result.repair) {
         const disclosure = page.locator('.technical-details');
         assert.equal(await disclosure.evaluate(node => node.open), false);
-        await page.getByRole('button', { name: 'Select again' }).waitFor();
+        const selectAgain = message.getByRole('button', { name: 'Select again' });
+        await selectAgain.waitFor();
+        assert.equal(await selectAgain.evaluate(node => node === document.activeElement), true);
         await page.getByText('press Write out, then Replace the file', { exact: false }).waitFor();
         await studioScreenshot(page, 'point-repaired');
         await disclosure.getByText('Technical details').click();
@@ -653,7 +655,7 @@ test('play names what is shown and what was skipped without a failure', async t 
       { state: 'interruption', title: 'Sign in' }, /The guide sees “Sign in”/],
     ['passed-over', { ...secondPlay, steps: ['passedOver', 'expected', ''], passedOver: [{ ...marker, step: 1, label: 'Choose a name', point: '1.9' }] },
       shown([{ name: 'Access', kind: 'group', roles: ['Fills'], found: 1 }], 'Set access', 2),
-      /The guide skipped step 1 “Choose a name”: it doesn't recognize it on this page[\s\S]*Select on page[\s\S]*Press Fill this step/],
+      /The guide skipped step 1 “Choose a name”: it doesn't recognize it on this page[\s\S]*Select on page[\s\S]*Access · ready/],
     ['earlier-step', { ...secondPlay, shown: false,
       line: 'The play expects step 2 “Set access”.' },
       shown([asWanted], 'Choose a name', 1, { done: true }), /Step 1 is done\. Continue on the page/],
@@ -676,7 +678,7 @@ test('play names what is shown and what was skipped without a failure', async t 
       const region = page.getByRole('region', { name: reportTitle });
       const text = await region.innerText();
       assert.match(text, words);
-      if (name === 'passed-over') assert.doesNotMatch(text, /Everything is ready/);
+      if (name === 'passed-over') assert.doesNotMatch(text, /Everything is ready|Press Fill this step/);
       if (name === 'reopened-after-completion') assert.doesNotMatch(text, /Every step has passed/);
       if (name === 'skipped' || name === 'incomplete') {
         await page.getByText('Play ended', { exact: true }).waitFor();

@@ -14,8 +14,8 @@ import (
 )
 
 const (
-	numberLocatorNote   = "This locator names one account or token by its number. To match others, match the part before the number in the recipe file, then press Take in."
-	personalLocatorNote = "This locator contains a personal value from this session."
+	numberLocatorNote   = "This selector names one account or token by its number. To match others, match the part before the number in the recipe file, then press Take in."
+	personalLocatorNote = "This selector contains a personal value from this session."
 	fileEdit            = "To change this, edit the recipe file, then press Take in."
 	locatorEditAdvice   = "Edit the page element selector in the recipe file, then press Take in on the Recipe tab."
 )

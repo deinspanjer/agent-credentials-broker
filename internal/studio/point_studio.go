@@ -147,7 +147,7 @@ func (w *workWindow) offerPoints(report *pageReport) {
 		}
 		for j, note := range row.Notes {
 			if note == numberLocatorNote {
-				row.Notes[j] = "This locator names one account or token by its number."
+				row.Notes[j] = "This selector names one account or token by its number."
 			} else if strings.HasPrefix(note, "Looks for ") {
 				row.Notes[j] = strings.TrimSuffix(note, " "+fileEdit)
 			}
@@ -538,6 +538,7 @@ type repairView struct {
 	Step     int         `json:"step"`
 	Label    string      `json:"label"`
 	Name     string      `json:"name"`
+	Point    string      `json:"point"`
 	Locator  string      `json:"locator"`
 	Previous string      `json:"previous"`
 	Changed  []string    `json:"changed,omitempty"`
@@ -674,6 +675,7 @@ func (s library) repairPoint(w *workWindow, point *pointSession, chosen *guide.M
 		w.play.progress[point.step] = playRecheck
 	}
 	w.view.Kind, w.view.FileChange, w.view.Base, w.view.HandoffDiffers = work.Kind, nil, notice, differs
+	handle := w.handles.handle(point.step, chosen)
 	reply := w.snapshot()
 	reply.namePage(reply.Address, reply.Site, s.tools)
 	reply.Address = "" // A repair result does not need the live URL.
@@ -681,7 +683,7 @@ func (s library) repairPoint(w *workWindow, point *pointSession, chosen *guide.M
 	w.window.Reload(work.Recipe, work.Values)
 	stepNumber := slices.IndexFunc(work.Recipe.Steps, func(step *guide.Step) bool { return step.ID == point.step })
 	result := repairView{Step: stepNumber + 1, Label: safePointText(work.Recipe.Steps[stepNumber].Label, personal),
-		Name: safePointText(point.request.Name, personal), Locator: safePointText(locatorWords(chosen), personal),
+		Name: safePointText(point.request.Name, personal), Point: handle, Locator: safePointText(locatorWords(chosen), personal),
 		Previous: safePointText(locatorWords(point.locator), personal), Skipped: skipped}
 	for _, effect := range changed {
 		result.Changed = append(result.Changed, safePointText(effect, personal))

@@ -10,6 +10,7 @@ let work;
 let proposal;
 let workUI;
 let pick;
+let repairFocus;
 const pointFeedback = new Map();
 let openedFrom;
 let revision = 0;
@@ -37,6 +38,7 @@ async function loadHome(request) {
   openedFrom ??= work;
   work = undefined;
   pick = proposal = workUI = undefined;
+  repairFocus = undefined;
   pointFeedback.clear();
   heading.textContent = 'Guide studio';
   heading.parentElement.replaceChildren(heading);
@@ -76,11 +78,28 @@ async function refresh(collect = false) {
     if (!work || next.name !== work.name || next.site !== work.site || (next.kind === 'site') !== (work.kind === 'site')) {
       screen.parentElement.classList.add('work-panel');
       pick = undefined;
+      repairFocus = undefined;
       pointFeedback.clear();
       workUI = showWork(screen, next, proposal?.name || '', actions);
     }
     work = next;
+    const focused = document.activeElement;
     workUI.update(next);
+    if (repairFocus) {
+      if (focused !== repairFocus.from && focused !== document.body) {
+        repairFocus = undefined;
+      } else {
+        const control = [...screen.querySelectorAll('button[data-point]')]
+          .find(button => button.dataset.point === repairFocus.point);
+        const fold = control?.closest('details');
+        if (fold?.getClientRects().length) fold.open = true;
+        if (control?.getClientRects().length) {
+          control.focus({ preventScroll: true });
+          control.scrollIntoView({ block: 'nearest' });
+          repairFocus = undefined;
+        }
+      }
+    }
   } catch (error) {
     if (request === revision) showError(document.querySelector('#work-message') || screen, error.message);
   } finally {
@@ -188,6 +207,7 @@ const actions = {
   }),
   cancelPoint: () => workAction('work', 'studio.point.cancel', undefined, () => setPick(null)),
   changeTab: () => {
+    repairFocus = undefined;
     if (!pick) return;
     const cancel = pick.point ? actions.cancelPoint : actions.cancel;
     setPick(null);
@@ -208,7 +228,10 @@ async function selectionResult(waiting) {
         continue;
       }
       if (result.unusable || result.findings) pointFeedback.set(waiting.point, result);
+      const focused = document.activeElement;
+      const restoreFocus = result.repair?.point && (focused.dataset.point === waiting.point || focused === document.body);
       setPick(null);
+      if (restoreFocus) repairFocus = { from: document.activeElement, point: result.repair.point };
       if (result.cancelled) return;
       if (acting) notified = true;
       else await refresh();
@@ -256,6 +279,7 @@ function workAction(area, action, body, apply) {
 
 window.guidePanel = {
   async navigated() {
+    repairFocus = undefined;
     pointFeedback.clear();
     if (workUI) setPick(null);
     if (!acting) return refresh(true);

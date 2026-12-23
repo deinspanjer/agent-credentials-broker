@@ -370,7 +370,14 @@ code {
 .page-parts .point-controls { grid-column: 2; grid-row: 1 / span 2; }
 .page-parts .point-controls:has(.point-feedback) { grid-column: 1 / -1; grid-row: auto; }
 .point-feedback { margin-bottom: 6px; }
-.step-advice .point-controls { margin-top: 6px; }
+.step-repair-row {
+  border-top: 1px solid var(--ln);
+  padding: 8px 0;
+}
+
+.step-repair-row p { margin: 0 0 6px; }
+
+.step-advice .point-controls, .step-repair-row .point-controls { margin-top: 6px; }
 #picker:not([hidden]) { display: inline; }
 #picker button { margin: 4px; }
 #picker label { display: grid; margin-block: 8px; }
