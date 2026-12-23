@@ -45,7 +45,12 @@ While a play expects a step that the page in the window does not show, and the r
 
 #### Scenario: The page at the opening address shows no step
 - **WHEN** the page in the window is the one at the opening address, and the guide does not show the expected first step on it
-- **THEN** the button reads **Load this page again** and loads the opening address
+- **THEN** the panel says that the guide starts on this page but does not see the step yet, and does not tell the author to go on to another page
+- **AND** the button reads **Load this page again** and loads the opening address
+
+#### Scenario: A page after the step was submitted
+- **WHEN** the play saw a form's last step, whose next action is a button, the author pressed that button on the page, and a page follows on which the guide sees no step
+- **THEN** the panel first says to stay on this page if it comes after the step, and only otherwise to go on to the page that shows the step, before the button that would leave it
 
 #### Scenario: A page that shows the step
 - **WHEN** the page shows the expected step, or its marker beside an earlier step that is not finished
@@ -97,6 +102,10 @@ Apart from text that the author types, the address bar SHALL show only the addre
 - **WHEN** the author follows a link to a host that does not answer
 - **THEN** the page stays, the bar shows that page's address, and says that the address did not open and that the page is the one from before
 
+#### Scenario: Every region while a page is on its way
+- **WHEN** a load to another site has not finished
+- **THEN** the bar says **Loading…**, and the guide and the panel say that the page is being read, and neither describes the page to come
+
 #### Scenario: A load that another replaces
 - **WHEN** a load has not finished and the author starts another
 - **THEN** the bar reports no failure for the first
@@ -104,6 +113,7 @@ Apart from text that the author types, the address bar SHALL show only the addre
 #### Scenario: The first load fails
 - **WHEN** the author opens a draft without a network connection
 - **THEN** the bar shows the address that did not open and says to press Return to try again
+- **AND** the guide and the panel say that no page has loaded yet
 
 #### Scenario: An address with a login in it
 - **WHEN** the page's address holds the author's login
@@ -183,6 +193,10 @@ At most one draft, `guides/` recipe, or site SHALL be open. The right side SHALL
 - **WHEN** the author opens a draft whose opening address holds the token name in its query
 - **THEN** the right side loads that address with the test token name
 
+#### Scenario: A draft with an opening address and no steps
+- **WHEN** the author opens a draft that has no steps yet and whose opening address holds the token name in its query
+- **THEN** the right side loads that address with the test token name
+
 #### Scenario: A draft whose opening address fails the check
 - **WHEN** the author opens a draft whose opening address is on none of its routes
 - **THEN** the right side loads the draft's site root, and the left column lists the opening address in what is left
@@ -242,6 +256,21 @@ The studio SHALL show its controls in a fixed-width left column. While something
 #### Scenario: The page closes itself
 - **WHEN** the open guide closes itself, as it does when its strip says that the token was copied by hand
 - **THEN** the right side says that nothing is open, and the left column shows the home screen
+
+### Requirement: A play names the step it expects
+The panel SHALL name the step the play expects and mark steps in the outline as **passed earlier**, **passed over**, or **expected**. If the guide shows it, the panel SHALL list its parts. Between steps with no marker match or ambiguity, and off the routes whatever the match count, it SHALL say to go on to the page that shows it, or, on the page at the opening address, that the guide starts there but does not see the step yet. No saved page SHALL determine which step is expected or missing.
+
+#### Scenario: A page in between
+- **WHEN** a play expects the token form's first step and the author passes through the site's settings page outside the recipe's routes
+- **THEN** the panel names the expected step and tells the author to go on to the page that shows it, without visible failure or repair text
+
+#### Scenario: A wizard's second page
+- **WHEN** a play has seen a wizard's first step pass and the author clicks the page's Next
+- **THEN** the panel expects the second step and lists its parts where the guide shows it
+
+#### Scenario: The page where the guide starts
+- **WHEN** the page at the opening address is there, and the guide does not find the expected first step's marker on it
+- **THEN** the panel says that the guide starts on this page but does not see the step yet, and **If this page should show it** stays below
 
 ### Requirement: The studio keeps what the developer typed
 The studio SHALL keep the text, choices, and rows that the author entered into a field of the left column and that no action has taken yet, across every redraw of its screen: after another action, after a refused action, after a change of the studio's state, and after something is opened and closed. It SHALL forget such input once the action that takes it succeeds, and SHALL keep it in the interface's memory only, apart from the draft in the store.

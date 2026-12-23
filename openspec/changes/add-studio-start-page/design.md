@@ -17,7 +17,7 @@ Checked on macOS 27.2 with small programs that load pages from a local server, w
 | --- | --- |
 | After `loadRequest:`, `URL` names the new address at once. `didStartProvisionalNavigation` comes only after a later turn of the main queue. | `pageAddressDidChange:` waits one turn and then takes the new `URL` for a change within the page. For a load that the app starts, the new address would become the address of the old document. A link that opens a new window has this fault today. |
 | When a second load replaces a first, the first fails with `NSURLErrorCancelled` while `URL` already names the second. | The failure must not restore a document or show a message. |
-| `loadRequest:` with an address that differs from the page's only in its fragment gives no start, no commit, and no failure. The same address again gives a start and a commit. | A load must not be marked as pending in the first case, or it stays pending. |
+| `loadRequest:` with an address that differs from the page's only in its fragment gives no start, no commit, and no failure, and it cancels a load that has not arrived. The same address again, and the same address without its fragment, give a start and a commit. | A load must not be marked as pending in the first case, and it must end a pending one, or the page stays pending. The other two are real loads. |
 | A failed load restores `URL` to the document still shown before the failure callback. A redirect changes `URL` before the commit. | The bar takes its address when a document becomes active, not when `URL` changes. |
 | A page that calls `element.focus()` in a loop makes its `WKWebView` the first responder. It then received the keys that were typed into a native text field, and into a field of a second `WKWebView` in the same window. | A native bar is not out of the page's reach by itself, and neither is the left column today. |
 | A window that refuses to make the page view the first responder, except for a click on it or a move by Tab, keeps every key in the bar or the column. Tab still reaches the page through `selectKeyViewFollowingView:`. | The window guards the keyboard. |
@@ -45,7 +45,7 @@ Task 1.1 archives `add-studio-repair` after its owner demo (its task 5.3), becau
 
 ### A draft opens where its recipe says
 
-`recipeFile.work` sets `Open` to the site root when the recipe has no `open` or its `open` has a failure, for a draft and a guide alike. It sets a new `Work.opensAtStep` to true in the other case. The work window keeps that value from `show` and from each `replaceRecipe`. `false` means that the root is only a stand-in, so the button is not offered.
+`recipeFile.work` sets `Open` to the site root when the recipe has no `open` or its `open` has a failure, for a draft and a guide alike. It sets a new `Work.opensAtStep` to true in the other case, and then always sets the test values. Today a draft without steps gets none, so `{tokenName}` would load as nothing. The work window keeps that value from `show` and from each `replaceRecipe`. `false` means that the root is only a stand-in, so the button is not offered.
 
 A recipe without routes always fails `checkOpen`, so its address with placeholders is never loaded as written. A draft that **Explore a site** started has no `open` and loads the root.
 
@@ -53,7 +53,7 @@ A recipe without routes always fails `checkOpen`, so its address with placeholde
 
 `GuideWindow` gains `loadPage:`, in the shared file, for each load that the app starts itself: the first one, a link that opens a new window, and the studio's loads. It:
 
-1. marks the page as provisional, unless the new address differs from the document's only in its fragment;
+1. asks whether the load stays within the page: the new address has a fragment, is not the document's address, and equals it apart from the fragment. If so, it clears any pending load, calls `loadRequest:`, and leaves the rest to the path for changes within the page. Otherwise it marks the page as provisional;
 2. calls `loadRequest:` and keeps the returned navigation as the current one, so the end of a replaced load is ignored;
 3. tells the host that a load began, as `didStartProvisionalNavigation` does, so the host drops its reading and any call in flight at once.
 
@@ -109,19 +109,26 @@ The button comes directly below the play's line, before **If this page should sh
 
 | The author is | The panel shows |
 | --- | --- |
-| on a page of the site in between, after the play saw a step | The play expects step 1 “Token name”. Go on to the page that shows it. **Open this step's page** |
-| anywhere, before the play saw any step since the last load of the opening address | the same line, then: If this page asks you to sign in or confirm your identity, do that first. Then open the step's page here if the site does not. **Open this step's page** |
-| on an interruption that the recipe names, or on another site | the page's own line of stage 9, then the same advice and button |
-| on the page at the opening address, which does not show the step | the line and advice that apply, with **Load this page again** |
+| on a page that does not show the step | The play expects step 1 “Token name”. Go on to the page that shows it. If this page asks you to sign in or confirm your identity, do that first. **Open this step's page** |
+| on an interruption that the recipe names, or on another site | the page's own line of stage 9, then the same sentence and button |
+| on the page at the opening address, which does not show the step | The play expects step 1 “Token name”. The guide starts on this page, but does not see the step yet. If this page asks you to sign in or confirm your identity, do that first. **Load this page again** |
+| on any of these, after the play saw the expected step, if that step has a next action | The play expects step 3 “Generate token”. If this page comes after that step, or asks you to sign in or confirm your identity, stay on it. Otherwise, go on to the page that shows the step. **Open this step's page** (On the opening page, the line of the row above stays, and the last sentence is left out.) |
 
-The second row is the redirect to a sign-in. The studio cannot know that a page is a sign-in unless the recipe names it, and a new draft names none. It does know that it asked for the step's page and that no step has shown since. That holds through each page of a sign-in, a two-factor page included, where pressing the button would lose the author's place. The advice ends when a step shows. A reading of the page from before the load does not end it: the play keeps the document's identity at the load and ignores that document here.
+The studio cannot tell a sign-in, a two-factor page, or a page that follows a submission from any other page, unless the recipe names it. So the sentence about signing in comes with every offer, and the button never has the primary style: it is right on a settings page and wrong on a confirmation, and both can look the same to the studio.
 
-The button has the primary style only in the first row, where it is the next thing to do. Pressing it moves the focus to the section's heading, because the button goes while the page loads.
+The last row protects a page that cannot be opened twice, so its line does not begin with an instruction to leave. It needs a next action because only pressing one leads from the step to another page; for any other step the sentence would be noise on a settings page. A one-page form's last step stays expected after the author presses **Generate token**, until the guide sees what follows. If the marker of what follows is wrong, the page in the window can be the one that shows the token once.
 
-When no document has loaded at all, the report says "No page has loaded yet." Today it says "Reading the page…" for good after a first load that failed.
+The new sentence on the opening page takes the place of "Go on to the page that shows it." only where stage 9 would show that one. "Continue until the next step appears." and "Finish the earlier step on this page first." stay. While a pick is pending, the interface hides the sentence as it hides the other two. The disclosure stays closed, because a site can show its sign-in at the same address.
+
+Pressing the button moves the focus to the section's heading, because the button goes while the page loads.
+
+**While a page is on its way**, the panel says "Reading the page…". Today it checks the origin of the requested address first and says "This page is on another site." while the old page is still in view. It now checks whether a document is there first, in `reportAt` and in `inspectPage`.
+
+When the first load failed, no document is there. The report and the strip both say "No page has loaded yet." Today the report says "Reading the page…" for good, and the strip says that the guide continues when the page returns to the site. The strip's text is a studio state in the tagged `host_studio.go`; the configuration app keeps its own.
 
 Alternatives:
 
+- **The primary style, or no sentence, once a step has shown since the load.** Lost: a site can ask for the password again at any time, also after the form was sent.
 - **No button until the sign-in is over.** Lost: the requirement offers it on every page that does not show the step, and a site that ends its sign-in on its start page needs it at once.
 - **"Open the token page" as the label.** Lost: the button can open any step's page, and the strip uses these words for a page off the routes.
 - **The step's number in the label.** Lost: the line above names the step.
@@ -205,7 +212,7 @@ No system, component, or relationship is added. The studio window's description 
 | The app holds none of it. | The markers of `test/signed-build.bun.js` and `TestStudioFilesAreOnlyInTheStudioBuild`. |
 | A first-time author understands the panel. | The visual walks, checked against `docs/ui-review.md`, before the demo. |
 
-**The visual review** renders the whole window for each state: signed out on open; **Play** redirected to a sign-in that the recipe names, and to one that it does not; the identity provider's page; the form; the settings page with the button; the same for a later step of the form; the opening page without the step; a wizard's second step without a button; and the bar's states: a page, loading, refused, failed with and without a page, and a long address at the smallest window size.
+**The visual review** renders the whole window for each state: signed out on open; **Play** redirected to a sign-in that the recipe names, and to one that it does not; the identity provider's page; the form; the settings page with the button; the same for a later step of the form; a page after the form was submitted; the opening page without the step; a slow load to another site; a wizard's second step without a button; and the bar's states: a page, loading, refused, failed with and without a page, and a long address at the smallest window size.
 
 **The demo** is the owner's, on GitHub, after the last pull request. An agent prepares a draft whose opening address is GitHub's new fine-grained token form, and says how to open it. No token is created.
 
@@ -227,7 +234,7 @@ The bar comes before the button, so that every load that the panel starts alread
 
 - **[Play again loses what the author typed on the page]** → It is a new start, and the requirement says so. The tooltip says that a page loads.
 - **[The keyboard guard refuses a focus that the author wants]** → Only the page's scripts are refused, and only while the keyboard is elsewhere. A click or Tab still moves it. The guard test covers both.
-- **[A site shows its sign-in at the opening address itself]** → The button reads **Load this page again** below the advice to sign in first.
+- **[A site shows its sign-in at the opening address itself]** → The button reads **Load this page again**, below the sentence about signing in first.
 - **[A marker that matches on a page that is not the form]** → The button loads the opening address, and the play goes on from what is there. Stage 9 repairs the marker.
 - **[The strip still says "Open the token page." off the routes]** → That text is the guide's, in every build. It fits the button's meaning.
 
