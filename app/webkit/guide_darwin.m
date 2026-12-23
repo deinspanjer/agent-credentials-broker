@@ -23,6 +23,7 @@ static BOOL isStripURL(NSURL *url) {
 @property(strong) WKNavigation *pageNavigation;
 @property BOOL provisional;
 @property(readwrite) uint64_t pageRevision;
+@property uint64_t documentIdentity;
 @end
 
 static NSMutableDictionary<NSNumber *, GuideWindow *> *guides;
@@ -155,7 +156,8 @@ WKWebsiteDataStore *guide_data_store(int proxyPort) {
 
 - (void)readDocument {
     NSURL *url = self.documentURL;
-    goGuideDocument(self.ident, url == nil ? 0 : self.pageRevision, (char *)(url.absoluteString ?: @"").UTF8String);
+    goGuideDocument(self.ident, url == nil ? 0 : self.pageRevision, url == nil ? 0 : self.documentIdentity,
+                    (char *)(url.absoluteString ?: @"").UTF8String);
 }
 
 - (BOOL)canEvaluatePage {
@@ -222,6 +224,7 @@ WKWebsiteDataStore *guide_data_store(int proxyPort) {
 - (void)webView:(WKWebView *)webView didCommitNavigation:(WKNavigation *)navigation {
     if (webView == self.page && !self.closed && self.pageNavigation == navigation) {
         self.provisional = NO;
+        self.documentIdentity = self.pageRevision + 1;
         [self activateDocument:webView.URL];
     }
 }

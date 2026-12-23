@@ -141,21 +141,24 @@ func (h *Host) placeOf(address string) string {
 }
 
 // Navigated reports the active document's address. An empty address means
-// there is no active document.
-func (h *Host) Navigated(address string) {
-	h.navigated(address, false)
+// there is no active document. The document ID stays stable across changes
+// of address within the same document.
+func (h *Host) Navigated(address string, document uint64) {
+	h.navigated(address, document, false)
 }
 
 // Loading suspends reads while a navigation has yet to commit.
 func (h *Host) Loading() {
-	h.navigated("", true)
+	h.navigated("", 0, true)
 }
 
 // Both navigation events discard any call in flight and stop a fill.
-func (h *Host) navigated(address string, loading bool) {
+func (h *Host) navigated(address string, document uint64, loading bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	h.noteNavigation()
+	if !loading {
+		h.noteNavigation(document)
+	}
 	h.pending = nil
 	if h.run != nil {
 		h.stopped = h.run.step

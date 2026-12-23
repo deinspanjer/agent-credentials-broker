@@ -251,7 +251,7 @@ func TestTheExpectedMarkerIsProbedEverywhere(t *testing.T) {
 	awaitPage(t, f.changes, "play and page report")
 	play := currentPlay(t, f)
 	if play == nil || play.Expects != 1 || play.Shown || play.Marker == nil || !play.Marker.OffRoute ||
-		play.Marker.Found == nil || *play.Marker.Found != 1 || strings.Contains(play.Line, "Go on") {
+		play.Marker.Found == nil || *play.Marker.Found != 1 || !strings.HasSuffix(play.Line, "Go on to the page that shows it.") {
 		t.Fatalf("off-route marker: %+v", play)
 	}
 }
@@ -357,10 +357,13 @@ func TestPlayNotifiesThePanelOfAnInterruptionWithoutNavigation(t *testing.T) {
 		d.seen.States = []string{"sign-in"}
 	})
 	f.poll(t)
-	awaitPage(t, f.calls, "inspect of the interruption").reply(t, 0)
+	awaitPage(t, f.calls, "inspect of the interruption").reply(t, 2)
 	awaitPage(t, f.changes, "the interruption notification")
-	if got := f.view(t).Line; got != "This page is the interruption “Sign in”." {
+	if got := f.view(t).Line; got != "This page shows “Sign in”." {
 		t.Fatalf("interruption line: %q", got)
+	}
+	if got := currentPlay(t, f); got == nil || got.Marker != nil {
+		t.Fatalf("the play diagnosed a step marker during sign-in: %+v", got)
 	}
 }
 
@@ -442,9 +445,9 @@ func TestPassedOverNamesTheMarker(t *testing.T) {
 	r.Steps[1].Recognize.Text = marked
 	personal := []Personal{{Kind: "login", Value: marked, Placeholder: "login-placeholder"}}
 	seen := playSeen([]string{"Copy"}, []string{"Name"})
-	seen.Current = 2
+	seen.Current, seen.Document = 2, 1
 	p := newPlay()
-	read := &playObservation{place: "page", shown: true, hasStep: true, skipped: p.walk(r, seen)}
+	p.observe(pageSource{pageDocument{revision: 1}, r, p}, seen, nil)
 	plan := planPage(r, seen, testValues(), personal, r.Steps[2])
 	probes := probeReplies(plan.probes, func(p *pageProbe) int {
 		if p.Matcher.Text == marked {
@@ -452,7 +455,7 @@ func TestPassedOverNamesTheMarker(t *testing.T) {
 		}
 		return 1
 	})
-	view := p.view(r, r.Steps, read, plan.playMarkers(r, probes, personal))
+	view := p.view(r, r.Steps, &p.read, plan.playMarkers(r, probes, personal, testValues()))
 	if len(view.PassedOver) != 1 || view.PassedOver[0].Step != 2 || view.PassedOver[0].Label != "Access" ||
 		view.PassedOver[0].LookedFor != "(hidden)" || view.PassedOver[0].Found == nil || *view.PassedOver[0].Found != 0 {
 		t.Fatalf("passed-over marker: %+v", view.PassedOver)
@@ -478,8 +481,8 @@ func TestAPassedOverStepStaysVisibleOnItsPage(t *testing.T) {
 	hidden := playSeen(nil, nil)
 	hidden.Reads, hidden.Current, hidden.Document = seen.Reads, -1, seen.Document
 	p.observe(source, hidden, nil)
-	if view := p.view(r, r.Steps, &p.read, nil); len(view.PassedOver) != 0 {
-		t.Fatalf("the explanation is still visible with every marker hidden: %+v", view)
+	if view := p.view(r, r.Steps, &p.read, nil); len(view.PassedOver) != 1 {
+		t.Fatalf("hiding every marker cleared the explanation on the same document: %+v", view)
 	}
 	seen.Reads++
 	p.observe(source, seen, nil)
@@ -492,6 +495,29 @@ func TestAPassedOverStepStaysVisibleOnItsPage(t *testing.T) {
 	p.observe(source, seen, nil)
 	if view := p.view(r, r.Steps, &p.read, nil); len(view.PassedOver) != 0 || view.Steps[0] != playSkipped {
 		t.Fatalf("navigation should keep the outline mark without carrying over the diagnosis: %+v", view)
+	}
+}
+
+func TestAPassedOverReadSurvivesLoadingOnARetainedDocument(t *testing.T) {
+	r := reportRecipe(t, "wizard")
+	p := newPlay()
+	host := guide.NewHost(r, testValues())
+	const documentID = 4
+	const address = "https://guide.test/wizard/2"
+	host.Navigated(address, documentID)
+	host.Loading()
+	source := pageSource{pageDocument{address: address}, r, p}
+	p.observe(source, host.Seen(), []guide.PlayRead{
+		{Number: 1, Document: documentID, Recipe: r, Done: map[string]bool{"access": false}},
+	})
+	host.Navigated(address, documentID)
+	source.revision = 5
+	seen := playSeen([]string{"access"}, nil)
+	seen.Reads, seen.Current, seen.Document = 2, 1, host.Seen().Document
+	p.observe(source, seen, nil)
+	view := p.view(r, r.Steps, &p.read, nil)
+	if len(view.PassedOver) != 1 || view.PassedOver[0].Step != 1 {
+		t.Fatalf("an accepted read during loading lost its marker diagnosis: %+v", view)
 	}
 }
 
@@ -514,7 +540,7 @@ func TestAnAmbiguousExpectedMarkerIsReportedBesideALaterStep(t *testing.T) {
 	})
 	match := counts[probe.ID]
 	*match.Ambiguous = true
-	view := p.view(r, r.Steps, &p.read, plan.playMarkers(r, counts, nil))
+	view := p.view(r, r.Steps, &p.read, plan.playMarkers(r, counts, nil, testValues()))
 	if view.Expects != 1 || view.Marker == nil || !view.Marker.Ambiguous ||
 		view.Marker.Scope == nil || *view.Marker.Scope != 2 || !strings.Contains(view.Marker.Advice, "narrow this locator's container") {
 		t.Fatalf("the later page hid why the expected marker was ambiguous: %+v", view)
@@ -536,7 +562,7 @@ func TestAnAmbiguousOuterContainerDoesNotSendTheAuthorOn(t *testing.T) {
 		}
 		return 0
 	})
-	view := p.view(r, r.Steps, &p.read, plan.playMarkers(r, counts, nil))
+	view := p.view(r, r.Steps, &p.read, plan.playMarkers(r, counts, nil, testValues()))
 	if strings.Contains(view.Line, "Go on") || view.Marker == nil || !view.Marker.Ambiguous ||
 		view.Marker.Found == nil || *view.Marker.Found != 0 || !strings.Contains(view.Marker.Advice, "narrow its container") {
 		t.Fatalf("ambiguous outer container was treated as a page between steps: %+v", view)

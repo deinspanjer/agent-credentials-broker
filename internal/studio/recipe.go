@@ -54,7 +54,7 @@ func (file recipeFile) work(kind, name string) (Work, *outline) {
 	runnable.Name = name
 
 	result := &outline{Name: name, Title: r.Title, Service: r.Service, Version: r.Version,
-		Steps: make([]string, 0, len(r.Steps)), recipeSteps: r.Steps}
+		Steps: make([]string, 0, len(r.Steps)), recipeSteps: r.Steps, recipeStates: r.States}
 	for _, state := range r.States {
 		result.Interruptions = append(result.Interruptions, state.Label)
 	}

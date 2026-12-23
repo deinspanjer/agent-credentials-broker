@@ -93,7 +93,7 @@ func TestEachDiscardHasItsReason(t *testing.T) {
 		{`"name":{"equal":true}`, `"name":"fixture-studio-text"`, DiscardValue, "name-expiry", "name"},
 		{"", "", DiscardFailed, "", ""},
 	} {
-		h.Navigated("https://guide.test/tokens/new")
+		h.Navigated("https://guide.test/tokens/new", 1)
 		call := h.Tick().Call
 		h.Result(call.Seq, []byte(strings.Replace(formRead, tc.from, tc.to, 1)), tc.reason != DiscardFailed)
 		got := h.Seen()

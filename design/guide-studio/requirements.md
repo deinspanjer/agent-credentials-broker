@@ -345,11 +345,11 @@ For the page in the window, the panel SHALL name the step that the guide sees th
   - **THEN** the panel lists the expiry as found and says that it differs
 
 ### New: A play names the step it expects
-While a play runs, the panel SHALL name the step that the play expects. Where the guide shows that step, the panel SHALL list its parts. Where the page does not show that step, the panel SHALL say so without reporting a failure and SHALL describe the marker and how many elements it found. Where the guide shows a later step, the panel SHALL name each step that the guide passed over to reach it because its marker was not found. No saved page SHALL decide whether a step is expected or missing.
+While a play runs, the panel SHALL name the step that the play expects. Where the guide shows that step, the panel SHALL list its parts. During the walk between steps, the panel SHALL tell the author to go on and keep marker details under a disclosure. Only a multiple match on a page the guide checks for steps SHALL open the diagnosis automatically. Where the guide shows a later step, the panel SHALL name each step that the guide passed over to reach it because its marker was not found. No saved page SHALL decide whether a step is expected or missing. Stage 9's `add-studio-repair` change holds the wording for pages off the routes.
 
 - Scenario: A page in between
-  - **WHEN** a play expects the token form's first step and the author passes through the site's settings page
-  - **THEN** the panel says that the play expects that step and that this page does not show it, and reports no failure
+  - **WHEN** a play expects the token form's first step and the author passes through the site's settings page off the routes
+  - **THEN** the panel names the expected step, tells the author to go on, and keeps repair advice out of view
 
 - Scenario: A wizard's second page
   - **WHEN** a play has seen a wizard's first step pass and the author clicks the page's Next
@@ -357,7 +357,7 @@ While a play runs, the panel SHALL name the step that the play expects. Where th
 
 - Scenario: A renamed heading
   - **WHEN** the provider renames the heading that marks the step that the play expects, and the window shows that step's page
-  - **THEN** the panel says that the play expects the step, that this page does not show it, and what the marker looked for and found
+  - **THEN** the panel names the expected step, and the author can open **If this page should show it** to see what the marker looked for and found
 
 - Scenario: A later step of a form
   - **WHEN** a form shows four steps' markers at once, the play has seen the first two pass, and the provider renamed the marker of the third
@@ -400,11 +400,13 @@ The studio SHALL NOT press any page button, submit a form, or relay a next actio
 
 ## Stage 9: Repair by pointing
 
+The `add-studio-repair` change holds the wording as built.
+
 ### Returns: Edits in the studio apply live
 A change that the author makes in the studio SHALL apply to the running guide at once. This covers repairs in stage 9, page edits in stage 10, and changes to parts in stage 11.
 
 ### New: A repair re-points one part and keeps what it means
-The author SHALL be able to point at an element of the page as the new place of a part, the step's marker included, where the play reports that it no longer matches or that the step should show on this page. The part SHALL keep its kind, its value, its options, and its place in the step's Done condition, and the panel SHALL show at once whether the step passes. A repair of one part SHALL NOT make another step unverified. The recipe SHALL keep only the locators of the parts that its steps use.
+The author SHALL be able to point at an element of the page as the new place of a part, the step's marker included, where the play reports that it no longer matches or that the step should show on this page. The part SHALL keep its kind, its value, its options, and its place in the step's Done condition, and the panel SHALL show at once whether the step passes. A repair SHALL reopen only the changed step in the play. The recipe SHALL keep only the locators of the parts that its steps use.
 
 When a required part does not match, the panel SHALL offer the author to point at the part's element. When the page does not show the expected step, the panel SHALL offer the author to say that this page should show it.
 
@@ -417,8 +419,8 @@ When a required part does not match, the panel SHALL offer the author to point a
   - **THEN** the guide shows the step on the page, and the play lists its parts
 
 - Scenario: The other steps
-  - **WHEN** the author repairs a part of the first step of a written guide
-  - **THEN** only the first step is unverified
+  - **WHEN** the play has seen the first two steps pass and the author repairs a part of the first
+  - **THEN** only the first step loses **passed earlier**
 
 ### Returns, with this wording: Pick mode keeps the click from the page and proposes a matcher
 In pick mode, a click on the page SHALL select an element for the studio and SHALL NOT reach the page or follow a link. The studio SHALL choose a locator that finds exactly one element on the live page, in this order of preference: for a single-value form control, its `name` attribute within its form; for a radio or a checkbox of a group, its `name` and its value, or the group's container; for a provider's own widget, a stable id or test id of its container; for a button or a link, its link target, its form's action, or a test id; for a step's marker, the step's form by its action, a test id, or a field `name` that only that page has; and text or a label only where none of these finds exactly one. The studio SHALL NOT use a locator that holds a personal value of the session or an email address. Where a link target or a form's action holds an all-digit segment or an id that the session collected, the locator SHALL match the part before it, or the studio SHALL NOT use it, so that a locator does not name one account or one token. It SHALL describe the choice in the page's words. Where the element's own text is the value it shows, the studio SHALL choose the element around it that holds whatever value the control shows. No saved page SHALL be needed to choose a locator.

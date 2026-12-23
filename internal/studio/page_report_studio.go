@@ -138,7 +138,7 @@ func pageLine(recipe *guide.Recipe, seen guide.Seen) (string, int) {
 	case seen.Place == "outside":
 		return pageOutside, -1
 	case seen.Place == "elsewhere":
-		return "This page is not on the guide's routes.", -1
+		return "Open the token page.", -1
 	case seen.Discarded != nil:
 		return "The guide discarded the page's reply: " + discardWords(recipe, seen.Discarded), -1
 	case seen.Place != "page":
@@ -156,7 +156,7 @@ func pageLine(recipe *guide.Recipe, seen guide.Seen) (string, int) {
 	}
 	for _, state := range recipe.States {
 		if slices.Contains(seen.States, state.ID) {
-			return "This page is the interruption “" + state.Label + "”.", -1
+			return "This page shows “" + state.Label + "”.", -1
 		}
 	}
 	if i := seen.Current; i >= 0 && i < len(recipe.Steps) {
@@ -309,8 +309,12 @@ func planPage(recipe *guide.Recipe, seen guide.Seen, values guide.Values, person
 			wanted := conditionWords(rule, condition, values)
 			part.view.Wants = joinParts(part.view.Wants, wanted)
 			holds := i < len(seenStep.DoneHolds) && seenStep.DoneHolds[i]
-			if !holds {
-				part.view.Verdict = "differs"
+			if !holds && part.view.Verdict != "differs" {
+				if awaitsValue(rule, read, condition, values) {
+					part.view.Verdict = "pending"
+				} else {
+					part.view.Verdict = "differs"
+				}
 			}
 			if condition.Value != nil && condition.Op == guide.OpEquals && !condition.Not && rule.Kind != guide.ReadCount {
 				part.view.Notes = append(part.view.Notes, "To change when the step is done, edit the recipe file, then press Take in.")
@@ -413,17 +417,18 @@ func planPage(recipe *guide.Recipe, seen guide.Seen, values guide.Values, person
 	return p
 }
 
-func (p pagePlan) playMarkers(recipe *guide.Recipe, probes map[string]probeReply, personal []Personal) map[*guide.Step]playMarker {
+func (p pagePlan) playMarkers(recipe *guide.Recipe, probes map[string]probeReply, personal []Personal, values guide.Values) map[*guide.Step]playMarker {
 	markers := make(map[*guide.Step]playMarker, len(recipe.Steps))
 	for _, step := range recipe.Steps {
 		probe := p.byLocator[matcherKey(step.Recognize, false)]
 		result := probes[probe.ID]
 		scope := p.scopeCount(step.Recognize, probes)
 		markers[step] = playMarker{
-			LookedFor: safePageText(locatorWords(step.Recognize), personal),
+			LookedFor: safePointText(locatorWords(step.Recognize), personal),
 			Found:     result.Count,
 			Scope:     scope,
 			Ambiguous: scope != nil && *scope > 1 || result.Ambiguous != nil && *result.Ambiguous,
+			partName:  safePointText(pointingPart(step, step.Recognize, values).name, personal),
 		}
 	}
 	return markers
@@ -569,7 +574,7 @@ func inspectReply(data []byte, probes []*pageProbe, personal []Personal) map[str
 
 func (p pagePlan) report(probes map[string]probeReply, personal []Personal) *pageReport {
 	report := &pageReport{Line: p.line, Discarded: p.discarded, step: p.step}
-	if probes == nil {
+	if probes == nil && p.step != nil {
 		report.Notice = pageUnread
 	}
 	for _, part := range p.parts {
@@ -578,6 +583,9 @@ func (p pagePlan) report(probes map[string]probeReply, personal []Personal) *pag
 			view.locator = part.probe.Matcher
 		}
 		if probes == nil {
+			if view.Verdict == "pending" {
+				view.Verdict = "differs"
+			}
 			if view.Read != "" && view.Verdict == "" {
 				view.Verdict = "ok"
 			}
@@ -599,6 +607,8 @@ func (p pagePlan) report(probes map[string]probeReply, personal []Personal) *pag
 				view.Verdict = "many"
 			case part.one && *found.Count == 0:
 				view.Verdict = "none"
+			case view.Verdict == "pending" && (!part.one || *found.Count != 1):
+				view.Verdict = "differs"
 			case view.Verdict == "":
 				view.Verdict = "ok"
 			}

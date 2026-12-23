@@ -18,15 +18,17 @@ import (
 	"github.com/deinspanjer/agent-credentials-broker/internal/studio"
 )
 
-// Run with STUDIO_WINDOW_SCREENSHOTS set to an absolute directory. Keep the
-// native panel, guide, and provider page in the same image for review.
+// Set STUDIO_WINDOW_SCREENSHOTS to an absolute directory to also render the
+// native panel, guide, and provider page together for review.
 func TestStudioPlayVisualWalk(t *testing.T) {
 	out := os.Getenv("STUDIO_WINDOW_SCREENSHOTS")
-	if !filepath.IsAbs(out) {
-		t.Skip("set STUDIO_WINDOW_SCREENSHOTS to render the fixture walk")
-	}
-	if err := os.MkdirAll(out, 0755); err != nil {
-		t.Fatal(err)
+	if out != "" {
+		if !filepath.IsAbs(out) {
+			t.Fatal("STUDIO_WINDOW_SCREENSHOTS must be absolute")
+		}
+		if err := os.MkdirAll(out, 0755); err != nil {
+			t.Fatal(err)
+		}
 	}
 	clone := studioClone(t)
 	var host *webkit.TestStudio
@@ -54,9 +56,9 @@ func TestStudioPlayVisualWalk(t *testing.T) {
 	click := func(label string) {
 		t.Helper()
 		labelJSON, _ := json.Marshal(label)
-		if got := left(`const button = [...document.querySelectorAll('button')].find(b => !b.hidden && b.textContent === ` + string(labelJSON) + `); if (!button) return "missing"; button.click(); return "clicked"`); got != "clicked" {
-			t.Fatalf("cannot click %s: %s", label, got)
-		}
+		webkit.WaitFor(t, "enabled "+label, func() bool {
+			return left(`const button = [...document.querySelectorAll('button:not([hidden]):enabled')].find(b => b.textContent === `+string(labelJSON)+`); if (!button) return "missing"; button.click(); return "clicked"`) == "clicked"
+		})
 	}
 	waitPanel := func(want string) {
 		t.Helper()
@@ -65,19 +67,46 @@ func TestStudioPlayVisualWalk(t *testing.T) {
 	panel := func() string { return left(`return document.querySelector('#screen').innerText`) }
 	shot := func(name, wantPanel, wantGuide string) {
 		t.Helper()
-		waitPanel(wantPanel)
+		var previous string
+		webkit.WaitFor(t, wantPanel, func() bool {
+			text := left(`document.body.getBoundingClientRect(); return document.body.innerText`)
+			stable := text == previous
+			previous = text
+			return stable && strings.Contains(text, wantPanel)
+		})
 		webkit.WaitFor(t, "the play controls to settle", func() bool {
 			return left(`return String(!!document.querySelector('.play-header button:not([hidden]):enabled'))`) == "true"
 		})
 		webkit.WaitFor(t, wantGuide, func() bool {
 			return strings.Contains(webkit.EvalStrip(window, `return document.body.innerText`), wantGuide)
 		})
+		if out == "" {
+			return
+		}
 		data, err := host.Snapshot()
 		if err != nil {
 			t.Fatal(err)
 		}
 		if err := os.WriteFile(filepath.Join(out, "play-window-"+name+".png"), data, 0644); err != nil {
 			t.Fatal(err)
+		}
+	}
+	checkWalk := func(name string) {
+		t.Helper()
+		if text := panel(); strings.Contains(text, "not found") ||
+			strings.Contains(text, "recipe file, then press Take in") || strings.Contains(text, "Point at") {
+			t.Fatalf("%s reads as a failure during the walk:\n%s", name, text)
+		}
+		if got := left(`const screen = document.querySelector('#screen');
+			const probe = document.createElement('span');
+			probe.style.color = 'var(--warn)';
+			screen.append(probe);
+			const warning = getComputedStyle(probe).color;
+			probe.remove();
+			return String(document.querySelector('.play-marker')?.open === true ||
+				[...screen.querySelectorAll('p, span, li')].some(e =>
+					e.checkVisibility() && getComputedStyle(e).color === warning));`); got != "false" {
+			t.Fatalf("%s opens diagnostics or shows a warning during the walk: %s", name, got)
 		}
 	}
 	goTo := func(path string) {
@@ -113,19 +142,39 @@ func TestStudioPlayVisualWalk(t *testing.T) {
 		waitPanel("Draft updated from recipe.json.")
 	}
 	take()
-	shot("signed-out", "This page is the interruption “Sign in to Orchard”.", "Sign in to Orchard")
+	shot("signed-out", "“Sign in to Orchard”", "Sign in to Orchard")
+	checkWalk("signed out before play")
 	click("Play")
 	waitPanel("The play expects step 1 “Token name”.")
-	shot("interruption", "This page is the interruption “Sign in to Orchard”.", "Continue from the sign-in page.")
+	shot("interruption", "“Sign in to Orchard”", "Continue from the sign-in page.")
+	checkWalk("sign-in interruption")
 	goTo("https://idp.test/play/authorize")
 	shot("other-origin", "This page is on another site.", "It continues when the page returns to guide.test")
-	goTo("https://guide.test/play/settings")
-	shot("between", "Go on to the page that shows it.", "The page shows no open step")
-	if strings.Contains(panel(), "not found") {
-		t.Fatal("the closed disclosure exposes a failure between steps")
+	checkWalk("another origin")
+	const between = "The play expects step 1 “Token name”. Go on to the page that shows it."
+	for _, page := range []struct{ name, href string }{
+		{"home", "https://guide.test/"},
+		{"settings", "/settings"},
+		{"developer-settings", "/settings/developer"},
+		{"token-list", "/settings/tokens"},
+	} {
+		goTo(page.href)
+		waitPanel("Page: " + strings.TrimPrefix(page.href, "https://guide.test"))
+		waitPanel("If this page should show it")
+		checkWalk(page.name)
+		shot(page.name, between, "Open the token page.")
 	}
 	left(`document.querySelector('.play-marker summary').click(); return 1`)
-	shot("between-expanded", "Found no field named “token_name”", "The page shows no open step")
+	shot("token-list-expanded", "check the guide's routes in the recipe file", "Open the token page.")
+	if got := left(`return String(!!document.querySelector('.play-marker .point-at-part'))`); got != "false" {
+		t.Fatal("the off-route disclosure offers pointing")
+	}
+	click("End play")
+	shot("token-list-without-play", "Open the token page.", "Open the token page.")
+	checkWalk("off the routes without play")
+	click("Play")
+	goTo("/play/token")
+	shot("form", "found once · not set yet", "0 of 1 set")
 	goTo("/play/two-markers")
 	shot("ambiguous-marker", "found 2", "The page shows no open step")
 	if got := strings.Count(panel(), "the field named “token_name”"); got != 1 {
@@ -138,10 +187,8 @@ func TestStudioPlayVisualWalk(t *testing.T) {
 	shot("ambiguous-container", "2 matching containers", "The page shows no open step")
 	marker.Within = nil
 	take()
-	goTo("/off-route")
-	shot("off-route", "Check the guide's routes in the recipe file", "The guide fills nothing on this page.")
 	goTo("/play/token")
-	shot("form", "found once · differs", "0 of 1 set")
+	waitPanel("found once · not set yet")
 	webkit.PressStripForTest(window)
 	shot("first-done", "Step 1 “Token name” is done on this page.", "The page shows no open step")
 	if !strings.Contains(panel(), "Continue until the next step appears.") {
@@ -213,8 +260,9 @@ func TestStudioPlayVisualWalk(t *testing.T) {
 
 const playVisualRecipe = `{
   "name":"deploy-key", "title":"Create a deployment token", "service":"orchard", "version":1,
-  "credential":"fine-grained-token", "origin":"https://guide.test", "routes":["/play/*"],
-  "open":"https://guide.test/play/sign-in", "languages":["en"],
+  "credential":"fine-grained-token", "origin":"https://guide.test",
+  "routes":["/play/sign-in","/play/token","/play/two-markers","/play/both","/play/access","/play/confirm"],
+  "open":"https://guide.test/play/token", "languages":["en"],
   "states":[{"id":"sign-in","label":"Sign in to Orchard","recognize":{"role":"heading","text":"Sign in to Orchard"},"byHand":"Continue from the sign-in page."}],
   "steps":[
     {"id":"name","label":"Token name","recognize":{"named":"token_name"},
@@ -232,14 +280,16 @@ func playVisualPage(w http.ResponseWriter, r *http.Request) bool {
 	const access = `<h2>Repository access</h2><label id="access-label">Repository access <select name="repository_access" aria-labelledby="access-label"><option value="public">Public repositories</option><option value="all">All repositories</option></select><span hidden>Fixture hidden label text</span></label>`
 	const accessLink = `<p><a href="/play/access">Repository access</a></p>`
 	pages := map[string]string{
-		"/play/sign-in":     `<h1>Sign in to Orchard</h1><p>You are signed out.</p><a href="https://idp.test/play/authorize">Continue to sign in</a>`,
-		"/play/authorize":   `<h1>Orchard sign-in</h1><a href="https://guide.test/play/settings">Continue to Orchard</a>`,
-		"/play/settings":    `<h1>Settings</h1><a href="/play/two-markers">Developer settings</a>`,
-		"/play/two-markers": `<h1>Developer settings</h1><form>` + field + `</form><form>` + field + `</form><p><a href="/off-route">Token settings</a></p>`,
-		"/off-route":        `<h1>Token settings</h1>` + field + `<p><a href="/play/token">New fine-grained token</a></p>`,
-		"/play/token":       `<h1>New fine-grained token</h1><form>` + field + `</form><p><a href="/play/both">Advanced settings</a></p>`,
-		"/play/both":        `<h1>New fine-grained token</h1><form>` + field + access + `</form>` + accessLink,
-		"/play/access":      `<h1>New fine-grained token</h1><form>` + access + `</form><p><a href="/play/confirm">Review access</a></p>`,
+		"/play/sign-in":       `<h1>Sign in to Orchard</h1><p>You are signed out.</p><a href="https://idp.test/play/authorize">Continue to sign in</a>`,
+		"/play/authorize":     `<h1>Orchard sign-in</h1><a href="https://guide.test/">Continue to Orchard</a>`,
+		"/":                   `<h1>Orchard</h1><a href="/settings">Settings</a>`,
+		"/settings":           `<h1>Settings</h1><a href="/settings/developer">Developer settings</a>`,
+		"/settings/developer": `<h1>Developer settings</h1><a href="/settings/tokens">Fine-grained tokens</a>`,
+		"/settings/tokens":    `<h1>Fine-grained tokens</h1><a href="/play/token">New fine-grained token</a>`,
+		"/play/two-markers":   `<h1>New fine-grained token</h1><form>` + field + `</form><form>` + field + `</form><p><a href="/play/token">Back to the token form</a></p>`,
+		"/play/token":         `<h1>New fine-grained token</h1><form>` + field + `</form><p><a href="/play/both">Advanced settings</a></p><p><a href="/play/two-markers">A second token form</a></p>`,
+		"/play/both":          `<h1>New fine-grained token</h1><form>` + field + access + `</form>` + accessLink,
+		"/play/access":        `<h1>New fine-grained token</h1><form>` + access + `</form><p><a href="/play/confirm">Review access</a></p>`,
 		// The hidden WKWebView snapshot does not paint the system focus ring.
 		// Paint its focused control in the fixture so both outlines are visible.
 		"/play/confirm": `<h1>Confirm token settings</h1><button id="open-review" onclick="document.querySelector('dialog').showModal()">Review</button>

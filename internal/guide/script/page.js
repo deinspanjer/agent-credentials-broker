@@ -5,7 +5,7 @@
 // only when exactly one matches, and it never presses a button except the
 // one relayed click.
 async function guidePage(input) {
-  const { find, exactlyOne, norm, role, accessibleName, textOf, rendered } = guideMatcher;
+  const { find, exactlyOne, norm, role, accessibleName, textOf, rendered, disabled } = guideMatcher;
   const tables = input.tables;
 
   function routeMatches(path) {
@@ -33,7 +33,6 @@ async function guidePage(input) {
   };
   const isInput = (el, ...types) => el instanceof HTMLInputElement && types.includes((el.getAttribute('type') || 'text').toLowerCase());
   const textInput = el => isInput(el, 'text', 'search', 'email', 'url', 'tel', 'password', 'number') || el instanceof HTMLTextAreaElement;
-  const disabled = el => el.matches(':disabled') || !!el.closest('[aria-disabled="true"], [inert]');
   const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
   // waitFor polls check until it returns something, for at most ms: a menu

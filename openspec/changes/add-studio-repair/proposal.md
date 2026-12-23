@@ -27,6 +27,7 @@ None.
 ### Modified Capabilities
 
 - `guide-studio`: repair by pointing, pick mode for a locator with D17's order on the live page, edits that apply live, the repair of a written guide in its draft, and the work area's copy kept in step. Rows that do not match offer **Point at it**, and the marker's disclosure offers **Point at its marker**. "The author opens a draft or a guide", "A failure says what is missing", "Marker diagnostics are under a disclosure", "The panel describes a locator by what it names", "The panel shows and verifies what it does not edit", "A new guide's name follows the rule and is not in use", "The work area stays out of the repository", and "The scaffold submits nothing on the provider" change accordingly.
+- The page report and play describe pages off the routes as part of the walk. Marker details stay closed until the author asks, or until there is ambiguity on a page the guide checks for steps.
 
 ## Rules this change touches
 

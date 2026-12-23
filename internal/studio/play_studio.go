@@ -22,22 +22,25 @@ const (
 )
 
 type playState struct {
-	progress map[string]string
-	read     playObservation
+	progress    map[string]string
+	read        playObservation
+	skippedDoc  uint64
+	skippedHere map[string]bool
 }
 
 type playObservation struct {
 	source   pageSource
 	reads    uint64
+	document uint64
 	place    string
 	line     string
 	shown    bool
-	hasStep  bool
+	onRoute  bool
 	doneHere bool
 	ahead    bool
+	later    bool
 	reopened *guide.Step
 	between  bool
-	skipped  []*guide.Step
 }
 
 type playView struct {
@@ -60,6 +63,9 @@ type playMarker struct {
 	OffRoute  bool   `json:"offRoute,omitempty"`
 	Ambiguous bool   `json:"ambiguous,omitempty"`
 	Advice    string `json:"advice,omitempty"`
+	Point     string `json:"point,omitempty"`
+	target    *guide.Step
+	partName  string
 }
 
 func newPlay() *playState {
@@ -79,6 +85,7 @@ func (p *playState) keep(steps []*guide.Step) {
 		ids[step.ID] = true
 	}
 	maps.DeleteFunc(p.progress, func(id, _ string) bool { return !ids[id] })
+	maps.DeleteFunc(p.skippedHere, func(id string, _ bool) bool { return !ids[id] })
 }
 
 func (p *playState) recheckEdited(old, next []*guide.Step) {
@@ -120,7 +127,7 @@ func samePlayNext(a, b *guide.Next) bool {
 }
 
 func (p *playState) walk(recipe *guide.Recipe, seen guide.Seen) []*guide.Step {
-	if seen.Place != "page" || !seen.Supported || seen.Discarded != nil || len(seen.States) != 0 {
+	if !playCanRead(seen) {
 		return nil
 	}
 	done := make(map[string]bool, len(seen.Steps))
@@ -163,35 +170,63 @@ func (p *playState) advance(recipe *guide.Recipe, done map[string]bool) []*guide
 	return skipped
 }
 
+func playCanRead(seen guide.Seen) bool {
+	return seen.Place == "page" && seen.Supported && seen.Discarded == nil && len(seen.States) == 0
+}
+
+func (p *playState) recordSkipped(document uint64, steps []*guide.Step) {
+	if document == 0 {
+		return
+	}
+	if p.skippedDoc != document {
+		p.skippedDoc, p.skippedHere = document, nil
+	}
+	if len(steps) != 0 && p.skippedHere == nil {
+		p.skippedHere = make(map[string]bool)
+	}
+	for _, step := range steps {
+		p.skippedHere[step.ID] = true
+	}
+}
+
+func (p *playState) readProgress(recipe *guide.Recipe, document uint64, reads []guide.PlayRead) {
+	p.recordSkipped(document, nil)
+	for _, read := range reads {
+		if read.Recipe == recipe {
+			skipped := p.advance(read.Recipe, read.Done)
+			if document != 0 && read.Document == document {
+				p.recordSkipped(document, skipped)
+				for id := range read.Done {
+					delete(p.skippedHere, id)
+				}
+			}
+		}
+	}
+}
+
 func (p *playState) observe(source pageSource, seen guide.Seen, reads []guide.PlayRead) {
 	if p.read.source == source && p.read.reads == seen.Reads {
 		return
 	}
 	line, shown := pageLine(source.recipe, seen)
-	previous := p.read
-	p.read = playObservation{source: source, reads: seen.Reads, place: seen.Place, hasStep: shown >= 0,
+	p.read = playObservation{source: source, reads: seen.Reads, document: seen.Document,
+		place: seen.Place, onRoute: playCanRead(seen),
 		doneHere: shown >= 0 && seen.Current < 0}
-	if previous.source == source {
-		p.read.skipped = previous.skipped
-	}
-	for _, read := range reads {
-		if read.Recipe != source.recipe {
-			continue
-		}
-		skipped := p.advance(read.Recipe, read.Done)
-		if read.Document == seen.Document {
-			p.read.skipped = append(p.read.skipped, skipped...)
-		}
-	}
+	p.readProgress(source.recipe, seen.Document, reads)
 	if source.revision == 0 || seen.Place == "loading" {
 		p.read.place = ""
 		return
 	}
 	p.read.line = line
-	p.read.between = seen.Place == "elsewhere" ||
-		seen.Place == "page" && seen.Supported && seen.Discarded == nil && len(seen.States) == 0 && shown < 0
+	p.read.between = seen.Place == "elsewhere" || p.read.onRoute && shown < 0
 	recipe := source.recipe
-	p.read.skipped = append(p.read.skipped, p.walk(recipe, seen)...)
+	p.recordSkipped(seen.Document, p.walk(recipe, seen))
+	if p.read.onRoute {
+		maps.DeleteFunc(p.skippedHere, func(id string, _ bool) bool {
+			_, recognized := seen.Steps[id]
+			return recognized || p.progress[id] != playSkipped
+		})
+	}
 	if shown >= 0 {
 		step := recipe.Steps[shown]
 		passed := p.progress[step.ID] == playPassed
@@ -203,6 +238,7 @@ func (p *playState) observe(source pageSource, seen guide.Seen, reads []guide.Pl
 			p.read.shown = shown == expected
 			_, recognized := seen.Steps[recipe.Steps[expected].ID]
 			p.read.ahead = recognized && shown < expected
+			p.read.later = shown > expected
 		}
 	}
 }
@@ -254,21 +290,22 @@ func (p *playState) view(recipe *guide.Recipe, outline []*guide.Step, read *play
 		}
 		marker, measured := markers[next]
 		missing := marker.Found != nil && *marker.Found == 0 && !marker.Ambiguous
-		if measured && !v.Shown &&
-			(v.Between || marker.Ambiguous || marker.Found != nil && *marker.Found >= 2) {
-			marker.OffRoute = read.place == "elsewhere"
+		offRoute := read.place == "elsewhere"
+		if v.Between && (offRoute || missing) {
+			v.Line += " Go on to the page that shows it."
+		}
+		if measured && !v.Shown && (read.onRoute || offRoute) &&
+			(v.Between || marker.Ambiguous || marker.Found != nil && *marker.Found >= 2 ||
+				missing && (read.doneHere || read.later)) {
+			marker.target = next
+			marker.OffRoute = offRoute
 			switch {
 			case marker.OffRoute:
-				marker.Advice = "Check the guide's routes in the recipe file, then press Take in."
+				marker.Advice = "If you expected this step here, check the guide's routes in the recipe file, then press Take in."
 			case marker.Ambiguous:
 				marker.Advice = containerRepair(marker.Found != nil && *marker.Found == 0)
-			case marker.Found != nil && *marker.Found == 0:
-				marker.Advice = locatorRepair(marker.LookedFor, true)
 			default:
 				marker.Advice = locatorEditAdvice
-			}
-			if v.Between && !marker.OffRoute && missing {
-				v.Line += " Go on to the page that shows it."
 			}
 			v.Marker = &marker
 		}
@@ -284,10 +321,13 @@ func (p *playState) view(recipe *guide.Recipe, outline []*guide.Step, read *play
 			v.Earlier = fmt.Sprintf("Step %d no longer passes on this page.", index+1)
 		}
 	}
-	if read.hasStep {
-		for _, step := range read.skipped {
+	if read.onRoute && read.document == p.skippedDoc {
+		for i, step := range recipe.Steps {
+			if !p.skippedHere[step.ID] || p.progress[step.ID] != playSkipped {
+				continue
+			}
 			marker := markers[step]
-			marker.Step, marker.Label = slices.Index(recipe.Steps, step)+1, step.Label
+			marker.Step, marker.Label, marker.target = i+1, step.Label, step
 			v.PassedOver = append(v.PassedOver, marker)
 		}
 	}

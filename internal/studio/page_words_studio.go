@@ -230,6 +230,23 @@ func readingWords(rule *guide.Reading, read guide.ReadingSeen, values guide.Valu
 	return ""
 }
 
+// A known mismatch of an opaque value is progress, not a locator fault.
+func awaitsValue(rule *guide.Reading, read guide.ReadingSeen, condition *guide.Condition, values guide.Values) bool {
+	if !read.Known || condition.Not {
+		return false
+	}
+	switch rule.Kind {
+	case guide.ReadMatch:
+		_, list := values.StudioValue(rule.App).([]string)
+		return !list && condition.Op == guide.OpEquals && !read.Equal
+	case guide.ReadSet:
+		return condition.Op == guide.OpSet && !read.Set
+	case guide.ReadSelection:
+		return (condition.Op == guide.OpSet || condition.Op == guide.OpEquals) && read.Selection == ""
+	}
+	return false
+}
+
 func conditionWords(rule *guide.Reading, condition *guide.Condition, values guide.Values) string {
 	var words string
 	value := condition.Value

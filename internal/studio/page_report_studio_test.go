@@ -34,10 +34,10 @@ func TestThePageReportsFirstLine(t *testing.T) {
 	}{
 		{guide.Seen{Place: "loading"}, pageLoading},
 		{guide.Seen{Place: "outside"}, pageOutside},
-		{guide.Seen{Place: "elsewhere"}, "This page is not on the guide's routes."},
+		{guide.Seen{Place: "elsewhere"}, "Open the token page."},
 		{guide.Seen{Place: "page"}, "The page did not say what language it uses."},
 		{guide.Seen{Place: "page", Lang: "fr"}, "This page is in French, which the recipe does not support."},
-		{guide.Seen{Place: "page", Supported: true, States: []string{"sign-in"}}, "This page is the interruption “Sign in”."},
+		{guide.Seen{Place: "page", Supported: true, States: []string{"sign-in"}}, "This page shows “Sign in”."},
 		{guide.Seen{Place: "page", Supported: true, Current: 0}, "The guide above the page shows step 1 “Name and expiry”."},
 		{guide.Seen{Place: "page", Supported: true, Current: -1}, "The guide above the page shows no open step."},
 	} {
@@ -154,6 +154,45 @@ func TestAPartsVerdict(t *testing.T) {
 		if tc.count == 2 && (!slices.Contains(plan.outline, probe.ID) || !probe.OutlineMany) {
 			t.Error("the probe does not outline several matches")
 		}
+	}
+}
+
+func TestAnUnsetValueWithOneMatchIsPending(t *testing.T) {
+	recipe := reportRecipe(t, "form")
+	for _, tc := range []struct {
+		name, read, row, verdict string
+		count                    int
+		entry                    guide.ReadingSeen
+	}{
+		{"opaque value", "name", "Name", "pending", 1, guide.ReadingSeen{Known: true}},
+		{"unknown selection", "expiry", "Expiry", "pending", 1, guide.ReadingSeen{Known: true}},
+		{"different selection", "expiry", "Expiry", "differs", 1, guide.ReadingSeen{Known: true, Selection: "30"}},
+		{"missing field", "name", "Name", "none", 0, guide.ReadingSeen{Known: true}},
+		{"duplicate field", "name", "Name", "many", 2, guide.ReadingSeen{Known: true}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			seen := formSeen()
+			step := recipe.Steps[0]
+			observed := seen.Steps[step.ID]
+			observed.Readings[tc.read] = tc.entry
+			for i, condition := range step.Done {
+				if condition.Reading == tc.read {
+					observed.DoneHolds[i] = false
+				}
+			}
+			plan := planPage(recipe, seen, testValues(), nil, nil)
+			locator := matcherKey(step.Read[tc.read].Control, false)
+			probes := probeReplies(plan.probes, func(probe *pageProbe) int {
+				if matcherKey(probe.Matcher, false) == locator {
+					return tc.count
+				}
+				return 1
+			})
+			row := reportPart(t, plan.report(probes, nil), tc.row)
+			if row.Verdict != tc.verdict || row.Wants == "" {
+				t.Fatalf("expected %s with a wanted value, got %+v", tc.verdict, row)
+			}
+		})
 	}
 }
 

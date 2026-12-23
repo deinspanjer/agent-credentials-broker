@@ -27,10 +27,11 @@ const (
 	pointToken      pointJob = "token"
 	pointSet        pointJob = "set"
 	pointRead       pointJob = "read"
+	pointMarker     pointJob = "marker"
 )
 
 var pointJobOrder = []pointJob{
-	pointDateOption, pointChoose, pointCheck, pointText, pointDate, pointNext, pointToken, pointSet, pointRead,
+	pointDateOption, pointChoose, pointCheck, pointText, pointDate, pointNext, pointToken, pointSet, pointRead, pointMarker,
 }
 
 var pointRefusals = map[pointJob]string{
@@ -44,8 +45,9 @@ var pointRefusals = map[pointJob]string{
 }
 
 var shapeWords = map[string]string{
-	"formField": "its name", "field": "its name", "nameValue": "its name and value",
-	"id": "its ID", "testId": "its test ID", "link": "its link target", "submit": "its form's action",
+	"formField": "its name within its form", "field": "its name",
+	"formNameValue": "its name and value within its form", "nameValue": "its name and value",
+	"id": "its ID", "testId": "its test ID", "link": "its link target", "form": "its form's action", "submit": "its form's action",
 	"label": "its label", "text": "its text",
 }
 
@@ -150,9 +152,10 @@ func pointShape(c pointCandidate) bool {
 	case "field", "formField":
 		return (c.Shape == "formField") == (m.Within != nil) && pointAttribute(m.Named) &&
 			m.CSS == "" && m.Role == "" && m.Text == "" && m.Label == ""
-	case "nameValue":
+	case "nameValue", "formNameValue":
 		match := cssChoice.FindStringSubmatch(m.CSS)
-		return pointCSSOnly(m) && strings.HasPrefix(m.CSS, "input") && len(match) == 3 &&
+		return (c.Shape == "formNameValue") == (m.Within != nil) &&
+			pointCSSOnly(m) && strings.HasPrefix(m.CSS, "input") && len(match) == 3 &&
 			pointAttribute(cssArgument(match[1])) && pointAttribute(cssArgument(match[2]))
 	case "submit":
 		return pointCSSOnly(m) && m.CSS == cssSubmit && m.Within != nil
@@ -168,6 +171,8 @@ func pointShape(c pointCandidate) bool {
 		return pointCSSOnly(m) && len(match) == 2 && pointTestID.MatchString(cssArgument(match[1]))
 	case "link":
 		return pointCSSOnly(m) && strings.HasPrefix(m.CSS, "a[") && pointAddressCSS(m.CSS, cssLink)
+	case "form":
+		return pointCSSOnly(m) && pointAddressCSS(m.CSS, cssForm)
 	case "label":
 		return strings.TrimSpace(m.Label) != "" && utf8.RuneCountInString(m.Label) <= 80 &&
 			m.CSS == "" && m.Role == "" && m.Text == "" && m.Named == ""
@@ -178,10 +183,10 @@ func pointShape(c pointCandidate) bool {
 	return false
 }
 
-func choosePoint(candidates []pointCandidate, personal []Personal, token bool) (*guide.Matcher, []pointSkip) {
+func choosePoint(candidates []pointCandidate, personal []Personal, jobs []pointJob, markerConflicts map[probeKey]string) (*guide.Matcher, []pointSkip) {
 	var skipped []pointSkip
 	for _, candidate := range candidates {
-		reason := skipPoint(candidate, personal, token)
+		reason := skipPoint(candidate, personal, jobs, markerConflicts)
 		if reason == "" {
 			return candidate.Matcher, skipped
 		}
@@ -194,13 +199,15 @@ func choosePoint(candidates []pointCandidate, personal []Personal, token bool) (
 	return nil, skipped
 }
 
-func skipPoint(c pointCandidate, personal []Personal, token bool) string {
+func skipPoint(c pointCandidate, personal []Personal, jobs []pointJob, markerConflicts map[probeKey]string) string {
 	switch {
 	case c.Held == "value":
 		return reasonPersonal
 	case c.Held == "number":
 		return reasonNumber
-	case !pointShape(c) || token && (c.Shape == "label" || c.Shape == "text"):
+	case !pointShape(c),
+		c.Shape == "form" && (len(jobs) == 0 || jobs[0] != pointMarker),
+		slices.Contains(jobs, pointToken) && (c.Shape == "label" || c.Shape == "text"):
 		return reasonBadShape
 	case locatorNamesNumber(c.Matcher):
 		return reasonNumber
@@ -210,6 +217,9 @@ func skipPoint(c pointCandidate, personal []Personal, token bool) string {
 	data, _ := json.Marshal(c.Matcher)
 	if len(RecipeLeaks(string(data), personal)) != 0 {
 		return reasonRecipeLeak
+	}
+	if reason := markerConflicts[matcherKey(c.Matcher, false)]; reason != "" {
+		return reason
 	}
 	switch {
 	case *c.Ambiguous && *c.Count < 2:
@@ -222,4 +232,27 @@ func skipPoint(c pointCandidate, personal []Personal, token bool) string {
 		return "It finds another element here."
 	}
 	return ""
+}
+
+func otherMarkers(steps []*guide.Step, states []*guide.State, stepID string, personal []Personal) map[probeKey]string {
+	conflicts := make(map[probeKey]string)
+	repairing := slices.IndexFunc(steps, func(step *guide.Step) bool { return step.ID == stepID })
+	for i, step := range steps {
+		if i != repairing && step.Recognize != nil {
+			key := matcherKey(step.Recognize, false)
+			if conflicts[key] == "" {
+				conflicts[key] = fmt.Sprintf("Step %d %s uses it as its marker.", i+1, literal(safePointText(step.Label, personal)))
+			}
+		}
+	}
+	for _, state := range states {
+		if state.Recognize == nil {
+			continue
+		}
+		key := matcherKey(state.Recognize, false)
+		if conflicts[key] == "" {
+			conflicts[key] = "The interruption " + literal(safePointText(state.Label, personal)) + " uses it."
+		}
+	}
+	return conflicts
 }

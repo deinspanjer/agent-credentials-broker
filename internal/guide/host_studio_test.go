@@ -20,7 +20,7 @@ func TestARecipeWithoutStepsSaysSo(t *testing.T) {
 				{"https://guide.test/settings", tc.status},
 				{"https://idp.test/sign-in", "The guide runs nothing on this page. It continues when the page returns to guide.test."},
 			} {
-				h.Navigated(page.address)
+				h.Navigated(page.address, 1)
 				if h.Tick().Call != nil || h.Press().Call != nil {
 					t.Fatalf("a recipe without routes ran a script on %s", page.address)
 				}

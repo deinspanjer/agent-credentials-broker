@@ -144,5 +144,6 @@ const guideMatcher = (() => {
   // exactlyOne reports whether found is one element and not ambiguous.
   const exactlyOne = found => found.length === 1 && !found.ambiguous;
 
-  return { find, exactlyOne, norm, role, accessibleName, labelTexts, textOf, rendered, controls };
+  const disabled = el => el.matches(':disabled') || !!el.closest('[aria-disabled="true"], [inert]');
+  return { find, exactlyOne, norm, role, accessibleName, labelTexts, textOf, rendered, controls, disabled };
 })();

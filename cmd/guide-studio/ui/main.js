@@ -207,7 +207,7 @@ function setPick(next) {
 }
 
 function showActivePoint() {
-  for (const control of screen.querySelectorAll('.point-controls')) {
+  for (const control of screen.querySelectorAll('.point-controls, .marker-walk-advice')) {
     control.hidden = control.dataset.point === pick?.point;
   }
 }
