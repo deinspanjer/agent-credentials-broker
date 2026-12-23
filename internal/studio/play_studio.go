@@ -278,7 +278,7 @@ func (p *playState) view(recipe *guide.Recipe, outline []*guide.Step, read *play
 			v.Line = "The play has seen every step pass."
 		}
 	} else {
-		v.Line = fmt.Sprintf("The play expects step %d “%s”.", expected+1, next.Label)
+		v.Line = fmt.Sprintf("The play expects step %d “%s”.", v.Expects, next.Label)
 	}
 	if read == nil {
 		return v
@@ -321,7 +321,7 @@ func (p *playState) view(recipe *guide.Recipe, outline []*guide.Step, read *play
 		}
 	}
 	if read.reopened != nil {
-		index := slices.Index(recipe.Steps, read.reopened)
+		index := slices.Index(outline, read.reopened)
 		if len(read.reopened.Done) == 0 {
 			v.Earlier = fmt.Sprintf("Step %d is open again on this page.", index+1)
 		} else {
@@ -329,7 +329,7 @@ func (p *playState) view(recipe *guide.Recipe, outline []*guide.Step, read *play
 		}
 	}
 	if read.onRoute && read.document == p.skippedDoc {
-		for i, step := range recipe.Steps {
+		for i, step := range outline {
 			if !p.skippedHere[step.ID] || p.progress[step.ID] != playSkipped {
 				continue
 			}
@@ -361,6 +361,9 @@ func (s library) setPlay(start bool) (any, error) {
 		s.windows.mu.Unlock()
 		s.tools.mu.Unlock()
 		return nil, app.Error("No step of this guide runs yet.")
+	}
+	if pick := s.tools.pick; pick != nil && pick.work == w && pick.purpose == "point" {
+		s.tools.clearPick()
 	}
 	w.play = nil
 	w.notified = nil

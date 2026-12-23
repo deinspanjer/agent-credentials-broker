@@ -151,8 +151,8 @@ const actions = {
     proposal = undefined;
   }),
   capture: () => workAction('capture', 'studio.page.capture'),
-  startPlay: () => workAction('play', 'studio.play.start'),
-  endPlay: () => workAction('play', 'studio.play.end'),
+  startPlay: () => workAction('play', 'studio.play.start', undefined, clearPoint),
+  endPlay: () => workAction('play', 'studio.play.end', undefined, clearPoint),
   writeRecipe: (replace, apply) => workAction('recipe', 'studio.handoff.write', replace ? { replace: true } : undefined, apply),
   takeRecipe: apply => workAction('recipe', 'studio.handoff.take', undefined, apply),
   writeCaptures: () => workAction('captures', 'studio.captures.write'),
@@ -225,6 +225,10 @@ function setPick(next) {
   const root = document.querySelector('#picker');
   if (root) drawPicker(root, next?.point ? null : next, actions);
   workUI?.showPoint(next?.point ? next : null, pointFeedback);
+}
+
+function clearPoint() {
+  if (pick?.point) setPick(null);
 }
 
 document.addEventListener('keydown', event => {

@@ -18,6 +18,7 @@ type Seen struct {
 	Steps     map[string]StepSeen
 	Current   int
 	Offers    bool
+	CanFill   bool
 	FillStop  *FillStop
 }
 
@@ -88,8 +89,9 @@ func (h *Host) Seen() Seen {
 		stop := *h.stopped.cause
 		seen.FillStop = &stop
 	}
-	_, offer := h.guideStrip()
+	strip, offer := h.guideStrip()
 	seen.Offers = offer == offerNext
+	seen.CanFill = strip.Button == ButtonFill
 	seen.Steps = make(map[string]StepSeen, len(h.snap.steps))
 	for _, step := range h.recipe.Steps {
 		readings, recognized := h.snap.steps[step.ID]

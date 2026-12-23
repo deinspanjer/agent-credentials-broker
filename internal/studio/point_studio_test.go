@@ -192,6 +192,22 @@ func TestAPointAndAMarkCancelEachOther(t *testing.T) {
 	}
 }
 
+func TestEndingAPlayDiscardsAnUnfinishedSelection(t *testing.T) {
+	f := newRepairFixture(t, "draft", guideFixture(t))
+	if _, err := f.studio.startPlay(nil); err != nil {
+		t.Fatal(err)
+	}
+	f.start(f.handle())
+	if _, err := f.studio.endPlay(nil); err != nil {
+		t.Fatal(err)
+	}
+	f.answer("token_name")
+	reply, err := f.studio.pointResult(nil)
+	if err != nil || !reflect.DeepEqual(reply, map[string]bool{"cancelled": true}) {
+		t.Fatalf("late selection after End play: %v, %v", reply, err)
+	}
+}
+
 func TestAPointCollectsFirst(t *testing.T) {
 	f := newRepairFixture(t, "draft", guideFixture(t))
 	f.collect = []Personal{{Kind: "login", Value: "fixture-marked-login", Placeholder: "login-placeholder"}}

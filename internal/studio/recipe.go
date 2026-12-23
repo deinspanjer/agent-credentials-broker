@@ -179,7 +179,7 @@ func problemPath(path string) []string {
 }
 
 var placeWords = map[string]string{
-	"recognize": "marker", "byHand": "by-hand sentence", "done": "Done condition",
+	"recognize": "page element selector", "byHand": "by-hand sentence", "done": "Done condition",
 	"read": "reading", "next": "next action", "token": "token field",
 	"added": "added item", "open": "opening address", "tokenForm": "token form",
 }

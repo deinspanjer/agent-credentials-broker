@@ -215,7 +215,6 @@ function failureList(failures) {
 const recipeTerms = new Map([
   ['service', 'provider name'], ['credential', 'credential type'],
   ['origin', 'site address'], ['routes', 'page routes'], ['languages', 'supported languages'],
-  ['marker', 'how to recognize this step'],
 ]);
 
 function recipeProblemList(failures) {
@@ -285,7 +284,13 @@ function recipePanel(path, message, actions) {
     }
   }
   function write(replace) {
-    actions.writeRecipe(replace, result => showButtons(result?.differs === true));
+    actions.writeRecipe(replace, result => {
+      showButtons(result?.differs === true);
+      if (result?.differs) {
+        controls.scrollIntoView({ block: 'nearest' });
+        controls.firstElementChild.focus({ preventScroll: true });
+      }
+    });
   }
   panel.append(intro, controls, message);
   showButtons(false);
@@ -450,7 +455,8 @@ export function showWork(screen, work, suggested, actions) {
     const introduction = !playing && ['between', 'elsewhere'].includes(next.page?.state);
     playHeader.classList.toggle('play-introduction', introduction);
     playPosition.textContent = introduction ? 'Press Play, then go through the site yourself. The panel shows what needs repair.'
-      : !playing ? '' : step ? `Playing · step ${step} of ${next.steps.length}` : 'Play complete';
+      : !playing ? '' : step ? `Playing · step ${step} of ${next.steps.length}`
+      : next.play.end === 'complete' ? 'Play complete' : next.play.end ? 'Play ended' : 'Playing';
     reportSection.hidden = !next.runs;
     if (next.runs) showReport(next, selection, feedback);
     noStep.hidden = next.runs;

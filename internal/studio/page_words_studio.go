@@ -17,7 +17,7 @@ const (
 	numberLocatorNote   = "This locator names one account or token by its number. To match others, match the part before the number in the recipe file, then press Take in."
 	personalLocatorNote = "This locator contains a personal value from this session."
 	fileEdit            = "To change this, edit the recipe file, then press Take in."
-	locatorEditAdvice   = "To fix it, change this locator in the recipe file, then press Take in."
+	locatorEditAdvice   = "Edit the page element selector in the recipe file, then press Take in on the Recipe tab."
 )
 
 // The fixed shapes describe the whole selector, not part of a longer CSS selector.
@@ -91,9 +91,9 @@ func locatorRepair(locator string, missing bool) string {
 
 func containerRepair(missing bool) string {
 	if missing {
-		return "To fix it, check this locator and narrow its container in the recipe file, then press Take in."
+		return "Check the selector and narrow its container in the recipe file, then press Take in on the Recipe tab."
 	}
-	return "To fix it, narrow this locator's container in the recipe file, then press Take in."
+	return "Narrow the selector's container in the recipe file, then press Take in on the Recipe tab."
 }
 
 // cssWords also identifies the arguments with meanings in D17. Numeric

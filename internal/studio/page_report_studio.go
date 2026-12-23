@@ -66,6 +66,7 @@ type pageReport struct {
 	Title     string     `json:"title,omitempty"`
 	ByHand    string     `json:"byHand,omitempty"`
 	Done      bool       `json:"done,omitempty"`
+	CanFill   bool       `json:"canFill,omitempty"`
 	Stopped   bool       `json:"stopped,omitempty"`
 	Parts     []pagePart `json:"parts,omitempty"`
 	Discarded bool       `json:"discarded,omitempty"`
@@ -127,10 +128,11 @@ type pageProbe struct {
 }
 
 type partPlan struct {
-	probe *pageProbe
-	view  pagePart
-	one   bool
-	token bool
+	probe   *pageProbe
+	view    pagePart
+	one     bool
+	token   bool
+	offered bool
 }
 
 type probeKey struct {
@@ -144,6 +146,7 @@ type pagePlan struct {
 	title     string
 	number    int
 	stepDone  bool
+	canFill   bool
 	fillStop  guide.FillStop
 	discarded bool
 	probes    []*pageProbe
@@ -250,7 +253,7 @@ func (p *pagePlan) protect(rule *guide.Collect) {
 
 func planPage(recipe *guide.Recipe, seen guide.Seen, values guide.Values, personal []Personal, expected *guide.Step) pagePlan {
 	line, index := pageLine(recipe, seen)
-	p := pagePlan{line: line, state: seen.Place, discarded: seen.Discarded != nil, byLocator: make(map[probeKey]*pageProbe)}
+	p := pagePlan{line: line, state: seen.Place, canFill: seen.CanFill, discarded: seen.Discarded != nil, byLocator: make(map[probeKey]*pageProbe)}
 	if seen.FillStop != nil {
 		p.fillStop = *seen.FillStop
 	}
@@ -380,17 +383,9 @@ func planPage(recipe *guide.Recipe, seen guide.Seen, values guide.Values, person
 		if p.fillStop.Step == step.ID && p.fillStop.Field == fill.Field && (&p.fillStop).Repairable() {
 			part.view.FillIssue = &fillIssue{Reason: p.fillStop.Reason, Option: p.fillStop.Option}
 		}
-		if reading.Kind == guide.ReadSelection {
-			part.view.Choice = reading.Options[seenStep.Readings[fill.Reading].Selection]
-		}
-		checked, matches := false, true
-		for i, condition := range step.Done {
-			if condition.Reading == fill.Reading {
-				checked = true
-				matches = matches && i < len(seenStep.DoneHolds) && seenStep.DoneHolds[i]
-			}
-		}
-		part.view.Set = checked && matches
+		read := seenStep.Readings[fill.Reading]
+		part.view.Choice = reading.Options[read.Selection]
+		part.view.Set = fillMatchesReading(fill, reading, read, values, part.view.Choice)
 		if readingNeedsOne(reading) && matcherKey(fill.Control, false) == matcherKey(reading.Control, false) {
 			addReading(part, fill.Reading)
 		}
@@ -441,7 +436,7 @@ func planPage(recipe *guide.Recipe, seen guide.Seen, values guide.Values, person
 		switch {
 		case seen.Offers && open:
 			offered = part.probe.ID
-			part.view.Action = "Press this on the page."
+			part.offered = true
 		case open && len(next.When) == 0 && !next.AfterFill:
 			part.view.Action = "The guide offers this action after the step's fields are done."
 		}
@@ -473,6 +468,31 @@ func planPage(recipe *guide.Recipe, seen guide.Seen, values guide.Values, person
 		}
 	}
 	return p
+}
+
+// A completion check can accept any set value. Only a reading that
+// confirms the fill's actual value justifies saying it is set correctly.
+func fillMatchesReading(fill *guide.Fill, reading *guide.Reading, read guide.ReadingSeen, values guide.Values, choice string) bool {
+	if !read.Known {
+		return false
+	}
+	switch fill.Set {
+	case guide.SetText:
+		return reading.Kind == guide.ReadMatch && reading.App == fill.App && read.Equal
+	case guide.SetOption:
+		expected := fill.Option
+		if expected == "" {
+			key, _ := values.StudioValue(fill.App).(string)
+			expected = fill.Options[key]
+		}
+		return reading.Kind == guide.ReadSelection && choice != "" && choice == expected
+	case guide.SetCheck:
+		return reading.Kind == guide.ReadSet && read.Set
+	case guide.SetDate:
+		expected, _ := values.StudioValue(fill.App).(string)
+		return reading.Kind == guide.ReadDate && read.Date != "" && read.Date == expected
+	}
+	return false
 }
 
 func (p pagePlan) playMarkers(recipe *guide.Recipe, probes map[string]probeReply, personal []Personal, values guide.Values) map[*guide.Step]playMarker {
@@ -635,6 +655,7 @@ func (p pagePlan) report(probes map[string]probeReply, personal []Personal) *pag
 		Done: p.stepDone, Discarded: p.discarded, step: p.step}
 	if p.step != nil {
 		report.ByHand = safePointText(p.step.ByHand, personal)
+		report.CanFill = p.canFill && !p.stepDone && probes != nil
 		report.Stopped = p.fillStop.Step == p.step.ID
 	}
 	if probes == nil && p.step != nil {
@@ -683,6 +704,9 @@ func (p pagePlan) report(probes map[string]probeReply, personal []Personal) *pag
 				view.Verdict = "differs"
 			case view.Verdict == "":
 				view.Verdict = "ok"
+			}
+			if part.offered && *found.Count == 1 && !ambiguous {
+				view.Action = "Press this on the page."
 			}
 			if view.Verdict == "none" || view.Verdict == "many" {
 				locator := "the token field"

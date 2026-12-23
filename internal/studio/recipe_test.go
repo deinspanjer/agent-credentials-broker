@@ -108,6 +108,7 @@ func TestFailuresReadInWords(t *testing.T) {
 		doc["origin"], doc["name"] = "https://example.com", "example-token"
 		delete(doc["states"].([]any)[0].(map[string]any), "label")
 		delete(steps[0].(map[string]any)["fill"].([]any)[0].(map[string]any), "control")
+		steps[0].(map[string]any)["recognize"].(map[string]any)["within"] = map[string]any{"role": "nonexistent", "text": "Invalid role"}
 		doc["tokenForm"] = "not a prefix"
 	})
 	writeFixture(t, filepath.Join(store, "drafts", "example.com", "example-token", "recipe.json"), data)
@@ -115,6 +116,11 @@ func TestFailuresReadInWords(t *testing.T) {
 	home := routerWithOpener(t, clone, store, rec.open)
 	openTestDraft(t, home)
 	view := result[workReply](t, callStudio(t, home, "studio.work", nil))
+	if !slices.ContainsFunc(view.Failures, func(f reportedFailure) bool {
+		return f.Owner == "Step 1 “Name and expiry”" && f.Place == "page element selector within role"
+	}) {
+		t.Errorf("work failures do not name the nested selector problem: %v", view.Failures)
+	}
 	for _, want := range []reportedFailure{
 		{"Interruption 1 (no label)", "label", "a required value is missing", 0},
 		{"Step 1 “Name and expiry”", "fill 1 control", "a required value is missing", 1},
@@ -135,7 +141,7 @@ func TestAFailingGuideOpens(t *testing.T) {
 	home := routerWithOpener(t, clone, store, rec.open)
 	openTestGuide(t, home)
 	view := result[workReply](t, callStudio(t, home, "studio.work", nil))
-	want := []reportedFailure{{"Step 2 “Repository access”", "marker", "a required value is missing", 2}}
+	want := []reportedFailure{{"Step 2 “Repository access”", "page element selector", "a required value is missing", 2}}
 	if !view.Runs || !slices.Equal(view.Failures, want) || !slices.Equal(stepLabels(rec.work.Recipe), []string{"Name and expiry", "Permissions"}) {
 		t.Errorf("work=%+v, running=%v", view, stepLabels(rec.work.Recipe))
 	}

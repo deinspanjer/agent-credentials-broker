@@ -161,11 +161,12 @@ const reportTitle = 'Current step';
 const pageStep = 'The guide above the page shows step 1 “Choose a name”.';
 const asWanted = { name: 'Token name', kind: 'field', roles: ['Fills', 'Reads'], found: 1, set: true,
   read: 'the value that the guide wants', wants: 'guide-studio test 2026-12-21', verdict: 'ok' };
-const repairLocator = 'To fix it, change this locator in the recipe file, then press Take in.';
+const repairLocator = 'Edit the page element selector in the recipe file, then press Take in on the Recipe tab.';
 const missing = { name: 'Token name', kind: 'field', roles: ['Fills', 'Reads'], found: 0, verdict: 'none',
   wants: asWanted.wants, selector: 'the field labelled “Token title”' };
 const shown = (parts = [], title = 'Choose a name', step = 1, extra = {}) => ({
-  state: 'step', title, step, line: pageStep, parts, ...extra,
+  state: 'step', title, step, line: pageStep, parts,
+  canFill: parts.some(part => part.roles?.includes('Fills') && !part.set) && !extra.done, ...extra,
 });
 const tab = (page, name) => page.getByRole('tab', { name, exact: typeof name === 'string' });
 
@@ -394,6 +395,13 @@ test('This page shows actionable facts and keeps recipe mechanics in Technical d
     ['step-as-wanted', shown([asWanted]), /Token name · set correctly/],
     ['part-differs', shown([{ name: 'Expiration', roles: ['Fills', 'Reads'], found: 1, choice: '30 days', wants: '7 days', verdict: 'differs' }]), /Expiration · ready[\s\S]*Shows “30 days”/],
     ['not-set-yet', shown([{ ...asWanted, set: false, read: undefined, verdict: 'pending' }]), /Token name · ready/],
+    ['completion-with-a-different-choice', shown([{ name: 'Repository access', roles: ['Fills', 'Reads'], found: 1,
+      choice: 'Only select repositories', wants: 'set', verdict: 'ok' }], 'Set access', 2, { done: true }),
+    /Repository access[\s\S]*Shows “Only select repositories”/],
+    ['unnamed-hand-check', shown([asWanted, { name: 'Confirm access', unnamed: true, roles: ['Reads'],
+      found: 1, verdict: 'pending', wants: 'set' }]), /Confirm access[\s\S]*Set this on the page yourself/],
+    ['risky-step-selector', shown([{ name: 'Choose a name', roles: ['Marker'], found: 1, locatorIssue: 'account',
+      point: '1.9' }, asWanted]), /may work only for one account or token[\s\S]*Select on page/],
     ['part-not-found', shown([missing]), /The guide can't find it on this page/],
     ['two-matches', shown([{ ...missing, name: 'Confirm', roles: ['Next'], found: 2, verdict: 'many', outlined: true }]), /2 matches[\s\S]*The page outlines them/],
     ['ambiguous-scope', shown([{ ...missing, name: 'Access', found: 1, ambiguous: true, verdict: 'many' }]), /can't tell which part of the page/],
@@ -420,6 +428,9 @@ test('This page shows actionable facts and keeps recipe mechanics in Technical d
       const region = page.getByRole('region', { name: reportTitle });
       assert.match(await region.innerText({ timeout: 1000 }), words);
       assert.doesNotMatch(await region.innerText(), /found once|Fills, Reads:|guide-studio test/);
+      if (state === 'completion-with-a-different-choice') {
+        assert.doesNotMatch(await region.innerText(), /set correctly|Fill this step/);
+      }
       if (state === 'part-not-found' || state === 'two-matches') {
         assert.equal(await region.locator('.part-attention').count(), 1);
       }
@@ -510,7 +521,7 @@ test('selecting a named step uses its own handle, including when it was passed o
       const start = await page.evaluate(() => studioActions.find(request => request.action === 'studio.point.start'));
       assert.deepEqual(start.body, { point: handle });
       await page.evaluate(repair => window.finishPoint({ result: { repair } }), repair);
-      await region.getByText('The guide now recognizes this step.', { exact: true }).waitFor({ timeout: 1500 });
+      await region.getByText(`The guide now recognizes “${label}”.`, { exact: true }).waitFor({ timeout: 1500 });
       await region.getByText('Technical details', { exact: true }).click();
       assert.doesNotMatch(await region.innerText(), /\bmarker\b/i);
       await noError();
@@ -568,7 +579,7 @@ test('a valid host reading stays visible with empty or unavailable inspection co
   const region = page.getByRole('region', { name: reportTitle });
   const rows = await region.getByRole('listitem').allInnerTexts();
   assert.match(rows[0], /Set this on the page yourself/);
-  assert.match(rows[1], /set correctly/);
+  assert.match(rows[1], /check passed/);
   await region.getByText('Technical details', { exact: true }).click();
   assert.match(await region.locator('.technical-details').innerText(), /missing octo\/fixture[\s\S]*30 days/);
 });
@@ -612,9 +623,9 @@ test('play names what is shown and what was skipped without a failure', async t 
       { state: 'outside', line: 'This page is on another site. The guide reads nothing here.' }, /Choose a name[\s\S]*on another site/],
     ['interruption', notShown,
       { state: 'interruption', title: 'Sign in' }, /The guide sees “Sign in”/],
-    ['passed-over', { ...secondPlay, steps: ['passedOver', 'expected', ''], passedOver: [{ ...marker, step: 1, label: 'Choose a name' }] },
-      shown([{ name: 'Access', kind: 'group', roles: ['Marker'], found: 1 }], 'Set access', 2),
-      /The guide skipped step 1 “Choose a name”: it doesn't recognize it on this page/],
+    ['passed-over', { ...secondPlay, steps: ['passedOver', 'expected', ''], passedOver: [{ ...marker, step: 1, label: 'Choose a name', point: '1.9' }] },
+      shown([{ name: 'Access', kind: 'group', roles: ['Fills'], found: 1 }], 'Set access', 2),
+      /The guide skipped step 1 “Choose a name”: it doesn't recognize it on this page[\s\S]*Select on page[\s\S]*Press Fill this step/],
     ['earlier-step', { ...secondPlay, shown: false,
       line: 'The play expects step 2 “Set access”.' },
       shown([asWanted], 'Choose a name', 1, { done: true }), /Step 1 is done\. Continue on the page/],
@@ -634,6 +645,11 @@ test('play names what is shown and what was skipped without a failure', async t 
       const region = page.getByRole('region', { name: reportTitle });
       const text = await region.innerText();
       assert.match(text, words);
+      if (name === 'passed-over') assert.doesNotMatch(text, /Everything is ready/);
+      if (name === 'skipped' || name === 'incomplete') {
+        await page.getByText('Play ended', { exact: true }).waitFor();
+        assert.equal(await page.getByText('Play complete', { exact: true }).count(), 0);
+      }
       assert.equal(await page.getByRole('alert').count(), 0);
       await studioScreenshot(page, `play-${name}`);
     });
@@ -740,7 +756,7 @@ test('What is left shows failures and a file change above a 40-step outline', as
   const steps = Array.from({ length: 40 }, (_, index) => `Step ${index + 1}`);
   const failures = [
     { owner: 'The recipe', place: 'routes', text: 'a required value is missing' },
-    { owner: 'Step 2 “Step 2”', step: 2, place: 'marker', text: 'a required value is missing' },
+    { owner: 'Step 2 “Step 2”', step: 2, place: 'page element selector', text: 'a required value is missing' },
   ];
   const work = { ...guideWork, steps, failures, runs: false };
   const page = await openPanel(t, [
@@ -811,10 +827,13 @@ test('Recipe file offers an explicit replacement and keeps results in view', asy
   assert.match(await recipe.innerText(), /\.studio\/handoff\/example\.com\/example-token\/recipe\.json/);
   await recipe.getByRole('button', { name: 'Write out', exact: true }).click();
   await recipe.getByText('recipe.json already has different contents.', { exact: false }).waitFor();
+  const replacement = recipe.getByRole('button', { name: 'Replace the file' });
+  const choice = await replacement.boundingBox();
+  assert.ok(choice.y >= 0 && choice.y + choice.height <= 600);
   await studioScreenshot(page, 'work-recipe-conflict');
   assert.equal(await recipe.getByRole('button', { name: 'Take in', exact: true }).count(), 1);
   assert.equal(await recipe.getByRole('button', { name: 'Cancel', exact: true }).count(), 1);
-  await recipe.getByRole('button', { name: 'Replace the file' }).click();
+  await replacement.click();
   const message = recipe;
   await message.getByText(`Wrote the recipe to ${handoff}.`).waitFor();
   await studioScreenshot(page, 'work-recipe-written');
@@ -1341,7 +1360,8 @@ test('an explored site keeps Start guide in view ahead of 200 collected values',
   await row.getByRole('button',{name:`Explore ${site}`}).click();
   assert.deepEqual(await page.evaluate(()=>studioActions.find(r=>r.action==='studio.explore').body),{address:`https://${site}/`});
   const start=page.getByRole('button',{name:'Start guide'});const rect=await start.boundingBox();assert.ok(rect.y>=0 && rect.y+rect.height<=600);
-  assert.deepEqual(await page.locator('h2:visible').allTextContents(),['Start a guide','Capture this page','Personal values','Captured pages']);
+  assert.deepEqual(await page.locator('h2:visible').allTextContents(),['Start a guide','Personal values','Captured pages']);
+  await page.getByRole('button', {name:'Capture this page'}).waitFor();
   await page.getByText('Login: example · not replaced on this site').waitFor();
   const ignore=page.getByRole('button',{name:'Ignore'});assert.equal(await ignore.count(),0);
   await page.getByRole('button',{name:'Forget'}).click();

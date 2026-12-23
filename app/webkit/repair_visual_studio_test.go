@@ -206,7 +206,7 @@ func TestStudioRepairVisualWalk(t *testing.T) {
 	outline("[name=token_name]")
 	shot("step-selecting", "Click anywhere in the form", noOpenStep)
 	webkit.EvalPage(window, `document.querySelector('[name=token_name]').click(); return 1`)
-	shot("step-between-repaired", "The guide now recognizes this step.", tokenStep)
+	shot("step-between-repaired", "The guide now recognizes “Token name”.", tokenStep)
 
 	webkit.PressStripForTest(window)
 	const nextStep = "Step 1 is done. Next is step 2, “Repository access”. Continue on the page."
@@ -218,7 +218,7 @@ func TestStudioRepairVisualWalk(t *testing.T) {
 		for (const type of ['mousemove','click']) field.dispatchEvent(new MouseEvent(type, {bubbles:true,cancelable:true,clientX:box.right-5,clientY:box.top+8})); return 1`)
 	shot("step-reserved-form", "already uses this form", nextStep)
 	webkit.EvalPage(window, `document.querySelector('#access h2').click(); return 1`)
-	shot("step-finished-repaired", "The guide now recognizes this step.", accessStep)
+	shot("step-finished-repaired", "The guide now recognizes “Repository access”.", accessStep)
 
 	data, err = os.ReadFile(path)
 	if err != nil {
@@ -241,7 +241,7 @@ func TestStudioRepairVisualWalk(t *testing.T) {
 	waitPanel("Click")
 	// Leave the input unfilled so the repaired first step becomes current.
 	webkit.EvalPage(window, `document.querySelector('[name=token_name]').value=''; document.querySelector('h1').click(); return 1`)
-	shot("step-passed-over-repaired", "The guide now recognizes this step.", tokenStep)
+	shot("step-passed-over-repaired", "The guide now recognizes “Token name”.", tokenStep)
 }
 
 const recipeHandoffPathForVisual = ".studio/handoff/guide.test/deploy-key/recipe.json"

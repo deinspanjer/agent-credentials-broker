@@ -226,6 +226,7 @@ func (s library) watchPage(stop <-chan struct{}, current *workWindow, window pag
 	var last pageSource
 	var reads uint64
 	var lastStop guide.FillStop
+	var lastCanFill bool
 	var flight *pageFlight
 	tick := s.windows.after(500 * time.Millisecond)
 	for {
@@ -252,7 +253,7 @@ func (s library) watchPage(stop <-chan struct{}, current *workWindow, window pag
 				flight = nil // WebKit may never answer on a replaced document.
 			}
 			if flight != nil && flight.ready {
-				if source == flight.source && stop == flight.plan.fillStop {
+				if source == flight.source && stop == flight.plan.fillStop && sample.seen.CanFill == flight.plan.canFill {
 					probes := inspectReply(flight.data, flight.plan.probes, sample.personal)
 					var markers map[*guide.Step]playMarker
 					if source.play != nil {
@@ -262,11 +263,11 @@ func (s library) watchPage(stop <-chan struct{}, current *workWindow, window pag
 				}
 				flight = nil
 			}
-			if flight == nil && (source != last || sample.seen.Reads != reads || stop != lastStop) {
+			if flight == nil && (source != last || sample.seen.Reads != reads || stop != lastStop || sample.seen.CanFill != lastCanFill) {
 				var sent bool
 				flight, sent = s.inspectPage(current, window, sample)
 				if sent {
-					last, reads, lastStop = source, sample.seen.Reads, stop
+					last, reads, lastStop, lastCanFill = source, sample.seen.Reads, stop, sample.seen.CanFill
 				}
 			}
 		}

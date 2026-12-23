@@ -31,9 +31,11 @@ function fieldProblem(part, selecting) {
   return '';
 }
 
-function fieldState(part) {
-  if (part.set || part.verdict === 'ok' && part.wants) return 'set correctly';
+function fieldState(part, done) {
+  if (part.set) return 'set correctly';
   if (part.repaired) return 'repaired';
+  if (uses(part, 'Reads') && !uses(part, 'Fills') && part.verdict === 'ok' && part.wants) return 'check passed';
+  if (done && uses(part, 'Fills')) return '';
   if (part.found !== 1 || !uses(part, 'Fills') && !uses(part, 'Token')) return '';
   return 'ready';
 }
@@ -70,13 +72,13 @@ function selectionControls(parent, target, context, again = false) {
   parent.append(controls);
 }
 
-function showPart(row, context) {
+function showPart(row, context, done) {
   const { part, problem, byHand } = row;
   const item = element('li');
   const label = element('p');
   label.className = 'page-part-title';
   label.append(element('strong', part.unnamed && part.name === part.selector ? 'A check of this step' : part.name));
-  const state = problem ? part.repaired ? 'repaired' : '' : fieldState(part);
+  const state = problem ? part.repaired ? 'repaired' : '' : fieldState(part, done);
   if (state) label.append(element('span', ` · ${state}`));
   if (problem) item.classList.add('part-attention');
   if (state === 'set correctly') item.classList.add('part-set');
@@ -106,6 +108,9 @@ function technicalDetails(parent, entries, context, expanded) {
     if (part?.hidden) details.append(element('p', `Page name ${part.hidden}.`));
     if (part?.names?.length) details.append(element('p', `Also in the recipe: ${part.names.join(', ')}.`));
     if (uses(part ?? {}, 'Token')) details.append(element('p', 'The studio reads no token.'));
+    if (uses(part ?? {}, 'Next') && part.found != null) {
+      details.append(element('p', `${part.found} ${part.found === 1 ? 'match' : 'matches'} on the page.`));
+    }
     if (part?.read && uses(part, 'Reads') && !uses(part, 'Fills') && !uses(part, 'Token') &&
         !['none', 'many'].includes(part.verdict)) details.append(element('p', `Reading: ${part.read}.`));
     for (const note of part?.notes ?? []) {
@@ -166,25 +171,26 @@ function headline(parent, words, warning = false) {
   parent.append(text);
 }
 
-function shownStep(parent, page, play, context, expanded) {
+function shownStep(parent, page, play, context, expanded, otherRepair) {
   const rows = page.parts ?? [];
   const step = rows.find(justStep);
-  const display = rows.filter(part => !justStep(part) && (!part.unnamed || ['none', 'many', 'differs'].includes(part.verdict) || part.repaired));
-  const current = display.map(part => ({
+  const current = rows.map(part => ({
     part,
     problem: fieldProblem(part, Boolean(context.selection)),
     byHand: uses(part, 'Reads') && !uses(part, 'Fills') && part.wants && ['pending', 'differs'].includes(part.verdict),
-  }));
+  })).filter(({ part, problem, byHand }) => justStep(part) ? Boolean(problem)
+    : !part.unnamed || Boolean(problem || byHand || part.repaired));
+  const display = current.map(({ part }) => part);
   const broken = current.filter(row => row.problem);
   const hands = current.filter(row => row.byHand && !row.problem);
   const fills = current.filter(row => uses(row.part, 'Fills'));
   if (play?.earlier) headline(parent, play.earlier);
   if (play?.earlierOpen) headline(parent, 'Finish this step first.');
   if (page.notice) headline(parent, page.notice);
-  if (step?.repaired) {
+  if (step?.repaired && !display.includes(step)) {
     const repaired = element('div');
     repaired.className = 'step-advice';
-    repaired.append(element('p', 'The guide now recognizes this step.'));
+    repaired.append(element('p', `The guide now recognizes “${page.title}”.`));
     selectionControls(repaired, step, context, true);
     parent.append(repaired);
   }
@@ -193,16 +199,21 @@ function shownStep(parent, page, play, context, expanded) {
     const action = !context.selection && broken.every(row => row.part.point)
       ? broken.length === 1 ? ' Select it on the page.' : ' Select each one on the page.'
       : '';
-    headline(parent, `${plural(broken.length, noun)} ${broken.length === 1 ? 'needs' : 'need'} repair.${action}`, true);
-  } else if (page.done && fills.length && fills.every(row => row.part.set || row.part.verdict === 'ok')) {
+    const need = broken.length === 1 && justStep(broken[0].part)
+      ? 'This step needs repair.' : `${plural(broken.length, noun)} ${broken.length === 1 ? 'needs' : 'need'} repair.`;
+    headline(parent, need + action, true);
+  } else if (page.done && fills.length && fills.every(row => row.part.set) && !hands.length && !otherRepair) {
     headline(parent, fills.length === 1 ? 'The field is set correctly.' : `All ${fills.length} fields are set correctly.`);
-  } else if (hands.length && fills.length) {
-    headline(parent, `The guide’s fields are ready. Set ${plural(hands.length, 'part')} on the page yourself.`);
-  } else if (!page.done && !page.stopped && !page.notice) {
-    if (fills.some(row => fieldState(row.part) === 'ready' || row.part.repaired) && fills.some(row => !row.part.set)) {
-      headline(parent, 'Everything is ready. Press Fill this step, above the page, to try it.');
-    } else if (!fills.length && page.byHand) {
+  } else if (!page.done && !page.stopped && !page.notice && !context.selection) {
+    const ready = page.canFill && fills.length && fills.every(({ part }) => part.set || part.found === 1);
+    if (!fills.length && page.byHand && !display.some(part => uses(part, 'Next') && part.action)) {
       headline(parent, page.byHand);
+    } else if (ready || hands.length) {
+      const fill = ready && !otherRepair && !hands.length
+        ? 'Everything is ready. Press Fill this step, above the page, to try it.'
+        : ready ? 'Press Fill this step above the page to set the guide’s fields.' : '';
+      const hand = hands.length ? `Set ${plural(hands.length, 'part')} on the page yourself.` : '';
+      headline(parent, [fill, hand].filter(Boolean).join(' '));
     }
   }
   if (display.some(part => part.pointAdvice === openDraft) || step?.pointAdvice === openDraft) headline(parent, openDraft);
@@ -211,7 +222,7 @@ function shownStep(parent, page, play, context, expanded) {
   const hidden = new Set(working.slice(8));
   const parts = element('ul');
   parts.className = 'page-parts';
-  for (const row of current) if (!hidden.has(row)) parts.append(showPart(row, context));
+  for (const row of current) if (!hidden.has(row)) parts.append(showPart(row, context, page.done));
   if (parts.childElementCount) parent.append(parts);
   if (hidden.size) {
     const fold = element('details');
@@ -219,8 +230,8 @@ function shownStep(parent, page, play, context, expanded) {
     fold.open = expanded.more;
     const list = element('ul');
     list.className = 'page-parts';
-    for (const row of hidden) list.append(showPart(row, context));
-    fold.append(element('summary', `${hidden.size} more ${working.every(row => fieldState(row.part) === 'ready') ? 'are ready' : 'working parts'}`), list);
+    for (const row of hidden) list.append(showPart(row, context, page.done));
+    fold.append(element('summary', `${hidden.size} more ${working.every(row => fieldState(row.part, page.done) === 'ready') ? 'are ready' : 'working parts'}`), list);
     parent.append(fold);
   }
   return rows.map(part => ({
@@ -235,6 +246,7 @@ export function pageReport(content, actions) {
     const { page, play, pagePath, address } = work;
     const expected = play?.expects;
     const target = play?.marker;
+    const passedOver = play?.passedOver ?? [];
     const label = target?.label || work.steps?.[expected - 1];
     const shown = page?.state === 'step' && (!page.done || !expected);
     const current = JSON.stringify([page, play, work.steps, pagePath, address, selection, [...feedback]]);
@@ -267,7 +279,6 @@ export function pageReport(content, actions) {
         stepOffer(content, target, label, context);
         details.push({ title: `Step “${label}”`, selector: target.lookedFor, part: target });
       }
-      details.push(...shownStep(content, page, play, context, expanded));
     } else if (target && !target.offRoute) {
       if (page.done) headline(content, `Step ${page.step} is done. Continue on the page until this step appears.`);
       stepOffer(content, target, label, context);
@@ -277,17 +288,18 @@ export function pageReport(content, actions) {
         : 'Go on to the page that shows this step.');
       if (target?.offRoute || page.state === 'elsewhere') walkDetails(content, pagePath, target, expanded.walk);
     }
-    for (const passed of play?.passedOver ?? []) {
+    for (const passed of passedOver) {
       stepOffer(content, passed, passed.label, context, true);
       details.push({ title: `Step “${passed.label}”`, selector: passed.lookedFor, part: passed });
     }
+    if (shown) details.push(...shownStep(content, page, play, context, expanded, Boolean(target) || passedOver.length > 0));
     if (play?.end) {
       const endings = {
         complete: 'Every step has passed in this play.',
         skipped: 'The play reached the guide’s last step.',
         incomplete: 'Every step that can run has passed. The Recipe tab lists what keeps the others from running.',
       };
-      const passedHere = new Set((play.passedOver ?? []).map(({ step }) => step));
+      const passedHere = new Set(passedOver.map(({ step }) => step));
       const earlierSkips = (play.steps ?? []).flatMap((state, i) =>
         state === 'passedOver' && !passedHere.has(i + 1) ? [`Step ${i + 1} “${work.steps[i]}” was skipped.`] : []);
       headline(content, [endings[play.end], ...earlierSkips, 'To test from the start, press Play again.'].filter(Boolean).join(' '));

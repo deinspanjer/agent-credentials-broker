@@ -542,7 +542,7 @@ func TestAnAmbiguousExpectedMarkerIsReportedBesideALaterStep(t *testing.T) {
 	*match.Ambiguous = true
 	view := p.view(r, r.Steps, &p.read, plan.playMarkers(r, counts, nil, testValues()))
 	if view.Expects != 1 || view.Marker == nil || !view.Marker.Ambiguous ||
-		view.Marker.Scope == nil || *view.Marker.Scope != 2 || !strings.Contains(view.Marker.Advice, "narrow this locator's container") {
+		view.Marker.Scope == nil || *view.Marker.Scope != 2 || !strings.Contains(view.Marker.Advice, "the selector's container") {
 		t.Fatalf("the later page hid why the expected marker was ambiguous: %+v", view)
 	}
 }
@@ -578,8 +578,16 @@ func TestThePlayUsesTheGuidesStepNumbersInAPartialDraft(t *testing.T) {
 	seen.Reads, seen.Current = 1, 0
 	p.observe(pageSource{pageDocument{"https://guide.test/wizard/1", 1}, r, p}, seen, nil)
 	view := p.view(r, outline, &p.read, nil)
-	if !strings.Contains(view.Line, "expects step 2 “Choose access”") ||
-		view.Earlier != "Step 1 no longer passes on this page." || view.Steps[2] != playExpected {
-		t.Fatalf("page copy did not use the runnable step numbers: %+v", view)
+	if !strings.Contains(view.Line, "expects step 3 “Choose access”") ||
+		view.Earlier != "Step 2 no longer passes on this page." || view.Steps[2] != playExpected {
+		t.Fatalf("page copy did not use the recipe's step numbers: %+v", view)
+	}
+	p = newPlay()
+	seen = playSeen([]string{"access"}, nil)
+	seen.Reads, seen.Document, seen.Current = 1, 1, 1
+	p.observe(pageSource{pageDocument{"https://guide.test/wizard/2", 1}, r, p}, seen, nil)
+	view = p.view(r, outline, &p.read, nil)
+	if len(view.PassedOver) != 1 || view.PassedOver[0].Step != 2 || view.Steps[1] != playSkipped {
+		t.Fatalf("skipped step does not match the outline: %+v", view)
 	}
 }
