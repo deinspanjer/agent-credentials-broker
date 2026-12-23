@@ -17,59 +17,38 @@
 
 #### Scenario: The load fails
 - **WHEN** the author presses **Play** and the opening address cannot be reached
-- **THEN** the page stays, the play expects the first step, and the author can press **Play again**
+- **THEN** the page stays, the strip says that the token page didn't open and offers it again, and the play expects the first step
 
-### Requirement: A play opens the page of the step it expects
-While a play expects a step that the page in the window does not show, and the recipe has an opening address that passes the check, the panel SHALL offer a button that loads that address when the expected step is the guide's first step, or when the play found the step's marker on the page at the opening address. The button SHALL load only an address of the recipe's origin and SHALL send nothing else to the page. For any other expected step, the panel SHALL offer no button.
+### Requirement: The strip opens the page of the step that comes next
+In the studio, the strip SHALL offer **Open the token page** by the token guide's rules (requirement "The strip opens the token page"). During a play, the next step SHALL be the one that the play expects. When the recipe has no opening address that passes the check, the strip SHALL offer no page and SHALL say what to look for. The left column SHALL NOT repeat the offer or tell the author to go to a page whose address the recipe holds.
 
 #### Scenario: A page in between
-- **WHEN** a play expects the token form's first step and the author is on the site's settings page
-- **THEN** the panel offers **Open this step's page**, and pressing it loads the opening address, where the panel lists the step's parts
+- **WHEN** a play expects the token form's first step, and the author has seen the form and is on the site's settings page
+- **THEN** the strip names that step and offers **Open the token page**, and pressing it loads the opening address, where the panel lists the step's parts
+- **AND** the panel says that the step is on another page, and neither repeats the button nor tells the author to go on
 
-#### Scenario: A later step of a one-page form
-- **WHEN** the play found the markers of a form's first two steps on the page at the opening address, has seen the first pass, expects the second, and the author has gone to the site's settings page
-- **THEN** the panel offers **Open this step's page**, and pressing it loads the opening address
-- **AND** the play still counts the first step as passed
+#### Scenario: A draft whose first marker is broken
+- **WHEN** a play expects a step whose marker finds nothing, the author has seen the page at the opening address, and is on the site's settings page
+- **THEN** the strip offers **Open the token page** as a button
 
-#### Scenario: A wizard's second page
-- **WHEN** a play expects a wizard's second step, whose marker the play did not find on the page at the opening address
-- **THEN** the panel offers no button
+#### Scenario: A play that is ahead of the page
+- **WHEN** a one-page form's play expects the third step, the page at the opening address showed that step's marker, and the author goes back in the guide and then to the settings page
+- **THEN** the strip names the third step, as the panel does, and pressing the button keeps the play's progress
 
-#### Scenario: A wizard that keeps its path
-- **WHEN** the opening address is `https://example.com/tokens/new`, the play found the second step's marker only on `https://example.com/tokens/new?step=2`, and the author has gone to the settings page
-- **THEN** the panel offers no button for the second step
+#### Scenario: A repair on another page
+- **WHEN** the author takes in a file that changes the second step's marker, while the play expects that step and the settings page is in the window
+- **THEN** the strip offers no page for that step until the guide has found the new marker on the page at the opening address
 
-#### Scenario: A form without the preset fields
-- **WHEN** the opening address presets fields in its query, and the author reached the form from the site's settings, at the same path without a query
-- **THEN** the steps that the play found there count as found on the page at the opening address
-
-#### Scenario: The page at the opening address shows no step
-- **WHEN** the page in the window is the one at the opening address, and the guide does not show the expected first step on it
-- **THEN** the panel says that the guide starts on this page but does not see the step yet, and does not tell the author to go on to another page
-- **AND** the button reads **Load this page again** and loads the opening address
-
-#### Scenario: A page after the step was submitted
-- **WHEN** the play saw a form's last step, whose next action is a button, the author pressed that button on the page, and a page follows on which the guide sees no step
-- **THEN** the panel first says to stay on this page if it comes after the step, and only otherwise to go on to the page that shows the step, before the button that would leave it
-
-#### Scenario: A page that shows the step
-- **WHEN** the page shows the expected step, or its marker beside an earlier step that is not finished
-- **THEN** the panel offers no button
-
-#### Scenario: A first step that fails the check
-- **WHEN** the recipe's first step fails the recipe check, so that the play expects the second step first
-- **THEN** the panel offers the button for the second step only if the play found its marker on the page at the opening address
-
-#### Scenario: A recipe without an opening address
-- **WHEN** a play runs a draft without an opening address, or with one that fails the check
-- **THEN** the panel offers no button
+#### Scenario: A draft without an opening address
+- **WHEN** the author plays a draft that has no opening address, or one that fails the check, and is on a page that shows no step
+- **THEN** the strip names the next step and the fields to look for, and offers no button and no link
 
 ### Requirement: A sign-in on the way to the opening address is part of the walk
-When the site answers the opening address with another page, such as a sign-in, the play SHALL keep the step that it expects. The panel SHALL say to sign in on the page first, before the button that opens the step's page, and SHALL report no failure. When a page then shows the step, the play SHALL go on with it.
+When the site answers the opening address with another page, such as a sign-in, the play SHALL keep the step that it expects. The strip SHALL say to do a sign-in first, before it offers the token page, and neither the strip nor the panel SHALL report a failure. When a page then shows the step, the play SHALL go on with it.
 
 #### Scenario: Signed out
-- **WHEN** the author opens a draft, signed out, and presses **Play**, and the site redirects the opening address to its sign-in page
-- **THEN** the panel names the expected first step and says that a sign-in on this page comes first, and nothing reads as a failure
+- **WHEN** the author opens a draft, signed out, and presses **Play**, and the site redirects the opening address to a sign-in page that the recipe does not name
+- **THEN** the panel names the expected first step, the strip says to sign in first and then offers **Open the token page** as a link, and nothing reads as a failure
 
 #### Scenario: The site returns to the form
 - **WHEN** the author signs in and the site returns to the opening address
@@ -77,11 +56,11 @@ When the site answers the opening address with another page, such as a sign-in, 
 
 #### Scenario: The site goes somewhere else
 - **WHEN** the author signs in and the site shows its start page instead
-- **THEN** the panel offers **Open this step's page**, and pressing it loads the opening address in the signed-in session
+- **THEN** the link in the strip loads the opening address in the signed-in session
 
 #### Scenario: An identity provider's page
 - **WHEN** the sign-in goes through a page on another origin
-- **THEN** the panel says that the guide reads nothing there, names the expected step, and says that a sign-in on this page comes first
+- **THEN** the strip says that the guide does nothing on this site and that a sign-in comes first, and the panel says that the guide reads nothing there
 
 ### Requirement: The address bar follows the page
 Apart from text that the author types, the address bar SHALL show only the address of the page's own document, and SHALL follow each load and each change of that address within the page. While a load runs, the bar SHALL say so and keep the address of the document that is still shown. Before the first document, it SHALL show the address that the studio asked for. After a load that fails, it SHALL say that the address did not open.
@@ -113,7 +92,7 @@ Apart from text that the author types, the address bar SHALL show only the addre
 #### Scenario: The first load fails
 - **WHEN** the author opens a draft without a network connection
 - **THEN** the bar shows the address that did not open and says to press Return to try again
-- **AND** the guide and the panel say that no page has loaded yet
+- **AND** the strip says that the page didn't open, and the panel says that no page has loaded yet
 
 #### Scenario: An address with a login in it
 - **WHEN** the page's address holds the author's login
@@ -162,7 +141,7 @@ The address bar SHALL be part of the studio's window only, compiled only into th
 - **THEN** the window shows no address bar
 
 ### Requirement: The author's own loads open one address each
-**Play**, **Play again**, the button that opens the expected step's page, and an address typed into the bar are the author's own loads. Each SHALL load one address in the open session and send nothing else to the page: no click, no field's value, and no submission. The studio SHALL start no other load after the one that opens the draft, the guide, or the site.
+**Play**, **Play again**, the strip's **Open the token page**, and an address typed into the bar are the author's own loads. Each SHALL load one address in the open session and send nothing else to the page: no click, no field's value, and no submission. The studio SHALL start no other load after the one that opens the draft, the guide, or the site.
 
 #### Scenario: A step passes
 - **WHEN** the page shows the expected step as done and the next step is on another page
@@ -291,19 +270,19 @@ The studio SHALL show its controls in a fixed-width left column. While something
 - **THEN** the right side says that nothing is open, and the left column shows the home screen
 
 ### Requirement: A play names the step it expects
-The panel SHALL name the step the play expects and mark steps in the outline as **passed earlier**, **passed over**, or **expected**. If the guide shows it, the panel SHALL list its parts. Between steps with no marker match or ambiguity, and off the routes whatever the match count, it SHALL say to go on to the page that shows it, or, on the page at the opening address, that the guide starts there but does not see the step yet. No saved page SHALL determine which step is expected or missing.
+The panel SHALL name the step the play expects and mark steps in the list as **passed earlier**, **passed over**, or **expected**. If the guide shows it, the panel SHALL list its parts. Off the routes, it SHALL say that the step is on another page. On a page of the routes where the step's marker finds nothing, it SHALL say so by the step's name and offer **Select on page** for the case that this is the right page. No saved page SHALL determine which step is expected or missing.
 
 #### Scenario: A page in between
 - **WHEN** a play expects the token form's first step and the author passes through the site's settings page outside the recipe's routes
-- **THEN** the panel names the expected step and tells the author to go on to the page that shows it, without visible failure or repair text
+- **THEN** the panel names the expected step and says that it is on another page, without visible failure or repair text, and the strip offers the token page
 
 #### Scenario: A wizard's second page
 - **WHEN** a play has seen a wizard's first step pass and the author clicks the page's Next
 - **THEN** the panel expects the second step and lists its parts where the guide shows it
 
 #### Scenario: The page where the guide starts
-- **WHEN** the page at the opening address is there, and the guide does not find the expected first step's marker on it
-- **THEN** the panel says that the guide starts on this page but does not see the step yet, and **If this page should show it** stays below
+- **WHEN** the page at the opening address is there, and the marker of the expected first step, “Fine-grained token form”, finds nothing on it
+- **THEN** the panel says that the guide can't find “Fine-grained token form” on this page, says to select the step if this is the right page, and offers **Select on page**
 
 ### Requirement: The studio keeps what the developer typed
 The studio SHALL keep the text, choices, and rows that the author entered into a field of the left column and that no action has taken yet, across every redraw of its screen: after another action, after a refused action, after a change of the studio's state, and after something is opened and closed. It SHALL forget such input once the action that takes it succeeds, and SHALL keep it in the interface's memory only, apart from the draft in the store.
@@ -346,7 +325,11 @@ While a draft or a guide whose steps run is open, **What the guide sees on this 
 
 #### Scenario: A page off the guide's routes
 - **WHEN** no play is active and the window shows a page of the guide's site that none of its routes matches
-- **THEN** the panel says “Open the token page.”, as the guide above the page does, without showing repair advice
+- **THEN** the strip offers the token page, and the panel shows no repair advice
+
+#### Scenario: A page on its way to another site
+- **WHEN** a load to another origin has begun and the old page is still in view
+- **THEN** the panel says that it reads the page, and does not yet say that the page is on another site
 
 #### Scenario: A page on another origin
 - **WHEN** the window shows a page on another origin, such as an account sign-in redirect

@@ -70,6 +70,7 @@ The strip's button is always in the same place and changes its label:
 | The step stopped | **Retry** | Starts again from what the page shows. |
 | The step's fields are done and it has a next action | The page button's label, such as **Generate token**, **Use this token**, **Update**, or **Regenerate** | Relays one click to that page button, or, for **Use this token**, reads the token field once. |
 | The step is an instruction | **Next** | Marks the step done until the page loads again; sends nothing to the page. |
+| The page shows no step, and the next one is on the page that the guide opens | **Open the token page** | Loads the opening address in the guide's session. Where the user may have to finish something on the page first, it is a link under the strip's text instead. [`add-studio-start-page`](../add-studio-start-page/design.md) builds it and gives every state. |
 
 The host acts on what it offered, not on the label that the button shows, so a wizard's own **Next** link, a page action with the same label, is still relayed. Before a relayed click that submits the form, the strip shows how the page's values compare with the app's. The page moves on only on the user's click: either the relayed one or one the user makes on the page.
 

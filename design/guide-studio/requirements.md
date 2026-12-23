@@ -484,20 +484,30 @@ The right side SHALL load a draft as it loads a guide: at its opening address wi
   - **WHEN** the author is signed in on the site's settings page during a play and presses **Play again**
   - **THEN** the window loads the opening address, the session is still signed in, and the play expects the first step
 
-### New: A play opens the page of the step it expects
-While a play expects a step that the page in the window does not show, and the recipe has an opening address that passes the check, the panel SHALL offer a button that loads the recipe's opening address when the expected step is the guide's first step, or when the play found the expected step's marker on the page at the opening address, as on a one-page form. The button SHALL load only an address of the recipe's origin and SHALL send nothing else to the page. For any other expected step, the panel SHALL offer no button.
+### New: The strip opens the page of the step that comes next
+The owner moved this from the panel to the strip above the page on 2026-12-23, for the studio and the configuration app: where the guide knows the address of the page that it needs, the reader gets a button for it, and no text only tells them to go there.
+
+When the page shows no step of the guide and the next step is on the page at the recipe's opening address, the strip SHALL offer **Open the token page**, which SHALL load only that address and SHALL send nothing else to the page. The next step is there when it is the guide's first, or when the guide has found its marker there, as on a one-page form. During a play, the next step is the one that the play expects. For any other step, the strip SHALL offer no page and SHALL say what to look for. Where the reader may have to finish something on the page first, the strip SHALL say so first and SHALL offer the page only as a link under that sentence. The panel SHALL NOT repeat the offer.
 
 - Scenario: A page in between
-  - **WHEN** a play expects the token form's first step and the author is on the site's settings page
-  - **THEN** the panel offers to open the token form, and pressing it loads the opening address, where the panel lists the step's parts
+  - **WHEN** a play expects the token form's first step, and the author has seen the form and is on the site's settings page
+  - **THEN** the strip's button reads **Open the token page**, and pressing it loads the opening address, where the panel lists the step's parts
 
 - Scenario: A later step of a one-page form
-  - **WHEN** the play found the markers of a form's first two steps on the page at the opening address, has seen the first pass, expects the second, and the author has gone to the site's settings page
-  - **THEN** the panel offers to open the form, and pressing it loads the opening address
+  - **WHEN** the guide found the markers of a form's first two steps on the page at the opening address, the first has passed, the second comes next, and the author has gone to the site's settings page
+  - **THEN** the strip offers the token page, and pressing the button loads the opening address
 
 - Scenario: A wizard's second page
-  - **WHEN** a play expects a wizard's second step, whose marker the play did not find on the page at the opening address
-  - **THEN** the panel offers no button
+  - **WHEN** a wizard's second step comes next, whose marker the guide did not find on the page at the opening address
+  - **THEN** the strip offers no page, and names the step and the fields to look for
+
+- Scenario: A page that may show a token once
+  - **WHEN** the author sent the form, and a page follows that the guide does not know
+  - **THEN** the strip says to stay on the page if it shows the new token, and nothing in the place of its button leads away from the page
+
+- Scenario: The configuration app
+  - **WHEN** the reader of the configuration app's guide follows a link from the token form to the provider's settings
+  - **THEN** the strip's button reads **Open the token page** and loads the form
 
 ### Changes a requirement that exists then: The provider's page and the studio's panel share one window
 The studio SHALL show its controls in a fixed-width left column, and, above the provider's page and the guide's strip on the right, a bar with the address of the page, as a browser does. The bar SHALL show only the address of the page's own document, and SHALL follow each load and each change of that address within the page. An HTTPS address that the author types into the bar SHALL load in the page, and an address without a scheme SHALL load with `https://` in front of it, there and under **Explore a site**. The left column SHALL NOT show the page's address. The bar SHALL be part of the studio's window only, compiled only into the studio's build. It SHALL NOT be in the document of the provider's page, and the page SHALL have no handle on it. The rest of the requirement stays as it is.
@@ -523,7 +533,7 @@ The studio SHALL show its controls in a fixed-width left column, and, above the 
   - **THEN** the window shows no address bar
 
 ### Changes a requirement that exists then: The scaffold submits nothing on the provider
-Besides a click that the author makes on the page outside pick mode, the author's own loads SHALL move the page on: **Play**, **Play again**, the button that opens the expected step's page, and an address typed into the bar. Each SHALL load one address and send nothing else to the page. The rest of the requirement stays as stage 8 words it.
+Besides a click that the author makes on the page outside pick mode, the author's own loads SHALL move the page on: **Play**, **Play again**, the strip's **Open the token page**, and an address typed into the bar. Each SHALL load one address and send nothing else to the page. The rest of the requirement stays as stage 8 words it.
 
 - Scenario: Play again on a form
   - **WHEN** the token form shows a filled name and the author presses **Play again**
