@@ -293,6 +293,10 @@ The panel SHALL name the step the play expects and mark steps in the list as **p
 - **WHEN** the author has sent the form, the play expects **Generate token**, and the page that follows is on the routes and matches no marker
 - **THEN** the panel says that this page may come after **Generate token**, and offers **Select on page** for the step after it, not for **Generate token**
 
+#### Scenario: A form sent with a field open
+- **WHEN** the author sends the one-page form while the play still expects its permissions step, and the page that follows is on the routes and matches no marker
+- **THEN** the panel offers **Select on page** for the token step, which was not on the form, and for no step that was
+
 ### Requirement: The studio keeps what the developer typed
 The studio SHALL keep the text, choices, and rows that the author entered into a field of the left column and that no action has taken yet, across every redraw of its screen: after another action, after a refused action, after a change of the studio's state, and after something is opened and closed. It SHALL forget such input once the action that takes it succeeds, and SHALL keep it in the interface's memory only, apart from the draft in the store.
 

@@ -97,7 +97,7 @@ A wizard that changes nothing in the address cannot be told from a one-page form
 
 - **What to look for.** The last text names up to three labels of the fields that the step fills. A step without fills names its next action: "the page that has the Generate token button". A step with neither: "Go on to the page that shows it."
 - **The opening page was reached** when the guide has seen one of its steps on the page at the opening address since it last loaded that address. A sign-in can appear at the opening address itself, so a document there proves nothing. A draft whose first marker is broken never counts as there. Its author gets the link on the settings page, and the button once the marker is repaired.
-- **The form may have been sent** when one of these is true of the last page that showed a step. The last two count only when a step on it has a next action or holds the token. Whether the action is marked `submits` does not matter, because that key is optional.
+- **The form may have been sent** when one of these is true of the last page that showed a step. A page whose steps have no field, no next action, and no token, such as an instruction, never counts. Whether the action is marked `submits` does not matter, because that key is optional.
   - The strip relayed the next action there.
   - WebKit reported a form's submission from that page. `decidePolicyForNavigationAction:` tells the host when the main frame's navigation is of the type form submitted or form resubmitted.
   - No field of that page's steps was open at the last reading, or a fill had stopped there. In the second case the provider changed its form, and the reader finishes by hand.
@@ -127,13 +127,13 @@ The panel does not repeat the strip's button or its sentence. It says only what 
 | --- | --- |
 | never loaded | No page has loaded yet. |
 | is on its way | Reading the page… |
-| may follow a form that was sent, and the expected step was on the last page that showed a step | This page may come after “Generate token”. On the routes, when a later step's marker finds nothing: If it is the page for “Use the new token”, select that step on it. **Select on page** |
+| may follow a form that was sent, and the expected step was on the last page that showed a step | This page may come after “Generate token”, the last step on that page. On the routes, when a later step was not on that page: If it is the page for “Use the new token”, select that step on it. **Select on page** |
 | is off the guide's routes | the step's name, "This step is on another page.", and the closed **Already on the step's page?** |
 | is the page at the opening address, before the guide saw a step there | The guide can't find “Fine-grained token form” on this page. If you are asked to sign in or confirm that it's you, do that first. If this is the right page, select the step on it. **Select on page** |
 | is on the routes, and the step's marker finds nothing | The guide can't find “Fine-grained token form” on this page. If this is the right page, select the step on it. **Select on page** |
 
 - "Go on to the page that shows this step." and "Its address is …" go. For a step without a known address, the strip says what to look for.
-- **After a form was sent** the play still expects the step that sent it. To offer that step for repair on the next page would move its marker to the wrong page. So the panel offers the step after it. The studio's repair already takes any step's number. The host tells the play that the form may have been sent, through a tagged method.
+- **After a form was sent** the play still expects the step that sent it. To offer that step for repair on the next page would move its marker to the wrong page. So the panel offers the first later step that was not on that page, and nothing when there is none. The step after the expected one is not enough: a form sent with a field open leaves the play at that field's step, and the steps after it were on the form too. The studio's repair already takes any step's number. The host tells the play that the form may have been sent, through a tagged method.
 - **A sign-in at the opening address** cannot be told from a form whose marker is broken. So the panel says both, the sign-in first.
 - "Step 1 is done. Continue on the page until this step appears." stays. It is about the page in view.
 - **While a page is on its way**, today's panel checks the origin of the requested address first and says that the page is on another site, while the old page is still in view. `reportAt` and `inspectPage` now check first whether a document is there.

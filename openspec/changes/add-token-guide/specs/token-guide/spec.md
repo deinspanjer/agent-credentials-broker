@@ -113,7 +113,7 @@ When the page shows no step of the guide and the next step is on the page at the
 - **THEN** the page that was there stays, and the strip says that the token page didn't open and offers it again in the same way, as a button or as a link
 
 ### Requirement: The strip never hurries the user off a page that may matter
-Where the user may have to finish something on the page, the strip SHALL first say when to stay, and SHALL offer **Open the token page** only as a link under that sentence, never in its button's place: before the guide saw a step on the token page since it last loaded it, on another site, and after a form may have been sent. A sent form is one whose action was relayed or submitted, that had no field open, or that a page of the guide's routes follows.
+Where the user may have to finish something on the page, the strip SHALL first say when to stay, and SHALL offer **Open the token page** only as a link under that sentence, never in its button's place: before the guide saw a step on the token page since it last loaded it, on another site, and after a form may have been sent. A sent form is one that was submitted or relayed, had no field open or a stopped fill, or is followed by a page of the guide's routes.
 
 #### Scenario: A sign-in that the guide does not name
 - **WHEN** the provider answers the opening address with a page to confirm the sign-in that the recipe does not name
