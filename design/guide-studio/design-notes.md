@@ -81,7 +81,7 @@ The panel uses the words of someone who walks through a provider's pages:
 | **Flow** | The pages of a site in the order they were visited, and the guide's steps on them. |
 | **Page the guide works on** | One or more steps of the recipe that the page shows. |
 | **Interruption** | A page state: a page that can come at any time and that the guide waits on, such as a sign-in. |
-| **Part** of a step | Its marker (Recognize), a field it fills, something it reads, the button that moves on (next action), or the token field. |
+| **Part** of a step | Its marker (Recognize), a field it fills, something it reads, the button that moves on (next action), or the token field. Each but the marker has a name that the author gave it; the marker goes by its step's name, and no text that the author reads says "marker". |
 | **Locator** | How the guide finds a part: a matcher of the recipe, chosen as "Which locator" says. A single-value field by its `name` within its form; a choice by its `name` and value; a widget by its id or test id; a button or link by its link target, its form's action, or a test id; text last. |
 | **Play** | A walk of the guide on the live site with the author, which names the step it expects next and what no longer matches. |
 | **Capture** | A scrubbed, saved page in the store: an optional aid for a person or an agent. Nothing is judged, verified, or tested on one. |
@@ -177,14 +177,14 @@ These are sketches of content and order, not of looks. The left part of each wor
 +----------------------------------------------------+---------------------------+
 ```
 
-**A page that the guide does not know.** One question, then one per pick. The proposal comes from the common patterns: the field's `name` is `name` on a token form.
+**A page that the guide does not know.** One question, then one form per pick. The name comes first, with the page's label proposed; an author who typed the name before the pick finds it there. The proposal below it comes from the common patterns: the field's `name` is `name` on a token form.
 
 ```
 ---------------------------+        ---------------------------+
  other-token · draft       |         other-token · draft       |
 ---------------------------|        ---------------------------|
- WHAT IS THIS PAGE?        |         YOU PICKED                |
- "Create API token"        |         the field "Token name"    |
+ WHAT IS THIS PAGE?        |         NAME THIS PART            |
+ "Create API token"        |         [ Token name           ]  |
                            |                                   |
  ( ) The guide works here  |         WHAT DOES THE GUIDE DO?   |
  ( ) It interrupts: a      |         (o) Types a value here    |
@@ -193,7 +193,7 @@ These are sketches of content and order, not of looks. The left part of each wor
  ( ) Neither               |         ( ) Tells the user what   |
                            |             to do by hand         |
                            |         ( ) Something personal    |
-                           |          [ Add ]  [ Pick again ]  |
+                           |        [ Add ]  [ Select again ]  |
 ---------------------------+        ---------------------------+
 ```
 
@@ -217,23 +217,23 @@ For a menu or a group of choices set from an app value, the second question is w
                                  |                                      |
  THIS PAGE                       |      THIS PAGE                       |
  1 Name and expiry        FAILS  |      shows no step of the guide.     |
-   ok  marked by its form,       |      The play expects 1 Name and     |
+   ok  recognized by its form,   |      The play expects 1 Name and     |
        found by its action       |      expiry. If this page should     |
-   ok  Token name: found,        |      show it, point at its marker.   |
-       as wanted                 |      [ It is here: point at it ]     |
+   ok  Token name: found,        |      show it, select the step on it. |
+       as wanted                 |      [ Select on page ]              |
    !!  Expiry: not found         |      Otherwise, go on to its page.   |
        looked for the element    |      [ Add a step before it ]        |
        with the id               |                                      |
        "token-expiration";       |                                      |
        found none                |                                      |
-       [ Point at it ]           |                                      |
+       [ Select on page ]        |                                      |
                                  |                                      |
  WHAT IS LEFT (1)                |                                      |
   - verify step 1 on this page   |                                      |
 ---------------------------------+     ---------------------------------+
 ```
 
-**Point at it** puts the page into pick mode for that part; the pick changes only where the part is. **Add a step before it** is stage 20's variant.
+**Select on page** puts the page into pick mode for that part; the pick changes only where the part is. **Add a step before it** is stage 20's variant.
 
 **A run.** A test run, and what the panel says when the author clicks the button that it guards.
 
@@ -345,6 +345,8 @@ Most controls on a token page follow a few patterns: a text field whose `name` o
 Where no pattern fits, such as a provider's own widget that the page script cannot set, the author writes an instruction instead: a step whose by-hand sentence says what the user does on the page. Today a step without a fill and without a Done condition stays current while the page shows it, which is right for a page that the user leaves by a click, such as the review guide's list of tokens, and wrong on a one-page form, where it would keep the guide from offering the steps after it. So, as the owner decided on 2026-12-05, an instruction step offers **Next** in the strip: it counts the step as done until the page loads again, and the guide offers the next step on the same page. **Next** is a change of the guide that the configuration app runs, in every build, so it is a requirement of `token-guide` that stage 11 writes into `add-token-guide`'s spec. Whether the recipe marks an instruction step by a field of its own or the studio derives it is for stage 11 to settle.
 
 Alternative: the user presses the page's own button to move on, with no change of the guide. Lost where the next step is on the same page; kept where it is not, since such a step can still move on by a navigation.
+
+**A part's name.** The recipe has a `label` for a step, a fill, and a next action. The strip shows the first two to the guide's user and puts the third on its button, which `add-token-guide` requires to read as the page's button does. A part that is only checked and the token field have no label. So stage 11's design settles where the recipe keeps the names of these two, and a next action's name that differs from its button. A repair of a next action then also takes the button's new text, the one thing beside the locator that it changes. A new key goes into `add-token-guide`'s spec, because the configuration app reads the same format. Stage 9's panel takes the name of a part that it finds from the page, and the recipe's name only for one that it does not find (`report` in `internal/studio/page_report_studio.go`); stage 11 changes that.
 
 ### The store holds the work; the clone holds checked copies
 
@@ -546,6 +548,18 @@ No guide has been written with the first studio, so no recipe or fixture moves. 
 
 None for the window: the owner chose one window and a fixed 400-point column.
 
+**For stage 10's design: does a step whose page has a fixed address keep that address?** The recipe holds one address, the opening one, so the strip's button reaches only the steps on that page. For any other step the strip says what to look for. The owner wants a button wherever the recipe knows the page, and hopes that later stages detect pages and take the author to the one they need (2026-12-23). Stage 9a's design left the key out for now.
+
+Recommendation: yes, as an optional key of the step.
+
+- **Which address.** The page's address by the rule of the opening address: without its query and fragment, and none where it holds a personal value or an all-digit segment.
+- **Only once it is proven.** The address alone does not show that the page opens by itself: a wizard's second page can send the reader back to the first, and a page that shows a token once is gone. So the studio keeps the address only after it loaded it and the step's marker showed. That load drops what the page's form holds, so it runs only on the author's action.
+- **The button.** The strip offers the page by stage 9a's rules, with the link in place of the button where leaving can lose something, and names the step instead of the token page.
+- **A new first step.** When a move makes such a step the first, its address becomes the opening address, and nothing has to be cleared.
+- **The cost.** The configuration app reads the key, so its recipe check, its strip, and `add-token-guide`'s spec change with it.
+
+Alternatives: keep no address, which costs nothing and leaves the reader to find each later page. It is the fallback if stage 10 grows too large, because neither GitHub guide is known to need the key. Or take the address from the recipe's routes. That loses: a route says where the guide runs, not which step is there or that the page opens by itself.
+
 ## Candidate ADRs
 
 - **A guide is drafted in a store for the user, outside the repository, and written whole when every step is verified on its live page; another program works only on checked copies in the clone.** A save per step into `guides/`, a loosened check, a draft in the clone, and a store that other programs read all lost, and every later authoring feature builds on the store, the copies, and the draft's base. [ADR 6](../../docs/architecture/0006-keep-guide-drafts-in-a-per-user-store-outside-checkouts.md) records the store; the rest is still a candidate.
@@ -610,7 +624,7 @@ Each group removes the interface and the code that it replaces, and updates `doc
 ### 8. Building a guide (R6, R9, R11, R18)
 
 - 8.1 On a page where the guide sees nothing, ask what the page is, and add a step, or an interruption with the page's route in the site's profile, each with a marker proposed in the order of "Which locator", or neither; while a play expects a step, offer that this page should show it. Derive step ids from labels. Add a route when a page gains a step, before the step runs there, and offer to add a page on which the studio's count finds a step's marker of a draft and that no route covers. Remove **Add a step**, **Add a page state**, the route question, and the recipe's own fields from the interface. Verify with page tests from a blank draft on the hand-made sign-in page to an interruption, and on the wizard's second page, which no route of the draft covers, to a step that runs there under a new route; with a Go test of the offer for a draft from another program; and with interface tests.
-- 8.2 After a pick, propose what the guide does with the element from the common patterns, offering what fits its kind, and propose which of the page's options means each value of a choice, for the author to confirm. Where no pattern fits, offer an instruction by hand, which the strip shows with **Next**. Derive the reading and the Done condition. Verify with interface tests for a text field, a menu, a group of radio buttons, a checkbox, a button, the token field, and a control that no pattern fits; with Go tests that each answer builds a recipe that passes the check; and with page tests on the hand-made form that **Next** on an instruction step offers the next step on the same page, in both builds.
+- 8.2 Add a part by selecting an element and then naming it, or by naming it and then selecting it, and call it by that name everywhere. After a pick, propose what the guide does with the element from the common patterns, offering what fits its kind, and propose which of the page's options means each value of a choice, for the author to confirm. Where no pattern fits, offer an instruction by hand, which the strip shows with **Next**. Derive the reading and the Done condition. Verify with interface tests of both orders, that neither asks for the name twice; with page tests of the name proposed for a labelled element, one without a label, a menu button whose text is its value, one whose label holds a marked login, and one whose label another part of the step has; with interface tests for a text field, a menu, a group of radio buttons, a checkbox, a button, the token field, and a control that no pattern fits; with Go tests that each answer builds a recipe that passes the check; and with page tests on the hand-made form that **Next** on an instruction step offers the next step on the same page, in both builds.
 - 8.3 Describe in words, verify, and mark as edited in the file: a scoped or CSS matcher, a fill that prepares another, an option that shows a date field, a next action's conditions, an action after a fill, what the page adds, and a Done condition with another operator. Remove their editors. Verify with Go tests of each sentence on the hand-made menus recipe and with an interface test that none has an input.
 - 8.4 Show the test values that the open guide names, and no other. Add gaps: a name, a kind, a stand-in, and a note in the draft; accept a gap's name in the lenient parse and resolve it to the stand-in in the host, in files with the tag; list each gap as a change that the app needs, in the panel and in the status file. Verify with Go tests: a draft with a gap fills its field with the stand-in on a hand-made page; the strict parse refuses it, so **Write guide** is away; a personal value as a stand-in is refused; a name that the app provides closes the gap; an interface test of the values for a recipe that names two; and the tests that a changed test value reaches the open page without a navigation and that a preset whose value none of its field's options has is named, which stay.
 - 8.5 Propose a new step's label and by-hand sentence from the page and its parts. Verify with Go tests for a step with two fields, a step with only a button, and a token step.
