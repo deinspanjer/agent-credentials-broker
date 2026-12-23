@@ -26,6 +26,7 @@ type testingT interface {
 	Helper()
 	Fatal(args ...any)
 	Fatalf(format string, args ...any)
+	Logf(format string, args ...any)
 	Cleanup(func())
 }
 
@@ -42,11 +43,57 @@ type testNetwork struct {
 	proxyPort   int
 	mu          sync.Mutex
 	refused     []string
+	direct      []string // rejected direct traffic addressed to the listener itself
 	requests    []string
 	plain       []string // requests that reached the HTTP server
 }
 
 var servedHosts = []string{"guide.test", "idp.test"}
+
+func TestFixtureProxyOnlyDiscountsDirectNonWebKitRequestsToItself(t *testing.T) {
+	n := newTestNetwork(t)
+	address := fmt.Sprintf("127.0.0.1:%d", n.proxyPort)
+	for _, tc := range []struct {
+		name, request string
+		report        bool
+	}{
+		{"direct without agent", "POST / HTTP/1.1\r\nHost: " + address, false},
+		{"direct with another agent", "GET / HTTP/1.1\r\nHost: " + address + "\r\nUser-Agent: Go-http-client/1.1", false},
+		{"direct from WebKit", "POST / HTTP/1.1\r\nHost: " + address + "\r\nUser-Agent: Mozilla/5.0 AppleWebKit/605.1.15", true},
+		{"direct to another host", "POST / HTTP/1.1\r\nHost: guide.test", true},
+		{"absolute to the listener", "POST http://" + address + "/ HTTP/1.1\r\nHost: " + address, true},
+		{"connect to an unserved host", "CONNECT other.test:443 HTTP/1.1\r\nHost: other.test:443", true},
+		{"connect with origin target", "CONNECT / HTTP/1.1\r\nHost: " + address, true},
+		{"asterisk to the listener", "OPTIONS * HTTP/1.1\r\nHost: " + address, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			before := len(n.refusedRequests())
+			conn, err := net.DialTimeout("tcp", address, time.Second)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer conn.Close()
+			if err := conn.SetDeadline(time.Now().Add(5 * time.Second)); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := io.WriteString(conn, tc.request+"\r\n\r\n"); err != nil {
+				t.Fatal(err)
+			}
+			reply, err := http.ReadResponse(bufio.NewReader(conn), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer reply.Body.Close()
+			if reply.StatusCode != http.StatusForbidden {
+				t.Errorf("status = %d, want 403", reply.StatusCode)
+			}
+			after := n.refusedRequests()
+			if (len(after) > before) != tc.report {
+				t.Errorf("new proxy refusals = %v, want reported = %t", after[before:], tc.report)
+			}
+		})
+	}
+}
 
 func newTestNetwork(t testingT) *testNetwork {
 	t.Helper()
@@ -74,6 +121,13 @@ func newTestNetworkWithResponse(t testingT, respond func(http.ResponseWriter, *h
 		t.Fatal(err)
 	}
 	n := &testNetwork{certificate: der}
+	t.Cleanup(func() {
+		n.mu.Lock()
+		defer n.mu.Unlock()
+		for _, request := range n.direct {
+			t.Logf("fixture proxy rejected direct loopback traffic: %s", request)
+		}
+	})
 	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if respond == nil || !respond(w, r) {
 			n.serve(w, r)
@@ -141,7 +195,12 @@ func (n *testNetwork) tunnel(conn net.Conn, targets map[string]string) {
 		detail := fmt.Sprintf("method=%s host=%q listener=%s peer=%s target-form=%s agent=%s test-pid=%d",
 			request.Method, request.Host, conn.LocalAddr(), conn.RemoteAddr(), targetForm, agent, os.Getpid())
 		n.mu.Lock()
-		n.refused = append(n.refused, detail)
+		if targetForm == "origin" && request.Method != http.MethodConnect &&
+			request.Host == conn.LocalAddr().String() && agent != "WebKit" {
+			n.direct = append(n.direct, detail)
+		} else {
+			n.refused = append(n.refused, detail)
+		}
 		n.mu.Unlock()
 		io.WriteString(conn, "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n")
 		return
