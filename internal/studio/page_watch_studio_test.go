@@ -161,6 +161,32 @@ func TestANewReadInspectsOnce(t *testing.T) {
 	}
 }
 
+func TestARepairableFillStopFollowsTheNamedFieldAndClearsOnRetry(t *testing.T) {
+	f := newPageFixture(t)
+	recipe := reportRecipe(t, "form")
+	step := recipe.Steps[0]
+	f.change(func(d *scriptedDocument) {
+		d.seen.FillStop = &guide.FillStop{Step: step.ID, Field: step.Fill[1].Field, Reason: guide.FillStopOption, Option: "7 days"}
+	})
+	f.open(t, recipe)
+	f.poll(t)
+	awaitPage(t, f.calls, "inspect after the fill stopped").reply(t, 1)
+	awaitPage(t, f.changes, "fill stop in the panel")
+	report := f.view(t)
+	if reportPart(t, report, "Expiry").Point == "" || reportPart(t, report, "Name").Point != "" {
+		t.Fatal("the fill stop did not offer selection for Expiry alone")
+	}
+
+	// Starting a retry can clear the stop before the guide reads the page again.
+	f.change(func(d *scriptedDocument) { d.seen.FillStop = nil })
+	f.poll(t)
+	awaitPage(t, f.calls, "inspect after the stop cleared").reply(t, 1)
+	awaitPage(t, f.changes, "the panel cleared the fill stop")
+	if reportPart(t, f.view(t), "Expiry").Point != "" {
+		t.Fatal("a cleared stop still offers to repair Expiry")
+	}
+}
+
 func TestOneInspectAtATime(t *testing.T) {
 	f := newPageFixture(t)
 	f.open(t, reportRecipe(t, "form"))

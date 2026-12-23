@@ -117,7 +117,7 @@ func TestAMarkerIsNotShared(t *testing.T) {
 		skipped pointSkip
 	}{
 		{[]pointJob{pointMarker}, candidate("form", *form, 1, false, true),
-			pointSkip{"its form's action", "Step 2 “second” uses it as its marker."}},
+			pointSkip{"its form's action", "Step 2 “second” already uses this selector."}},
 		{[]pointJob{pointText, pointMarker}, candidate("formField", *field, 1, false, true),
 			pointSkip{"its name within its form", "The interruption “Sign in” uses it."}},
 	} {

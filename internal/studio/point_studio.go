@@ -27,7 +27,7 @@ const (
 	errPointPrivate       = app.Error("The new selector contains a personal value from this session. Select again.")
 	errRepairSave         = app.Error("The studio could not change the recipe. Nothing was saved.")
 	pointCountAdvice      = "If the page still has this button, select it on the page."
-	markerName            = "the step's marker"
+	markerName            = "the step"
 	markerAdvice          = "If this is the right page, select the step's form or heading."
 )
 
@@ -129,8 +129,8 @@ func (w *workWindow) offerPoints(report *pageReport) {
 				}
 			}
 		}
-		row.Repaired = w.repaired[pointKey{report.step.ID, matcherKey(row.locator, false)}] != nil
-		if !row.Repaired && row.Verdict != "none" && row.Verdict != "many" && !countsNext &&
+		_, row.Repaired = w.repaired[pointKey{report.step.ID, matcherKey(row.locator, false)}]
+		if !row.Repaired && row.Verdict != "none" && row.Verdict != "many" && row.FillIssue == nil && !countsNext &&
 			!slices.Contains(row.Notes, numberLocatorNote) && !slices.Contains(row.Notes, personalLocatorNote) {
 			continue
 		}
@@ -147,7 +147,7 @@ func (w *workWindow) offerPoints(report *pageReport) {
 		}
 		for j, note := range row.Notes {
 			if note == numberLocatorNote {
-				row.Notes[j] = "This locator names one account or token by its number."
+				row.Notes[j] = "This selector names one account or token by its number."
 			} else if strings.HasPrefix(note, "Looks for ") {
 				row.Notes[j] = strings.TrimSuffix(note, " "+fileEdit)
 			}
@@ -432,7 +432,7 @@ func (s library) startPoint(body json.RawMessage) (any, error) {
 	t.pick = pending
 	data, _ := json.Marshal(session.request)
 	w.window.Run(CallBody(), data, pending.finish)
-	return map[string]string{"name": safePointText(part.name, in.Personal), "prompt": session.prompt}, nil
+	return map[string]string{"name": in.Name, "prompt": session.prompt}, nil
 }
 
 func (s library) cancelPoint(json.RawMessage) (any, error) {
@@ -513,7 +513,7 @@ func (s library) pointResult(json.RawMessage) (any, error) {
 			case detail.Reason == reasonNumber:
 				reason = "That selector may name one account or token."
 			case form && strings.HasPrefix(detail.Reason, "Step "):
-				reason = strings.Replace(detail.Reason, " uses it as its marker.", " already uses this form.", 1)
+				reason = strings.Replace(detail.Reason, " already uses this selector.", " already uses this form.", 1)
 			case strings.HasPrefix(detail.Reason, "Step ") || strings.HasPrefix(detail.Reason, "The interruption "):
 				reason = detail.Reason
 			}
@@ -538,10 +538,46 @@ type repairView struct {
 	Step     int         `json:"step"`
 	Label    string      `json:"label"`
 	Name     string      `json:"name"`
+	Point    string      `json:"point"`
 	Locator  string      `json:"locator"`
 	Previous string      `json:"previous"`
 	Changed  []string    `json:"changed,omitempty"`
 	Skipped  []pointSkip `json:"skipped,omitempty"`
+}
+
+type savedPoint struct {
+	locator  *guide.Matcher
+	previous *guide.Matcher
+	changed  []string
+	skipped  []pointSkip
+}
+
+type repairDetails struct {
+	Previous string      `json:"previous"`
+	Changed  []string    `json:"changed,omitempty"`
+	Skipped  []pointSkip `json:"skipped,omitempty"`
+}
+
+func (w *workWindow) showRepairDetails(report *pageReport, personal []Personal) {
+	if report.step == nil {
+		return
+	}
+	for i := range report.Parts {
+		row := &report.Parts[i]
+		if !row.Repaired {
+			continue
+		}
+		saved := w.repaired[pointKey{report.step.ID, matcherKey(row.locator, false)}]
+		details := &repairDetails{
+			Previous: safePointText(locatorWords(saved.previous), personal),
+			Changed:  safePartTexts(saved.changed, personal),
+			Skipped:  slices.Clone(saved.skipped),
+		}
+		for j := range details.Skipped {
+			details.Skipped[j].Reason = safePointText(details.Skipped[j].Reason, personal)
+		}
+		row.Repair = details
+	}
 }
 
 func (s library) repairPoint(w *workWindow, point *pointSession, chosen *guide.Matcher, skipped []pointSkip) (any, error) {
@@ -630,13 +666,16 @@ func (s library) repairPoint(w *workWindow, point *pointSession, chosen *guide.M
 	w.base, w.recipeDigest = base, recipeDigest(patched)
 	w.replaceRecipe(work, outline, false)
 	if w.repaired == nil {
-		w.repaired = make(map[pointKey]*guide.Matcher)
+		w.repaired = make(map[pointKey]savedPoint)
 	}
-	w.repaired[pointKey{point.step, matcherKey(chosen, false)}] = chosen
+	w.repaired[pointKey{point.step, matcherKey(chosen, false)}] = savedPoint{
+		locator: chosen, previous: point.locator, changed: changed, skipped: skipped,
+	}
 	if w.play != nil {
 		w.play.progress[point.step] = playRecheck
 	}
 	w.view.Kind, w.view.FileChange, w.view.Base, w.view.HandoffDiffers = work.Kind, nil, notice, differs
+	handle := w.handles.handle(point.step, chosen)
 	reply := w.snapshot()
 	reply.namePage(reply.Address, reply.Site, s.tools)
 	reply.Address = "" // A repair result does not need the live URL.
@@ -644,7 +683,7 @@ func (s library) repairPoint(w *workWindow, point *pointSession, chosen *guide.M
 	w.window.Reload(work.Recipe, work.Values)
 	stepNumber := slices.IndexFunc(work.Recipe.Steps, func(step *guide.Step) bool { return step.ID == point.step })
 	result := repairView{Step: stepNumber + 1, Label: safePointText(work.Recipe.Steps[stepNumber].Label, personal),
-		Name: safePointText(point.name, personal), Locator: safePointText(locatorWords(chosen), personal),
+		Name: safePointText(point.request.Name, personal), Point: handle, Locator: safePointText(locatorWords(chosen), personal),
 		Previous: safePointText(locatorWords(point.locator), personal), Skipped: skipped}
 	for _, effect := range changed {
 		result.Changed = append(result.Changed, safePointText(effect, personal))

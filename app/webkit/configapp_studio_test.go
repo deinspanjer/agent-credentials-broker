@@ -396,7 +396,7 @@ func TestPointingRepairsAFieldThatNoLongerMatches(t *testing.T) {
 	}
 	webkit.WaitFor(t, "Token name found once and as wanted in studio.work", func() bool {
 		return hasRow(func(part row) bool {
-			return part.Name == "Token name" && part.Found != nil && *part.Found == 1 &&
+			return part.Name == "Name" && part.Found != nil && *part.Found == 1 &&
 				part.Verdict == "ok" && strings.Contains(part.Read, "the value that the guide wants") && part.Wants != ""
 		})
 	})
@@ -424,7 +424,7 @@ func TestPointingRepairsAFieldThatNoLongerMatches(t *testing.T) {
 	}
 	webkit.WaitFor(t, "Token name now found once in studio.work", func() bool {
 		return hasRow(func(part row) bool {
-			return part.Name == "Token name" && part.Found != nil && *part.Found == 1 && part.LookedFor == "" && part.Point != ""
+			return part.Name == "Name" && part.Found != nil && *part.Found == 1 && part.LookedFor == "" && part.Point != ""
 		})
 	})
 	webkit.PressStripForTest(window)

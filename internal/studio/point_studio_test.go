@@ -111,7 +111,7 @@ func (f *repairFixture) show(step int, gone *guide.Matcher) *pageReport {
 		return 1
 	})
 	report := plan.report(probes, personal)
-	f.studio.publishPage(w, sample, report, nil)
+	f.studio.publishPage(w, sample, report, nil, nil)
 	return report
 }
 
@@ -189,6 +189,22 @@ func TestAPointAndAMarkCancelEachOther(t *testing.T) {
 	}
 	if !slices.Equal(calls, []string{"collect", "pick", "cancel", "collect", "point.scan", "point", "cancel", "collect", "pick"}) {
 		t.Fatalf("pick dispatches: %v", calls)
+	}
+}
+
+func TestEndingAPlayDiscardsAnUnfinishedSelection(t *testing.T) {
+	f := newRepairFixture(t, "draft", guideFixture(t))
+	if _, err := f.studio.startPlay(nil); err != nil {
+		t.Fatal(err)
+	}
+	f.start(f.handle())
+	if _, err := f.studio.endPlay(nil); err != nil {
+		t.Fatal(err)
+	}
+	f.answer("token_name")
+	reply, err := f.studio.pointResult(nil)
+	if err != nil || !reflect.DeepEqual(reply, map[string]bool{"cancelled": true}) {
+		t.Fatalf("late selection after End play: %v, %v", reply, err)
 	}
 }
 

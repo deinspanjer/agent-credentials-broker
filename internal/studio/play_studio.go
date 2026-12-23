@@ -44,14 +44,16 @@ type playObservation struct {
 }
 
 type playView struct {
-	Expects    int          `json:"expects"`
-	Shown      bool         `json:"shown"`
-	Between    bool         `json:"between,omitempty"`
-	Steps      []string     `json:"steps"`
-	Line       string       `json:"line"`
-	Earlier    string       `json:"earlier,omitempty"`
-	PassedOver []playMarker `json:"passedOver,omitempty"`
-	Marker     *playMarker  `json:"marker,omitempty"`
+	Expects     int          `json:"expects"`
+	Shown       bool         `json:"shown"`
+	Between     bool         `json:"between,omitempty"`
+	Steps       []string     `json:"steps"`
+	Line        string       `json:"line"`
+	Earlier     string       `json:"earlier,omitempty"`
+	EarlierOpen bool         `json:"earlierOpen,omitempty"`
+	End         string       `json:"end,omitempty"`
+	PassedOver  []playMarker `json:"passedOver,omitempty"`
+	Marker      *playMarker  `json:"marker,omitempty"`
 }
 
 type playMarker struct {
@@ -266,14 +268,17 @@ func (p *playState) view(recipe *guide.Recipe, outline []*guide.Step, read *play
 	if next == nil {
 		switch {
 		case skipped:
+			v.End = "skipped"
 			v.Line = "The play reached the end of the guide."
 		case len(recipe.Steps) != len(outline):
+			v.End = "incomplete"
 			v.Line = "The play has seen every runnable step pass."
 		default:
+			v.End = "complete"
 			v.Line = "The play has seen every step pass."
 		}
 	} else {
-		v.Line = fmt.Sprintf("The play expects step %d “%s”.", expected+1, next.Label)
+		v.Line = fmt.Sprintf("The play expects step %d “%s”.", v.Expects, next.Label)
 	}
 	if read == nil {
 		return v
@@ -284,6 +289,7 @@ func (p *playState) view(recipe *guide.Recipe, outline []*guide.Step, read *play
 		case v.Shown:
 			v.Line += " This page shows it."
 		case read.ahead:
+			v.EarlierOpen = true
 			v.Line += " Finish the earlier step on this page first."
 		case read.between:
 			v.Between = true
@@ -298,6 +304,7 @@ func (p *playState) view(recipe *guide.Recipe, outline []*guide.Step, read *play
 			(v.Between || marker.Ambiguous || marker.Found != nil && *marker.Found >= 2 ||
 				missing && (read.doneHere || read.later)) {
 			marker.target = next
+			marker.Step, marker.Label = v.Expects, next.Label
 			marker.OffRoute = offRoute
 			switch {
 			case marker.OffRoute:
@@ -314,7 +321,7 @@ func (p *playState) view(recipe *guide.Recipe, outline []*guide.Step, read *play
 		}
 	}
 	if read.reopened != nil {
-		index := slices.Index(recipe.Steps, read.reopened)
+		index := slices.Index(outline, read.reopened)
 		if len(read.reopened.Done) == 0 {
 			v.Earlier = fmt.Sprintf("Step %d is open again on this page.", index+1)
 		} else {
@@ -322,7 +329,7 @@ func (p *playState) view(recipe *guide.Recipe, outline []*guide.Step, read *play
 		}
 	}
 	if read.onRoute && read.document == p.skippedDoc {
-		for i, step := range recipe.Steps {
+		for i, step := range outline {
 			if !p.skippedHere[step.ID] || p.progress[step.ID] != playSkipped {
 				continue
 			}
@@ -354,6 +361,9 @@ func (s library) setPlay(start bool) (any, error) {
 		s.windows.mu.Unlock()
 		s.tools.mu.Unlock()
 		return nil, app.Error("No step of this guide runs yet.")
+	}
+	if pick := s.tools.pick; pick != nil && pick.work == w && pick.purpose == "point" {
+		s.tools.clearPick()
 	}
 	w.play = nil
 	w.notified = nil

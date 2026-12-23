@@ -58,7 +58,7 @@ const (
 	noPointLocator   = "The guide has no reliable way to find that control."
 	reasonPersonal   = "It contains a personal value from this session."
 	reasonNumber     = "It names one account or token by its number."
-	reasonBadShape   = "The studio does not write this kind of locator."
+	reasonBadShape   = "The studio does not write this kind of selector."
 	reasonRecipeLeak = "It contains text that a recipe must not keep."
 )
 
@@ -201,7 +201,7 @@ func choosePoint(candidates []pointCandidate, personal []Personal, jobs []pointJ
 		}
 		shape := shapeWords[candidate.Shape]
 		if shape == "" {
-			shape = "a locator"
+			shape = "a selector"
 		}
 		skipped = append(skipped, pointSkip{shape, reason})
 	}
@@ -250,7 +250,7 @@ func otherMarkers(steps []*guide.Step, states []*guide.State, stepID string, per
 		if i != repairing && step.Recognize != nil {
 			key := matcherKey(step.Recognize, false)
 			if conflicts[key] == "" {
-				conflicts[key] = fmt.Sprintf("Step %d %s uses it as its marker.", i+1, literal(safePointText(step.Label, personal)))
+				conflicts[key] = fmt.Sprintf("Step %d %s already uses this selector.", i+1, literal(safePointText(step.Label, personal)))
 			}
 		}
 	}

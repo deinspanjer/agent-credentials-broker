@@ -202,7 +202,7 @@ func TestCountsThatAreNoFailure(t *testing.T) {
 		count              int
 		reading            string
 	}{
-		{"review", "repositories", "elements matching the hand-written CSS selector “li” inside the list “Selected repositories”", 3, "listed"},
+		{"review", "repositories", "elements matching the CSS selector “li” inside the list “Selected repositories”", 3, "listed"},
 		{"menus", "permissions", "Metadata: Read-only, added by the page", 0, "metadata"},
 	} {
 		recipe := reportRecipe(t, tc.recipe)
@@ -269,8 +269,34 @@ func TestTheNextActionIsOutlinedWhenOffered(t *testing.T) {
 			t.Fatalf("no next action: %+v", got)
 		}
 		part := got.Parts[index]
-		if !slices.Contains(p.outline, probe.ID) || probe.OutlineMany == offers || (part.Action == "") != offers {
+		want := "The guide offers this action after the step's fields are done."
+		if offers {
+			want = "Press this on the page."
+		}
+		if !slices.Contains(p.outline, probe.ID) || probe.OutlineMany == offers ||
+			part.Name != "Generate token" || part.Found == nil || *part.Found != 1 || part.Action != want {
 			t.Errorf("offers %t: probe %+v, part %+v", offers, probe, part)
+		}
+	}
+}
+
+func TestASelectionMustMatchTheFillToBeSetCorrectly(t *testing.T) {
+	recipe := reportRecipe(t, "form")
+	for _, choice := range []string{"selected", "all"} {
+		seen := guide.Seen{Place: "page", Supported: true, Current: -1, Steps: map[string]guide.StepSeen{
+			"repository-access": {Done: true, DoneHolds: []bool{true}, Readings: map[string]guide.ReadingSeen{
+				"access": {Known: true, Selection: choice},
+			}},
+		}}
+		plan := planPage(recipe, seen, testValues(), nil, nil)
+		report := plan.report(probeReplies(plan.probes, func(*pageProbe) int { return 1 }), nil)
+		i := slices.IndexFunc(report.Parts, func(part pagePart) bool { return slices.Contains(part.Roles, "Fills") })
+		if i < 0 {
+			t.Fatal("no Repository access fill")
+		}
+		part := report.Parts[i]
+		if part.Set != (choice == "all") || part.Choice == "" {
+			t.Errorf("choice %q: %+v", choice, part)
 		}
 	}
 }
@@ -381,7 +407,10 @@ func TestAHiddenName(t *testing.T) {
 				t.Errorf("redaction status %q, want %q", part.Hidden, tc.want)
 			}
 		} else {
-			reportPart(t, got, tc.want)
+			part := reportPart(t, got, "Name")
+			if part.Hidden != "" || strings.Contains(part.Name, tc.want) {
+				t.Errorf("the page name replaced the recipe label: %+v", part)
+			}
 		}
 		encoded, _ := json.Marshal(got)
 		captureprobes.AssertFixtureAbsent(t, "inspect/panel-name", string(encoded))
@@ -394,7 +423,7 @@ func TestFileOnlyConstructs(t *testing.T) {
 		notes        []string
 	}{
 		{"review", "expiry", []string{"the element with ID “expires” meets this check: before", "does not pass"}},
-		{"review", "repositories", []string{"inside the list", "hand-written CSS selector"}},
+		{"review", "repositories", []string{"inside the list", "CSS selector"}},
 		{"menus", "expiry", []string{"Chooses “Custom”, then types the date"}},
 		{"menus", "permissions", []string{"The page adds Metadata: Read-only by itself"}},
 		{"form", "name-expiry", []string{"can set this field from “name” in the opening address", "The page cannot confirm where the value came from"}},

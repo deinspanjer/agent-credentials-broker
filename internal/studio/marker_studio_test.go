@@ -49,7 +49,7 @@ func (f *repairFixture) playPage(current int, open, done []string, counts ...int
 		}
 		return 1
 	})
-	f.studio.publishPage(w, source, plan.report(probes, nil), plan.playMarkers(w.recipe, probes, nil, w.values))
+	f.studio.publishPage(w, source, plan.report(probes, nil), plan.playMarkers(w.recipe, probes, nil, w.values), nil)
 	view, err := f.studio.windows.describe(nil)
 	if err != nil {
 		f.t.Fatal(err)
@@ -185,7 +185,7 @@ func TestAStepPassedOverOffersPointing(t *testing.T) {
 
 func TestAnIncompletePartStillReservesItsMarker(t *testing.T) {
 	for _, state := range []bool{false, true} {
-		name, reason := "step", "Step 2 “Repository access” uses it as its marker."
+		name, reason := "step", "Step 2 “Repository access” already uses this selector."
 		if state {
 			name, reason = "interruption", "The interruption “Sign in” uses it."
 		}

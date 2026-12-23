@@ -1,23 +1,13 @@
 import { element } from '../elements.js';
 
 export function showOutline(card, outline) {
-  if (outline.kind === 'site') {
-    card.append(element('p', 'Start a guide to see its recipe here.'));
-    return;
-  }
-  const provider = { github: 'GitHub', bitbucket: 'Bitbucket', atlassian: 'Atlassian' };
-  const name = Object.hasOwn(provider, outline.service) ? provider[outline.service] : outline.service;
-  const metadata = [name && `Provider: ${name}`, outline.version && `Version ${outline.version}`].filter(Boolean);
-  if (metadata.length) card.append(element('p', metadata.join(' · ')));
   if (outline.interruptions?.length) {
-    card.append(element('h3', 'Interruptions'), labels('ul', outline.interruptions));
+    card.append(element('p', `May appear on the way: ${outline.interruptions.join(', ')}.`));
   }
-  card.append(element('h3', 'Steps'));
-  if (!outline.steps.length) {
+  if (!outline.steps?.length) {
     card.append(element('p', 'No steps yet.'));
     return;
   }
-  card.append(element('p', outline.play ? 'The recipe’s steps, in order. Marks show what happened in this play.' : 'The recipe’s steps, in order.'));
   const steps = labels('ol', outline.steps);
   const marks = { passed: 'passed earlier', passedOver: 'passed over', expected: 'expected' };
   for (const [i, mark] of (outline.play?.steps ?? []).entries()) {
@@ -28,8 +18,9 @@ export function showOutline(card, outline) {
   }
   for (const { step, place, text } of outline.failures ?? []) {
     if (!step) continue;
-    const description = place === 'by-hand sentence' && text === 'a required value is missing'
-      ? 'Add instructions for doing this step by hand.'
+    const required = text === 'a required value is missing';
+    const description = required && place === 'by-hand sentence' ? 'Add instructions for doing this step by hand.'
+      : required && place === 'page element selector' ? 'Choose an element the guide can use to recognize this step.'
       : `${place ? `${place}: ` : ''}${text}${text.endsWith('.') ? '' : '.'}`;
     const note = element('p', description);
     note.className = 'outline-failure';

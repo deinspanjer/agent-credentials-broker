@@ -34,7 +34,7 @@ func TestLocatorWords(t *testing.T) {
 		{guide.Matcher{Role: "heading", Text: "Name and expiry"}, "the heading “Name and expiry”"},
 		{guide.Matcher{Role: "button", Text: "Generate token"}, "the button “Generate token”"},
 		{guide.Matcher{Role: "menuitemradio", Text: "7 days"}, "the element with role menuitemradio “7 days”"},
-		{guide.Matcher{CSS: `form > div:last-child`}, "elements matching the hand-written CSS selector “form > div:last-child”"},
+		{guide.Matcher{CSS: `form > div:last-child`}, "elements matching the CSS selector “form > div:last-child”"},
 		{guide.Matcher{Label: "Token name", Within: &guide.Matcher{CSS: "#edit", Within: form}},
 			"the field labelled “Token name” inside the element with ID “edit” inside the form that posts to “/settings/tokens”"},
 	} {

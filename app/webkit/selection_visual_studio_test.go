@@ -55,7 +55,7 @@ func TestStudioSelectionVisualWalk(t *testing.T) {
 		t.Helper()
 		label, _ := json.Marshal(words)
 		webkit.WaitFor(t, words+" button", func() bool {
-			return host.Left(`const button = [...document.querySelectorAll('button:not([hidden]):enabled')].find(b => b.textContent === `+string(label)+`);
+			return host.Left(`const button = [...document.querySelectorAll('button:enabled')].find(b => b.getClientRects().length && b.textContent === `+string(label)+`);
 				if (!button) return ""; button.click(); return "clicked"`) == "clicked"
 		})
 	}
@@ -120,6 +120,7 @@ func TestStudioSelectionVisualWalk(t *testing.T) {
 		waitPanel("Draft updated from recipe.json.")
 	}
 	write()
+	studioVisualTab(t, host, "This page")
 	click("Play")
 	waitPanel("Fine-grained token form")
 	click("Select on page")
@@ -135,12 +136,26 @@ func TestStudioSelectionVisualWalk(t *testing.T) {
 	event("#menu-17", "click", .5)
 	shot("unusable-menu", "If that is Expiration, edit the recipe file; otherwise select Expiration.")
 	event("#expiry-label", "click", .5)
-	waitPanel("Expiration element · found once")
-	shot("repaired", "is now located by the element with ID “token-expiry”")
+	shot("repaired", "Expiration · repaired")
 	click("Play again")
 	click("Select again")
 	shot("select-again", "Click Expiration on the page")
 	click("Cancel")
+	webkit.EvalPage(window, `window.originalExpiry = document.querySelector('#token-expiry');
+		originalExpiry.insertAdjacentHTML('afterend', '<select id="token-expiry"><option>30 days</option></select>');
+		originalExpiry.remove(); return 1`)
+	webkit.PressStripForTest(window)
+	shot("fill-option-stop", "This menu has no “7 days”.")
+	webkit.EvalPage(window, `const menu = document.querySelector('#token-expiry');
+		menu.add(new Option('7 days')); menu.value = '7 days'; return 1`)
+	shot("fill-option-stop-cleared", "Expiration · set correctly")
+	webkit.EvalPage(window, `const menu = document.querySelector('#token-expiry');
+		menu.replaceWith(originalExpiry); return 1`)
+	// The remaining shots show the restored menu, not the completed fill.
+	webkit.WaitFor(t, "the strip to read the restored menu", func() bool {
+		return strings.Contains(webkit.EvalStrip(window, `return document.body.innerText`), "1 of 2 set")
+	})
+	waitPanel("Expiration · repaired")
 
 	webkit.EvalPage(window, `const more = document.createElement('div');
 		for (let i=0;i<13;i++) { const el = document.createElement('button'); el.type='button'; el.id='menu-'+String.fromCharCode(97+i);
@@ -170,6 +185,7 @@ func TestStudioSelectionVisualWalk(t *testing.T) {
 	click("Select again")
 	shot("no-reliable-selector", "The guide can’t reliably find a menu or a group of choices on this page.")
 	host.Left(`document.querySelector('#screen').scrollTop = 0; return 1`)
+	studioVisualTab(t, host, "Captures")
 	click("Mark a personal value")
 	host.Left(`document.querySelector('#picker').scrollIntoView({block:'center'}); return 1`)
 	event("h1", "mousemove", .2)
