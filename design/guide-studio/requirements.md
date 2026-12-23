@@ -610,7 +610,7 @@ The home screen SHALL list, for each guide, whether it has a draft and how much 
 ## Stage 11: Build: parts
 
 ### Returns, with this wording: Pick mode asks what the element is
-After a pick, the studio SHALL propose what the guide does with the element from the common patterns of values and controls, and SHALL ask the author to confirm it or choose another of what fits the element's kind: mark the page, type an app value, choose an option for an app value or a fixed option, check a box, press it to move on, read the new token from it, only check that it shows, or tell the user what to do by hand. It SHALL derive the reading and the Done condition of a field that the guide fills. A fill SHALL take its value only from the app's fixed list of values or a fixed option label.
+After a pick, the panel SHALL ask in one form for the part's name, where the author has not given it yet, and then for what the guide does with the element. It SHALL propose the second from the common patterns of values and controls, for the author to confirm or to choose another of what fits the element's kind: mark the page, type an app value, choose an option for an app value or a fixed option, check a box, press it to move on, read the new token from it, only check that it shows, or tell the user what to do by hand. It SHALL derive the reading and the Done condition of a field that the guide fills. A fill SHALL take its value only from the app's fixed list of values or a fixed option label.
 
 - Scenario: A field to fill
   - **WHEN** the author picks the token name field and confirms that the guide types the token name there
@@ -619,6 +619,62 @@ After a pick, the studio SHALL propose what the guide does with the element from
 - Scenario: A button
   - **WHEN** the author picks a button
   - **THEN** the panel offers to press it to move on and does not offer to type a value
+
+### New: The author names each part, before or after selecting it
+Wherever the studio speaks of a part, it SHALL use the name that the recipe gives that part. The author SHALL be able to add a part in either order:
+
+- **Select, then name.** The studio SHALL ask the author to select any distinctive element, because it cannot know yet what to call it. After the selection, the name SHALL be the first thing that the panel asks for, with the page's own label proposed, for the author to keep or change.
+- **Name, then select.** The author types a name, and the studio SHALL ask them to select the element for that name. After the selection it SHALL keep the name and SHALL NOT ask for it again.
+
+A part other than the marker SHALL join its step only with a name. Where the page gives the element no label, the label is only the value that the element shows, as on a menu button named for its chosen option, or the label holds a token form, an email address, or a personal value of the session, the studio SHALL propose no name, SHALL say why, and SHALL ask the author to type one. It SHALL refuse a typed name that holds such a value. Two parts of a step SHALL NOT have the same name: where the page's label is taken, the studio SHALL propose it with a number, and it SHALL refuse a typed name that is taken, in the second order before the selection.
+
+The author SHALL be able to change a name later, which changes nothing else of the part. A repair SHALL keep the name and ask for none.
+
+A marker SHALL have no name of its own: the studio calls it the marker of its step, such as the marker of "Generate token", and a part MAY have the same name as its step. When the author answers that the element marks the page, the panel SHALL stop asking for a name, and SHALL say that a name already given is not used.
+
+The strip's button for a next action SHALL read as the page's button does, whatever the author named it. The studio SHALL take that text from the page when the author selects the button, and again at a repair, which changes only that text and the locator. Where the button has no text, or its text holds a personal value of the session, the strip SHALL show the part's name.
+
+- Scenario: Select first
+  - **WHEN** the author selects the field that the page labels Token name
+  - **THEN** the panel asks for the name with Token name proposed, and below it proposes typing the token name there
+  - **AND** one confirmation adds the part with both
+
+- Scenario: Name first
+  - **WHEN** the author starts a part by typing the name Expiration
+  - **THEN** the studio asks them to select the element for Expiration on the page
+  - **AND** after the selection the panel shows that name and asks only what the guide does with the element
+
+- Scenario: A label that holds the login
+  - **WHEN** the author selects a menu that the page labels "Repositories of LOGIN", where LOGIN is the session's login
+  - **THEN** the panel says that the label holds a personal value, leaves the name empty, and asks the author to type one
+
+- Scenario: An element without a label
+  - **WHEN** the author selects a field that has no label on the page
+  - **THEN** the panel says that the page gives it no label and asks for a name, and the step gains no part until the author types one
+
+- Scenario: A menu named for its value
+  - **WHEN** the author selects an expiry menu whose only text is the chosen expiry, 30 days
+  - **THEN** the panel says that this text is the menu's value, proposes no name, and asks for one
+
+- Scenario: A name that is taken
+  - **WHEN** a step has a part named Access and the author selects a second menu that the page also labels Access
+  - **THEN** the panel proposes Access 2
+  - **AND** if the author types Access instead, the panel says that the step already has a part of that name and adds nothing
+
+- Scenario: A repair
+  - **WHEN** the provider changes a field's label from Token name to Name, and the author repairs the part named Token name
+  - **THEN** the studio asks them to select the element for Token name, and the part keeps that name
+
+- Scenario: A repaired button
+  - **WHEN** the provider renames its Generate token button to Create token, and the author repairs the part named Generate token
+  - **THEN** the panel still calls the part Generate token, and the strip's button reads Create token
+
+### Changes a requirement that exists then: The panel reports the current page in the page's words
+The panel SHALL name each part of the shown step by its name in the recipe, whether or not the page shows the part. Only where the recipe gives a part no name, as a recipe written by hand may, SHALL the panel name it by what the page shows, such as a field's label or a button's text. The rest of the requirement stays as it is.
+
+- Scenario: A label that the provider changed
+  - **WHEN** the recipe names a field Token name and the page now labels it Name
+  - **THEN** the panel lists the part as Token name
 
 ### New: Common patterns propose what a control does
 The studio SHALL know common patterns of values and controls and SHALL propose from them: a text field whose `name` or label names an app value, such as a token's name or description, is typed from that value; a menu or a group of choices whose options name levels, such as read and write, chooses an option for an app value, with each option proposed for its value; a date field, or an option that shows one, is set from a date value; a checkbox is checked; a submit button or a link that leads on moves the page on; a field that shows a new token is read. A proposal SHALL be the author's to confirm or change.
@@ -652,7 +708,7 @@ A step without a fill MAY have no Done condition. Such a step SHALL stay open wh
   - **THEN** the strip offers the step with the field, on the same page
 
 ### New: The author types no recipe syntax
-The studio SHALL derive each locator, route, step id, and option map from what the author points at and answers. Where a choice on the page stands for a value of the app, the studio SHALL ask which of the page's options means each value, offering the options that the page shows. The recipe's text SHALL stay available to read.
+The studio SHALL derive each locator, route, id, and option map from what the author selects, names, and answers. A name is plain text, from which the studio derives the id. Where a choice on the page stands for a value of the app, the studio SHALL ask which of the page's options means each value, offering the options that the page shows. The recipe's text SHALL stay available to read.
 
 - Scenario: Changing a proposed option
   - **WHEN** the author marks a menu as set from a permission's level and the proposal maps write to the wrong option
@@ -682,11 +738,15 @@ The panel SHALL show the test values for the app values that the open guide uses
   - **THEN** the studio says that `expires_in=1` is none of the field's options and that the guide cannot choose or confirm it
 
 ### New: The studio proposes a step's words
-For a new step, the studio SHALL propose its label and its by-hand sentence from the page, for the author to change.
+For a new step, the studio SHALL propose its label and its by-hand sentence from the page and from the names of its parts, for the author to change. Where a selection adds a step of its own, as an instruction does, the name that the author gave SHALL be the step's label, and the studio SHALL NOT ask for a label again.
 
 - Scenario: A step with two fields
-  - **WHEN** a step fills the fields labelled Token name and Expiration
-  - **THEN** the panel proposes a by-hand sentence that names both fields
+  - **WHEN** a step fills the parts named Token name and Expiration
+  - **THEN** the panel proposes a by-hand sentence that names both
+
+- Scenario: An instruction
+  - **WHEN** the author names a widget Approvers and answers that the user sets it by hand
+  - **THEN** the new step's label is Approvers, and the panel asks only for its sentence
 
 ### Returns, as it was: The studio builds the opening address
 The studio SHALL build the recipe's opening address from its preset fields: the page on which the developer marked a preset, with one query parameter per preset, which carries an app value or fixed text that the developer chose. It SHALL show the opening address with the current values the app fills in, and **Open with presets** SHALL load it in the guide window without closing the window.
@@ -1224,14 +1284,14 @@ The studio SHALL offer a prefilled opening address only for a guide whose steps 
 ## Stage 22: Value gaps
 
 ### New: A missing app value is recorded as a gap
-Where a field needs a value that the app does not provide, the author SHALL be able to name the value and give a stand-in to test with. The draft SHALL record it as a gap, and the guide SHALL fill and verify with the stand-in. The studio SHALL list each gap as a change that the app needs, with the value's name, its kind, and where the guide uses it. A draft with a gap SHALL NOT be written as a guide.
+Where a field needs a value that the app does not provide, the author SHALL be able to record the value, with the part's name proposed as its name, and give a stand-in to test with. The draft SHALL record it as a gap, and the guide SHALL fill and verify with the stand-in. The studio SHALL list each gap as a change that the app needs, with the value's name, its kind, and where the guide uses it. A draft with a gap SHALL NOT be written as a guide.
 
 - Scenario: A scope the app does not have
   - **WHEN** the author marks a provider's scope field as set from a value that the app lacks and gives a stand-in
   - **THEN** the step fills the field with the stand-in, the gap is listed with its name and kind, and **Write guide** is not available
 
 ### Changes a requirement that exists then: Pick mode asks what the element is
-After a pick, the studio SHALL propose what the guide does with the element from the common patterns of values and controls, and SHALL ask the author to confirm it or choose another of what fits the element's kind: mark the page, type an app value, choose an option for an app value or a fixed option, check a box, press it to move on, read the new token from it, only check that it shows, or tell the user what to do by hand. It SHALL derive the reading and the Done condition of a field that the guide fills. A fill SHALL take its value only from the app's fixed list of values, a fixed option label, or a gap of the draft. Where the author would rather write the guide now, a field whose value the app lacks MAY be an instruction by hand in place of a gap.
+After a pick, the panel SHALL ask in one form for the part's name, where the author has not given it yet, and then for what the guide does with the element. It SHALL propose the second from the common patterns of values and controls, for the author to confirm or to choose another of what fits the element's kind: mark the page, type an app value, choose an option for an app value or a fixed option, check a box, press it to move on, read the new token from it, only check that it shows, or tell the user what to do by hand. It SHALL derive the reading and the Done condition of a field that the guide fills. A fill SHALL take its value only from the app's fixed list of values, a fixed option label, or a gap of the draft. Where the author would rather write the guide now, a field whose value the app lacks MAY be an instruction by hand in place of a gap.
 
 - Scenario: A field to fill
   - **WHEN** the author picks the token name field and confirms that the guide types the token name there
