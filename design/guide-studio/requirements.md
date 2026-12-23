@@ -500,7 +500,7 @@ While a play expects a step that the page in the window does not show, and the r
   - **THEN** the panel offers no button
 
 ### Changes a requirement that exists then: The provider's page and the studio's panel share one window
-The studio SHALL show its controls in a fixed-width left column, and, above the provider's page and the guide's strip on the right, a bar with the address of the page, as a browser does. The bar SHALL show only the address of the page's own document, and SHALL follow each load and each change of that address within the page. An HTTPS address that the author types into the bar SHALL load in the page. The left column SHALL NOT show the page's address. The bar SHALL be part of the studio's window only, compiled only into the studio's build, and no script of the provider's page SHALL be able to reach the bar or what the author types into it. The rest of the requirement stays as it is.
+The studio SHALL show its controls in a fixed-width left column, and, above the provider's page and the guide's strip on the right, a bar with the address of the page, as a browser does. The bar SHALL show only the address of the page's own document, and SHALL follow each load and each change of that address within the page. An HTTPS address that the author types into the bar SHALL load in the page, and an address without a scheme SHALL load with `https://` in front of it, there and under **Explore a site**. The left column SHALL NOT show the page's address. The bar SHALL be part of the studio's window only, compiled only into the studio's build. It SHALL NOT be in the document of the provider's page, and the page SHALL have no handle on it. The rest of the requirement stays as it is.
 
 - Scenario: Another page
   - **WHEN** the page on the right side goes to another address
@@ -509,6 +509,10 @@ The studio SHALL show its controls in a fixed-width left column, and, above the 
 - Scenario: A typed address
   - **WHEN** the author types `https://example.com/settings` into the bar and presses Return
   - **THEN** the page loads that address
+
+- Scenario: An address without a scheme
+  - **WHEN** the author types `example.com/settings` into the bar and presses Return
+  - **THEN** the page loads `https://example.com/settings`
 
 - Scenario: An address that is not HTTPS
   - **WHEN** the author types `http://example.com/` into the bar and presses Return

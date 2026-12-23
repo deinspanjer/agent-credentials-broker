@@ -19,8 +19,7 @@ Checked on macOS 27.2 with small programs that load pages from a local server, w
 | When a second load replaces a first, the first fails with `NSURLErrorCancelled` while `URL` already names the second. | The failure must not restore a document or show a message. |
 | `loadRequest:` with an address that differs from the page's only in its fragment gives no start, no commit, and no failure, and it cancels a load that has not arrived. The same address again, and the same address without its fragment, give a start and a commit. | A load must not be marked as pending in the first case, and it must end a pending one, or the page stays pending. The other two are real loads. |
 | A failed load restores `URL` to the document still shown before the failure callback. A redirect changes `URL` before the commit. | The bar takes its address when a document becomes active, not when `URL` changes. |
-| A page that calls `element.focus()` in a loop makes its `WKWebView` the first responder. It then received the keys that were typed into a native text field, and into a field of a second `WKWebView` in the same window. | A native bar is not out of the page's reach by itself, and neither is the left column today. |
-| A window that refuses to make the page view the first responder, except for a click on it or a move by Tab, keeps every key in the bar or the column. Tab still reaches the page through `selectKeyViewFollowingView:`. | The window guards the keyboard. |
+| A page that calls `element.focus()` makes its `WKWebView` the first responder. Keys typed after that went to the page, not to a native text field or a second `WKWebView` in the same window. | A page that focuses its own field can interrupt the author's typing (see "The bar is separate from the page"). |
 
 ## Goals / Non-Goals
 
@@ -151,14 +150,14 @@ Alternatives:
 | --- | --- | --- |
 | A page is there | the document's address | nothing |
 | A load runs that the page, **Play**, or the button started | the address of the document still shown | **Loading…** |
-| A load runs that the bar started | the typed address | **Loading…** |
+| A load runs that the bar started | the typed address, with `https://` if it had no scheme | **Loading…** |
 | The first load runs | the address that the studio asked for | **Loading…** |
 | A redirect ended on another page | that page's address | nothing |
 | The page changed its address without a load | the new address | nothing |
 | A load failed, and a page is still there | that page's address | The address did not open. The page below is the one from before. |
 | The first load failed | the address that did not open | The address did not open. Press Return to try again. |
-| The author is typing | the typed text, whatever the page does | nothing |
-| Return on other text | the typed text, still being edited | The studio opens only HTTPS addresses, such as https://example.com/settings. |
+| The author is typing | the typed text, until the field loses the keyboard | nothing |
+| Return on text that is no HTTPS address | the typed text, still being edited | The studio opens only HTTPS addresses, such as https://example.com/settings. |
 
 - **Loading…** ends when a document arrives, not when its last image does. Until then the author still sees the old page.
 - Keeping the old address during a load is what the requirement asks: the bar never names a site whose page is not there. A typed address stays because going back to the old one on Return would look like a refusal. **Loading…** marks it as not there yet.
@@ -169,19 +168,35 @@ Alternatives:
 
 ### What typing does
 
-Return trims the text and asks for an `https` scheme and a host. If they are there, the page view loads the address, and the page takes the keyboard. Any site is allowed, as for a link: the guide reads nothing off its origin, and says so. **Esc**, and leaving the field, show the page's address again. A half-typed address left in the bar would name a page that is not there. So the bar is not covered by the rule that the studio keeps what the author typed, which now names the left column.
+On Return, the bar asks one Go function, `TypedAddress` in `internal/studio`, for the address that the text means:
 
-`example.com/settings` is refused, as **Explore a site** refuses it. Alternative: add `https://` for the author. Lost for now: the two fields would differ, and the requirement says that the bar opens HTTPS addresses.
+1. It trims the text.
+2. Text that begins with a scheme has to begin with `https:`, in any case. What stands before the first colon is a scheme if it has the form of one and no port number follows the colon. So `example.com:8443/settings` has no scheme.
+3. Text without a scheme gets `https://` in front.
+4. The result needs a host, and has to parse as a URL.
+
+If there is a result, the page view loads it, the bar shows it, and the page takes the keyboard. Otherwise the bar shows its message. Any site is allowed, as for a link: the guide reads nothing off its origin, and says so. **Esc**, and leaving the field, show the page's address again. A half-typed address left in the bar would name a page that is not there. So the bar is not covered by the rule that the studio keeps what the author typed, which now names the left column.
+
+**Explore a site** has the same problem today: `addressSite` refuses `example.com/settings`. `studio.explore` now takes the address from `TypedAddress` as well, and then checks the site as before. Both fields take the same text. Each keeps its own refusal: **Explore a site** says "The address must be an HTTPS address."
+
+`webkit.Studio` gains a function for this, beside `BackToHome`, and `cmd/guide-studio` passes `TypedAddress` in, because `app/webkit` cannot import `internal/studio`. Alternative: write the rule in Objective-C too. Lost: two copies could differ, and only one would have the Go table test.
 
 The field turns off spelling correction, substitutions, and completion, as the studio's other fields do.
 
 **During a play**, a typed address is one more way to reach a page. The play keeps its progress and its expected step and reads the page that arrives. A fill in progress stops, and a pick ends, as with any navigation. A new play would throw away progress because the author looked at another page.
 
-### The bar is out of the page's reach
+### The bar is separate from the page
 
-- **No script context.** The bar is not a web view. The page view gains no message handler, script, or data for it.
-- **The keyboard.** The studio's window becomes an `NSWindow` subclass in the same tagged file. It refuses to make the page view the first responder unless the studio allows it: when a guide opens, after Return in the bar, on a mouse-down in the page, where the window itself gives the page the keyboard, and on a move by Tab, which passes through `selectKeyViewFollowingView:` or `selectKeyViewPrecedingView:`. A page that already has the keyboard keeps it.
-- **Nothing at rest.** A typed address goes from the field to the page view in the same process. Go holds the live address in memory, as today. `studio.work` no longer has `address` or `pagePath`. It has `document`, the number of the page's revision, which the interface uses to tell pages apart. The window's `restorable` is off, because AppKit can save the text of a window's fields to disk.
+- **No handle.** The bar is not a web view and is not in the page's document. The page view gains no message handler, script, or data for it.
+- **Nothing at rest.** A typed address goes from the field through `TypedAddress` to the page view, in the same process. Go holds the live address in memory, as today. `studio.work` no longer has `address` or `pagePath`. It has `document`, the number of the page's revision, which the interface uses to tell pages apart. The window's `restorable` is off, because AppKit can save the text of a window's fields to disk.
+
+**The keyboard is not guarded.** A page that focuses a field of its own, for example when it finishes loading, takes the keyboard from the bar or the left column. What the author types next goes to the page, and the bar goes back to the page's address. The left column behaves this way today. The author clicks the field and types again. The owner accepted this on 2026-12-23: the visited pages are trusted, and nobody types a secret in the bar or the panel.
+
+Alternative: let the window refuse the page view as first responder unless the author's last event was a mouse-down or a Tab. Tried in a small local program, it kept the typed text whole in both places. It needs about 20 lines: an `NSWindow` subclass, the app's first, with that rule, and the studio's code to turn it on and off. It also needs a native test with synthetic keys. It lost because the owner accepts a fix only if it is a few lines without a new mechanism, and this one is a mechanism:
+
+- It guesses from the last event who asked. A first form, which looked only at key-down events, broke Tab from the left column, because WebKit passes that Tab on after the key is up.
+- Assistive software that moves the keyboard to the page sends no such event, so the window would probably refuse it.
+- A hidden test window does not carry a click to the page, so no test would show that a click still works.
 
 The path goes from the report because the requirement takes the page's address out of the left column, and the path is that address without its query. The bar names the page in full, next to it.
 
@@ -191,7 +206,7 @@ The roadmap leaves to this design whether the recipe should name a page for any 
 
 ### One candidate ADR
 
-"Show the page's address in a native bar above the hosted guide", for the archive of this change. It would supersede ADR 7 with `VISUAL=true adr new -s 7 TITLE`. Because a superseding record replaces the whole of the old one, it restates what holds: one window, a fresh guide on each open, the left column for the studio's interface, and tools that act through the open guide. It then changes one rule: the address bar is a studio control on the right side, native, and behind the keyboard guard.
+"Show the page's address in a native bar above the hosted guide", for the archive of this change. It would supersede ADR 7 with `VISUAL=true adr new -s 7 TITLE`. Because a superseding record replaces the whole of the old one, it restates what holds: one window, a fresh guide on each open, the left column for the studio's interface, and tools that act through the open guide. It then changes one rule: the address bar is a studio control on the right side, native, and outside the page's document.
 
 It is expected to clear the bar. Reversing it changes the window's layout and every stage's screens. Real alternatives lost, which are those above and ADR 7's own. It limits later stages: a control on the right side has to be native and must not depend on the page. ADR 7 stays as it is until the archive. The archive also changes the bullet "One window hosts a fresh guide on each open" in `docs/design.md` to link the new record.
 
@@ -208,7 +223,8 @@ No system, component, or relationship is added. The studio window's description 
 | The button is offered for exactly the steps that the rules name. | Go table tests, with the wizard that keeps its path and the form without presets. |
 | A load that the app starts never gives the old document the new address. | A page test in both builds, with a server that holds its answer. |
 | The bar follows loads, redirects, failures, and changes within the page. | Tagged native tests, one for each row of the table above. |
-| No script of the page gets a key or a value from the bar or the left column. | A tagged native test with a page that takes the focus in a loop. It has to fail without the guard. |
+| The page has no handle on the bar. | A tagged page test that searches the page's document and global objects while the bar shows an address. |
+| The bar and **Explore a site** take the same text. | One Go table test of `TypedAddress`, and one test for each field. |
 | The app holds none of it. | The markers of `test/signed-build.bun.js` and `TestStudioFilesAreOnlyInTheStudioBuild`. |
 | A first-time author understands the panel. | The visual walks, checked against `docs/ui-review.md`, before the demo. |
 
@@ -225,7 +241,7 @@ No system, component, or relationship is added. The studio window's description 
 Three pull requests, each complete by itself, with its part of `docs/reference.md` and its images:
 
 1. **Start where the recipe starts:** the archive of stage 9, `loadPage:`, the draft's opening address, and **Play**.
-2. **The address bar:** the bar, the keyboard guard, and the address out of the left column.
+2. **The address bar:** the bar, addresses without a scheme in it and in **Explore a site**, and the address out of the left column.
 3. **Open the expected step's page:** the button and the words for a sign-in on the way; then the roadmap's documents and the owner's demo.
 
 The bar comes before the button, so that every load that the panel starts already has a visible **Loading…**. The wording of stage 9's panel that this change builds on can change with that stage's demo. The delta is taken again from the merged text before the first pull request.
@@ -233,7 +249,7 @@ The bar comes before the button, so that every load that the panel starts alread
 ## Risks / Trade-offs
 
 - **[Play again loses what the author typed on the page]** → It is a new start, and the requirement says so. The tooltip says that a page loads.
-- **[The keyboard guard refuses a focus that the author wants]** → Only the page's scripts are refused, and only while the keyboard is elsewhere. A click or Tab still moves it. The guard test covers both.
+- **[A page takes the keyboard while the author types]** → Accepted, as above. If the author does not notice and presses Return, the page's form can receive that Return. On a create-token form this could submit the form. The left column has the same exposure today. After a typed address loads, the page has the keyboard anyway, so only typing during a load is affected.
 - **[A site shows its sign-in at the opening address itself]** → The button reads **Load this page again**, below the sentence about signing in first.
 - **[A marker that matches on a page that is not the form]** → The button loads the opening address, and the play goes on from what is there. Stage 9 repairs the marker.
 - **[The strip still says "Open the token page." off the routes]** → That text is the guide's, in every build. It fits the button's meaning.

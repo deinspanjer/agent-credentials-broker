@@ -120,7 +120,7 @@ Apart from text that the author types, the address bar SHALL show only the addre
 - **THEN** the bar shows the address as it is, and no file, no log, and nothing in the left column holds it
 
 ### Requirement: An address typed into the bar loads in the page
-An HTTPS address that the author types into the bar SHALL load in the page on Return, and SHALL change neither the play's progress nor the draft. Other text SHALL load nothing, and the bar SHALL keep it and say that the studio opens only HTTPS addresses. The bar SHALL keep an address that is loading until a document or a failure answers it. Text that the author leaves without Return SHALL give way to the page's address.
+An HTTPS address that the author types into the bar SHALL load in the page on Return, and SHALL change neither the play's progress nor the draft. An address without a scheme SHALL load with `https://` in front of it. Other text SHALL load nothing, and the bar SHALL keep it and say that the studio opens only HTTPS addresses. The bar SHALL keep an address that is loading until a document or a failure answers it. Text that the author leaves without Return SHALL give way to the page's address.
 
 #### Scenario: A typed address
 - **WHEN** the author types `https://example.com/settings` into the bar and presses Return
@@ -131,11 +131,15 @@ An HTTPS address that the author types into the bar SHALL load in the page on Re
 - **THEN** the page does not change, the bar says that the studio opens only HTTPS addresses, and the typed text stays for the author to correct
 
 #### Scenario: An address without a scheme
-- **WHEN** the author types `example.com/settings` and presses Return
-- **THEN** the bar answers as for an address that is not HTTPS, with an example that starts with `https://`
+- **WHEN** the author types `example.com/settings` into the bar and presses Return
+- **THEN** the page loads `https://example.com/settings`, and the bar shows that address
+
+#### Scenario: A host with a port
+- **WHEN** the author types `example.com:8443/settings` into the bar and presses Return
+- **THEN** the page loads `https://example.com:8443/settings`
 
 #### Scenario: Typing during a load
-- **WHEN** the author is typing in the bar and the page goes to another address
+- **WHEN** the author is typing in the bar and the page goes to another address without taking the keyboard
 - **THEN** the typed text stays
 
 #### Scenario: Leaving the bar
@@ -146,20 +150,12 @@ An HTTPS address that the author types into the bar SHALL load in the page on Re
 - **WHEN** a play expects the second step and the author types the address of the site's settings page
 - **THEN** the play still expects the second step, and the first keeps **passed earlier**
 
-### Requirement: The address bar is out of the page's reach
-The address bar SHALL be part of the studio's window only, compiled only into the studio's build. No script of the provider's page SHALL be able to reach the bar or what the author types into it. The page SHALL take the keyboard from the bar or the left column only when the author clicks the page or tabs to it. The bar SHALL hand no address to a file, a log, or the left column.
+### Requirement: The address bar is separate from the page
+The address bar SHALL be part of the studio's window only, compiled only into the studio's build. It SHALL NOT be in the document of the provider's page, and the page SHALL have no handle on it: no message handler, no function, and no object of the studio. The bar SHALL hand no address to a file, a log, or the left column.
 
-#### Scenario: A page that asks for the keyboard
-- **WHEN** the author types an address into the bar while a script of the page keeps focusing a field of its own
-- **THEN** the bar holds the whole text, and the page receives no key
-
-#### Scenario: A name typed in the left column
-- **WHEN** the author types a guide's name in the left column while a script of the page keeps focusing a field of its own
-- **THEN** the name field holds the whole text, and the page receives no key
-
-#### Scenario: A click on the page
-- **WHEN** the author clicks a field of the page while the bar has the keyboard
-- **THEN** the page takes the keyboard as usual
+#### Scenario: A script of the page looks for the bar
+- **WHEN** a script of the provider's page searches its own document and its global objects while the bar shows an address
+- **THEN** it finds no element, handler, function, or value of the bar
 
 #### Scenario: The configuration app
 - **WHEN** the configuration app opens its guide window
@@ -177,6 +173,43 @@ The address bar SHALL be part of the studio's window only, compiled only into th
 - **THEN** the page stays, and the next **Play again** loads the new opening address
 
 ## MODIFIED Requirements
+
+### Requirement: The home screen lists recipes and starts new ones
+With nothing open, Home SHALL list `guides/` guides by service, version, and step count; stored drafts by site and step count; and sites with guides, drafts, or captures, with capture counts. Home SHALL count recipe failures and list non-recipes by name as such. **Explore a site** SHALL ask only for an HTTPS address and open it on the right for sign-in. The left column SHALL propose a name from the site and start a draft with the confirmed name on the open page.
+
+#### Scenario: Exploring a site
+- **WHEN** the author explores `https://example.com/settings`
+- **THEN** the right side loads that address, and the left column shows that `example.com` is being explored
+- **AND** the left column proposes the name `example-` for the author to finish
+
+#### Scenario: Exploring an address without a scheme
+- **WHEN** the author explores `example.com/settings`
+- **THEN** the right side loads `https://example.com/settings`, and the left column shows that `example.com` is being explored
+
+#### Scenario: Starting a draft
+- **WHEN** the author, while exploring `example.com`, finishes the proposed name as `example-new-token` and confirms, and then goes back to Home
+- **THEN** the site stayed open as the draft until the author went back to Home, and the home screen lists the draft `example-new-token` with the site `example.com` and no steps, and lists the site `example.com`
+
+#### Scenario: An address that is not HTTPS
+- **WHEN** the author enters `http://example.com/tokens`
+- **THEN** the studio says that the address must be HTTPS, loads nothing, proposes no name, and starts no draft
+
+#### Scenario: A guide in the clone
+- **WHEN** the clone's `guides/` holds a guide at version 7 with six steps
+- **THEN** the home screen lists the guide with its service, version 7, and six steps
+
+#### Scenario: A guide file that fails the check
+- **WHEN** a file in `guides/` is a recipe with two failures of the recipe check
+- **THEN** the home screen lists the guide with its site and two failures, and offers to open it
+
+#### Scenario: A file that is not a recipe
+- **WHEN** a file in `guides/` holds half a recipe
+- **THEN** the home screen lists it by its name as not a recipe, and offers no **Open** for it
+
+#### Scenario: A site with captures
+- **WHEN** the store holds two captures of `example.org`, which has no guide and no draft
+- **THEN** the home screen lists `example.org` with two captures
+- **AND** **Explore** on its row loads `https://example.org/` and shows the site's flow
 
 ### Requirement: The author opens a draft or a guide
 At most one draft, `guides/` recipe, or site SHALL be open. The right side SHALL load a draft or a guide at its opening address with test values, or at its site root if it has none or that address fails the check. The left column SHALL show the draft's name, site, and step labels (or that it has none), or the guide's title, service, version, site, interruptions, and ordered step labels. Its only step edit SHALL be a repair by pointing. A draft SHALL change only on **Take in** or a repair.
