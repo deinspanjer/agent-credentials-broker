@@ -133,6 +133,7 @@ func TestStudioSelectionVisualWalk(t *testing.T) {
 	event("#menu-17", "click", .5)
 	shot("unusable-menu", "The guide has no reliable way to find that control.")
 	event("#expiry-label", "click", .5)
+	waitPanel("Expiration element · found once")
 	shot("repaired", "is now located by the element with ID “token-expiry”")
 	click("Play again")
 	click("Select again")
@@ -155,7 +156,7 @@ func TestStudioSelectionVisualWalk(t *testing.T) {
 	webkit.EvalPage(window, `for (const menu of document.querySelectorAll('[aria-haspopup]')) menu.remove(); return 1`)
 	click("Select again")
 	shot("no-controls", "This page does not show a menu or a group of choices.")
-	webkit.EvalPage(window, `document.querySelector('form p').insertAdjacentHTML('beforeend',
+	webkit.EvalPage(window, `document.querySelector('form > p').insertAdjacentHTML('beforeend',
 		'<button id="menu-17" type="button" aria-haspopup="true">Custom</button>'); return 1`)
 	click("Select again")
 	shot("no-reliable-selector", "The guide has no reliable way to find these controls.")

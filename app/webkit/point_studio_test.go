@@ -105,8 +105,8 @@ func TestAMenuSelectsTheSameLocatorThroughoutItsZone(t *testing.T) {
 	}
 }
 
-func TestSelectionKeepsASharedWrapperInactiveAndShowsOnlySafeWords(t *testing.T) {
-	w := pageWindow(t, "/cases/selection")
+func selectionOverlays(t *testing.T, w *webkit.GuideWindow) func(string) string {
+	t.Helper()
 	isolated := func(script string) string {
 		t.Helper()
 		answer := make(chan string, 1)
@@ -121,6 +121,12 @@ func TestSelectionKeepsASharedWrapperInactiveAndShowsOnlySafeWords(t *testing.T)
 			return root;
 		};
 		return true;`)
+	return isolated
+}
+
+func TestSelectionKeepsASharedWrapperInactiveAndShowsOnlySafeWords(t *testing.T) {
+	w := pageWindow(t, "/cases/selection")
+	isolated := selectionOverlays(t, w)
 	in := map[string]any{"jobs": []string{"choose"}, "personal": pointPersonal, "name": "example-user"}
 	pending := startPagePointWith(t, w, in)
 	if got := isolated(`return String([...fixtureOverlays.keys()].some(el => el.isConnected && el.dataset.guideStudio === 'selection-escape'));`); got != "true" {
@@ -152,6 +158,53 @@ func TestSelectionKeepsASharedWrapperInactiveAndShowsOnlySafeWords(t *testing.T)
 	}
 	if clicks := webkit.EvalPage(w, `return String(window.fixtureClicks ?? 0)`); clicks != "0" {
 		t.Fatalf("selection sent %s clicks to the provider", clicks)
+	}
+}
+
+func TestSelectionUsesTheNearestTextButDoesNotUseHelpLinksAsFields(t *testing.T) {
+	w := pageWindow(t, "/cases/selection")
+	webkit.EvalPage(w, `document.querySelector('form label').insertAdjacentHTML('beforeend',' <a id="field-help" href="/settings">Help</a>');
+		document.body.insertAdjacentHTML('beforeend','<div id="outer-text"><span id="inner-text">Token</span></div>');
+		document.querySelector('form').insertAdjacentHTML('afterbegin','<h2>Token settings</h2>'); return 1`)
+	got, _ := pointAt(t, w, "#inner-text", "read")
+	if len(got.Candidates) == 0 || got.Candidates[0].Matcher == nil || got.Candidates[0].Matcher.CSS != "#inner-text" {
+		t.Errorf("selecting nested text did not pick the closest usable element: %+v", got)
+	}
+	got, _ = pointAt(t, w, "#field-help", "text")
+	if got.Refused != "text" || got.Blocked == nil || *got.Blocked != 0 {
+		t.Errorf("selecting a help link picked the field: %+v", got)
+	}
+	got, _ = pointAt(t, w, "form h2", "marker")
+	if len(got.Candidates) != 1 || got.Candidates[0].Matcher == nil || got.Candidates[0].Matcher.Text != "Token settings" {
+		t.Errorf("selecting a heading picked its form: %+v", got)
+	}
+}
+
+func TestSelectionDropsItsLabelWhenItLearnsAPersonalValue(t *testing.T) {
+	w := pageWindow(t, "/cases/selection")
+	webkit.EvalPage(w, `document.body.insertAdjacentHTML('beforeend','<p id="account-owner">Different name</p>'); return 1`)
+	isolated := selectionOverlays(t, w)
+	input := map[string]any{"jobs": []string{"choose"}, "name": "fixture-new-login",
+		"collect": []guide.Collect{{Kind: "login", Control: &guide.Matcher{CSS: "#account-owner"}}}}
+	pending := startPagePointWith(t, w, input)
+	webkit.EvalPage(w, `const menu = document.querySelector('#token-expiry button');
+		menu.dispatchEvent(new MouseEvent('mousemove', {bubbles:true})); return 1`)
+	text := `return [...fixtureOverlays].filter(([el]) => el.isConnected && el.dataset.guideStudio === 'pick')
+		.map(([, root]) => root.textContent).join('');`
+	if got := isolated(text); got != "Use this menu for fixture-new-login" {
+		t.Fatalf("the fixture never showed the formerly safe label: %q", got)
+	}
+	webkit.EvalPage(w, `document.querySelector('#account-owner').textContent = 'fixture-new-login';
+		document.querySelector('#token-expiry button').click(); return 1`)
+	if got, _ := pointPageResult(t, pending); got.Refused != "" || got.Blocked != nil {
+		t.Fatalf("click did not refresh the personal values: %+v", got)
+	}
+	webkit.EvalPage(w, `document.querySelector('#token-expiry button')
+		.dispatchEvent(new MouseEvent('mousemove', {bubbles:true})); return 1`)
+	got := isolated(text)
+	captureprobes.AssertFixtureAbsent(t, "point/late-selection-overlay", got)
+	if got != "Use this menu" {
+		t.Fatalf("late collection did not leave a fixed label: %q", got)
 	}
 }
 

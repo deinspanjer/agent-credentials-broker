@@ -151,7 +151,11 @@ function showPointResult(message, result) {
     warning.setAttribute('role', 'alert');
     warning.append(element('p', result.unusable || result.lead));
     if (result.findings?.length) warning.append(findingList(result.findings));
-    if (result.skipped?.length) warning.append(skippedLocators(result.skipped));
+    if (result.skipped?.length) {
+      const details = element('details');
+      details.append(element('summary', 'How the studio chose'), skippedLocators(result.skipped));
+      warning.append(details);
+    }
     message.replaceChildren(warning);
   }
 }

@@ -141,6 +141,22 @@ func TestNoMarkerPointingOffTheRoutes(t *testing.T) {
 	}
 }
 
+func TestAFormThatBecameReservedCannotBeSelectedByTestID(t *testing.T) {
+	f := markerFixture(t, "draft", func(recipe *guide.Recipe) {
+		recipe.Steps[1].Recognize = &guide.Matcher{CSS: `form[action="/settings/reserved"]`}
+	})
+	original := string(readFixtureBytes(t, f.draft))
+	f.start(markerPoint(t, f.playPage(-1, nil, nil, 0).Marker))
+	f.click([]byte(`{"page":"ok","element":{"kind":"other","role":"form","name":"","hidden":[]},"candidates":[
+		{"shape":"form","matcher":{"css":"form[action=\"/settings/reserved\"]"},"count":1,"ambiguous":false,"target":true},
+		{"shape":"testId","matcher":{"css":"[data-testid=\"form-target\"]"},"count":1,"ambiguous":false,"target":true}]}`), true)
+	reply, err := f.studio.pointResult(nil)
+	retry, _ := reply.(map[string]any)
+	if err != nil || retry["pending"] != true || string(readFixtureBytes(t, f.draft)) != original {
+		t.Fatalf("a reserved form was not refused without ending selection: %v %v", reply, err)
+	}
+}
+
 func TestNoMarkerPointingOnAGuideWithADraft(t *testing.T) {
 	f := markerFixture(t, "guide", nil)
 	f.work.guideHasDraft = true

@@ -162,6 +162,7 @@ type pointSession struct {
 	request  pointRequest
 	prompt   string
 	refusals [][]pointSkip
+	again    bool
 }
 
 type pointRequest struct {
@@ -262,17 +263,7 @@ func (p *pointSession) approve(w *workWindow) (any, error) {
 	p.request.Approved = make([]bool, len(choices))
 	p.refusals = make([][]pointSkip, len(choices))
 	for i, choice := range choices {
-		locator, skipped := choosePoint(choice.Candidates, p.request.Personal, p.jobs, conflicts)
-		if choice.Kind == "form" {
-			for _, candidate := range choice.Candidates {
-				if candidate.Shape == "form" && candidate.Matcher != nil {
-					if reason := conflicts[matcherKey(candidate.Matcher, false)]; reason != "" {
-						locator, skipped = nil, []pointSkip{{Shape: shapeWords["form"], Reason: reason}}
-						break
-					}
-				}
-			}
-		}
+		locator, skipped := p.choose(choice.Candidates, p.request.Personal, conflicts)
 		if locator == nil {
 			p.refusals[i] = skipped
 			continue
@@ -289,7 +280,11 @@ func (p *pointSession) approve(w *workWindow) (any, error) {
 	if count == 0 {
 		kind := pointKinds[p.jobs[0]]
 		if len(choices) == 0 {
-			return map[string]string{"unusable": fmt.Sprintf("This page does not show %s. If it appears after another action, do that on the page, then press Select on page.", kind)}, nil
+			button := "Select on page"
+			if p.again {
+				button = "Select again"
+			}
+			return map[string]string{"unusable": fmt.Sprintf("This page does not show %s. If it appears after another action, do that on the page, then press %s.", kind, button)}, nil
 		}
 		var skipped []pointSkip
 		for _, reasons := range p.refusals {
@@ -305,6 +300,19 @@ func (p *pointSession) approve(w *workWindow) (any, error) {
 	return nil, nil
 }
 
+func (p *pointSession) choose(candidates []pointCandidate, personal []Personal, conflicts map[probeKey]string) (*guide.Matcher, []pointSkip) {
+	if p.jobs[0] == pointMarker {
+		for _, candidate := range candidates {
+			if candidate.Shape == "form" && candidate.Matcher != nil {
+				if reason := conflicts[matcherKey(candidate.Matcher, false)]; reason != "" {
+					return nil, []pointSkip{{Shape: shapeWords["form"], Reason: reason}}
+				}
+			}
+		}
+	}
+	return choosePoint(candidates, personal, p.jobs, conflicts)
+}
+
 func (p *pointSession) next(t *pageTools, refresh bool) {
 	w := p.pending.work
 	p.pending = &pendingPick{work: w, purpose: "point", address: p.pending.address,
@@ -313,6 +321,7 @@ func (p *pointSession) next(t *pageTools, refresh bool) {
 	in := pointRequest{pageRequest: pageRequest{Call: "point.next", Origin: p.request.Origin}, Selection: p.request.Selection}
 	if refresh {
 		in.Approved = p.request.Approved
+		in.Name = p.request.Name
 	}
 	data, _ := json.Marshal(in)
 	w.window.Run(CallBody(), data, p.pending.finish)
@@ -349,10 +358,12 @@ func (s library) startPoint(body json.RawMessage) (any, error) {
 	}
 	page := w.pageAt(pending.address)
 	var part pointPart
+	var again bool
 	if report := page.Page; report != nil && report.step != nil {
 		for _, row := range report.Parts {
 			if row.Point == request.Point {
 				part = pointingPart(report.step, row.locator, w.values)
+				again = row.Repaired
 				break
 			}
 		}
@@ -407,7 +418,7 @@ func (s library) startPoint(body json.RawMessage) (any, error) {
 			in.Tokens = append(in.Tokens, step.Token)
 		}
 	}
-	session := &pointSession{pointPart: part, pending: pending, recipe: w.recipe, request: in}
+	session := &pointSession{pointPart: part, pending: pending, recipe: w.recipe, request: in, again: again}
 	refusal, err := session.approve(w)
 	if err != nil {
 		return nil, err
@@ -477,6 +488,7 @@ func (s library) pointResult(json.RawMessage) (any, error) {
 	}
 	if answer.Rescan {
 		point.request.Personal = t.personal(w.view.Site)
+		point.request.Name = safePointText(point.request.Name, point.request.Personal)
 		refusal, err := point.approve(w)
 		if err != nil || refusal != nil {
 			return refusal, err
@@ -486,7 +498,7 @@ func (s library) pointResult(json.RawMessage) (any, error) {
 		return map[string]any{"pending": true, "prompt": point.prompt}, nil
 	}
 	personal := s.tools.personal(w.view.Site)
-	locator, skipped := choosePoint(answer.Candidates, personal, point.jobs, pointConflict(w, point.pointPart, personal))
+	locator, skipped := point.choose(answer.Candidates, personal, pointConflict(w, point.pointPart, personal))
 	if locator == nil || answer.Blocked != nil || answer.Refused != "" {
 		reason := noPointLocator
 		if answer.Blocked != nil && *answer.Blocked > 0 && *answer.Blocked <= len(point.refusals) && len(skipped) == 0 {

@@ -45,11 +45,11 @@ async function guideStudioPage(input) {
         revision: input.revision,
         id: input.selectionId,
         resolve,
-        next(update, approvals) {
+        next(update, approvals, name) {
           if (!selection || this.resolve) return { page: 'changed' };
           return new Promise(resolve => {
             this.resolve = resolve;
-            if (update) selection.update(update, approvals);
+            if (update) selection.update(update, approvals, name);
             selection.check(this);
           });
         },
@@ -301,26 +301,43 @@ async function guideStudioPage(input) {
     return null;
   }
 
-  function pointTarget(raw, job, available, visible, event) {
+  function pointLabels(field) {
+    const refs = [field.getAttribute('aria-labelledby'), field.getAttribute('aria-describedby')]
+      .flatMap(value => norm(value).split(' ')).filter(Boolean);
+    return [...(field.labels ?? []), ...refs.map(id => document.getElementById(id)).filter(Boolean),
+      field.querySelector(':scope > legend')].filter(Boolean);
+  }
+
+  function pointTarget(raw, job, entries, visible, event) {
     if (!(raw instanceof Element)) return null;
     if (job === 'marker') return raw.closest('h1,h2,h3,h4,h5,h6,[role=heading]') ?? raw.closest('form') ?? raw;
+    const available = [...entries.keys()];
+    const generic = ['token', 'read'].includes(job);
+    const interactive = raw.closest('a[href], button, [role=button], [role=link], input[type=button], input[type=submit]');
+    if (job !== 'next' && interactive && !popup(interactive)) {
+      return generic && entries.has(interactive) ? interactive : null;
+    }
     const direct = subject(raw);
-    const entries = available.filter(el => el.contains(direct));
-    if (entries.length === 1) return entries[0];
-    if (entries.length > 1) return null;
-    if (raw.closest('a[href], button, [role=button], [role=link]')) return null;
-    const associated = available.filter(el => {
+    const onControl = available.filter(el => (!generic || isField(el)) && el.contains(direct));
+    if (onControl.length === 1) return onControl[0];
+    if (onControl.length > 1) return null;
+    if (generic) {
+      let closest;
+      for (let at = raw; at && !at.matches(zoneEnd); at = at.parentElement) {
+        if (!entries.has(at)) continue;
+        if (entries.get(at).usable) return at;
+        closest ??= at;
+      }
+      if (closest) return closest;
+    }
+    const controls = generic ? available.filter(isField) : available;
+    const associated = controls.filter(el => {
       const members = [el, ...visible.filter(field => field !== el && el.contains(field))];
       if (job === 'dateOption') {
         const date = dateAlias(el, visible);
         if (date) members.push(date);
       }
-      return members.some(field => {
-        const refs = [field.getAttribute('aria-labelledby'), field.getAttribute('aria-describedby')]
-          .flatMap(value => norm(value).split(' ')).filter(Boolean);
-        const labels = [...(field.labels ?? []), ...refs.map(id => document.getElementById(id)), field.querySelector(':scope > legend')];
-        return field === raw || labels.some(label => label?.contains(raw));
-      });
+      return members.some(field => field === raw || pointLabels(field).some(label => label.contains(raw)));
     });
     if (associated.length) return associated.length === 1 ? associated[0] : null;
     if (job === 'dateOption') {
@@ -328,7 +345,7 @@ async function guideStudioPage(input) {
       if (options.length) return options.length === 1 ? options[0] : null;
     }
     for (let at = raw; at && !at.matches(zoneEnd); at = at.parentElement) {
-      const inside = available.filter(el => at.contains(el));
+      const inside = controls.filter(el => at.contains(el));
       if (inside.length > 1) return null;
       if (inside.length === 1) {
         const control = inside[0];
@@ -341,11 +358,6 @@ async function guideStudioPage(input) {
           at.contains(field) && !control.contains(field) && field !== companion) ? control : null;
       }
       if (visible.some(field => at.contains(field))) break;
-    }
-    if (['token', 'read'].includes(job) && !raw.matches(zoneEnd)) {
-      for (let at = raw; at && !at.matches(zoneEnd); at = at.parentElement) {
-        if (stable(at) && !visible.some(field => at.contains(field))) return at;
-      }
     }
     return null;
   }
@@ -448,10 +460,11 @@ async function guideStudioPage(input) {
     const sharedChoice = inputIs(el, 'radio') ||
       inputIs(el, 'checkbox') && field && find({ named: field }).length > 1;
     if (job === 'marker') {
-      const markerForm = el.closest('form');
-      const action = addressMatcher('form', 'action', markerForm?.getAttribute('action'));
-      if (action.reason) held('form', action.reason);
-      if (action.matcher) add('form', action.matcher, [action.address], markerForm);
+      if (el.matches('form')) {
+        const action = addressMatcher('form', 'action', el.getAttribute('action'));
+        if (action.reason) held('form', action.reason);
+        if (action.matcher) add('form', action.matcher, [action.address]);
+      }
       testID();
       if (control && quoteable(field)) add('field', { named: field }, [field]);
       if (!popup(el) && !el.matches('time') && !inputIs(el, 'date')) text();
@@ -546,8 +559,8 @@ async function guideStudioPage(input) {
       }, 120);
     });
     // Every label on the provider page uses a fixed kind and a scrubbed recipe name.
-    const recipeName = input.name ?? '';
-    const name = recipeName !== '(hidden)' && scrub(recipeName, personal, {}) === recipeName ? recipeName : '';
+    let recipeName = input.name ?? '';
+    const safeName = () => recipeName !== '(hidden)' && scrub(recipeName, personal, {}) === recipeName ? recipeName : '';
     const noTarget = {
       dateOption: 'Not a menu that shows a date field', choose: 'Not a menu or a group of choices',
       check: 'Not a checkbox or a choice', text: 'Not a text field', date: 'Not a date field',
@@ -562,7 +575,8 @@ async function guideStudioPage(input) {
             'disabled', 'readonly', 'href', 'action', 'value', 'aria-label', 'aria-labelledby', 'aria-describedby',
             'aria-haspopup', 'aria-checked', 'aria-hidden', 'aria-disabled'] });
       },
-      update(scan, approvals) {
+      update(scan, approvals, name) {
+        if (name !== undefined) recipeName = name;
         entries = new Map(scan.elements.map((el, i) => [el, { usable: approvals[i], index: i }]));
         visible = scan.visible;
         highlighted = null;
@@ -580,20 +594,26 @@ async function guideStudioPage(input) {
         answer({ page: 'ok', rescan: true });
       },
       handle(pick, event, raw) {
+        if (['mouseout', 'pointerout'].includes(event.type) && !event.relatedTarget) {
+          highlighted = null;
+          state.pickOutline?.clear();
+          hint?.remove();
+          return;
+        }
         if (!hovered.includes(event.type) && event.type !== 'click') return;
-        const el = pointTarget(raw, job, [...entries.keys()], visible, event);
+        const el = pointTarget(raw, job, entries, visible, event);
         const entry = entries.get(el);
         const usable = entry?.usable && el.isConnected;
         const kind = el && pointKind(el);
-        if (hovered.includes(event.type)) {
-          if (usable && el === highlighted) return;
+        if (!(usable && el === highlighted)) {
           highlighted = usable ? el : null;
           state.pickOutline?.clear();
           hint?.remove();
           if (usable) {
-          const label = `Use this ${kind}${name && !['form', 'heading'].includes(kind) ? ' for ' + name : ''}`;
-            const refs = norm(el.getAttribute('aria-labelledby')).split(' ').map(id => document.getElementById(id)).filter(Boolean);
-            const occupied = [...visible.filter(field => field !== el && !el.contains(field)), ...(el.labels ?? []), ...refs];
+            const name = safeName();
+            const label = `Use this ${kind}${name && !['form', 'heading'].includes(kind) ? ' for ' + name : ''}`;
+            const occupied = visible.filter(field => field !== el).flatMap(field => [field, ...pointLabels(field)]);
+            occupied.push(...pointLabels(el));
             drawOutlines([el], 'pick', { words: label, occupied });
           } else {
             const host = noteHost('selection-note', raw);
@@ -604,15 +624,19 @@ async function guideStudioPage(input) {
             host.shadow.append(note);
             hint = host;
           }
-          return;
         }
-        if (!pick.resolve || busy) return;
+        if (event.type !== 'click' || !pick.resolve || busy) return;
         busy = true;
+        const shownName = safeName();
         const active = () => state.pick === pick;
         // At click time even previously valid candidates may hold a new value.
         Promise.resolve(collect()).then(() => {
           if (!active()) return;
           preparePersonal();
+          if (shownName !== safeName()) {
+            highlighted = null;
+            state.pickOutline?.clear();
+          }
           const reply = el ? withoutPickShield(() => point(el)) : { page: 'ok', refused: job };
           if (!active()) return;
           if (!usable) reply.blocked = entry ? entry.index + 1 : 0;
@@ -1190,7 +1214,12 @@ async function guideStudioPage(input) {
       let above = 0, below = 0;
       for (const {el, host, box, label} of boxes) {
         if (!host.isConnected) continue;
-        const rect = el.getBoundingClientRect();
+        let rect = el.getBoundingClientRect();
+        if (purpose !== 'play' && role(el) === 'heading') {
+          const text = document.createRange();
+          text.selectNodeContents(el);
+          rect = text.getBoundingClientRect();
+        }
         box.hidden = !el.isConnected || el.getClientRects().length === 0;
         box.style.left = '0px';
         box.style.top = '0px';
@@ -1205,12 +1234,17 @@ async function guideStudioPage(input) {
           label.hidden = box.hidden;
           const { width, height } = label.getBoundingClientRect();
           const beside = rect.width < width && rect.right + width + 10 < innerWidth;
-          const x = Math.min(innerWidth - width - 4, Math.max(4, beside ? rect.right + 8 : rect.right - width));
-          let y = rect.height > 110 ? rect.top + 6 : beside ? rect.top : rect.top > 30 ? rect.top - 26 : rect.bottom + 6;
-          if (occupied.some(el => {
-            const other = el.getBoundingClientRect();
-            return x < other.right && x + width > other.left && y < other.bottom && y + height > other.top;
-          })) y = rect.bottom + 6;
+          const right = rect.right + 8;
+          const aligned = rect.right - width;
+          const above = rect.top - height - 6;
+          const below = rect.bottom + 6;
+          const preferred = [beside ? right : aligned, rect.height > 110 ? rect.top + 6 : beside ? rect.top : rect.top > 30 ? above : below];
+          const bounds = occupied.map(el => el.getBoundingClientRect());
+          const places = [preferred, [right, above], [right, below], [aligned, above], [aligned, below],
+            [rect.left - width - 8, rect.top], [right, below + height + 12], [aligned, below + height + 26]]
+            .map(([x, y]) => [Math.max(4, Math.min(x, innerWidth - width - 4)), Math.max(3, Math.min(y, innerHeight - height - 3))]);
+          const [x, y] = places.find(([x, y]) => !bounds.some(other =>
+            x < other.right && x + width > other.left && y < other.bottom && y + height > other.top)) ?? places[0];
           label.style.left = `${x - base.left}px`;
           label.style.top = `${Math.max(3, y) - base.top}px`;
         }
@@ -1361,7 +1395,7 @@ async function guideStudioPage(input) {
     const scan = input.approved ? state.pointScan : null;
     if (input.approved && (scan?.id !== input.selectionId || input.approved.length !== scan.elements.length)) return { page: 'changed' };
     state.pointScan = null;
-    return state.pick.next(scan, input.approved);
+    return state.pick.next(scan, input.approved, input.name);
   }
   const inspectEpoch = state.inspectEpoch;
   if (document.readyState === 'loading') {

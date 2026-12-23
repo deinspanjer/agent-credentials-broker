@@ -172,7 +172,9 @@ func TestStudioRepairVisualWalk(t *testing.T) {
 	waitPanel("Click the Token name field")
 	outline("[name=token_name]")
 	shot("picking", "Cancel", tokenStep)
-	webkit.EvalPage(window, `document.querySelector('h1').click(); return 1`)
+	webkit.EvalPage(window, `const h = document.querySelector('h1');
+		const box = h.getBoundingClientRect();
+		for (const type of ['mousemove','click']) h.dispatchEvent(new MouseEvent(type, {bubbles:true,cancelable:true,clientX:box.left+45,clientY:box.top+12})); return 1`)
 	shot("refused", "That is not a text field.", tokenStep)
 
 	webkit.EvalPage(window, `document.querySelector('[name=token_name]').click(); return 1`)
