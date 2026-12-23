@@ -93,27 +93,27 @@ The strip's button SHALL read **Fill this step** while fields are left, **Stop**
 - **THEN** the button in the same place reads **Generate token**
 
 ### Requirement: The strip opens the token page
-When the page shows no step of the guide and the next step is on the page at the guide's opening address, the strip SHALL offer **Open the token page**, which loads that address in the guide's session and sends nothing else to the page. That holds for the first step, and for a step that the guide has found there. For any other step, the strip SHALL say what to look for. It SHALL NOT only tell the user to go to a page whose address the guide holds.
+When the page shows no step of the guide and the next step is on the page at the guide's opening address, the strip SHALL offer **Open the token page**, which loads that address in the guide's session and sends nothing else to the page. That holds for the first step, and for a step that the guide has found there. For any other step, the strip SHALL name it and, unless a form may have been sent, what to look for. It SHALL NOT only send the user to a page whose address the guide holds.
 
 #### Scenario: The settings page
-- **WHEN** the token form was open, and the user follows a link to the provider's settings
+- **WHEN** the token form was open with a field still to set, and the user follows a link to the provider's settings
 - **THEN** the strip names the next step and its button reads **Open the token page**
 - **AND** pressing it loads the form, still signed in, and the page receives no click
 
 #### Scenario: A wizard's second page
-- **WHEN** the next step is a wizard's second, which the guide has not found at the opening address, and the user is on the settings page
+- **WHEN** the user goes to the settings page from a wizard's second page, which has a field still to set and is not at the opening address
 - **THEN** the strip names that step and the fields to look for, and offers no page
 
 #### Scenario: The page is already there
 - **WHEN** the page at the opening address shows none of the guide's steps
-- **THEN** the strip says so and does not offer to open it
+- **THEN** the strip says so, says to do a sign-in first if the page asks for one, and does not offer to open it
 
 #### Scenario: The token page does not open
 - **WHEN** the user presses **Open the token page** without a network connection
-- **THEN** the page that was there stays, and the strip says that the token page didn't open and offers it again
+- **THEN** the page that was there stays, and the strip says that the token page didn't open and offers it again in the same way, as a button or as a link
 
 ### Requirement: The strip never hurries the user off a page that may matter
-Where the user may have to finish something on the page, the strip SHALL first say when to stay, and SHALL offer **Open the token page** only as a link under that sentence, never in its button's place: before the token page was reached since the guide last loaded it, on another site, and after a form may have been sent. A form may have been sent when the last page with a step showed one that submits or holds the token, with no field open or with a stopped fill.
+Where the user may have to finish something on the page, the strip SHALL first say when to stay, and SHALL offer **Open the token page** only as a link under that sentence, never in its button's place: before the guide saw a step on the token page since it last loaded it, on another site, and after a form may have been sent. A sent form is one whose action was relayed or submitted, that had no field open, or that a page of the guide's routes follows.
 
 #### Scenario: A sign-in that the guide does not name
 - **WHEN** the provider answers the opening address with a page to confirm the sign-in that the recipe does not name
@@ -123,6 +123,14 @@ Where the user may have to finish something on the page, the strip SHALL first s
 - **WHEN** the user presses **Generate token** in the strip, and a page follows that the guide does not know, such as a changed page that shows the token once
 - **THEN** the strip says to stay on the page if it shows the new token or asks to confirm something
 - **AND** a second press in the same place of the strip does nothing
+
+#### Scenario: A form sent by hand with other values
+- **WHEN** the user changes a field, presses the page's own **Generate token**, and a page follows that the guide does not know
+- **THEN** the strip says to stay on the page if it shows the new token, and offers the token page only as a link
+
+#### Scenario: A page left too early
+- **WHEN** the user leaves the page with the new token before pressing **Use this token**, and is on the provider's settings page
+- **THEN** the strip offers the token page as a link, to start again with a new form
 
 #### Scenario: A named sign-in page
 - **WHEN** the page shows the sign-in form that the recipe names

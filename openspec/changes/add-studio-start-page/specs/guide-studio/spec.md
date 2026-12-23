@@ -17,19 +17,20 @@
 
 #### Scenario: The load fails
 - **WHEN** the author presses **Play** and the opening address cannot be reached
-- **THEN** the page stays, the strip says that the token page didn't open and offers it again, and the play expects the first step
+- **THEN** the page stays and the play expects the first step
+- **AND** on a page without a step the strip says that the token page didn't open
 
 ### Requirement: The strip opens the page of the step that comes next
 In the studio, the strip SHALL offer **Open the token page** by the token guide's rules (requirement "The strip opens the token page"). During a play, the next step SHALL be the one that the play expects. When the recipe has no opening address that passes the check, the strip SHALL offer no page and SHALL say what to look for. The left column SHALL NOT repeat the offer or tell the author to go to a page whose address the recipe holds.
 
 #### Scenario: A page in between
-- **WHEN** a play expects the token form's first step, and the author has seen the form and is on the site's settings page
+- **WHEN** a play expects the token form's first step, the guide has seen that step on the form, and the author is on the site's settings page, off the routes
 - **THEN** the strip names that step and offers **Open the token page**, and pressing it loads the opening address, where the panel lists the step's parts
-- **AND** the panel says that the step is on another page, and neither repeats the button nor tells the author to go on
+- **AND** before the press, the panel says that the step is on another page, and neither repeats the button nor tells the author to go on
 
 #### Scenario: A draft whose first marker is broken
-- **WHEN** a play expects a step whose marker finds nothing, the author has seen the page at the opening address, and is on the site's settings page
-- **THEN** the strip offers **Open the token page** as a button
+- **WHEN** a play expects the first step, whose marker finds nothing on the form, and the author goes from the form to the site's settings page
+- **THEN** the strip says to do a sign-in first if the page asks for one, and offers **Open the token page** as a link
 
 #### Scenario: A play that is ahead of the page
 - **WHEN** a one-page form's play expects the third step, the page at the opening address showed that step's marker, and the author goes back in the guide and then to the settings page
@@ -44,7 +45,7 @@ In the studio, the strip SHALL offer **Open the token page** by the token guide'
 - **THEN** the strip names the next step and the fields to look for, and offers no button and no link
 
 ### Requirement: A sign-in on the way to the opening address is part of the walk
-When the site answers the opening address with another page, such as a sign-in, the play SHALL keep the step that it expects. The strip SHALL say to do a sign-in first, before it offers the token page, and neither the strip nor the panel SHALL report a failure. When a page then shows the step, the play SHALL go on with it.
+When the site answers the opening address with a sign-in, at that address or another, the play SHALL keep the step that it expects. The strip SHALL say to do a sign-in first, before it offers the token page. The panel SHALL NOT say that the guide can't find the step without saying that a sign-in comes first. When a page then shows the step, the play SHALL go on with it.
 
 #### Scenario: Signed out
 - **WHEN** the author opens a draft, signed out, and presses **Play**, and the site redirects the opening address to a sign-in page that the recipe does not name
@@ -57,6 +58,10 @@ When the site answers the opening address with another page, such as a sign-in, 
 #### Scenario: The site goes somewhere else
 - **WHEN** the author signs in and the site shows its start page instead
 - **THEN** the link in the strip loads the opening address in the signed-in session
+
+#### Scenario: A sign-in at the opening address itself
+- **WHEN** the site answers the opening address with a page to confirm the sign-in, without a redirect
+- **THEN** the strip and the panel say to do that first, and the strip offers no page
 
 #### Scenario: An identity provider's page
 - **WHEN** the sign-in goes through a page on another origin
@@ -283,6 +288,10 @@ The panel SHALL name the step the play expects and mark steps in the list as **p
 #### Scenario: The page where the guide starts
 - **WHEN** the page at the opening address is there, and the marker of the expected first step, “Fine-grained token form”, finds nothing on it
 - **THEN** the panel says that the guide can't find “Fine-grained token form” on this page, says to select the step if this is the right page, and offers **Select on page**
+
+#### Scenario: A page after the form was sent
+- **WHEN** the author has sent the form, the play expects **Generate token**, and the page that follows is on the routes and matches no marker
+- **THEN** the panel says that this page may come after **Generate token**, and offers **Select on page** for the step after it, not for **Generate token**
 
 ### Requirement: The studio keeps what the developer typed
 The studio SHALL keep the text, choices, and rows that the author entered into a field of the left column and that no action has taken yet, across every redraw of its screen: after another action, after a refused action, after a change of the studio's state, and after something is opened and closed. It SHALL forget such input once the action that takes it succeeds, and SHALL keep it in the interface's memory only, apart from the draft in the store.

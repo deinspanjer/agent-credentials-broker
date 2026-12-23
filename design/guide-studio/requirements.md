@@ -487,10 +487,10 @@ The right side SHALL load a draft as it loads a guide: at its opening address wi
 ### New: The strip opens the page of the step that comes next
 The owner moved this from the panel to the strip above the page on 2026-12-23, for the studio and the configuration app: where the guide knows the address of the page that it needs, the reader gets a button for it, and no text only tells them to go there.
 
-When the page shows no step of the guide and the next step is on the page at the recipe's opening address, the strip SHALL offer **Open the token page**, which SHALL load only that address and SHALL send nothing else to the page. The next step is there when it is the guide's first, or when the guide has found its marker there, as on a one-page form. During a play, the next step is the one that the play expects. For any other step, the strip SHALL offer no page and SHALL say what to look for. Where the reader may have to finish something on the page first, the strip SHALL say so first and SHALL offer the page only as a link under that sentence. The panel SHALL NOT repeat the offer.
+When the page shows no step of the guide and the next step is on the page at the recipe's opening address, the strip SHALL offer **Open the token page**, which SHALL load only that address and SHALL send nothing else to the page. The next step is there when it is the guide's first, or when the guide has found its marker there, as on a one-page form. During a play, the next step is the one that the play expects. For any other step, the strip SHALL name it and say what to look for. Where the reader may have to finish something on the page first, the strip SHALL say so first and SHALL offer the page only as a link under that sentence. After a form may have been sent, that link SHALL be there for any step, to start again. The panel SHALL NOT repeat the offer.
 
 - Scenario: A page in between
-  - **WHEN** a play expects the token form's first step, and the author has seen the form and is on the site's settings page
+  - **WHEN** a play expects the token form's first step, the guide has seen that step on the form, and the author is on the site's settings page
   - **THEN** the strip's button reads **Open the token page**, and pressing it loads the opening address, where the panel lists the step's parts
 
 - Scenario: A later step of a one-page form
@@ -498,7 +498,7 @@ When the page shows no step of the guide and the next step is on the page at the
   - **THEN** the strip offers the token page, and pressing the button loads the opening address
 
 - Scenario: A wizard's second page
-  - **WHEN** a wizard's second step comes next, whose marker the guide did not find on the page at the opening address
+  - **WHEN** the author goes to the site's settings page from a wizard's second page, which has a field still to set and whose marker the guide did not find on the page at the opening address
   - **THEN** the strip offers no page, and names the step and the fields to look for
 
 - Scenario: A page that may show a token once
@@ -506,7 +506,7 @@ When the page shows no step of the guide and the next step is on the page at the
   - **THEN** the strip says to stay on the page if it shows the new token, and nothing in the place of its button leads away from the page
 
 - Scenario: The configuration app
-  - **WHEN** the reader of the configuration app's guide follows a link from the token form to the provider's settings
+  - **WHEN** the reader of the configuration app's guide follows a link from the token form, with a field still to set, to the provider's settings
   - **THEN** the strip's button reads **Open the token page** and loads the form
 
 ### Changes a requirement that exists then: The provider's page and the studio's panel share one window

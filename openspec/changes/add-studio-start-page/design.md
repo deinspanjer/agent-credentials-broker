@@ -82,27 +82,33 @@ The strip offers the page itself: a button in the strip's fixed place, or a link
 
 A wizard that changes nothing in the address cannot be told from a one-page form. The button then loads its first page.
 
-**What the strip shows.** The first row that applies wins. NEXT stands for "step 2, “Repository access”".
+**What the strip shows.** The first row that applies wins. NEXT stands for "step 2, “Repository access”". STAY stands for "If this page shows your new token or asks you to confirm something, stay on it."
 
 | The page | Text, when the step's address is known | Offer | Text, when it is not |
 | --- | --- | --- | --- |
-| A load of the opening address failed | The token page didn't open. Check your connection, then try again. | button | The page didn't open. Check your connection. |
-| Loading; an interruption that the recipe names; another language; a step; a held token | as today | the step's own | as today |
+| Loading; a discarded reply; an interruption that the recipe names; another language; a step; a held token | as today | the step's own | as today |
 | Every step is done | Every step of this guide is done. | none | the same |
-| No step, and the form may have been sent | If this page shows your new token or asks you to confirm something, stay on it. To start again with a new form, open the token page: | link | Next is NEXT. If this page shows your new token or asks you to confirm something, stay on it. |
+| The form may have been sent | STAY To start again with a new form, open the token page: | link | Next is NEXT. STAY To start again with a new form, open the token page: (with the link; a recipe without an opening address ends after STAY) |
 | Another site | The guide does nothing on this site. If you are asked to sign in or confirm that it's you, do that first. If the token page doesn't open after that, open it here: | link | The guide does nothing on this site. It goes on when you are back on github.com. |
-| The page at the opening address, without a step | The guide sees none of its steps on this page. | none | the same |
+| The page at the opening address, without a step | The guide sees none of its steps on this page. If you are asked to sign in or confirm that it's you, do that first. | none | the same |
+| Nothing loaded | The token page didn't open. Check your connection, then try again. | button | The page didn't open. Check your connection. |
 | A page of the provider, before the opening page was reached | If this page asks you to sign in or confirm that it's you, do that first. If the token page doesn't open after that, open it here: | link | as in the next row |
 | A page of the provider, after it was reached | Next is NEXT, on the token page. | button | Next is NEXT. Go on to the page that has All repositories. |
 
 - **What to look for.** The last text names up to three labels of the fields that the step fills. A step without fills names its next action: "the page that has the Generate token button". A step with neither: "Go on to the page that shows it."
-- **The opening page was reached** when a document at the opening address has been there since the guide last loaded that address, whether or not it showed a step. So a draft with a broken marker, whose form the author has seen, gets the button on the settings page. A redirect to a sign-in has not reached it.
-- **The form may have been sent** when the last page that showed a step showed one that submits or that holds the token, and either no field before that action was open or a fill had stopped there. The second case is a provider that changed its form: the reader finishes by hand, and the page with the token may be one that the guide does not know either. A form that the reader left before that counts as not sent.
+- **The opening page was reached** when the guide has seen one of its steps on the page at the opening address since it last loaded that address. A sign-in can appear at the opening address itself, so a document there proves nothing. A draft whose first marker is broken never counts as there. Its author gets the link on the settings page, and the button once the marker is repaired.
+- **The form may have been sent** when one of these is true of the last page that showed a step. The last two count only when a step on it has a next action or holds the token. Whether the action is marked `submits` does not matter, because that key is optional.
+  - The strip relayed the next action there.
+  - WebKit reported a form's submission from that page. `decidePolicyForNavigationAction:` tells the host when the main frame's navigation is of the type form submitted or form resubmitted.
+  - No field of that page's steps was open at the last reading, or a fill had stopped there. In the second case the provider changed its form, and the reader finishes by hand.
+  - A field was open, and the page now in view is on the guide's routes. The reader may have sent the form with other values, or before the next reading, which runs once a second.
+
+  So the reader who leaves an unfinished form for the settings, which are off the routes, gets the button. A step in view, or the arrival of a document that the guide loaded, ends this state.
 - **A link, not a button, wherever leaving can lose something.** The button is where the reader has just pressed **Generate token**. A second press of an impatient reader must not hit **Open the token page** on the page that shows a token once. The link stands under the sentence that says when to stay.
-- **After a failed load** WebKit keeps the page that was there. The host sees that a load it asked for ended on the same document, and says so until the next navigation. The configuration app's reader has no address bar to tell them.
+- **After a failed load** WebKit keeps the page that was there. The host sees that a load it asked for ended on the same document. Until the next navigation, the row that applies then says so first. With the button, the text is "The token page didn't open. Check your connection, then try again." With the link or without an offer, "The token page didn't open. Check your connection." stands before the row's text, and the offer stays what it was. A failure never turns a link into a button. A step in view keeps its own text and button. The configuration app's reader has no address bar to tell them.
 - **No "Load this page again".** On the opening page itself the reader is where the button would lead. In the studio, **Play again** loads it afresh.
 
-`Host.Press` and the new command `open` of the strip both check the offer again and answer with an effect that opens the page. The window then loads `Host.OpenAddress` with `loadPage:`. The strip sends no address, and the provider's page can send neither command. Only the load that arrives resets "reached" and "sent". The step list, and a play's progress, stay.
+`Host.Press` and the new command `open` of the strip both check the offer again and answer with an effect that opens the page. The window then loads `Host.OpenAddress` with `loadPage:`. The strip sends no address, and the provider's page can send neither command. Only a load that arrives resets "reached" and "sent". The step list, and a play's progress, stay.
 
 Alternatives:
 
@@ -110,20 +116,25 @@ Alternatives:
 - **Only in the studio.** Lost: the shared strip would need a second set of texts, and the reader who knows least would have the least help.
 - **A name for the page in the recipe.** "Open the token page" also covers GitHub's list of tokens, which the review guide opens, and today's text says the same. Lost for now: a new key for one label.
 - **A filled button everywhere.** Lost: on a sign-in, on another site, and after a submission it would be the brightest thing on a page that the reader must finish first.
-- **No way out after a submission.** Lost: a reader who only went to the settings from a filled form would be told to look for the page themselves.
+- **No way out after a submission.** Lost: a reader who only went to the settings from a filled form, or who left the token page too early, would have no way to start again.
+- **Count a form as sent only when its next action is marked `submits`.** Lost: a recipe without the optional key would put the button on a page that shows a token once. `testdata/guide-pages/review.json` is such a recipe.
 
 ### What the panel says
 
-The panel does not repeat the strip's button or its sentence. It says only what the strip cannot: what the play knows, and what can be repaired.
+The panel does not repeat the strip's button or its sentence. It says only what the strip cannot: what the play knows, and what can be repaired. The first row that applies wins.
 
 | During a play, the page | The panel shows |
 | --- | --- |
-| is off the guide's routes | the step's name, "This step is on another page.", and the closed **Already on the step's page?** |
-| is on the routes, and the step's marker finds nothing | The guide can't find “Fine-grained token form” on this page. If this is the right page, select the step on it. **Select on page** |
-| is on its way | Reading the page… |
 | never loaded | No page has loaded yet. |
+| is on its way | Reading the page… |
+| may follow a form that was sent, and the expected step was on the last page that showed a step | This page may come after “Generate token”. On the routes, when a later step's marker finds nothing: If it is the page for “Use the new token”, select that step on it. **Select on page** |
+| is off the guide's routes | the step's name, "This step is on another page.", and the closed **Already on the step's page?** |
+| is the page at the opening address, before the guide saw a step there | The guide can't find “Fine-grained token form” on this page. If you are asked to sign in or confirm that it's you, do that first. If this is the right page, select the step on it. **Select on page** |
+| is on the routes, and the step's marker finds nothing | The guide can't find “Fine-grained token form” on this page. If this is the right page, select the step on it. **Select on page** |
 
 - "Go on to the page that shows this step." and "Its address is …" go. For a step without a known address, the strip says what to look for.
+- **After a form was sent** the play still expects the step that sent it. To offer that step for repair on the next page would move its marker to the wrong page. So the panel offers the step after it. The studio's repair already takes any step's number. The host tells the play that the form may have been sent, through a tagged method.
+- **A sign-in at the opening address** cannot be told from a form whose marker is broken. So the panel says both, the sign-in first.
 - "Step 1 is done. Continue on the page until this step appears." stays. It is about the page in view.
 - **While a page is on its way**, today's panel checks the origin of the requested address first and says that the page is on another site, while the old page is still in view. `reportAt` and `inspectPage` now check first whether a document is there.
 
@@ -232,7 +243,7 @@ No system, component, or relationship is added. The studio window's description 
 | --- | --- |
 | A draft and a guide open at the same address for the same recipe, and at the root for the same failures. | Go tests of `recipeFile.work` with `Host.OpenAddress`. |
 | The strip shows each row of its table, in both builds. | Go table tests of the host, and page tests that press the button and the link. |
-| A page that may show a token once has no button in the strip's fixed place. | A page test that submits a form to a page that the guide does not know, in both builds. |
+| A page that may show a token once has no button in the strip's fixed place. | Page tests that send a form in each way of the list above, to a page that the guide does not know, in both builds. |
 | **Play** counts nothing from the page before, sends one request, and keeps the session. | A tagged page test that records requests, clicks, and cookies. |
 | A load that the app starts never gives the old document the new address. | A page test in both builds, with a server that holds its answer. |
 | The bar follows loads, redirects, failures, and changes within the page. | Tagged native tests, one for each row of the table above. |
@@ -241,9 +252,9 @@ No system, component, or relationship is added. The studio window's description 
 | The app holds no address bar and no studio code. | The markers of `test/signed-build.bun.js` and `TestStudioFilesAreOnlyInTheStudioBuild`. |
 | A first-time reader understands the strip and the panel. | The visual walks, checked against `docs/ui-review.md`, before the demo. |
 
-**The visual review** renders the whole window for each state: each row of the strip's table, with a known and an unknown address, and the panel beside it; **Play** redirected to a sign-in that the recipe names, and to one that it does not; a slow load to another site; and the bar's states: a page, loading, refused, failed with and without a page, and a long address at the smallest window size. The strip's rows are also rendered in the configuration app's guide window at its smallest size, 640 by 480 points.
+**The visual review** renders the whole window for each state: each row of the strip's table, with a known and an unknown address, and the panel beside it; each row that a failed load changes; a sign-in at the opening address itself; a page of the routes after a submission; **Play** redirected to a sign-in that the recipe names, and to one that it does not; a slow load to another site; and the bar's states: a page, loading, refused, failed with and without a page, and a long address at the smallest window size. The strip's rows are also rendered in the configuration app's guide window at its smallest size, 640 by 480 points.
 
-**The demo** is the owner's, on GitHub, after the last pull request. An agent prepares a draft whose opening address is GitHub's new fine-grained token form, and says how to open it. No token is created.
+**The demo** is the owner's, on GitHub, after the last pull request. An agent prepares a draft whose first marker is intact and whose opening address is GitHub's new fine-grained token form, and says how to open it. No token is created.
 
 1. **Open the draft and press Play.** GitHub asks for a sign-in and then returns to the form. *This needs the owner because only GitHub's live site, with the owner's account, shows its sign-in and its return to the address that the studio opened.*
 2. **Go to Settings.** The strip offers **Open the token page**. Press it. Then press **Play again** from another page. The form loads each time, still signed in. *This needs the owner because whether the button is easy to find and reads as the next thing to do is a judgment in a real play.*
@@ -263,9 +274,8 @@ The strip's button comes first because the owner asked for it first, and because
 
 - **[Play again loses what the author typed on the page]** → It is a new start, and the requirement says so. The tooltip says that a page loads.
 - **[A page takes the keyboard while the author types]** → Accepted, as above. If the author does not notice and presses Return, the page's form can receive that Return. On a create-token form this could submit the form. The left column has the same exposure today. After a typed address loads, the page has the keyboard anyway, so only typing during a load is affected.
-- **[A site shows its sign-in at the opening address itself]** → The strip counts the opening page as reached and says that it sees none of its steps. There is no button to press by mistake. The sign-in leads on by itself. A recipe that names the sign-in says so instead.
-- **[A sign-in or a confirmation after the opening page was reached]** → The strip offers the button there. Pressing it asks the site for the form again, and the site asks for the same confirmation again. Nothing but typed text is lost.
-- **[The reader sent the form with other values than the guide's, and the guide does not know the page that follows]** → No field is open only when the page shows the guide's values, so the strip offers the button there and not the sentence about staying. The reader sees the token on the page. Task 2.6 renders this state for the review.
+- **[A confirmation on another page, after the guide saw a step on the token page and nothing was sent]** → The strip offers the button there. Pressing it asks the site for the form again, and the site asks for the same confirmation again. Nothing but typed text is lost.
+- **[The reader sends an unfinished form by hand, the page sends it by script, and the page that follows is unknown and off the routes]** → All four must hold. WebKit then reports no submission, and the page looks like the settings page. The strip offers the button, away from the page's own button that the reader pressed. Task 2.6 renders this state for the review.
 - **[A marker that matches on a page that is not the form]** → The button loads the opening address, and the guide goes on from what is there. Stage 9 repairs the marker.
 - **[Two changes edit the token guide's strip]** → Stage 9's third pull request changes its texts first. Task 1.2 compares them.
 
