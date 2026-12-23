@@ -20,21 +20,12 @@
     {
       "id": "token-form",
       "label": "Fine-grained token form",
-      "recognize": {"css": "#studio-demo-marker:not(#studio-demo-marker)"},
+      "recognize": {"named": "user_programmatic_access[name]"},
       "read": {
         "name": {
           "kind": "match",
           "control": {"css": "input[name=\"user_programmatic_access[name]\"]:not(input)"},
           "app": "tokenName"
-        },
-        "expiry": {
-          "kind": "selection",
-          "control": {"css": "#studio-demo-expiry:not(#studio-demo-expiry)"},
-          "options": {"7": "7 days"}
-        },
-        "access": {
-          "kind": "set",
-          "control": {"css": "#studio-demo-access:not(#studio-demo-access)"}
         }
       },
       "fill": [
@@ -45,29 +36,22 @@
           "set": "text",
           "app": "tokenName",
           "reading": "name"
-        },
-        {
-          "field": "expiry",
-          "label": "Expiration",
-          "control": {"css": "#studio-demo-expiry:not(#studio-demo-expiry)"},
-          "set": "option",
-          "option": "7 days",
-          "reading": "expiry"
-        },
-        {
-          "field": "access",
-          "label": "All repositories",
-          "control": {"css": "#studio-demo-access:not(#studio-demo-access)"},
-          "set": "check",
-          "reading": "access"
         }
       ],
-      "done": [
-        {"reading": "name", "op": "equals"},
-        {"reading": "expiry", "op": "equals", "value": "7"},
-        {"reading": "access", "op": "set"}
-      ],
-      "byHand": "Set the token name, choose the expiration and repository access, then leave the form without creating a token."
+      "done": [{"reading": "name", "op": "equals"}],
+      "byHand": "Type the token name on the form."
+    },
+    {
+      "id": "expiry",
+      "label": "Expiration",
+      "recognize": {"css": "#studio-demo-expiry:not(#studio-demo-expiry)"},
+      "byHand": "Review the expiration on the form."
+    },
+    {
+      "id": "access",
+      "label": "Repository access",
+      "recognize": {"role": "heading", "text": "Repository access"},
+      "byHand": "Review repository access. Leave the form without creating a token."
     }
   ]
 }

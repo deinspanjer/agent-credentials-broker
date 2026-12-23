@@ -100,6 +100,7 @@ void studio_reply(void *handler, const void *bytes, size_t length) {
                                               styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable
                                                 backing:NSBackingStoreBuffered defer:NO];
     self.window.releasedWhenClosed = NO;
+    self.window.restorable = NO;
     self.window.contentMinSize = NSMakeSize(MIN(1160, available.width), 480);
     self.window.title = self.title;
     self.column = [[StudioColumn alloc] initWithHandle:self.handle page:self.firstPage proxyPort:port];
@@ -223,10 +224,38 @@ void studio_reply(void *handler, const void *bytes, size_t length) {
 
 - (void)presentContent:(NSView *)content visible:(BOOL)visible {
     StudioWindow *studio = self.studio;
+    StudioAddressBar *bar = [[StudioAddressBar alloc] initWithHandle:studio.handle];
+    __weak StudioGuideWindow *weakGuide = self;
+    __weak StudioWindow *weakStudio = studio;
+    bar.loadAddress = ^(NSURL *url) {
+        StudioGuideWindow *guide = weakGuide;
+        [guide loadPage:[NSURLRequest requestWithURL:url]];
+        [guide.studio.window makeFirstResponder:guide.page];
+    };
+    bar.layoutChanged = ^{ [weakStudio layout]; };
+    studio.addressBar = bar;
+    [content addSubview:bar];
     studio.note.hidden = YES;
     [studio.right addSubview:content];
     [studio layout];
     [studio.window makeFirstResponder:self.page];
+}
+
+- (void)layoutViewsInRect:(NSRect)rect {
+    StudioAddressBar *bar = self.studio.addressBar;
+    NSRect address, guide;
+    NSDivideRect(rect, &address, &guide, bar.height, NSMaxYEdge);
+    bar.frame = address;
+    [super layoutViewsInRect:guide];
+}
+
+- (void)pageLoadDidStart:(NSURL *)url {
+    [self.studio.addressBar loadingAddress:url];
+    [self.studio.column.view evaluateJavaScript:@"window.guidePanel?.navigated()" completionHandler:nil];
+}
+
+- (void)pageLoadDidFail {
+    [self.studio.addressBar loadFailed];
 }
 
 - (void)pageAddressDidChange:(NSURL *)url {
@@ -240,6 +269,7 @@ void studio_reply(void *handler, const void *bytes, size_t length) {
 }
 
 - (void)pageDocumentDidActivate:(NSURL *)url {
+    [self.studio.addressBar showDocument:url];
     goStudioDocumentActivated(self.ident);
     [self.studio.column.view evaluateJavaScript:@"window.guidePanel?.navigated()" completionHandler:nil];
 }
@@ -254,6 +284,7 @@ void studio_reply(void *handler, const void *bytes, size_t length) {
     }
     StudioWindow *studio = self.studio;
     [self.page.superview removeFromSuperview];
+    studio.addressBar = nil;
     studio.guide = nil;
     studio.note.hidden = NO;
     studio.window.title = studio.title;

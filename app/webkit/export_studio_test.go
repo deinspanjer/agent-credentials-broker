@@ -4,6 +4,7 @@ package webkit
 
 import (
 	"encoding/base64"
+	"fmt"
 	"net/http"
 )
 
@@ -42,11 +43,25 @@ func (w *TestStudio) Appearance(mode string) { <-testStudioAction(w.id, mode) }
 func (w *TestStudio) Focus() string          { return <-testStudioAction(w.id, "focus") }
 func (w *TestStudio) CommandW() string       { return <-testStudioAction(w.id, "command-w") }
 func (w *TestStudio) Snapshot() ([]byte, error) {
-	return base64.StdEncoding.DecodeString(<-testStudioAction(w.id, "snapshot"))
+	return w.SnapshotSize(1500, 820)
+}
+
+func (w *TestStudio) SnapshotSize(width, height int) ([]byte, error) {
+	return base64.StdEncoding.DecodeString(<-testStudioAction(w.id, fmt.Sprintf("snapshot:%d:%d", width, height)))
 }
 
 func (w *TestStudio) NativeSnapshot() ([]byte, error) {
 	return base64.StdEncoding.DecodeString(<-testStudioAction(w.id, "snapshot-native"))
+}
+
+func (w *TestStudio) AddressBar() string    { return <-testStudioAction(w.id, "address") }
+func (w *TestStudio) AddressFrames() string { return <-testStudioAction(w.id, "address-frames") }
+func (w *TestStudio) FocusPage() string     { return <-testStudioAction(w.id, "focus-page") }
+func (w *TestStudio) TypeAddress(text string) string {
+	return <-studioKey(w.id, text, 0, true)
+}
+func (w *TestStudio) AddressKey(text string, code uint16) string {
+	return <-studioKey(w.id, text, code, false)
 }
 
 func PressStripForTest(w *GuideWindow) { w.apply(w.host.Press()) }

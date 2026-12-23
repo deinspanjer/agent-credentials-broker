@@ -74,8 +74,9 @@ func TestTheStudioOpensTheConfigurationAppsGuide(t *testing.T) {
 		window.address = address
 		var reply struct {
 			Result struct {
-				Kind, Site, Name, Address string
-				Steps                     []string
+				Kind, Site, Name string
+				Document         uint64
+				Steps            []string
 			}
 			Error string
 		}
@@ -85,7 +86,7 @@ func TestTheStudioOpensTheConfigurationAppsGuide(t *testing.T) {
 		}
 		work := reply.Result
 		if work.Kind != "draft" || work.Site != "example.com" || work.Name != "example-token" ||
-			work.Address != address || work.Steps == nil || len(work.Steps) != 0 {
+			work.Document != 1 || work.Steps == nil || len(work.Steps) != 0 {
 			t.Fatalf("panel answer for address %q: %s", address, body)
 		}
 	}

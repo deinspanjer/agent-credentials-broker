@@ -394,7 +394,7 @@ func TestStartGuideOnExploredSite(t *testing.T) {
 	}
 	assertOpened(t, start("test-guide"))
 	got := result[workReply](t, f.call("work", nil))
-	if got.Kind != "draft" || got.Name != "test-guide" || got.Address != "https://example.org/settings" || f.rec.count != 1 {
+	if got.Kind != "draft" || got.Name != "test-guide" || f.rec.window.Address() != "https://example.org/settings" || f.rec.count != 1 {
 		t.Fatal(got)
 	}
 	if want := (guide.Recipe{Name: "test-guide", Title: "test-guide", Origin: "https://example.org"}); !reflect.DeepEqual(f.rec.window.reloaded, &want) || f.rec.window.reloadValues.ExpiryDays != 7 {

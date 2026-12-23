@@ -34,6 +34,15 @@ func TestExploreProposesFromTheSite(t *testing.T) {
 	}
 }
 
+func TestExploringAnAddressWithoutAScheme(t *testing.T) {
+	router := studioRouter(t, makeClone(t), filepath.Join(t.TempDir(), "store"))
+	reply := callStudio(t, router, "studio.explore", map[string]string{"address": "example.com/settings"})
+	got := result[proposal](t, reply)
+	if got != (proposal{Site: "example.com", Name: "example-"}) {
+		t.Fatalf("proposal: %+v", got)
+	}
+}
+
 func TestStartRefusesBadAddressesAndNamesWithoutMakingAStore(t *testing.T) {
 	clone, store := makeClone(t), filepath.Join(t.TempDir(), "missing", "store")
 	writeFixture(t, filepath.Join(clone, "guides", "written.json"), "{")
@@ -46,7 +55,7 @@ func TestStartRefusesBadAddressesAndNamesWithoutMakingAStore(t *testing.T) {
 	for _, tc := range []struct{ address, errorText string }{
 		{"http://example.com/tokens", httpsText},
 		{"https://[::1]/", siteText},
-		{"example.com", httpsText},
+		{"ftp://example.com/", httpsText},
 	} {
 		t.Run(tc.address, func(t *testing.T) {
 			assertRefusal(t, callStudio(t, router, "studio.explore", map[string]string{"address": tc.address}), tc.errorText)

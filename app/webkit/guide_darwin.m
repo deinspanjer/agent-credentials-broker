@@ -143,6 +143,7 @@ WKWebsiteDataStore *guide_data_store(int proxyPort) {
     self.provisional = YES;
     self.pageNavigation = [self.page loadRequest:request];
     goGuideLoading(self.ident);
+    [self pageLoadDidStart:url];
 }
 
 - (void)loadOpeningPage:(NSURL *)url {
@@ -185,6 +186,12 @@ WKWebsiteDataStore *guide_data_store(int proxyPort) {
 }
 
 - (void)pageDocumentDidActivate:(NSURL *)url {
+}
+
+- (void)pageLoadDidStart:(NSURL *)url {
+}
+
+- (void)pageLoadDidFail {
 }
 
 - (void)readDocument {
@@ -265,6 +272,7 @@ WKWebsiteDataStore *guide_data_store(int proxyPort) {
         self.pageNavigation = navigation;
         self.provisional = YES;
         goGuideLoading(self.ident);
+        [self pageLoadDidStart:webView.URL];
     }
 }
 
@@ -294,6 +302,7 @@ WKWebsiteDataStore *guide_data_store(int proxyPort) {
         // WebKit restores the retained document's URL before this callback.
         // It may include a history change made while the request was pending.
         [self activateDocument:self.documentURL != nil ? webView.URL : nil event:event];
+        [self pageLoadDidFail];
     }
 }
 
@@ -515,7 +524,7 @@ void guide_test_eval_view(WKWebView *view, uint64_t token, NSString *script) {
     }];
 }
 
-void guide_test_snapshot_views(NSView *content, NSArray<WKWebView *> *views, uint64_t token) {
+void guide_test_snapshot_views(NSView *content, NSArray<WKWebView *> *views, NSView *overlay, uint64_t token) {
     NSMutableDictionary<NSValue *, NSImage *> *images = [NSMutableDictionary new];
     dispatch_group_t pending = dispatch_group_create();
     for (WKWebView *view in views) {
@@ -533,6 +542,14 @@ void guide_test_snapshot_views(NSView *content, NSArray<WKWebView *> *views, uin
                 [NSColor.separatorColor setFill];
                 NSRectFill(rect);
                 for (NSValue *frame in images) [images[frame] drawInRect:frame.rectValue];
+                if (overlay) {
+                    [overlay layoutSubtreeIfNeeded];
+                    NSBitmapImageRep *bitmap = [overlay bitmapImageRepForCachingDisplayInRect:overlay.bounds];
+                    if (bitmap) {
+                        [overlay cacheDisplayInRect:overlay.bounds toBitmapImageRep:bitmap];
+                        [bitmap drawInRect:[overlay convertRect:overlay.bounds toView:content]];
+                    }
+                }
                 return YES;
             }];
             NSBitmapImageRep *bitmap = [NSBitmapImageRep imageRepWithData:window.TIFFRepresentation];
@@ -549,7 +566,7 @@ void guide_test_snapshot(uint64_t ident, uint64_t token) {
             sendString(goGuideEval, token, @"no guide to snapshot");
             return;
         }
-        guide_test_snapshot_views(guide.window.contentView, @[guide.strip, guide.page], token);
+        guide_test_snapshot_views(guide.window.contentView, @[guide.strip, guide.page], nil, token);
     });
 }
 

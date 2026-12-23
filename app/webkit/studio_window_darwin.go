@@ -17,11 +17,25 @@ import (
 // Studio describes the studio window. Only its left view loads Page from
 // Files or posts messages to Handle.
 type Studio struct {
-	Title      string
-	Files      fs.FS
-	Page       string
-	Handle     func(message []byte) []byte
-	BackToHome func(pressed bool) bool
+	Title        string
+	Files        fs.FS
+	Page         string
+	Handle       func(message []byte) []byte
+	BackToHome   func(pressed bool) bool
+	TypedAddress func(text string) (string, error)
+}
+
+//export goStudioTypedAddress
+func goStudioTypedAddress(handle C.uintptr_t, text *C.char) *C.char {
+	s := cgo.Handle(handle).Value().(Studio)
+	if s.TypedAddress == nil {
+		return nil
+	}
+	address, err := s.TypedAddress(C.GoString(text))
+	if err != nil {
+		return nil
+	}
+	return C.CString(address)
 }
 
 //export goStudioBackToHome

@@ -37,13 +37,17 @@ func (s library) explore(body json.RawMessage) (any, error) {
 	if json.Unmarshal(body, &request) != nil {
 		return nil, errHTTPS
 	}
-	site, err := addressSite(request.Address)
+	address, err := TypedAddress(request.Address)
+	if err != nil {
+		return nil, err
+	}
+	site, err := addressSite(address)
 	if err != nil {
 		return nil, err
 	}
 	if err := s.show(Work{
 		Kind: "site", Site: site,
-		Recipe: &guide.Recipe{Title: site, Origin: "https://" + site, Open: request.Address},
+		Recipe: &guide.Recipe{Title: site, Origin: "https://" + site, Open: address},
 	}, nil, nil); err != nil {
 		return nil, err
 	}

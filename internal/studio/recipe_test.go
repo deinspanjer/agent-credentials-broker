@@ -261,7 +261,7 @@ func TestARecipeWithoutAnOriginOpensWithoutASite(t *testing.T) {
 				openTestGuide(t, home)
 			}
 			view := result[workReply](t, callStudio(t, home, "studio.work", nil))
-			if rec.work.Site != "" || rec.work.Recipe.Open != "" || view.Address != "" || view.Runs ||
+			if rec.work.Site != "" || rec.work.Recipe.Open != "" || view.Document != 0 || view.Runs ||
 				len(view.Steps) != 3 || len(view.Failures) == 0 || view.Failures[0].Place != "origin" {
 				t.Errorf("no-site work = %+v; opener = %+v", view, rec.work)
 			}

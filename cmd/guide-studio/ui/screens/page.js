@@ -157,12 +157,12 @@ function stepOffer(parent, target, label, context, skipped, lead) {
   }
 }
 
-function walkDetails(parent, path, target, expanded) {
+function walkDetails(parent, target, expanded) {
   const details = element('details');
   details.className = 'walk-details';
   details.open = expanded;
   details.append(element('summary', 'Already on the step’s page?'));
-  details.append(element('p', `${path && path !== '(hidden)' ? `This page (${path})` : 'This page'} is outside the guide’s routes. If the step belongs here, add this page to the routes in the recipe file, then press Take in on the Recipe tab.`));
+  details.append(element('p', 'This page is outside the guide’s routes. If the step belongs here, add this page to the routes in the recipe file, then press Take in on the Recipe tab.'));
   if (target?.found != null) {
     const evidence = target.ambiguous ? 'Several parts of the page match the selector’s container.'
       : `${target.found} ${target.found === 1 ? 'match' : 'matches'} for the step on this page.`;
@@ -253,16 +253,16 @@ function shownStep(parent, lead, page, play, context, expanded) {
 export function pageReport(content, actions) {
   let last, identity;
   return (work, selection, feedback) => {
-    const { page, play, pagePath, address } = work;
+    const { page, play, document: revision } = work;
     const expected = play?.expects;
     const target = play?.marker;
     const passedOver = play?.passedOver ?? [];
     const label = work.steps?.[expected - 1];
     const shown = page?.state === 'step' && (!page.done || !expected);
-    const current = JSON.stringify([page, play, work.steps, pagePath, address, selection, [...feedback]]);
+    const current = JSON.stringify([page, play, work.steps, revision, selection, [...feedback]]);
     if (current === last) return;
     last = current;
-    const key = JSON.stringify([address, shown ? page.step : expected]);
+    const key = JSON.stringify([revision, shown ? page.step : expected]);
     const expanded = key === identity ? {
       technical: content.querySelector('.technical-details')?.open,
       walk: content.querySelector('.walk-details')?.open,
@@ -315,7 +315,7 @@ export function pageReport(content, actions) {
         if (page.done) headline(lead, `Step ${page.step} is done. Continue on the page until this step appears.`);
         if (target?.offRoute || page.state === 'elsewhere') {
           headline(lead, 'This step is on another page.');
-          walkDetails(content, pagePath, target, expanded.walk);
+          walkDetails(content, target, expanded.walk);
         }
       }
     }

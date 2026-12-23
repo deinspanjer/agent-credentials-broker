@@ -614,7 +614,7 @@ go run -tags studio ./cmd/guide-studio
 
 **Broker checkout** shows the agent-credentials-broker checkout that the studio runs in. Written guides come from its `guides/` folder. The studio writes only into the `.studio/` work area, which Git ignores. Drafts stay in your studio store. Home lists guides, drafts, and every site with a guide, draft, or capture. Each site row shows its capture count. **Explore** on that row opens the site’s root. Written guides show their service, version, and step count. Drafts show their site and step count. The list counts recipe failures and marks files that are not recipes.
 
-**Explore a site** takes an HTTPS address. **Explore** opens that address on the right and proposes a name based on the site's host. On the work screen, finish the name under **Start a guide** and press **Start guide**. The studio checks the draft for session values before saving it. The strip switches to the new guide without navigating or clearing cookies. A name uses lowercase letters and digits, in parts joined by single hyphens. It must be unused among the clone's guides and among drafts on all sites. New drafts omit the default HTTPS port (`443`) from the site key and origin and keep non-default ports. Existing drafts saved under an explicit default port still open. A new draft starts with no steps.
+**Explore a site** takes an HTTPS address. If you omit `https://`, the studio adds it. **Explore** opens that address on the right and proposes a name based on the site's host. On the work screen, finish the name under **Start a guide** and press **Start guide**. The studio checks the draft for session values before saving it. The strip switches to the new guide without navigating or clearing cookies. A name uses lowercase letters and digits, in parts joined by single hyphens. It must be unused among the clone's guides and among drafts on all sites. New drafts omit the default HTTPS port (`443`) from the site key and origin and keep non-default ports. Existing drafts saved under an explicit default port still open. A new draft starts with no steps.
 
 **Open** loads the recipe's opening address for a draft or a written guide. If the address is missing or fails the recipe check, **Open** loads the site's root. The studio substitutes test values where the recipe references them: a token name of `guide-studio test YYYY-MM-DD` using the local date, seven days until expiry, read access for each permission, and selected repositories with none listed. Literal presets in the opening address apply as written. Check the provider's permissions and repository access before creating a token by hand.
 
@@ -622,7 +622,13 @@ Each open starts a fresh, signed-out session. The guide sits above the provider�
 
 - **This page** shows the unfinished step on the page, or the next step the play expects. It shows sign-in and other interruptions instead of step repairs. Pages off the guide's routes are part of the walk.
 - **Recipe** lists steps and recipe problems and holds the **Recipe file** actions. The tab shows the number of problems and opens by default when no step can run.
-- **Captures** shows the current address, **Capture this page**, **Personal values**, and **Captured pages**. An explored site with no guide has these tools and **Start a guide**, without tabs.
+- **Captures** shows **Capture this page**, **Personal values**, and **Captured pages**. An explored site with no guide has these tools and **Start a guide**, without tabs.
+
+The native **Page address** bar above the strip follows links, redirects, and changes within a page. It shows **Loading…** beside the address still in view. After you type an address and press Return, it instead shows the requested address until the load ends. The bar adds `https://` to a bare address, just like **Explore a site**. An address entered during a play keeps the play’s progress. Escape or leaving the field discards unsubmitted text. The displayed address omits URL usernames and passwords.
+
+- “The studio opens only HTTPS addresses, such as https://example.com/settings.” Your text stays in the field for you to correct.
+- “The address didn't open. The page below is the one from before.” The bar shows the retained page’s address.
+- “The address didn't open. Press Return to try again.” No page has loaded, and the bar keeps the requested address.
 
 Use **Open the token page** in the strip to return to the opening address in the same session. When the guide knows that the next step is on the token page, it offers a button. When you may need to sign in, confirm something, or use a token the site shows only once, it says when to stay and puts the link below that advice. When the next step is on another page, the strip names what to look for.
 

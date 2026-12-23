@@ -47,7 +47,8 @@ func main() {
 		startSelfCheck(controls.Actions, dir)
 	}
 	webkit.RunStudio(webkit.Studio{Title: "Guide studio", Page: "index.html", Files: ui,
-		Handle: app.NewRouter(controls.Actions).Handle, BackToHome: controls.BackToHome})
+		Handle: app.NewRouter(controls.Actions).Handle, BackToHome: controls.BackToHome,
+		TypedAddress: studio.TypedAddress})
 }
 
 func studioControls[W studio.Window](dir, store string, selfCheck bool, open func(webkit.StudioGuide) W) (*studio.Controls, error) {

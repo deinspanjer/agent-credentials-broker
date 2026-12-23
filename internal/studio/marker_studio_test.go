@@ -329,10 +329,13 @@ func TestMarkerDemoRecipePassesTheCheck(t *testing.T) {
 		t.Fatalf("Take in rejected the demo recipe: %v, %v", refusal, err)
 	}
 	work, _ := file.work("draft", "demo-repair")
-	if len(work.failures) != 0 || len(work.Recipe.Steps) != 1 || len(work.Recipe.States) != 1 {
+	if len(work.failures) != 0 || len(work.Recipe.Steps) != 3 || len(work.Recipe.States) != 1 ||
+		work.Recipe.Open != "https://github.com/settings/personal-access-tokens/new" {
 		t.Fatalf("the form and sign-in state must run without recipe failures: %+v", work.failures)
 	}
-	if step := work.Recipe.Steps[0]; step.Next != nil || step.Token != nil {
-		t.Fatal("the demo recipe must stop at the unsubmitted form")
+	for _, step := range work.Recipe.Steps {
+		if step.Next != nil || step.Token != nil {
+			t.Fatal("the demo recipe must stop at the unsubmitted form")
+		}
 	}
 }

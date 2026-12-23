@@ -20,8 +20,11 @@ void studio_test_guide(uintptr_t handle, guide_open_options options, const char 
 void studio_test_eval(uintptr_t handle, uint64_t token, const char *js);
 void studio_test_action(uintptr_t handle, uint64_t token, const char *action);
 void studio_test_resize(uintptr_t handle, uint64_t token, int width);
+void studio_test_key(uintptr_t handle, uint64_t token, const char *text, unsigned short key, int replace);
 
 #ifdef __OBJC__
+#include "studio_address_bar_darwin.h"
+
 @interface StudioColumn : NSObject <WKNavigationDelegate, WKScriptMessageHandlerWithReply, WKURLSchemeHandler>
 @property(readonly, strong) WKWebView *view;
 - (instancetype)initWithHandle:(uintptr_t)handle page:(NSString *)page proxyPort:(int)proxyPort;
@@ -36,8 +39,10 @@ void studio_test_resize(uintptr_t handle, uint64_t token, int width);
 @property(strong) StudioColumn *column;
 @property(strong) NSView *right;
 @property(strong) GuideWindow *guide;
+@property(strong) StudioAddressBar *addressBar;
 @property(strong) NSMenuItem *closeItem;
 - (void)openVisible:(BOOL)visible proxyPort:(int)port;
+- (void)layout;
 @end
 
 void studio_open_guide(guide_open_options options, const char *start, StudioWindow *(^destination)(void));

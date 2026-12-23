@@ -86,6 +86,7 @@ static NSString *registration(WKWebView *view) {
 }
 
 static void inspectRight(NSView *view, NSMutableArray *labels, int *count) {
+    if ([view isKindOfClass:StudioAddressBar.class]) return;
     if ([view isKindOfClass:WKWebView.class]) {
         (*count)++;
         return;
@@ -110,9 +111,12 @@ void studio_test_action(uintptr_t handle, uint64_t token, const char *action) {
             result = @"disposed";
         } else if (!s.window) {
             result = @"closed";
-        } else if (([name isEqual:@"snapshot"] || [name isEqual:@"snapshot-native"]) && s.guide.page && s.guide.strip) {
-            if ([name isEqual:@"snapshot"]) [s.window setContentSize:NSMakeSize(1500, 820)];
-            guide_test_snapshot_views(s.window.contentView, @[s.column.view, s.guide.strip, page], token);
+        } else if ([name hasPrefix:@"snapshot"] && s.guide.page && s.guide.strip) {
+            NSArray<NSString *> *parts = [name componentsSeparatedByString:@":"];
+            if (parts.count == 3) {
+                [s.window setContentSize:NSMakeSize(parts[1].doubleValue, parts[2].doubleValue)];
+            }
+            guide_test_snapshot_views(s.window.contentView, @[s.column.view, s.guide.strip, page], s.addressBar, token);
             return;
         } else if ([name isEqual:@"title"]) {
             result = s.window.title;
@@ -127,7 +131,19 @@ void studio_test_action(uintptr_t handle, uint64_t token, const char *action) {
         } else if ([name isEqual:@"focus"]) {
             NSResponder *responder = s.window.firstResponder;
             NSView *view = [responder isKindOfClass:NSView.class] ? (NSView *)responder : nil;
-            result = [view isDescendantOf:left] ? @"left" : page && [view isDescendantOf:page] ? @"page" : @"other";
+            result = s.addressBar.field.currentEditor == responder ? @"address"
+                : [view isDescendantOf:left] ? @"left" : page && [view isDescendantOf:page] ? @"page" : @"other";
+        } else if ([name isEqual:@"address"]) {
+            StudioAddressBar *bar = s.addressBar;
+            NSTextView *editor = (NSTextView *)bar.field.currentEditor;
+            result = bar ? [NSString stringWithFormat:@"%@|%@|%@", editor ? editor.string : bar.field.stringValue,
+                bar.loadingLabel.hidden ? @"" : bar.loadingLabel.stringValue, bar.messageLabel.stringValue] : @"";
+        } else if ([name isEqual:@"address-frames"]) {
+            NSRect bar = s.addressBar.frame, strip = s.guide.strip.frame, document = page.frame;
+            result = [NSString stringWithFormat:@"%g %g %g %g %g %g %g",
+                NSMinY(bar), NSHeight(bar), NSMinY(strip), NSHeight(strip), NSMinY(document), NSHeight(document), NSHeight(s.right.bounds)];
+        } else if ([name isEqual:@"focus-page"]) {
+            result = [s.window makeFirstResponder:page] ? @"focused" : @"refused";
         } else if ([name isEqual:@"sizes"]) {
             NSSize screen = NSScreen.mainScreen.visibleFrame.size, size = s.window.contentView.bounds.size, min = s.window.contentMinSize;
             result = [NSString stringWithFormat:@"%g %g %g %g %g %g", screen.width, screen.height, size.width, size.height, min.width, min.height];
@@ -154,6 +170,26 @@ void studio_test_action(uintptr_t handle, uint64_t token, const char *action) {
             result = @"performed";
         }
         report(token, result ?: @"unknown");
+    });
+}
+
+void studio_test_key(uintptr_t handle, uint64_t token, const char *text, unsigned short key, int replace) {
+    NSString *characters = @(text);
+    dispatch_async(dispatch_get_main_queue(), ^{
+        StudioWindow *s = studios[@(handle)];
+        NSTextField *field = s.addressBar.field;
+        if (replace) [s.window makeFirstResponder:field];
+        NSTextView *editor = (NSTextView *)field.currentEditor;
+        if (!editor) {
+            report(token, @"no editor");
+            return;
+        }
+        if (replace) [editor selectAll:nil];
+        NSEvent *event = [NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:0
+            timestamp:0 windowNumber:s.window.windowNumber context:nil characters:characters
+            charactersIgnoringModifiers:characters isARepeat:NO keyCode:key];
+        [editor keyDown:event];
+        report(token, @"sent");
     });
 }
 

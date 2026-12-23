@@ -80,7 +80,7 @@ function guideRow(kind, item, details, open) {
 function exploreForm({ explore }) {
   const address = textField('address', 'HTTPS address');
   address.field.inputMode = 'url';
-  address.field.placeholder = 'https://example.com/settings';
+  address.field.placeholder = 'example.com/settings';
   const addressForm = element('form');
   addressForm.append(address.caption, address.field, submitButton('Explore'));
   addressForm.addEventListener('submit', event => {
