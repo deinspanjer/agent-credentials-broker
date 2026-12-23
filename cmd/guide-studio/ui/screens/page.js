@@ -206,11 +206,12 @@ function shownStep(parent, page, play, context, expanded, otherRepair) {
   } else if (page.done && fills.length && fills.every(row => row.part.set) && !hands.length && !otherRepair) {
     headline(parent, fills.length === 1 ? 'The field is set correctly.' : `All ${fills.length} fields are set correctly.`);
   } else if (!page.done && !page.stopped && !page.notice && !context.selection) {
-    const ready = page.canFill && fills.length && fills.every(({ part }) => part.set || part.found === 1);
+    const ready = page.canFill && fills.length && fills.every(({ part }) =>
+      (part.set || part.found === 1) && !context.feedback.has(part.point));
     if (!fills.length && page.byHand && !display.some(part => uses(part, 'Next') && part.action)) {
       headline(parent, page.byHand);
     } else if (ready || hands.length) {
-      const fill = ready && !otherRepair && !hands.length
+      const fill = ready && !otherRepair && !hands.length && !play?.earlier
         ? 'Everything is ready. Press Fill this step, above the page, to try it.'
         : ready ? 'Press Fill this step above the page to set the guide’s fields.' : '';
       const hand = hands.length ? `Set ${plural(hands.length, 'part')} on the page yourself.` : '';
@@ -294,7 +295,7 @@ export function pageReport(content, actions) {
       details.push({ title: `Step “${passed.label}”`, selector: passed.lookedFor, part: passed });
     }
     if (shown) details.push(...shownStep(content, page, play, context, expanded, Boolean(target) || passedOver.length > 0));
-    if (play?.end) {
+    if (play?.end && (!shown || page.done)) {
       const endings = {
         complete: 'Every step has passed in this play.',
         skipped: 'The play reached the guide’s last step.',

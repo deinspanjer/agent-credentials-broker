@@ -100,7 +100,7 @@ Names, texts, and shapes are those of design.md. Groups 1 to 3 and 4 to 5 record
 
 ## 7. Show one step in the panel
 
-- [ ] 7.1 Build the three tabs, the blank-draft and site views, the Recipe count, and action-local results. Verify navigation, focus, and cancellation on tab changes. Keep whole-work notices above the tabs.
-- [ ] 7.2 Show the actionable step, concise play and walk states, and the expected and passed-over marker offers. Cover on-route ambiguity, the off-route disclosure, sign-in, another origin, finished and earlier steps, and complete and incomplete plays.
-- [ ] 7.3 Build part rows, local selection state and results, **Select again**, one **Technical details** area, and the hand-set and overflow cases. Read the token guide's structured fill stop after rebasing onto it. Show only facts supported by the recipe and the page reading.
+- [x] 7.1 Build the three tabs, the blank-draft and site views, the Recipe count, and action-local results. Verify navigation, focus, and cancellation on tab changes. Keep whole-work notices above the tabs.
+- [x] 7.2 Show the actionable step, concise play and walk states, and selection offers for the expected and passed-over steps. Cover on-route ambiguity, the off-route disclosure, sign-in, another origin, finished and earlier steps, and complete and incomplete plays.
+- [x] 7.3 Build part rows, local selection state and results, **Select again**, one **Technical details** area, and the hand-set and overflow cases. Read the token guide's structured fill stop after rebasing onto it. Show only facts supported by the recipe and the page reading.
 - [ ] 7.4 Update the reference and review every default line for a decision or action. Prove each changed behavior against the selection baseline. Run the full gates, obtain fresh code and UX reviews, and attach signed real-size renders of every changed state.

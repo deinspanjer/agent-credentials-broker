@@ -151,6 +151,11 @@ func TestStudioSelectionVisualWalk(t *testing.T) {
 	shot("fill-option-stop-cleared", "Expiration · set correctly")
 	webkit.EvalPage(window, `const menu = document.querySelector('#token-expiry');
 		menu.replaceWith(originalExpiry); return 1`)
+	// The remaining shots show the restored menu, not the completed fill.
+	webkit.WaitFor(t, "the strip to read the restored menu", func() bool {
+		return strings.Contains(webkit.EvalStrip(window, `return document.body.innerText`), "1 of 2 set")
+	})
+	waitPanel("Expiration · repaired")
 
 	webkit.EvalPage(window, `const more = document.createElement('div');
 		for (let i=0;i<13;i++) { const el = document.createElement('button'); el.type='button'; el.id='menu-'+String.fromCharCode(97+i);

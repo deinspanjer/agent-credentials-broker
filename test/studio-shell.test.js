@@ -258,6 +258,19 @@ test('a missing option appears only while the guide reports that fill stop', asy
   assert.match(await row.innerText(), /set correctly/);
 });
 
+test('a selection refusal suppresses the readiness claim for that field', async t => {
+  const expiry = { name: 'Expiration', roles: ['Fills'], found: 1, repaired: true, point: '2.1' };
+  const reason = 'This page does not show a menu or a group of choices.';
+  const page = await holdPoint(t, {
+    'studio.work': { result: { ...pointWork, page: shown([expiry]) } },
+    'studio.point.start': { result: { unusable: reason } },
+  });
+  await page.getByText(/Everything is ready/).waitFor();
+  await page.getByRole('button', { name: 'Select again' }).click();
+  await page.getByText(reason).waitFor();
+  assert.equal(await page.getByText(/Everything is ready/).count(), 0);
+});
+
 test('pointing sends the row handle and keeps pick mode through a native refresh', async t => {
   const page = await holdPoint(t);
   const point = page.getByRole('button', { name: 'Select on page', exact: true });
@@ -650,6 +663,9 @@ test('play names what is shown and what was skipped without a failure', async t 
       shown([{ ...asWanted, set: false, verdict: 'pending' }]), /Choose a name[\s\S]*no longer passes[\s\S]*Finish this step first[\s\S]*Token name · ready/],
     ['complete', { expects: 0, shown: false, steps: ['passed', 'passed', 'passed'], end: 'complete' },
       shown([asWanted], 'Copy the token', 3, { done: true }), /Every step has passed[\s\S]*Play again/],
+    ['reopened-after-completion', {
+      expects: 0, steps: ['passed', 'passed', 'passed'], end: 'complete', earlier: 'Step 1 no longer passes on this page.',
+    }, shown([{ ...asWanted, set: false, verdict: 'pending' }]), /Step 1 no longer passes[\s\S]*Token name · ready/],
     ['incomplete', { expects: 0, end: 'incomplete', steps: ['passed', 'passed', ''] },
       shown([asWanted], 'Set access', 2, { done: true }), /Every step that can run has passed[\s\S]*Recipe tab/],
     ['skipped', { expects: 0, end: 'skipped', steps: ['passedOver', 'passed', 'passed'] },
@@ -661,6 +677,7 @@ test('play names what is shown and what was skipped without a failure', async t 
       const text = await region.innerText();
       assert.match(text, words);
       if (name === 'passed-over') assert.doesNotMatch(text, /Everything is ready/);
+      if (name === 'reopened-after-completion') assert.doesNotMatch(text, /Every step has passed/);
       if (name === 'skipped' || name === 'incomplete') {
         await page.getByText('Play ended', { exact: true }).waitFor();
         assert.equal(await page.getByText('Play complete', { exact: true }).count(), 0);
