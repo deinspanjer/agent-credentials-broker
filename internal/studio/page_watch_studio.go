@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/url"
 	"reflect"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -35,6 +36,7 @@ type pageWatchState struct {
 	pageStarted bool
 	point       *pointSession
 	handles     pointHandles
+	repaired    map[pointKey]*guide.Matcher
 }
 
 // Called under workWindows.mu by Take in and the guide's file watch.
@@ -52,6 +54,14 @@ func (w *workWindow) replaceRecipe(work Work, outline *outline, takenIn bool) {
 	}
 	w.recipe = work.Recipe
 	w.handles = pointHandles{}
+	if len(w.repaired) != 0 {
+		for key, locator := range w.repaired {
+			i := slices.IndexFunc(w.recipe.Steps, func(step *guide.Step) bool { return step.ID == key.step })
+			if i < 0 || len(locatorPlaces(w.recipe.Steps[i], locator, work.Values)) == 0 {
+				delete(w.repaired, key)
+			}
+		}
+	}
 	w.view.outline = outline
 	w.view.Failures, w.view.Runs = work.failures, len(work.Recipe.Steps) != 0
 	w.setPageValues(work.Values)

@@ -34,14 +34,17 @@ var pointJobOrder = []pointJob{
 	pointDateOption, pointChoose, pointCheck, pointText, pointDate, pointNext, pointToken, pointSet, pointRead, pointMarker,
 }
 
-var pointRefusals = map[pointJob]string{
-	pointDateOption: "The guide cannot choose the option and set the date with this element. Press Point at it again, then click the menu that shows the date field.",
-	pointChoose:     "The guide cannot choose an option with this element. Press Point at it again, then click the menu, the list, or one of its choices.",
-	pointCheck:      "The guide cannot check this element. Press Point at it again, then click a checkbox or a radio.",
-	pointText:       "The guide cannot type into this element. Press Point at it again, then click a text field.",
-	pointDate:       "The guide cannot set a date with this element. Press Point at it again, then click the date field.",
-	pointNext:       "This element does not move the page on. Press Point at it again, then click a button or a link.",
-	pointSet:        "The guide cannot read whether this element is set. Press Point at it again, then click a field, a checkbox, or a list.",
+var pointKinds = map[pointJob]string{
+	pointDateOption: "a menu that shows a date field",
+	pointChoose:     "a menu or a group of choices",
+	pointCheck:      "a checkbox or a choice",
+	pointText:       "a text field",
+	pointDate:       "a date field",
+	pointNext:       "a button or a link",
+	pointSet:        "a field, a checkbox, or a list",
+	pointToken:      "a field or a piece of text",
+	pointRead:       "a field or a piece of text",
+	pointMarker:     "a form or a heading",
 }
 
 var shapeWords = map[string]string{
@@ -52,7 +55,7 @@ var shapeWords = map[string]string{
 }
 
 const (
-	noPointLocator   = "No locator finds only this element. Press Point at it again to try another element, or change the locator in the recipe file."
+	noPointLocator   = "The guide has no reliable way to find that control."
 	reasonPersonal   = "It contains a personal value from this session."
 	reasonNumber     = "It names one account or token by its number."
 	reasonBadShape   = "The studio does not write this kind of locator."
@@ -79,6 +82,8 @@ type pointAnswer struct {
 	Refused    pointJob         `json:"refused,omitempty"`
 	Element    *pointElement    `json:"element,omitempty"`
 	Candidates []pointCandidate `json:"candidates,omitempty"`
+	Blocked    *int             `json:"blocked,omitempty"`
+	Rescan     bool             `json:"rescan,omitempty"`
 }
 
 type pointSkip struct {
@@ -94,10 +99,10 @@ func parsePointAnswer(data []byte, jobs []pointJob) (pointAnswer, bool) {
 		return pointAnswer{}, false
 	}
 	switch {
-	case reply.Cancelled:
-		return reply, reply.Refused == "" && reply.Element == nil && reply.Candidates == nil
+	case reply.Cancelled || reply.Rescan:
+		return reply, reply.Refused == "" && reply.Element == nil && reply.Candidates == nil && reply.Blocked == nil
 	case reply.Refused != "":
-		return reply, pointRefusals[reply.Refused] != "" && slices.Contains(jobs, reply.Refused) &&
+		return reply, slices.Contains(jobs, reply.Refused) &&
 			reply.Element == nil && reply.Candidates == nil
 	case reply.Element == nil || reply.Element.Role == nil || reply.Element.Name == nil ||
 		utf8.RuneCountInString(*reply.Element.Name) > 80 || reply.Element.Hidden == nil || reply.Candidates == nil:
@@ -108,21 +113,25 @@ func parsePointAnswer(data []byte, jobs []pointJob) (pointAnswer, bool) {
 	default:
 		return pointAnswer{}, false
 	}
-	for _, c := range reply.Candidates {
+	return reply, validPointCandidates(reply.Candidates)
+}
+
+func validPointCandidates(candidates []pointCandidate) bool {
+	for _, c := range candidates {
 		switch c.Held {
 		case "value", "number":
 			if c.Matcher != nil || c.Count != nil || c.Ambiguous != nil || c.Target != nil {
-				return pointAnswer{}, false
+				return false
 			}
 		case "":
 			if c.Count == nil || *c.Count < 0 || *c.Count > 100 || c.Ambiguous == nil || c.Target == nil {
-				return pointAnswer{}, false
+				return false
 			}
 		default:
-			return pointAnswer{}, false
+			return false
 		}
 	}
-	return reply, true
+	return true
 }
 
 func pointAttribute(value string) bool {

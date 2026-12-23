@@ -30,21 +30,42 @@ type pointPageReply struct {
 	Cancelled     bool
 	Element       struct{ Kind, Role, Name string }
 	Candidates    []pointCandidate
+	Choices       []struct{ Candidates []pointCandidate }
+	Blocked       *int
+	Rescan        bool
 }
 
 var pointPersonal = []studio.Personal{{Kind: "login", Value: "example-user", Placeholder: "login-placeholder"}}
 
 func startPagePoint(t *testing.T, w *webkit.GuideWindow, jobs ...string) <-chan []byte {
 	t.Helper()
-	reply := runPage(t, w, "point", map[string]any{
-		"jobs": jobs, "personal": pointPersonal, "revision": fmt.Sprint(w.DocumentRevision()),
-	})
+	return startPagePointWith(t, w, map[string]any{"jobs": jobs, "personal": pointPersonal})
+}
+
+func startPagePointWith(t *testing.T, w *webkit.GuideWindow, input map[string]any) <-chan []byte {
+	t.Helper()
+	input["revision"] = fmt.Sprint(w.DocumentRevision())
+	input["selectionId"] = "test-selection"
+	input["approved"] = scanPagePoint(t, w, input)
+	reply := runPage(t, w, "point", input)
 	armed := make(chan string, 1)
 	w.Run(`return String(!!globalThis.guideStudioState?.pick)`, nil, func(data []byte, _ bool) { armed <- string(data) })
 	if <-armed != "true" {
 		t.Fatal("point did not enter pick mode")
 	}
 	return reply
+}
+
+func scanPagePoint(t *testing.T, w *webkit.GuideWindow, input map[string]any) []bool {
+	t.Helper()
+	scan, _ := pointPageResult(t, runPage(t, w, "point.scan", input))
+	approved := make([]bool, len(scan.Choices))
+	for i, choice := range scan.Choices {
+		for _, candidate := range choice.Candidates {
+			approved[i] = approved[i] || candidate.Target && candidate.Count == 1 && !candidate.Ambiguous
+		}
+	}
+	return approved
 }
 
 func pointPageResult(t *testing.T, reply <-chan []byte) (pointPageReply, string) {
@@ -72,7 +93,187 @@ func pointAt(t *testing.T, w *webkit.GuideWindow, selector string, jobs ...strin
 		el.click(); return "clicked"`, selector)); got != "clicked" {
 		t.Fatalf("could not click fixture element %q", selector)
 	}
-	return pointPageResult(t, reply)
+	got, wire := pointPageResult(t, reply)
+	pageResult(t, runPage(t, w, "cancel", nil))
+	return got, wire
+}
+
+func TestAMenuSelectsTheSameLocatorThroughoutItsZone(t *testing.T) {
+	w := pageWindow(t, "/cases/selection")
+	for _, selector := range []string{"#token-expiry button", "#token-expiry .inside", "#token-expiry", "#expiry-label", "#expiry-hint"} {
+		t.Run(selector, func(t *testing.T) {
+			got, _ := pointAt(t, w, selector, "choose")
+			if len(got.Candidates) == 0 || got.Candidates[0].Matcher == nil ||
+				got.Candidates[0].Matcher.CSS != "#token-expiry" || !got.Candidates[0].Target || got.Candidates[0].Count != 1 {
+				t.Fatalf("selection did not locate the expiry menu by #token-expiry: %+v", got)
+			}
+		})
+	}
+}
+
+func selectionOverlays(t *testing.T, w *webkit.GuideWindow) func(string) string {
+	t.Helper()
+	isolated := func(script string) string {
+		t.Helper()
+		answer := make(chan string, 1)
+		w.Run(script, nil, func(data []byte, _ bool) { answer <- string(data) })
+		return <-answer
+	}
+	isolated(`const attach = Element.prototype.attachShadow;
+		globalThis.fixtureOverlays = new Map();
+		Element.prototype.attachShadow = function(options) {
+			const root = attach.call(this, options);
+			if (this.hasAttribute('data-guide-studio')) fixtureOverlays.set(this, root);
+			return root;
+		};
+		return true;`)
+	return isolated
+}
+
+func TestSelectionKeepsASharedWrapperInactiveAndShowsOnlySafeWords(t *testing.T) {
+	w := pageWindow(t, "/cases/selection")
+	isolated := selectionOverlays(t, w)
+	in := map[string]any{"jobs": []string{"choose"}, "personal": pointPersonal, "name": "example-user"}
+	pending := startPagePointWith(t, w, in)
+	if got := isolated(`return String([...fixtureOverlays.keys()].some(el => el.isConnected && el.dataset.guideStudio === 'selection-escape'));`); got != "true" {
+		t.Fatal("starting selection did not display the Escape hint")
+	}
+	webkit.EvalPage(w, `const wrapper = document.querySelector('#settings');
+		let clicks = 0;
+		wrapper.addEventListener('click', () => { window.fixtureClicks = ++clicks; }); wrapper.click(); return 1`)
+	if got, _ := pointPageResult(t, pending); got.Refused != "choose" || got.Blocked == nil || *got.Blocked != 0 {
+		t.Fatalf("the shared wrapper reserved a menu: %+v", got)
+	}
+	pending = runPage(t, w, "point.next", map[string]any{"selectionId": "test-selection"})
+	for _, target := range []string{"#token-expiry .inside", "#expiry-label", "#expiry-hint"} {
+		webkit.EvalPage(w, fmt.Sprintf(`document.querySelector(%q).dispatchEvent(new MouseEvent('mousemove', {bubbles:true,cancelable:true})); return 1`, target))
+		got := isolated(`const [host, root] = [...fixtureOverlays].filter(([el]) => el.isConnected && el.dataset.guideStudio === 'pick').at(-1) ?? [];
+			if (!host) return "";
+			const box = root.querySelector('div').getBoundingClientRect();
+			const label = root.querySelector('span').getBoundingClientRect();
+			const button = document.querySelector('#token-expiry button').getBoundingClientRect();
+			if (label.left < button.right && label.right > button.left &&
+				label.top < button.bottom && label.bottom > button.top) return "label covers control";
+			return (Math.abs(box.left - button.left + 3) < 1 && Math.abs(box.width - button.width - 6) < 1 ? "control|" : "wrapper|") + root.textContent;`)
+		captureprobes.AssertFixtureAbsent(t, "point/selection-overlay", got)
+		if got != "control|Use this menu" {
+			t.Fatalf("hovering %s painted %q", target, got)
+		}
+	}
+	webkit.EvalPage(w, `document.querySelector('#expiry-hint').click(); return 1`)
+	got, _ := pointPageResult(t, pending)
+	if got.Refused != "" || got.Blocked != nil || len(got.Candidates) == 0 || got.Candidates[0].Matcher.CSS != "#token-expiry" {
+		t.Fatalf("the click after a refusal did not select the highlighted control: %+v", got)
+	}
+	if clicks := webkit.EvalPage(w, `return String(window.fixtureClicks ?? 0)`); clicks != "0" {
+		t.Fatalf("selection sent %s clicks to the provider", clicks)
+	}
+}
+
+func TestSelectionUsesTheNearestTextButDoesNotUseHelpLinksAsFields(t *testing.T) {
+	w := pageWindow(t, "/cases/selection")
+	webkit.EvalPage(w, `document.querySelector('form label').insertAdjacentHTML('beforeend',' <a id="field-help" href="/settings">Help</a>');
+		document.body.insertAdjacentHTML('beforeend','<div id="outer-text"><span id="inner-text">Token</span></div>');
+		document.querySelector('form').insertAdjacentHTML('afterbegin','<h2>Token settings</h2>'); return 1`)
+	got, _ := pointAt(t, w, "#inner-text", "read")
+	if len(got.Candidates) == 0 || got.Candidates[0].Matcher == nil || got.Candidates[0].Matcher.CSS != "#inner-text" {
+		t.Errorf("selecting nested text did not pick the closest usable element: %+v", got)
+	}
+	got, _ = pointAt(t, w, "#field-help", "text")
+	if got.Refused != "text" || got.Blocked == nil || *got.Blocked != 0 {
+		t.Errorf("selecting a help link picked the field: %+v", got)
+	}
+	got, _ = pointAt(t, w, "form h2", "marker")
+	if len(got.Candidates) != 1 || got.Candidates[0].Matcher == nil || got.Candidates[0].Matcher.Text != "Token settings" {
+		t.Errorf("selecting a heading picked its form: %+v", got)
+	}
+}
+
+func TestSelectionDropsItsLabelWhenItLearnsAPersonalValue(t *testing.T) {
+	w := pageWindow(t, "/cases/selection")
+	webkit.EvalPage(w, `document.body.insertAdjacentHTML('beforeend','<p id="account-owner">Different name</p>'); return 1`)
+	isolated := selectionOverlays(t, w)
+	input := map[string]any{"jobs": []string{"choose"}, "name": "fixture-new-login",
+		"collect": []guide.Collect{{Kind: "login", Control: &guide.Matcher{CSS: "#account-owner"}}}}
+	pending := startPagePointWith(t, w, input)
+	webkit.EvalPage(w, `const menu = document.querySelector('#token-expiry button');
+		menu.dispatchEvent(new MouseEvent('mousemove', {bubbles:true})); return 1`)
+	text := `return [...fixtureOverlays].filter(([el]) => el.isConnected && el.dataset.guideStudio === 'pick')
+		.map(([, root]) => root.textContent).join('');`
+	if got := isolated(text); got != "Use this menu for fixture-new-login" {
+		t.Fatalf("the fixture never showed the formerly safe label: %q", got)
+	}
+	webkit.EvalPage(w, `document.querySelector('#account-owner').textContent = 'fixture-new-login';
+		document.querySelector('#token-expiry button').click(); return 1`)
+	if got, _ := pointPageResult(t, pending); got.Refused != "" || got.Blocked != nil {
+		t.Fatalf("click did not refresh the personal values: %+v", got)
+	}
+	webkit.EvalPage(w, `document.querySelector('#token-expiry button')
+		.dispatchEvent(new MouseEvent('mousemove', {bubbles:true})); return 1`)
+	got := isolated(text)
+	captureprobes.AssertFixtureAbsent(t, "point/late-selection-overlay", got)
+	if got != "Use this menu" {
+		t.Fatalf("late collection did not leave a fixed label: %q", got)
+	}
+}
+
+func TestSelectionRescanHidesAnAccountNameBeforeAnotherClick(t *testing.T) {
+	w := pageWindow(t, "/cases/selection")
+	webkit.EvalPage(w, `document.body.insertAdjacentHTML('beforeend','<p id="account-owner">Different name</p>'); return 1`)
+	isolated := selectionOverlays(t, w)
+	input := map[string]any{"jobs": []string{"choose"}, "name": "fixture-new-login",
+		"collect": []guide.Collect{{Kind: "login", Control: &guide.Matcher{CSS: "#account-owner"}}}}
+	pending := startPagePointWith(t, w, input)
+	webkit.EvalPage(w, `document.querySelector('#account-owner').textContent = 'fixture-new-login'; return 1`)
+	if got, _ := pointPageResult(t, pending); !got.Rescan {
+		t.Fatalf("page change did not request a rescan: %+v", got)
+	}
+	approval := scanPagePoint(t, w, input)
+	pending = runPage(t, w, "point.next", map[string]any{"selectionId": "test-selection", "approved": approval, "name": input["name"]})
+	webkit.EvalPage(w, `document.querySelector('#token-expiry button')
+		.dispatchEvent(new MouseEvent('mousemove', {bubbles:true})); return 1`)
+	label := isolated(`return [...fixtureOverlays].filter(([el]) => el.isConnected && el.dataset.guideStudio === 'pick')
+		.map(([, root]) => root.textContent).join('');`)
+	captureprobes.AssertFixtureAbsent(t, "point/rescan-selection-overlay", label)
+	if label != "Use this menu" {
+		t.Fatalf("rescan did not leave a fixed label: %q", label)
+	}
+	pageResult(t, runPage(t, w, "cancel", nil))
+	pointPageResult(t, pending)
+}
+
+func TestSelectionDoesNotMarkAFieldCrowdedPage(t *testing.T) {
+	w := pageWindow(t, "/cases/selection")
+	webkit.EvalPage(w, `for(let i=0;i<12;i++){
+		const field=document.createElement('input'); field.name='extra-'+i; document.body.append(field);
+	} return 1`)
+	reply := startPagePoint(t, w, "text")
+	if got := webkit.EvalPage(w, `return String(document.querySelectorAll('[data-guide-studio="select"]').length)`); got != "0" {
+		t.Fatalf("selection added %s marks to a crowded page", got)
+	}
+	webkit.EvalPage(w, `document.querySelector('[name=token_name]').dispatchEvent(new MouseEvent('mousemove',{bubbles:true})); return 1`)
+	if got := webkit.EvalPage(w, `return String(!!document.querySelector('[data-guide-studio="pick"]'))`); got != "true" {
+		t.Fatal("a usable field did not highlight on hover")
+	}
+	pageResult(t, runPage(t, w, "cancel", nil))
+	if got, _ := pointPageResult(t, reply); !got.Cancelled {
+		t.Fatal("selection did not cancel")
+	}
+}
+
+func TestPageEscapeCancelsMarking(t *testing.T) {
+	w := pageWindow(t, "/cases/selection")
+	reply := runPage(t, w, "pick", map[string]any{"revision": fmt.Sprint(w.DocumentRevision())})
+	webkit.WaitFor(t, "Escape hint for marking", func() bool {
+		return webkit.EvalPage(w, `return String(!!document.querySelector('[data-guide-studio="selection-escape"]'))`) == "true"
+	})
+	webkit.EvalPage(w, `window.dispatchEvent(new KeyboardEvent("keydown", {key:"Escape", cancelable:true})); return 1`)
+	if got, _ := pointPageResult(t, reply); !got.Cancelled {
+		t.Fatalf("marking did not cancel: %+v", got)
+	}
+	if got := webkit.EvalPage(w, `return String(!!document.querySelector('[data-guide-studio="selection-escape"]'))`); got != "false" {
+		t.Fatal("Escape left the hint behind")
+	}
 }
 
 func TestAPointKeepsTheClickFromThePage(t *testing.T) {
@@ -170,6 +371,9 @@ func TestAPointTakesTheContainer(t *testing.T) {
 	} {
 		got, _ := pointAt(t, w, tc.selector, tc.job)
 		want := []pointCandidate{matchedPoint("id", &guide.Matcher{CSS: "#token-expiration"})}
+		if tc.job == "choose" {
+			want = append([]pointCandidate{matchedPoint("id", &guide.Matcher{CSS: "#expiry-button"})}, want...)
+		}
 		if !reflect.DeepEqual(got.Candidates, want) {
 			t.Errorf("%s on %s: got %+v, want %+v", tc.job, tc.selector, got, want)
 		}
@@ -208,13 +412,9 @@ func TestPointCandidatesForAMarker(t *testing.T) {
 	}{
 		{"/tokens/new", "#name", []string{"marker"}, []pointCandidate{
 			matchedPoint("form", form),
-			matchedPoint("field", &guide.Matcher{Named: "token_name"}),
-			matchedPoint("text", &guide.Matcher{Role: "textbox", Text: "Token name"}),
 		}},
 		{"/cases/point", "[name=note]", []string{"marker"}, []pointCandidate{
 			matchedPoint("form", &guide.Matcher{CSS: `form[action^="/settings/tokens/"]`}),
-			matchedPoint("field", &guide.Matcher{Named: "note"}),
-			matchedPoint("text", &guide.Matcher{Role: "textbox", Text: "Note"}),
 		}},
 		{"/cases/point", "h1", []string{"marker"}, []pointCandidate{
 			matchedPoint("text", &guide.Matcher{Role: "heading", Text: "Test controls"}),
@@ -408,14 +608,14 @@ func TestPointHonorsAnIgnoredValueAndScrubsANewOne(t *testing.T) {
 	webkit.EvalPage(w, `document.body.insertAdjacentHTML('beforeend',
 		'<p class="point-owner">Save</p><p class="point-owner">fixture-new-login</p><button>fixture-new-login</button>'); return 1`)
 	digest := sha256.Sum256([]byte("save"))
-	reply := runPage(t, w, "point", map[string]any{"jobs": []string{"next"}, "ignored": []string{fmt.Sprintf("%x", digest)},
+	reply := startPagePointWith(t, w, map[string]any{"jobs": []string{"next"}, "ignored": []string{fmt.Sprintf("%x", digest)},
 		"collect": []guide.Collect{{Kind: "login", Control: &guide.Matcher{CSS: ".point-owner"}}}})
 	webkit.EvalPage(w, `document.querySelector("[type=submit]").click(); return 1`)
 	got, _ := pointPageResult(t, reply)
 	if len(got.Candidates) != 2 || got.Candidates[1].Matcher == nil || got.Candidates[1].Matcher.Text != "Save" {
 		t.Fatalf("ignored text was withheld: %+v", got)
 	}
-	reply = runPage(t, w, "point", map[string]any{"jobs": []string{"next"},
+	reply = startPagePointWith(t, w, map[string]any{"jobs": []string{"next"},
 		"collect": []guide.Collect{{Kind: "login", Control: &guide.Matcher{CSS: ".point-owner"}}}})
 	webkit.EvalPage(w, `document.querySelector("body > button:last-child").click(); return 1`)
 	got, wire := pointPageResult(t, reply)

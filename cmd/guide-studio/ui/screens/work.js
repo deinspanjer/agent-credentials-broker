@@ -137,9 +137,8 @@ function skippedLocators(skipped) {
 
 function showPointResult(message, result) {
   if (result.repair) {
-    const { step, label, name, locator, role, pageName, previous, changed, skipped } = result.repair;
-    const pageWords = pageName && pageName !== '(hidden)' ? ` The page labels the ${role} “${pageName}”.` : '';
-    message.replaceChildren(element('p', `Repaired step ${step} “${label}”: ${name} is now located by ${locator}.${pageWords}`));
+    const { step, label, name, locator, previous, changed, skipped } = result.repair;
+    message.replaceChildren(element('p', `Repaired step ${step} “${label}”: ${name} is now located by ${locator}.`));
     if (changed?.length > 1) {
       message.append(element('p', `Updated ${new Intl.ListFormat('en').format(changed)}.`));
     }
@@ -152,7 +151,11 @@ function showPointResult(message, result) {
     warning.setAttribute('role', 'alert');
     warning.append(element('p', result.unusable || result.lead));
     if (result.findings?.length) warning.append(findingList(result.findings));
-    if (result.skipped?.length) warning.append(skippedLocators(result.skipped));
+    if (result.skipped?.length) {
+      const details = element('details');
+      details.append(element('summary', 'How the studio chose'), skippedLocators(result.skipped));
+      warning.append(details);
+    }
     message.replaceChildren(warning);
   }
 }
@@ -160,8 +163,17 @@ function showPointResult(message, result) {
 export function drawPointPicker(root, pick, cancel) {
   root.replaceChildren();
   if (!pick) return;
-  root.append(element('p', `Click the element on the page that the guide should use for ${pick.name}. To stop, press Escape or choose Cancel.`),
-    button('Cancel', cancel));
+  if (pick.reason) {
+    const reason = element('p', pick.reason);
+    reason.setAttribute('role', 'status');
+    root.append(reason);
+  }
+  root.append(element('p', pick.prompt), button('Cancel', cancel));
+  if (pick.skipped?.length) {
+    const details = element('details');
+    details.append(element('summary', 'How the studio chose'), skippedLocators(pick.skipped));
+    root.append(details);
+  }
 }
 
 function choices(label, items, change) {
@@ -186,11 +198,11 @@ export function drawPicker(root, pick, actions) {
   }
   const cancel = button('Cancel', actions.cancel);
   if (!pick.sources) {
-    root.append(element('p', 'Click the value on the page. To stop, press Escape or choose Cancel.'), cancel);
+    root.append(element('p', 'Click the value on the page.'), cancel);
     return;
   }
   if (!pick.sources.length) {
-    root.append(element('p', 'Nothing to mark here. Choose Cancel, then try another value.'), cancel);
+    root.append(element('p', 'Nothing to mark here.'), cancel);
     return;
   }
   const kinds = ['login', 'name', 'org', 'id', 'other'];

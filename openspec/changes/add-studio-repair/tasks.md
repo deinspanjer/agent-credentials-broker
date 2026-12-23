@@ -2,7 +2,7 @@
 
 Run `bun install --frozen-lockfile` once before the first test, and `bunx playwright-core install webkit` once for the interface tests. Each task ends with these checks passing: `go build ./...`, `go vet ./...`, and `go test -race ./...`, each without and with `-tags studio`, and `bun run test`. No test loads a provider's page. Page tests serve `testdata/guide-pages/` at `guide.test` in hidden windows. Go tests of `internal/studio` use a temporary store, a temporary clone, and `fakeWindow` of `work_test.go`, which gains scripted `point` replies and records `Run`, `Reload`, and `PanelChanged`. Every test sets `GUIDE_STUDIO_STATE` to a temporary directory.
 
-Names, texts, and shapes are those of design.md. Groups 1 to 3 are the first pull request; groups 4 and 5 are the second.
+Names, texts, and shapes are those of design.md. Groups 1 to 3 and 4 to 5 record the first two pull requests. Group 6 delivers selection. Group 7 delivers the panel, stacked on selection. Archive only after the panel merges.
 
 ## 1. Before the change
 
@@ -88,4 +88,19 @@ Names, texts, and shapes are those of design.md. Groups 1 to 3 are the first pul
   - **`design/guide-studio/design-notes.md`.** In "A repair changes where a part is, and nothing else", settle what this design changed: the row as the unit of a repair, the page's candidates and Go's gates, the in-place edit, and the work area's copy.
   - **`docs/architecture/broker.c4`.** The page tools' description, the column's relationship, and the coding agent's relationship, as design.md's "Architecture model" gives them.
 - [x] 5.2 Before the owner's demo, extend `TestStudioRepairVisualWalk` with the marker states of design.md's visual review, and render every state of tasks 3.6, 3.8, and 4.3 again from the merged code. Check each image against `docs/ui-review.md`, its paragraph on plays included. Record findings about older text apart. Fix each finding, render the affected states again, and attach the final images to the second pull request.
-- [ ] 5.3 Run the owner's demo of design.md after the second pull request's checks pass. Before and after it, an agent runs `git status --porcelain` in the clone and confirms that it prints nothing. Report what the owner judges before the next stage starts.
+- [x] 5.3 Owner demo, 2026-12-23: the owner repaired the step marker, Token name, Expiration, and All repositories on GitHub's fine-grained token form, and **Fill this step** worked there. The owner found the panel and selection hard to use. The same-looking menu highlight could save the control from one place and refuse it from another. Groups 6 and 7 address those findings.
+
+## 6. Select controls on the page
+
+- [x] 6.1 Reproduce the owner's inconsistent menu selection on `6d42ff6`. Use same-size nested wrappers with a stable ID on one, a label with its own ID, two neighboring menus, and a form whose action another step uses. Assert the same visible target and repair from its label, control, hint, and usable blank space; assert no target where zones compete.
+- [x] 6.2 Enumerate controls, prove candidate locators with the guide matcher and the existing Go gates, and resolve selection in two passes. Verify the text and radio name preferences, usable outer ID fallback, generated ID refusal, shared marker jobs, choice groups and dates, field and text readings, buttons and links, forms and headings, and the reserved-form case. Recheck before saving.
+- [x] 6.3 Show marks, the solid hover label, outside and unusable hints, counts outside the viewport, and the more-than-twelve and no-usable-control cases. A refused click keeps selection active without reaching the page. Test late personal values, cancellation, navigation, and that page-visible selection text contains no personal values. Put the transient Escape hint on the page for both selection and marking, with reduced motion and keyboard handling in both panes.
+- [x] 6.4 Use **Select on page** and **Select again** throughout the selection flow and reference. Keep the existing panel layout. Retain reselection for a repaired part while its draft is open, including across **Play again**. Show no speculative label or option check.
+- [x] 6.5 Run the full gates, get fresh code and UX reviews, and attach signed fixture screenshots comparing each selection state with the accepted mockups and owner amendments.
+
+## 7. Show one step in the panel
+
+- [ ] 7.1 Build the three tabs, the blank-draft and site views, the Recipe count, and action-local results. Verify navigation, focus, and cancellation on tab changes. Keep whole-work notices above the tabs.
+- [ ] 7.2 Show the actionable step, concise play and walk states, and the expected and passed-over marker offers. Cover on-route ambiguity, the off-route disclosure, sign-in, another origin, finished and earlier steps, and complete and incomplete plays.
+- [ ] 7.3 Build part rows, local selection state and results, **Select again**, one **Technical details** area, and the hand-set and overflow cases. Read the token guide's structured fill stop after rebasing onto it. Show only facts supported by the recipe and the page reading.
+- [ ] 7.4 Update the reference and review every default line for a decision or action. Prove each changed behavior against the selection baseline. Run the full gates, obtain fresh code and UX reviews, and attach signed real-size renders of every changed state.

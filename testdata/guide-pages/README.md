@@ -15,6 +15,8 @@ The guide studio's page tests also use `cases/shared`, two controls labelled Acc
 
 `cases/point` has a form with a stable action, an edit form with a numbered action, a profile link, and buttons with no distinct names. It also has a menu button with a generated ID, two kinds of checkbox, and two kinds of date control. `assets/point.js` records clicks and form submissions in `window.clicks` and `window.submits`.
 
+`cases/selection` has two menus within one region, an expiry menu with nested wrappers and only one usable ID, and a label and hint with their own IDs. It also has a menu with no stable selector and two separate forms.
+
 `settings` is a page of the origin outside every route. `idp.test/sso` is an identity provider on another origin, and `login` links to `http://plain.test/` to show that the guide loads only HTTPS.
 
 `cases/tokens` is a list of tokens built like GitHub's, with one token page's edit form, holding a login, a user ID, token IDs inside longer ids and paths, token names, and a description for the studio's own GitHub scrub rules; its avatar loads from `guide.test`, under a path that holds GitHub's avatar address. `assets/menus.js` gives `cases/menus` and `cases/token` their behavior and records clicks in `window.clicks` and what would reach the provider in `window.submits`.

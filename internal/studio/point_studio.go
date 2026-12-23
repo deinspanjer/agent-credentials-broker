@@ -20,16 +20,15 @@ import (
 )
 
 const (
-	errPointRecipeChanged = app.Error("The recipe changed. Point again.")
+	errPointRecipeChanged = app.Error("The recipe changed. Select again.")
 	errPointOffSite       = app.Error("This page is not on the guide's site. Go to a page of the site first.")
 	errPointHasDraft      = app.Error("This guide has a draft. Go back to Home and open the draft to repair it.")
-	errPointUnread        = app.Error("The studio could not read this element. Point again.")
-	errPointPrivate       = app.Error("The new locator contains a personal value from this session. Point again.")
+	errPointUnread        = app.Error("The studio could not read this element. Select again.")
+	errPointPrivate       = app.Error("The new selector contains a personal value from this session. Select again.")
 	errRepairSave         = app.Error("The studio could not change the recipe. Nothing was saved.")
-	pointAdvice           = "To fix it, press Point at it and click the element on the page."
-	pointCountAdvice      = "If the page still has this button, point at it."
+	pointCountAdvice      = "If the page still has this button, select it on the page."
 	markerName            = "the step's marker"
-	markerAdvice          = "Point at an element that only this step's page shows, such as its form or its heading."
+	markerAdvice          = "If this is the right page, select the step's form or heading."
 )
 
 type pointKey struct {
@@ -108,7 +107,7 @@ func (w *workWindow) offerMarkerPoint(marker *playMarker) {
 	marker.Point = w.handles.handle(marker.target.ID, marker.target.Recognize)
 	marker.Advice = markerAdvice
 	if marker.partName != markerName {
-		marker.Advice = fmt.Sprintf("This marker is also %s. Point at that element.", marker.partName)
+		marker.Advice = fmt.Sprintf("If this is the right page, select %s.", marker.partName)
 	}
 }
 
@@ -130,11 +129,11 @@ func (w *workWindow) offerPoints(report *pageReport) {
 				}
 			}
 		}
-		if row.Verdict != "none" && row.Verdict != "many" && !countsNext &&
+		row.Repaired = w.repaired[pointKey{report.step.ID, matcherKey(row.locator, false)}] != nil
+		if !row.Repaired && row.Verdict != "none" && row.Verdict != "many" && !countsNext &&
 			!slices.Contains(row.Notes, numberLocatorNote) && !slices.Contains(row.Notes, personalLocatorNote) {
 			continue
 		}
-		row.PointAdvice = pointAdvice
 		if countsNext {
 			row.PointAdvice = pointCountAdvice
 		}
@@ -158,17 +157,12 @@ func (w *workWindow) offerPoints(report *pageReport) {
 
 type pointSession struct {
 	pointPart
-	pending      *pendingPick
-	recipe       *guide.Recipe
-	personal     []Personal
-	markerButton bool
-}
-
-func (p *pointSession) retryWords(text string) string {
-	if p.markerButton {
-		return strings.ReplaceAll(text, "Point at it", "Point at its marker")
-	}
-	return text
+	pending  *pendingPick
+	recipe   *guide.Recipe
+	request  pointRequest
+	prompt   string
+	refusals [][]pointSkip
+	again    bool
 }
 
 type pointRequest struct {
@@ -177,6 +171,161 @@ type pointRequest struct {
 	Jobs       []pointJob       `json:"jobs"`
 	ChooseFill bool             `json:"chooseFill,omitempty"`
 	Tokens     []*guide.Matcher `json:"tokens,omitempty"`
+	Selection  string           `json:"selectionId,omitempty"`
+	Name       string           `json:"name,omitempty"`
+	Approved   []bool           `json:"approved"`
+}
+
+type pointPreview struct {
+	Kind       string           `json:"kind"`
+	Mark       bool             `json:"mark"`
+	Candidates []pointCandidate `json:"candidates"`
+}
+
+func pointConflict(w *workWindow, part pointPart, personal []Personal) map[probeKey]string {
+	if !slices.Contains(part.jobs, pointMarker) {
+		return nil
+	}
+	states := w.recipe.States
+	if w.view.outline != nil {
+		states = w.view.recipeStates
+	}
+	return otherMarkers(w.outlineSteps(), states, part.step, personal)
+}
+
+func previewPoint(w *workWindow, in pointRequest) ([]pointPreview, error) {
+	discovery := newPick(w, "point.scan")
+	in.Call = "point.scan"
+	data, _ := json.Marshal(in)
+	w.window.Run(CallBody(), data, discovery.finish)
+	discovery.wait()
+	if !discovery.current() {
+		return nil, errPageChanged
+	}
+	var result struct {
+		Page    string         `json:"page"`
+		Choices []pointPreview `json:"choices"`
+	}
+	d := json.NewDecoder(bytes.NewReader(discovery.data))
+	d.DisallowUnknownFields()
+	if d.Decode(&result) != nil || d.Decode(&struct{}{}) != io.EOF || result.Page != "ok" || result.Choices == nil {
+		return nil, errPointUnread
+	}
+	for _, choice := range result.Choices {
+		if !validPointCandidates(choice.Candidates) {
+			return nil, errPointUnread
+		}
+	}
+	return result.Choices, nil
+}
+
+func pointPrompt(name string, job pointJob, count, marked, forms int) string {
+	prompt := fmt.Sprintf("Click %s on the page.", name)
+	switch job {
+	case pointText:
+		prompt = fmt.Sprintf("Click the %s field on the page.", name)
+	case pointMarker:
+		if forms == 1 {
+			return fmt.Sprintf("Click anywhere in the form for “%s”.", name)
+		}
+		return "Click something that only this step’s page has, such as its form or its heading."
+	case pointToken:
+		prompt = "Click the field or text that holds the token."
+	case pointRead:
+		prompt = fmt.Sprintf("Click the field or the text on the page that holds %s.", name)
+		if name == "the step's check" {
+			prompt = "Click the field or text this step reads."
+		}
+	}
+	if count > 12 {
+		return prompt + " Move the pointer over the page: what can be used lights up."
+	}
+	if marked == 0 {
+		return prompt
+	}
+	kind := "control"
+	if job == pointText || job == pointDate {
+		kind = "field"
+	}
+	if marked != 1 {
+		kind += "s"
+	}
+	return fmt.Sprintf("%s The page marks %d %s that can be used.", prompt, marked, kind)
+}
+
+func (p *pointSession) approve(w *workWindow) (any, error) {
+	choices, err := previewPoint(w, p.request)
+	if err != nil {
+		return nil, err
+	}
+	conflicts := pointConflict(w, p.pointPart, p.request.Personal)
+	count, marked, forms := 0, 0, 0
+	p.request.Approved = make([]bool, len(choices))
+	p.refusals = make([][]pointSkip, len(choices))
+	for i, choice := range choices {
+		locator, skipped := p.choose(choice.Candidates, p.request.Personal, conflicts)
+		if locator == nil {
+			p.refusals[i] = skipped
+			continue
+		}
+		p.request.Approved[i] = true
+		count++
+		if choice.Mark {
+			marked++
+		}
+		if choice.Kind == "form" {
+			forms++
+		}
+	}
+	if count == 0 {
+		kind := pointKinds[p.jobs[0]]
+		if len(choices) == 0 {
+			button := "Select on page"
+			if p.again {
+				button = "Select again"
+			}
+			return map[string]string{"unusable": fmt.Sprintf("This page does not show %s. If it appears after another action, do that on the page, then press %s.", kind, button)}, nil
+		}
+		var skipped []pointSkip
+		for _, reasons := range p.refusals {
+			for _, reason := range reasons {
+				if !slices.Contains(skipped, reason) {
+					skipped = append(skipped, reason)
+				}
+			}
+		}
+		reason := fmt.Sprintf("The guide can’t reliably find %s on this page.", kind)
+		next := fmt.Sprintf("To repair %s, edit the recipe file, then press Take in.", p.request.Name)
+		return map[string]any{"unusable": reason + " " + next, "skipped": skipped}, nil
+	}
+	p.prompt = pointPrompt(p.request.Name, p.jobs[0], count, marked, forms)
+	return nil, nil
+}
+
+func (p *pointSession) choose(candidates []pointCandidate, personal []Personal, conflicts map[probeKey]string) (*guide.Matcher, []pointSkip) {
+	if p.jobs[0] == pointMarker {
+		for _, candidate := range candidates {
+			if candidate.Shape == "form" && candidate.Matcher != nil {
+				if reason := conflicts[matcherKey(candidate.Matcher, false)]; reason != "" {
+					return nil, []pointSkip{{Shape: shapeWords["form"], Reason: reason}}
+				}
+			}
+		}
+	}
+	return choosePoint(candidates, personal, p.jobs, conflicts)
+}
+
+func (p *pointSession) next(t *pageTools, refresh bool) {
+	w := p.pending.work
+	p.pending = &pendingPick{work: w, purpose: "point", address: p.pending.address,
+		revision: p.pending.revision, done: make(chan struct{})}
+	t.pick = p.pending
+	in := pointRequest{pageRequest: pageRequest{Call: "point.next", Origin: p.request.Origin}, Selection: p.request.Selection}
+	if refresh {
+		in.Approved = p.request.Approved
+	}
+	data, _ := json.Marshal(in)
+	w.window.Run(CallBody(), data, p.pending.finish)
 }
 
 func (s library) startPoint(body json.RawMessage) (any, error) {
@@ -210,11 +359,12 @@ func (s library) startPoint(body json.RawMessage) (any, error) {
 	}
 	page := w.pageAt(pending.address)
 	var part pointPart
-	var markerButton bool
+	var again bool
 	if report := page.Page; report != nil && report.step != nil {
 		for _, row := range report.Parts {
 			if row.Point == request.Point {
 				part = pointingPart(report.step, row.locator, w.values)
+				again = row.Repaired
 				break
 			}
 		}
@@ -232,7 +382,6 @@ func (s library) startPoint(body json.RawMessage) (any, error) {
 		}
 		if marker != nil {
 			part = pointingPart(marker.target, marker.target.Recognize, w.values)
-			markerButton = true
 		}
 	}
 	s.windows.mu.Unlock()
@@ -253,18 +402,37 @@ func (s library) startPoint(body json.RawMessage) (any, error) {
 	if err := t.merge(w.view.Site, collected.Collected); err != nil {
 		return nil, err
 	}
-	in := pointRequest{pageRequest: t.request(w, "point"), Address: pending.address, Jobs: part.jobs, ChooseFill: part.chooseFill}
+	in := pointRequest{pageRequest: t.request(w, "point"), Address: pending.address, Jobs: part.jobs, ChooseFill: part.chooseFill,
+		Selection: strconv.FormatUint(pointGeneration.Add(1), 10)}
 	in.Revision = strconv.FormatUint(pending.revision, 10)
+	in.Name = safePointText(part.name, in.Personal)
+	if part.jobs[0] == pointMarker {
+		for _, step := range w.recipe.Steps {
+			if step.ID == part.step {
+				in.Name = safePointText(step.Label, in.Personal)
+				break
+			}
+		}
+	}
 	for _, step := range w.recipe.Steps {
 		if step.Token != nil {
 			in.Tokens = append(in.Tokens, step.Token)
 		}
 	}
-	w.point = &pointSession{pointPart: part, pending: pending, recipe: w.recipe, personal: in.Personal, markerButton: markerButton}
+	session := &pointSession{pointPart: part, pending: pending, recipe: w.recipe, request: in, again: again}
+	refusal, err := session.approve(w)
+	if err != nil {
+		return nil, err
+	}
+	if refusal != nil {
+		dispatch(w.window, pageRequest{Call: "cancel", Origin: in.Origin}, func(pageAnswer) {})
+		return refusal, nil
+	}
+	w.point = session
 	t.pick = pending
-	data, _ := json.Marshal(in)
+	data, _ := json.Marshal(session.request)
 	w.window.Run(CallBody(), data, pending.finish)
-	return map[string]string{"name": safePointText(part.name, in.Personal)}, nil
+	return map[string]string{"name": safePointText(part.name, in.Personal), "prompt": session.prompt}, nil
 }
 
 func (s library) cancelPoint(json.RawMessage) (any, error) {
@@ -292,10 +460,15 @@ func (s library) pointResult(json.RawMessage) (any, error) {
 	if t.pick != pending {
 		return cancelled, nil
 	}
-	t.pick = nil
 	w := pending.work
 	point := w.point
-	w.point = nil
+	continuing := false
+	defer func() {
+		if !continuing {
+			t.clearPick()
+			w.point = nil
+		}
+	}()
 	if w.recipe != point.recipe {
 		return nil, errPointRecipeChanged
 	}
@@ -314,23 +487,51 @@ func (s library) pointResult(json.RawMessage) (any, error) {
 	if answer.Cancelled {
 		return cancelled, nil
 	}
-	if answer.Refused != "" {
-		return map[string]string{"unusable": "Nothing changed. " + point.retryWords(pointRefusals[answer.Refused])}, nil
-	}
-	token := slices.Contains(point.jobs, pointToken)
-	var conflicts map[probeKey]string
-	if slices.Contains(point.jobs, pointMarker) {
-		states := w.recipe.States
-		if w.view.outline != nil {
-			states = w.view.recipeStates
+	if answer.Rescan {
+		point.request.Personal = t.personal(w.view.Site)
+		point.request.Name = safePointText(point.request.Name, point.request.Personal)
+		refusal, err := point.approve(w)
+		if err != nil || refusal != nil {
+			return refusal, err
 		}
-		conflicts = otherMarkers(w.outlineSteps(), states, point.step, s.tools.personal(w.view.Site))
+		point.next(t, true)
+		continuing = true
+		return map[string]any{"pending": true, "prompt": point.prompt}, nil
 	}
-	locator, skipped := choosePoint(answer.Candidates, point.personal, point.jobs, conflicts)
-	if locator == nil {
-		return map[string]any{"unusable": point.retryWords(noPointLocator), "skipped": skipped}, nil
+	personal := s.tools.personal(w.view.Site)
+	locator, skipped := point.choose(answer.Candidates, personal, pointConflict(w, point.pointPart, personal))
+	if locator == nil || answer.Blocked != nil || answer.Refused != "" {
+		reason := noPointLocator
+		form := slices.ContainsFunc(answer.Candidates, func(candidate pointCandidate) bool { return candidate.Shape == "form" })
+		if answer.Blocked != nil && *answer.Blocked > 0 && *answer.Blocked <= len(point.refusals) && len(skipped) == 0 {
+			skipped = point.refusals[*answer.Blocked-1]
+		}
+		for _, detail := range skipped {
+			switch {
+			case detail.Reason == reasonPersonal:
+				reason = "That control’s selector contains a personal value."
+			case detail.Reason == reasonNumber:
+				reason = "That selector may name one account or token."
+			case form && strings.HasPrefix(detail.Reason, "Step "):
+				reason = strings.Replace(detail.Reason, " uses it as its marker.", " already uses this form.", 1)
+			case strings.HasPrefix(detail.Reason, "Step ") || strings.HasPrefix(detail.Reason, "The interruption "):
+				reason = detail.Reason
+			}
+		}
+		name := point.request.Name
+		next := fmt.Sprintf("If that is %s, edit the recipe file; otherwise select %s.", name, name)
+		if point.jobs[0] == pointMarker {
+			next = fmt.Sprintf("Select a heading unique to “%s”, or edit the recipe file.", name)
+		}
+		if answer.Refused != "" && (answer.Blocked == nil || *answer.Blocked == 0) {
+			reason = "That is not " + pointKinds[answer.Refused] + "."
+			next = point.prompt
+		}
+		point.next(t, false)
+		continuing = true
+		return map[string]any{"pending": true, "unusable": reason, "prompt": next, "skipped": skipped}, nil
 	}
-	return s.repairPoint(w, point, locator, answer.Element, skipped, token)
+	return s.repairPoint(w, point, locator, skipped)
 }
 
 type repairView struct {
@@ -339,13 +540,11 @@ type repairView struct {
 	Name     string      `json:"name"`
 	Locator  string      `json:"locator"`
 	Previous string      `json:"previous"`
-	Role     string      `json:"role,omitempty"`
-	PageName string      `json:"pageName,omitempty"`
 	Changed  []string    `json:"changed,omitempty"`
 	Skipped  []pointSkip `json:"skipped,omitempty"`
 }
 
-func (s library) repairPoint(w *workWindow, point *pointSession, chosen *guide.Matcher, element *pointElement, skipped []pointSkip, token bool) (any, error) {
+func (s library) repairPoint(w *workWindow, point *pointSession, chosen *guide.Matcher, skipped []pointSkip) (any, error) {
 	end, err := s.windows.beginWrite(w)
 	if err != nil {
 		return nil, err
@@ -378,7 +577,7 @@ func (s library) repairPoint(w *workWindow, point *pointSession, chosen *guide.M
 		if findings, ok := refusal.(map[string]any)["findings"].([]Finding); ok {
 			lead := "Draft not repaired. Remove the values below in an edited copy at the path under Recipe file, then press Take in."
 			if view.Kind == "guide" {
-				lead = "Guide not repaired. Remove the values below from the open guide’s file under guides/, then point again."
+				lead = "Guide not repaired. Remove the values below from the open guide’s file under guides/, then select again."
 			}
 			for i := range findings {
 				findings[i].Line = beforeRepairLine(findings[i].Line, edits)
@@ -430,6 +629,10 @@ func (s library) repairPoint(w *workWindow, point *pointSession, chosen *guide.M
 	}
 	w.base, w.recipeDigest = base, recipeDigest(patched)
 	w.replaceRecipe(work, outline, false)
+	if w.repaired == nil {
+		w.repaired = make(map[pointKey]*guide.Matcher)
+	}
+	w.repaired[pointKey{point.step, matcherKey(chosen, false)}] = chosen
 	if w.play != nil {
 		w.play.progress[point.step] = playRecheck
 	}
@@ -445,13 +648,6 @@ func (s library) repairPoint(w *workWindow, point *pointSession, chosen *guide.M
 		Previous: safePointText(locatorWords(point.locator), personal), Skipped: skipped}
 	for _, effect := range changed {
 		result.Changed = append(result.Changed, safePointText(effect, personal))
-	}
-	if !token {
-		result.Role = roleKind(*element.Role)
-		result.PageName = safePointText(*element.Name, personal)
-		if len(element.Hidden) != 0 || placeholderPattern.MatchString(result.PageName) {
-			result.PageName = "(hidden)"
-		}
 	}
 	return struct {
 		workView

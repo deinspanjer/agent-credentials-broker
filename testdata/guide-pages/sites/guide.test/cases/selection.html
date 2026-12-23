@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Select on page · Guide test</title>
+  <style>
+    body { font: 16px system-ui; margin: 2rem; }
+    #settings { display: flex; gap: 24px; padding: 20px; background: #f3f5f7; }
+    .field { width: 220px; padding: 3px; }
+    .inside { padding: 3px; }
+    button { font: inherit; }
+  </style>
+</head>
+<body>
+  <h1>New fine-grained token</h1>
+  <form action="/settings/tokens" onsubmit="return false">
+    <label>Token name <input name="token_name"></label>
+    <div id="settings">
+      <div class="field">
+        <label id="expiry-label">Expiration</label>
+        <div id="token-expiry"><div class="inside">
+          <button type="button" aria-haspopup="true" aria-labelledby="expiry-label" aria-describedby="expiry-hint">30 days</button>
+        </div></div>
+        <p id="expiry-hint">The token expires on the selected date.</p>
+      </div>
+      <div class="field">
+        <label id="owner-label">Resource owner</label>
+        <div id="token-owner"><div class="inside">
+          <button type="button" aria-haspopup="true" aria-labelledby="owner-label">example-user</button>
+        </div></div>
+      </div>
+    </div>
+    <p>Unlabelled menu <button id="menu-17" type="button" aria-haspopup="true">Custom</button></p>
+  </form>
+  <form action="/settings/existing" onsubmit="return false"><input name="existing"></form>
+</body>
+</html>

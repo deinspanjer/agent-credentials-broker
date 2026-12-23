@@ -172,8 +172,8 @@ async function studioScreenshot(page, name) {
   }
 }
 
-const pointAdvice = 'To fix it, press Point at it and click the element on the page.';
-const pointRow = { ...missing, lookedFor: 'Found no field labelled “Token title”.', point: '1.2', pointAdvice };
+const selectPrompt = 'Click the Token name field on the page. The page marks 2 fields that can be used.';
+const pointRow = { ...missing, lookedFor: 'Found no field labelled “Token title”.', point: '1.2' };
 const pointWork = {
   ...draftWork, runs: true, steps: ['Choose a name'], pagePath: '/settings/tokens',
   handoff: '.studio/handoff/example.com/example-new-token/recipe.json',
@@ -183,7 +183,7 @@ const pointWork = {
 async function holdPoint(t, values = {}) {
   const page = await openStudio(t, {
     'studio.work': { result: pointWork },
-    'studio.point.start': { result: { name: 'Token name' } },
+    'studio.point.start': { result: { name: 'Token name', prompt: selectPrompt } },
     'studio.point.cancel': { result: null },
     ...values,
   });
@@ -202,11 +202,11 @@ async function holdPoint(t, values = {}) {
 
 test('pointing sends the row handle and keeps pick mode through a native refresh', async t => {
   const page = await holdPoint(t);
-  const point = page.getByRole('button', { name: 'Point at it', exact: true });
+  const point = page.getByRole('button', { name: 'Select on page', exact: true });
   await point.waitFor({ timeout: 2500 });
   await studioScreenshot(page, 'point-missing');
   await point.click();
-  const hint = page.getByText('Click the element on the page that the guide should use for Token name. To stop, press Escape or choose Cancel.');
+  const hint = page.getByText(selectPrompt);
   await hint.waitFor();
   assert.equal(await point.count(), 0);
   await studioScreenshot(page, 'point-picking');
@@ -236,7 +236,7 @@ test('pointing from a scrolled row keeps Cancel in view', async t => {
   const page = await holdPoint(t, { 'studio.work': {
     result: { ...pointWork, page: { ...pointWork.page, parts: [...rows, pointRow] } },
   } });
-  await page.getByRole('button', { name: 'Point at it', exact: true }).click();
+  await page.getByRole('button', { name: 'Select on page', exact: true }).click();
   const cancel = page.locator('#point-picker').getByRole('button', { name: 'Cancel' });
   await cancel.waitFor();
   const bodyScroll = await page.locator('#screen').evaluate(node => node.scrollTop);
@@ -258,23 +258,23 @@ test('pointing shows the success and each refusal at the top of the column', asy
   const findings = [{ where: 'recipe.json', line: 12, kind: 'personal value (login)' }];
   for (const [key, result, text, kind] of [
     ['repaired', { repair }, 'Repaired step 1 “Choose a name”', 'draft'],
-    ['wrong-element', { unusable: 'Nothing changed. The guide cannot type into this element. Press Point at it again, then click a text field.' }, 'Press Point at it again, then click a text field.', 'draft'],
-    ['no-locator', { unusable: 'No locator finds only this element. Press Point at it again to try another element, or change the locator in the recipe file.',
-      skipped: [{ shape: 'its ID', reason: 'It contains a personal value from this session.' }] }, 'It contains a personal value from this session.', 'draft'],
+    ['wrong-element', { pending: true, unusable: 'That is not a text field.', prompt: selectPrompt }, 'That is not a text field.', 'draft'],
+    ['no-locator', { pending: true, unusable: 'That control’s selector contains a personal value.', prompt: 'Select another control, or edit the recipe file.',
+      skipped: [{ shape: 'its ID', reason: 'It contains a personal value from this session.' }] }, 'That control’s selector contains a personal value.', 'draft'],
     ['draft-refusal', { findings, lead: 'Draft not repaired. Remove the values below in an edited copy at the path under Recipe file, then press Take in.' }, 'Draft not repaired.', 'draft'],
-    ['guide-refusal', { findings: [{ ...findings[0], where: 'guides/example-new-token.json' }], lead: 'Guide not repaired. Remove the values below from the open guide’s file under guides/, then point again.' }, 'Guide not repaired.', 'guide'],
+    ['guide-refusal', { findings: [{ ...findings[0], where: 'guides/example-new-token.json' }], lead: 'Guide not repaired. Remove the values below from the open guide’s file under guides/, then select again.' }, 'Guide not repaired.', 'guide'],
   ]) {
     await t.test(key, async t => {
       const old = { ...pointWork, kind };
-      const next = result.repair ? { ...old, page: { ...old.page, parts: [asWanted] }, handoffDiffers: true } : old;
+      const next = result.repair ? { ...old, page: { ...old.page, parts: [{ ...asWanted, point: '2.1', repaired: true }] }, handoffDiffers: true } : old;
       const page = await holdPoint(t, {
         'studio.work': [{ result: old }, { result: old }, { result: next }],
       });
-      await page.getByRole('button', { name: 'Point at it', exact: true }).click({ timeout: 2500 });
+      await page.getByRole('button', { name: 'Select on page', exact: true }).click({ timeout: 2500 });
       await page.waitForFunction(() => typeof window.finishPoint === 'function');
       await page.locator('#screen').evaluate(node => { node.scrollTop = node.scrollHeight; });
       await page.evaluate(result => window.finishPoint({ result }), result);
-      const message = page.locator('#work-message');
+      const message = page.locator(result.pending ? '#point-picker' : '#work-message');
       await message.getByText(text, { exact: false }).waitFor();
       const box = await message.boundingBox();
       assert.ok(box.y >= 0 && box.y + box.height <= 600);
@@ -282,6 +282,7 @@ test('pointing shows the success and each refusal at the top of the column', asy
         const disclosure = message.locator('details');
         assert.equal(await disclosure.evaluate(node => node.open), false);
         await page.getByText('found once', { exact: false }).waitFor();
+        await page.getByRole('button', { name: 'Select again' }).waitFor();
         await page.getByText('press Write out, then Replace the file', { exact: false }).waitFor();
         await studioScreenshot(page, 'point-repaired');
         await disclosure.getByText('How the studio chose').click();
@@ -290,6 +291,7 @@ test('pointing shows the success and each refusal at the top of the column', asy
         await studioScreenshot(page, 'point-how-chosen');
       } else {
         if (result.findings) await message.getByText(`${result.findings[0].where}, line 12`, { exact: false }).waitFor();
+        if (result.pending) assert.ok(await message.getByRole('button', { name: 'Cancel' }).isVisible());
         await studioScreenshot(page, `point-${key}`);
       }
     });
@@ -303,15 +305,14 @@ test('pointing advice belongs only to rows that can be repaired', async t => {
     { ...pointRow, name: 'Scoped', found: 2, scope: 2, verdict: 'many', lookedFor: 'Looked for the choice inside the group.' },
     { ...pointRow, name: 'Hand-written', lookedFor: 'Found no link matching the hand-written CSS selector “.read-more”.' },
     { name: 'Count', roles: ['Reads'], found: 0, verdict: 'ok', notes: ['Looks for a hand-written selector. To change this, edit the recipe file, then press Take in.'] },
-    { name: 'Generate token', kind: 'button', roles: ['Reads', 'Next'], found: 0, verdict: 'ok', read: 'none', point: '1.3', pointAdvice: 'If the page still has this button, point at it.' },
+    { name: 'Generate token', kind: 'button', roles: ['Reads', 'Next'], found: 0, verdict: 'ok', read: 'none', point: '1.3', pointAdvice: 'If the page still has this button, select it on the page.' },
   ];
   const page = await openPanel(t, { result: { ...pointWork, page: { ...pointWork.page, parts } } });
   const rows = page.locator('.page-parts > li');
   for (const name of ['Numbered', 'Scoped', 'Hand-written']) {
     const title = page.getByText(`Fills, Reads: ${name} field`, { exact: true });
     const row = rows.filter({ has: title });
-    await row.getByRole('button', { name: 'Point at it' }).waitFor({ timeout: 2500 });
-    assert.match(await row.innerText(), /press Point at it/);
+    await row.getByRole('button', { name: 'Select on page' }).waitFor({ timeout: 2500 });
     assert.doesNotMatch(await row.innerText(), /edit the recipe file|then press Take in/);
   }
   assert.match(await rows.filter({ hasText: /^Reads: Count/ }).innerText(), /recipe file/);
@@ -408,7 +409,7 @@ const secondPlay = {
 
 test('pointing at a marker uses the handle of the expected or passed-over step', async t => {
   const marker = { lookedFor: 'the heading “Choose a name”', found: 0, point: '1.3',
-    advice: 'Point at an element that only this step’s page shows, such as its form or its heading.' };
+    advice: 'If this is the right page, select the step’s form or heading.' };
   const finished = 'Step 1 “Choose a name” is done on this page.';
   for (const [state, play, line, handle] of [
     ['between', { ...firstPlay, shown: false, between: true, marker,
@@ -433,10 +434,10 @@ test('pointing at a marker uses the handle of the expected or passed-over step',
       const repaired = { ...work, page: repairedPage, play: repairedPlay };
       const page = await holdPoint(t, {
         'studio.work': [{ result: work }, { result: work }, { result: repaired }],
-        'studio.point.start': { result: { name: "the step's marker" } },
+        'studio.point.start': { result: { name: "the step's marker", prompt: 'Click anywhere in the form.' } },
       });
       const region = page.getByRole('region', { name: reportTitle });
-      const pick = region.getByRole('button', { name: 'Point at its marker', exact: true });
+      const pick = region.getByRole('button', { name: 'Select on page', exact: true });
       const error = page.locator('#work-message').getByRole('alert');
       const noError = async () => assert.equal(await error.count(), 0);
       await region.getByRole('heading', { name: reportTitle }).waitFor();
@@ -1259,7 +1260,7 @@ test('mark waits outside the action lock, keeps the chosen part and kind across 
     'studio.mark.take':{result:{values:[]}}, 'studio.page.capture':{result:{capture}}});
   const mark = page.getByRole('button',{name:'Mark a personal value'}), cancel=page.getByRole('button',{name:'Cancel',exact:true});
   await holdReply(page,'studio.mark.result'); await mark.click();
-  const prompt = page.getByText('Click the value on the page. To stop, press Escape or choose Cancel.');
+  const prompt = page.getByText('Click the value on the page.', { exact: true });
   await prompt.evaluate(node => node.closest('section').scrollIntoView({ block: 'start' }));
   await studioScreenshot(page, 'work-mark-waiting');
   assert.ok(await page.getByRole('button',{name:'Back to Home'}).isEnabled());
@@ -1276,10 +1277,10 @@ test('mark waits outside the action lock, keeps the chosen part and kind across 
   await mark.waitFor();assert.deepEqual(await page.evaluate(()=>studioActions.find(r=>r.action==='studio.mark.take').body),{source:1,part:3,kind:'name'});
   await holdReply(page,'studio.mark.result'); await mark.click();
   await page.evaluate(()=>answer({sources:[]}));
-  await page.getByText('Nothing to mark here. Choose Cancel, then try another value.').waitFor();
+  await page.getByText('Nothing to mark here.', { exact: true }).waitFor();
   await cancel.scrollIntoViewIfNeeded();
   await studioScreenshot(page, 'work-mark-no-value');
-  await cancel.click(); await mark.waitFor();
+  await page.keyboard.press('Escape'); await mark.waitFor();
   // A pending native click cannot block leaving the site either.
   await holdReply(page,'studio.mark.result'); await mark.click();
   await page.evaluate(()=>{const broker=webkit.messageHandlers.broker,post=broker.postMessage;broker.postMessage=m=>['studio.work.close','studio.work'].includes(JSON.parse(m).action)?Promise.resolve('{"result":null}'):post(m);});

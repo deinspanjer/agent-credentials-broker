@@ -168,15 +168,15 @@ func TestStudioRepairVisualWalk(t *testing.T) {
 	const accessStep = "2. Repository access|Fill this step"
 	shot("missing-part", "Found no field named “missing_name”.", tokenStep)
 
-	click("Point at it")
-	waitPanel("Click the element on the page")
+	click("Select on page")
+	waitPanel("Click the Token name field")
 	outline("[name=token_name]")
-	shot("picking", "To stop, press Escape or choose Cancel.", tokenStep)
-	webkit.EvalPage(window, `document.querySelector('h1').click(); return 1`)
-	shot("refused", "The guide cannot type into this element.", tokenStep)
+	shot("picking", "Cancel", tokenStep)
+	webkit.EvalPage(window, `const h = document.querySelector('h1');
+		const box = h.getBoundingClientRect();
+		for (const type of ['mousemove','click']) h.dispatchEvent(new MouseEvent(type, {bubbles:true,cancelable:true,clientX:box.left+45,clientY:box.top+12})); return 1`)
+	shot("refused", "That is not a text field.", tokenStep)
 
-	click("Point at it")
-	waitPanel("Click the element on the page")
 	webkit.EvalPage(window, `document.querySelector('[name=token_name]').click(); return 1`)
 	waitPanel("Token name is now located by the field named")
 	shot("repaired", "Fills, Reads: Token name field · found once · not set yet", tokenStep)
@@ -213,10 +213,10 @@ func TestStudioRepairVisualWalk(t *testing.T) {
 	waitPanel("Go on to the page that shows it.")
 	openMarker()
 	shot("marker-between", "Marker: the heading “Create a token” · not found.", noOpenStep)
-	click("Point at its marker")
-	waitPanel("Click the element on the page")
+	click("Select on page")
+	waitPanel("Click anywhere in the form")
 	outline("[name=token_name]")
-	shot("marker-picking", "the step's marker", noOpenStep)
+	shot("marker-picking", "Click anywhere in the form", noOpenStep)
 	webkit.EvalPage(window, `document.querySelector('[name=token_name]').click(); return 1`)
 	waitPanel("This page shows it.")
 	shot("marker-between-repaired", "the step's marker is now located by the form that posts", tokenStep)
@@ -227,8 +227,12 @@ func TestStudioRepairVisualWalk(t *testing.T) {
 	shot("marker-finished-closed", "Step 1 “Token name” is done on this page.", nextStep)
 	openMarker()
 	shot("marker-finished", "Marker: the heading “Choose repository access” · not found.", nextStep)
-	click("Point at its marker")
-	waitPanel("Click the element on the page")
+	click("Select on page")
+	waitPanel("Click something that only this step’s page has")
+	webkit.EvalPage(window, `const field = document.querySelector('[name=token_name]');
+		const box = field.getBoundingClientRect();
+		for (const type of ['mousemove','click']) field.dispatchEvent(new MouseEvent(type, {bubbles:true,cancelable:true,clientX:box.right-5,clientY:box.top+8})); return 1`)
+	shot("marker-reserved-form", "already uses this form", nextStep)
 	webkit.EvalPage(window, `document.querySelector('#access h2').click(); return 1`)
 	waitPanel("The play expects step 2 “Repository access”. This page shows it.")
 	shot("marker-finished-repaired", "Repaired step 2 “Repository access”", accessStep)
@@ -249,8 +253,8 @@ func TestStudioRepairVisualWalk(t *testing.T) {
 	waitPanel("Marker: the heading “Choose your token name”")
 	click("Play again")
 	shot("marker-passed-over", "Passed over step 1 “Token name”: its marker was not found.", accessStep)
-	click("Point at its marker")
-	waitPanel("Click the element on the page")
+	click("Select on page")
+	waitPanel("Click")
 	// Leave the input unfilled so the repaired first step becomes current.
 	webkit.EvalPage(window, `document.querySelector('[name=token_name]').value=''; document.querySelector('h1').click(); return 1`)
 	waitPanel("The play expects step 1 “Token name”. This page shows it.")

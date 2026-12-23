@@ -57,7 +57,7 @@ function showPart(part, point) {
     note.className = 'page-part-note';
     row.append(note);
   }
-  showPointControl(row, part.point, part.pointAdvice, 'Point at it', point);
+  showPointControl(row, part.point, part.pointAdvice, part.repaired ? 'Select again' : 'Select on page', point);
   return row;
 }
 
@@ -93,14 +93,14 @@ function showPlayDetails(content, play, markerOpen, point) {
     const facts = [markerCount(found)];
     if (ambiguous) facts.push(scope >= 2 ? `${scope} matching containers` : 'the container is ambiguous');
     fold.append(element('p', `Marker: ${lookedFor} · ${facts.join(' · ')}.`));
-    showPointControl(fold, handle, advice, 'Point at its marker', point);
+    showPointControl(fold, handle, advice, 'Select on page', point);
     content.append(fold);
   }
   for (const { step, label, lookedFor, found, point: handle, advice } of play.passedOver ?? []) {
     const reason = found === 0 ? 'its marker was not found' : 'the guide never showed its marker';
     content.append(element('p', `Passed over step ${step} “${label}”: ${reason}.`));
     if (lookedFor) content.append(element('p', `Looked for ${lookedFor}${found === 0 ? '' : `: ${markerCount(found)}`}.`));
-    showPointControl(content, handle, advice, 'Point at its marker', point);
+    showPointControl(content, handle, advice, 'Select on page', point);
   }
 }
 

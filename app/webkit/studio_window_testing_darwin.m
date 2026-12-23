@@ -111,7 +111,7 @@ void studio_test_action(uintptr_t handle, uint64_t token, const char *action) {
         } else if (!s.window) {
             result = @"closed";
         } else if (([name isEqual:@"snapshot"] || [name isEqual:@"snapshot-native"]) && s.guide.page && s.guide.strip) {
-            if ([name isEqual:@"snapshot"]) [s.window setContentSize:NSMakeSize(1200, 600)];
+            if ([name isEqual:@"snapshot"]) [s.window setContentSize:NSMakeSize(1500, 820)];
             guide_test_snapshot_views(s.window.contentView, @[s.column.view, s.guide.strip, page], token);
             return;
         } else if ([name isEqual:@"title"]) {

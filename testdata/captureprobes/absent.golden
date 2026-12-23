@@ -374,3 +374,6 @@
 ["fixture/point/new-value-wire", "fixture-new-login"]
 ["fixture/point/condition-note", "fixture-marked-login"]
 ["fixture/point/inspect-composite-wire", "fixture-marked-login"]
+["fixture/point/selection-overlay", "example-user"]
+["fixture/point/late-selection-overlay", "fixture-new-login"]
+["fixture/point/rescan-selection-overlay", "fixture-new-login"]

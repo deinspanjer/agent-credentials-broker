@@ -82,6 +82,7 @@ type pagePart struct {
 	Action      string   `json:"action,omitempty"`
 	Names       []string `json:"names,omitempty"`
 	Point       string   `json:"point,omitempty"`
+	Repaired    bool     `json:"repaired,omitempty"`
 	PointAdvice string   `json:"pointAdvice,omitempty"`
 	locator     *guide.Matcher
 }
