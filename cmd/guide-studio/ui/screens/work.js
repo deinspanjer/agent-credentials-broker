@@ -360,8 +360,6 @@ export function showWork(screen, work, suggested, actions) {
     ['work', 'play', 'recipe', 'capture', 'captures', 'mark', 'start'].map(name => [name, live()]),
   );
   messages.work.id = 'work-message';
-  const address = element('p');
-  address.id = 'page-address';
   const capturePanel = element('section');
   capturePanel.setAttribute('aria-label', 'Capture this page');
   const captureIntro = element('p', 'Save a scrubbed copy of this page for an agent to study.');
@@ -370,7 +368,7 @@ export function showWork(screen, work, suggested, actions) {
   drawPicker(picker, null, actions);
   const capture = button('Capture this page', actions.capture);
   capture.className = 'primary';
-  capturePanel.append(captureIntro, address, capture, messages.capture);
+  capturePanel.append(captureIntro, capture, messages.capture);
   const notice = element('div');
   notice.id = 'guide-file-change';
   notice.setAttribute('aria-live', 'polite');
@@ -444,8 +442,7 @@ export function showWork(screen, work, suggested, actions) {
     heading.textContent = title;
     back.title = next.site ? `Closes ${next.site} and ends its sign-in session in the studio.` : 'Closes this recipe and returns to Home.';
     context.textContent = next.kind === 'site' ? 'Exploring this site' : [next.kind === 'draft' && 'Draft recipe', next.site || 'No site is open.'].filter(Boolean).join(' · ');
-    address.textContent = next.site ? (next.address || 'Loading the page…') : 'No page to capture.';
-    captureIntro.hidden = !next.site;
+    captureIntro.textContent = next.site ? 'Save a scrubbed copy of this page for an agent to study.' : 'No page to capture.';
     capture.hidden = picker.hidden = !next.site;
     showNotices(notice, next);
     const playing = Boolean(next.play);

@@ -139,7 +139,8 @@ func (r *workRecorder) open(work Work, closed func()) Window {
 }
 
 type workReply struct {
-	Kind, Site, Address string
+	Kind, Site string
+	Document   uint64
 	outline
 	Failures []workFailure
 	Runs     bool
@@ -367,8 +368,8 @@ func TestTheLeftColumnAsksWhatIsOpen(t *testing.T) {
 		}}},
 	} {
 		tc.open()
-		tc.want.Address = "https://" + tc.want.Site + "/current?fixture=one"
-		rec.window.address = tc.want.Address
+		tc.want.Document = 42
+		rec.window.revision.Store(tc.want.Document)
 		if got := result[workReply](t, callStudio(t, home, "studio.work", nil)); !reflect.DeepEqual(got, tc.want) {
 			t.Errorf("panel: %+v, want %+v", got, tc.want)
 		}

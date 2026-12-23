@@ -147,9 +147,9 @@ test('explore and draft start show refusals beside their fields and keep typed i
 
 const site = 'example.com';
 const address = 'https://example.com/settings';
-const draftWork = { kind: 'draft', name: draft.name, site, address, steps: [] };
+const draftWork = { kind: 'draft', name: draft.name, site, document: 1, steps: [] };
 const guideWork = {
-  kind: 'guide', name: 'example-token', title: 'Example API token', service: 'example', site, address,
+  kind: 'guide', name: 'example-token', title: 'Example API token', service: 'example', site, document: 1,
   version: 7, interruptions: ['Sign in'], steps: ['Choose a name', 'Set access', 'Copy the token'],
 };
 
@@ -181,7 +181,7 @@ async function studioScreenshot(page, name) {
 const selectPrompt = 'Click the Token name field on the page. The page marks 2 fields that can be used.';
 const pointRow = { ...missing, lookedFor: 'Found no field labelled “Token title”.', point: '1.2' };
 const pointWork = {
-  ...draftWork, runs: true, steps: ['Choose a name'], pagePath: '/settings/tokens',
+  ...draftWork, runs: true, steps: ['Choose a name'],
   handoff: '.studio/handoff/example.com/example-new-token/recipe.json',
   page: shown([pointRow]),
 };
@@ -570,10 +570,9 @@ test('selecting a named step uses its own handle, including when it was passed o
 });
 
 test('ambiguity is visible on the routes and quiet while walking off the routes', async t => {
-  const makeWork = (path, found, offRoute = false) => ({
+  const makeWork = (document, found, offRoute = false) => ({
     result: {
-      ...playWork, address: `https://${site}${path}`,
-      pagePath: path,
+      ...playWork, document,
       page: { state: offRoute ? 'elsewhere' : 'between' },
       play: { ...firstPlay, shown: false, between: true, marker: {
         lookedFor: 'the heading “Choose a name”', found, offRoute,
@@ -581,7 +580,7 @@ test('ambiguity is visible on the routes and quiet while walking off the routes'
       } },
     },
   });
-  const page = await openPanel(t, [makeWork('/settings', 0), makeWork('/settings/apps', 2), makeWork('/settings/profile', 2, true), makeWork('/settings', 0)]);
+  const page = await openPanel(t, [makeWork(1, 0), makeWork(2, 2), makeWork(3, 2, true), makeWork(3, 1, true), makeWork(4, 2, true)]);
   const region = page.getByRole('region', { name: reportTitle });
   const disclosure = region.getByText('Already on the step’s page?', { exact: true });
   await region.getByText(`The guide can't find “Choose a name” on this page.`, { exact: true }).waitFor();
@@ -592,9 +591,12 @@ test('ambiguity is visible on the routes and quiet while walking off the routes'
   assert.match(await region.innerText(), /This step is on another page/);
   assert.doesNotMatch(await region.innerText(), /2 matches|outside the guide’s routes/i);
   await disclosure.click();
-  assert.match(await region.innerText(), /\/settings\/profile[\s\S]*outside the guide’s routes[\s\S]*2 matches/i);
+  assert.match(await region.innerText(), /This page is outside the guide’s routes[\s\S]*2 matches/i);
+  assert.doesNotMatch(await region.innerText(), /\/settings/);
   await page.evaluate(() => window.guidePanel.navigated());
-  assert.equal(await disclosure.count(), 0);
+  assert.match(await region.innerText(), /1 match for the step/);
+  await page.evaluate(() => window.guidePanel.navigated());
+  assert.doesNotMatch(await region.innerText(), /outside the guide’s routes/);
 });
 
 test('a failed reading does not repeat the match count as a reading', async t => {
@@ -809,7 +811,7 @@ test('the panel shows read-only steps for a recipe and no tabs for an explored s
         await tab(page, 'Captures').click();
       }
       const captureBox = page.getByRole('region', { name: 'Capture this page' });
-      assert.equal(await captureBox.getByText(address, { exact: true }).count(), 1);
+      assert.equal(await captureBox.getByText(address, { exact: true }).count(), 0);
     });
   }
   await t.test('recipe without a site', async t => {
@@ -820,16 +822,16 @@ test('the panel shows read-only steps for a recipe and no tabs for an explored s
   });
 });
 
-test('a page change refreshes the address from studio.work', async t => {
-  const page = await openPanel(t, [{ result: { ...draftWork, address: '' } }, { result: draftWork }]);
+test('a page change refreshes the panel while Captures shows no address', async t => {
+  const page = await openPanel(t, [{ result: { ...draftWork, document: 0 } }, { result: { ...draftWork, document: 2 } }]);
   await page.getByRole('heading', { name: draftWork.name }).waitFor();
   await tab(page, 'Captures').click();
   const thisPage = page.getByRole('region', { name: 'Capture this page' });
-  assert.equal(await thisPage.getByText('Loading the page…', { exact: true }).count(), 1);
+  assert.equal(await thisPage.getByText('Loading the page…', { exact: true }).count(), 0);
   await thisPage.evaluate(node => node.scrollIntoView({ block: 'start' }));
-  await studioScreenshot(page, 'work-address-loading');
+  await studioScreenshot(page, 'work-capture-without-address');
   await page.evaluate(() => window.guidePanel.navigated());
-  assert.equal(await thisPage.getByText(address, { exact: true }).count(), 1);
+  assert.equal(await thisPage.getByText(address, { exact: true }).count(), 0);
   assert.deepEqual(await page.evaluate(() => window.studioActions), [{ action: 'studio.work' }, { action: 'studio.page.collect' }, { action: 'studio.work' }]);
 });
 
@@ -874,7 +876,7 @@ test('a studio work change redraws without losing a typed name or mark part', as
   const page = await openStudio(t, {
     'studio.explore': { result: { site, name: 'example-' } },
     'studio.work': [{ result: null }, { result: explored }, { result: explored },
-      { result: { ...explored, address: `${address}/edited` } }],
+      { result: { ...explored, document: 2 } }],
     'studio.mark.start': { result: null },
     'studio.mark.result': { result: { sources: [{ from: 'text', value: 'Signed in as Sam', parts: ['Signed', 'in', 'as', 'Sam'] }] } },
   });
@@ -886,7 +888,6 @@ test('a studio work change redraws without losing a typed name or mark part', as
   const part = page.getByLabel('Part', { exact: true });
   await part.selectOption('Sam');
   await page.evaluate(() => window.guidePanel.changed());
-  assert.equal(await page.locator('#page-address').textContent(), `${address}/edited`);
   assert.equal(await name.inputValue(), 'unfinished-guide');
   assert.equal(await part.inputValue(), 'Sam');
   assert.equal(await page.evaluate(() => studioActions.at(-1).action), 'studio.work');
@@ -1111,26 +1112,26 @@ test('Write captures out reports what went out and what stayed in', async t => {
   assert.match(await message.innerText(), /004-page\.html could not be read/);
 });
 
-test('a late reply from an earlier page cannot restore an old address', async t => {
-  const page = await openPanel(t, { result: draftWork });
-  await page.getByRole('heading', { name: draftWork.name }).waitFor();
-  await tab(page, 'Captures').click();
-  const latest = 'https://example.com/latest';
-  await page.evaluate(async ({ draftWork, latest }) => {
+test('a late reply from an earlier page cannot restore an old page report', async t => {
+  const work = { ...guideWork, runs: true, page: { state: 'loading' } };
+  const page = await openPanel(t, { result: work });
+  await page.getByRole('heading', { name: guideWork.title }).waitFor();
+  const latest = 'The new page has not loaded.';
+  await page.evaluate(async ({ work, latest }) => {
     let answerFirst;
     const first = new Promise(resolve => { answerFirst = resolve; });
     let calls = 0, entered;
     const reading = new Promise(resolve => { entered = resolve; });
     window.webkit.messageHandlers.broker.postMessage = async message => JSON.parse(message).action === 'studio.page.collect' ? '{"result":{"values":[]}}' : JSON.stringify({
-      result: { ...draftWork, address: calls++ === 0 ? await (entered(), first) : latest },
+      result: { ...work, page: { state: 'unavailable', line: calls++ === 0 ? await (entered(), first) : latest } },
     });
     const earlier = window.guidePanel.navigated();
     await reading;
     await window.guidePanel.navigated();
-    answerFirst('https://example.com/earlier');
+    answerFirst('The old page has not loaded.');
     await earlier;
-  }, { draftWork, latest });
-  assert.equal(await page.getByRole('region', { name: 'Capture this page' }).getByText(latest, { exact: true }).count(), 1);
+  }, { work, latest });
+  assert.equal(await page.getByRole('region', { name: reportTitle }).getByText(latest, { exact: true }).count(), 1);
 });
 
 test('a refusal is visible above a long outline without losing the scroll position', async t => {
@@ -1150,7 +1151,7 @@ test('a refusal is visible above a long outline without losing the scroll positi
   assert.ok(await page.locator('#screen').evaluate(node => node.scrollTop) >= before);
   assert.deepEqual(await page.locator('ol li').allTextContents(), steps);
   await tab(page, 'Captures').click();
-  assert.equal(await page.getByRole('region', { name: 'Capture this page' }).getByText(address, { exact: true }).count(), 1);
+  assert.equal(await page.getByRole('region', { name: 'Capture this page' }).getByText(address, { exact: true }).count(), 0);
 });
 
 test('the panel requests nothing from another origin', async t => {

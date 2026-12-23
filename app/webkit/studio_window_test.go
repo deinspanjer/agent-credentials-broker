@@ -281,8 +281,10 @@ func TestClosingClearsTheRightSide(t *testing.T) {
 }
 
 func TestAGuideThatClosesItselfClearsTheRightSide(t *testing.T) {
-	checkGuideClose(t, func(_ *studioFixture, s *session) {
+	checkGuideClose(t, func(f *studioFixture, s *session) {
+		waitFor(t, "the guide address bar", func() bool { return f.action("address") != "" })
 		studioResult(t, evalStrip(s.win, `window.webkit.messageHandlers.guide.postMessage('{"command":"copied"}'); return 1`))
+		waitFor(t, "the address bar to close", func() bool { return f.action("address") == "" })
 	})
 }
 

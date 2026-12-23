@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"maps"
-	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -33,32 +32,8 @@ type playWindow interface {
 }
 
 type pageView struct {
-	Page     *pageReport `json:"page,omitempty"`
-	Play     *playView   `json:"play,omitempty"`
-	PagePath string      `json:"pagePath,omitempty"`
-}
-
-func (v *pageView) namePage(address, site string, tools *pageTools) {
-	if v.Page == nil {
-		return
-	}
-	u, err := url.Parse(address)
-	if err != nil || u.Host == "" {
-		return
-	}
-	path := u.EscapedPath()
-	if path == "" {
-		path = "/"
-	}
-	if pageSite, err := addressSite(address); err == nil && pageSite != site {
-		path = u.Host + path
-	}
-	personal := tools.personal(site)
-	if placeholderPattern.MatchString(path) || len(inspectText("", path, personal, addressField)) != 0 ||
-		len(inspectText("", path, personal, locatorField)) != 0 {
-		path = "(hidden)"
-	}
-	v.PagePath = path
+	Page *pageReport `json:"page,omitempty"`
+	Play *playView   `json:"play,omitempty"`
 }
 
 type pageReport struct {

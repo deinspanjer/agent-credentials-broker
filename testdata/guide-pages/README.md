@@ -19,6 +19,8 @@ The guide studio's page tests also use `cases/shared`, two controls labelled Acc
 
 `settings` is a page of the origin outside every route. `idp.test/sso` is an identity provider on another origin, and `login` links to `http://plain.test/` to show that the guide loads only HTTPS.
 
+The studio’s native walk tests serve local sign-in redirects, slow and failed requests, and a download. They check that Play returns to the opening address without ending the session and that the bar shows the current document or marks a pending address. They also exercise repair on a form whose first step is recognized, a field needs repair, and a later step is passed over.
+
 `cases/tokens` is a list of tokens built like GitHub's, with one token page's edit form, holding a login, a user ID, token IDs inside longer ids and paths, token names, and a description for the studio's own GitHub scrub rules; its avatar loads from `guide.test`, under a path that holds GitHub's avatar address. `assets/menus.js` gives `cases/menus` and `cases/token` their behavior and records clicks in `window.clicks` and what would reach the provider in `window.submits`.
 
 `assets/form.js` gives the form pages their behavior: the prefill from the address, the expiry date, Metadata that the page adds by itself, and `window.clicks`, a record of every button or link click. The token page builds its synthetic token at run time, so no file here holds a token form.

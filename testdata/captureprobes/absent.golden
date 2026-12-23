@@ -377,3 +377,6 @@
 ["fixture/point/selection-overlay", "example-user"]
 ["fixture/point/late-selection-overlay", "fixture-new-login"]
 ["fixture/point/rescan-selection-overlay", "fixture-new-login"]
+["fixture/inspect/panel-address", "\"address\":"]
+["fixture/inspect/panel-address", "\"pagePath\":"]
+["fixture/inspect/panel-address", "fixture-private-login"]

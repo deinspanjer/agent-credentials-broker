@@ -195,7 +195,7 @@ Alternatives:
 - A load that another replaces gives no message. Every other failure does, a download that the page view does not show included.
 - A user name and a password in an address are not shown, because they would come before the host's name.
 - After the first load failed, no page is there to take the keyboard, so the bar takes it.
-- A message goes when the author edits the text, presses **Esc**, or a document arrives.
+- A message goes when the author edits the text, presses **Esc**, or a document arrives. Leaving the field also clears a refusal when the refused text is discarded.
 
 ### What typing does
 
@@ -262,11 +262,7 @@ No system, component, or relationship is added. The studio window's description 
 
 **The visual review** renders the whole window for each state: each row of the strip's table, with a known and an unknown address, and the panel beside it; each row that a failed load changes; a sign-in at the opening address itself; a page of the routes after a submission; **Play** redirected to a sign-in that the recipe names, and to one that it does not; a slow load to another site; and the bar's states: a page, loading, refused, failed with and without a page, and a long address at the smallest window size. The strip's rows are also rendered in the configuration app's guide window at its smallest size, 640 by 480 points.
 
-**The demo** is the owner's, on GitHub, after the last pull request. An agent prepares a draft whose first marker is intact and whose opening address is GitHub's new fine-grained token form, and says how to open it. No token is created.
-
-1. **Open the draft and press Play.** GitHub asks for a sign-in and then returns to the form. *This needs the owner because only GitHub's live site, with the owner's account, shows its sign-in and its return to the address that the studio opened.*
-2. **Go to Settings.** The strip offers **Open the token page**. Press it. Then press **Play again** from another page. The form loads each time, still signed in. *This needs the owner because whether the button is easy to find and reads as the next thing to do is a judgment in a real play.*
-3. **Watch the address bar on the way.** *This needs the owner because whether it feels like a browser's is a judgment of look and feel.*
+**The demo** combines the stage 9 author panel and selection with stage 9a navigation, in one GitHub session after the last pull request. The draft opens on the new fine-grained token form. Its first selector works; one field and a passed-over step need repair. The owner checks the live sign-in and form, and how the strip, panel, and address bar feel together. A fixture walk checks the same navigation and repairs before the demo. The demo uses a separate studio store and creates no token.
 
 ### Delivery
 

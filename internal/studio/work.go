@@ -87,7 +87,7 @@ type Opener func(work Work, closed func()) Window
 type workView struct {
 	Kind           string        `json:"kind"`
 	Site           string        `json:"site"`
-	Address        string        `json:"address"`
+	Document       uint64        `json:"document"`
 	Failures       []workFailure `json:"failures"`
 	Runs           bool          `json:"runs"`
 	FileChange     *fileChange   `json:"fileChange,omitempty"`
@@ -288,8 +288,8 @@ func (w *workWindows) describe(json.RawMessage) (any, error) {
 // Called with workWindows.mu held, after the opener has published the window.
 func (w *workWindow) snapshot() workView {
 	view := w.view
-	view.Address = w.window.Address()
-	view.pageView = w.pageAt(view.Address)
+	view.Document = w.window.DocumentRevision()
+	view.pageView = w.pageAt(w.window.Address(), view.Document)
 	return view
 }
 

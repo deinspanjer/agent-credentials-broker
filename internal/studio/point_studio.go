@@ -357,7 +357,7 @@ func (s library) startPoint(body json.RawMessage) (any, error) {
 		s.windows.mu.Unlock()
 		return nil, errPointHasDraft
 	}
-	page := w.pageAt(pending.address)
+	page := w.pageAt(pending.address, pending.revision)
 	var part pointPart
 	var again bool
 	if report := page.Page; report != nil && report.step != nil {
@@ -677,8 +677,6 @@ func (s library) repairPoint(w *workWindow, point *pointSession, chosen *guide.M
 	w.view.Kind, w.view.FileChange, w.view.Base, w.view.HandoffDiffers = work.Kind, nil, notice, differs
 	handle := w.handles.handle(point.step, chosen)
 	reply := w.snapshot()
-	reply.namePage(reply.Address, reply.Site, s.tools)
-	reply.Address = "" // A repair result does not need the live URL.
 	s.windows.mu.Unlock()
 	w.window.Reload(work.Recipe, work.Values)
 	stepNumber := slices.IndexFunc(work.Recipe.Steps, func(step *guide.Step) bool { return step.ID == point.step })

@@ -97,11 +97,11 @@ func (w *workWindow) setPageValues(values guide.Values) {
 }
 
 // Called with workWindows.mu held, as the rest of the work view is copied.
-func (w *workWindow) pageAt(address string) pageView {
+func (w *workWindow) pageAt(address string, revision uint64) pageView {
 	if !w.view.Runs {
 		return pageView{}
 	}
-	doc := pageDocument{address, w.window.DocumentRevision()}
+	doc := pageDocument{address, revision}
 	source := pageSource{doc, w.recipe, w.play}
 	view := pageView{Page: w.reportAt(source), Play: w.playAt(source)}
 	if w.play != nil && w.play.read.source == source && w.play.read.line != "" && view.Page.Line != w.play.read.line {

@@ -64,33 +64,29 @@ func TestThePageReportsFirstLine(t *testing.T) {
 	}
 }
 
-func TestThePagePathOmitsPrivateAddressParts(t *testing.T) {
-	f := newPageFixture(t)
-	r := reportRecipe(t, "wizard")
-	f.studio.tools.values = []Personal{{Kind: "login", Value: "fixture-private-login"}}
-	f.open(t, r)
-	for _, tc := range []struct{ address, want string }{
-		{"https://guide.test/settings?login=fixture-private-login#fixture-private-login", "/settings"},
-		{"https://guide.test/user/%66ixture-private-login", "(hidden)"},
-		{"https://idp.test/sso", "idp.test/sso"},
-	} {
-		f.change(func(d *scriptedDocument) { d.address = tc.address })
-		result, err := f.studio.describe(nil)
+func TestTheLeftColumnGetsNoAddress(t *testing.T) {
+	f := newRepairFixture(t, "draft", guideFixture(t))
+	f.window.address = "https://guide.test/cases/fixture-private-login?login=fixture-private-login#fixture-private-login"
+	check := func(reply any, err error) {
+		t.Helper()
 		if err != nil {
 			t.Fatal(err)
 		}
-		data, err := json.Marshal(result)
+		wire, err := json.Marshal(reply)
 		if err != nil {
 			t.Fatal(err)
 		}
-		var work pageView
-		if err := json.Unmarshal(data, &work); err != nil {
-			t.Fatal(err)
-		}
-		if work.PagePath != tc.want {
-			t.Errorf("path %q, want %q", work.PagePath, tc.want)
+		captureprobes.AssertFixtureAbsent(t, "inspect/panel-address", string(wire))
+		var fields map[string]json.RawMessage
+		if err := json.Unmarshal(wire, &fields); err != nil || string(fields["document"]) != "42" {
+			t.Fatalf("expected the active document number: %s (%v)", wire, err)
 		}
 	}
+	check(f.studio.describe(nil))
+	check(f.studio.startPlay(nil))
+	f.start(f.handle())
+	f.answer("token_name")
+	check(f.studio.pointResult(nil))
 }
 
 func formSeen() guide.Seen {

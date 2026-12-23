@@ -466,6 +466,8 @@ A written guide's draft already starts when its file is taken in at stage 7.
 
 The owner added this stage on 2026-12-22, after the demo of stage 8. It replaces stage 3's rule that a draft opens at its site root (D23 in [roadmap.md](roadmap.md#the-decisions-that-the-stages-carry)).
 
+[`add-studio-start-page`](../../openspec/changes/add-studio-start-page/specs/guide-studio/spec.md) holds the requirements as built, including the strip’s sign-in and return advice and the address bar’s loading and failure states.
+
 ### Changes a requirement that exists then: The author opens a draft or a guide
 The right side SHALL load a draft as it loads a guide: at its opening address with test values, or at its site root if it has no opening address or that address fails the check.
 

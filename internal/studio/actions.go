@@ -87,7 +87,6 @@ func (s library) describeWork(view workView) (any, error) {
 	}
 	s.tools.mu.Lock()
 	defer s.tools.mu.Unlock()
-	view.namePage(view.Address, view.Site, s.tools)
 	return struct {
 		workView
 		valuesReply

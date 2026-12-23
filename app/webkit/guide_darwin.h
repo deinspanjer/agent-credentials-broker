@@ -82,6 +82,8 @@ void guide_test_appearance(uint64_t id, int dark);
 - (void)layoutViewsInRect:(NSRect)rect;
 - (void)loadPage:(NSURLRequest *)request;
 - (void)loadOpeningPage:(NSURL *)url;
+- (void)pageLoadDidStart:(NSURL *)url;
+- (void)pageLoadDidFail;
 - (void)pageAddressDidChange:(NSURL *)url;
 - (void)pageDocumentDidActivate:(NSURL *)url;
 - (void)evaluatePage:(NSString *)body input:(NSString *)input completion:(void (^)(NSString *))completion;
@@ -93,6 +95,6 @@ WKWebsiteDataStore *guide_data_store(int proxyPort);
 void guide_serve_asset(id<WKURLSchemeTask> task, BOOL (^read)(char *, void **, size_t *, char **));
 GuideWindow *guideFor(uint64_t ident);
 void guide_test_eval_view(WKWebView *view, uint64_t token, NSString *script);
-void guide_test_snapshot_views(NSView *content, NSArray<WKWebView *> *views, uint64_t token);
+void guide_test_snapshot_views(NSView *content, NSArray<WKWebView *> *views, NSView *overlay, uint64_t token);
 void guide_test_set_appearance(NSWindow *window, BOOL dark);
 #endif

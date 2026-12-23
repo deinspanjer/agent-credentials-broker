@@ -224,7 +224,7 @@ func TestAGuideWithNoOriginLoadsNoProviderPage(t *testing.T) {
 	clone, store := studioClone(t), filepath.Join(t.TempDir(), "store")
 	writeStudioGuide(t, clone, func(recipe map[string]any) { delete(recipe, "origin") })
 	host, window := openStudioGuideFile(t, clone, store, time.After)
-	if right := host.Right(); !strings.HasPrefix(right, "0|Nothing is open|") || window.Address() != "" || window.DocumentRevision() != 0 {
+	if right := host.Right(); !strings.HasPrefix(right, "0|Nothing is open|") || host.AddressBar() != "" || window.Address() != "" || window.DocumentRevision() != 0 {
 		t.Errorf("right side: %q, address: %q, document: %d", right, window.Address(), window.DocumentRevision())
 	}
 	if _, err := os.Stat(store); !os.IsNotExist(err) {
@@ -675,8 +675,8 @@ func TestAPlayFollowsAWizard(t *testing.T) {
 	window, send, takeIn, recipe := pageReportDraft(t, "/wizard/1", "wizard", after)
 	takeIn(recipe)
 	type work struct {
-		Address string
-		Play    *struct {
+		Document uint64
+		Play     *struct {
 			Expects int
 			Shown   bool
 			Steps   []string
@@ -722,7 +722,7 @@ func TestAPlayFollowsAWizard(t *testing.T) {
 	close(hold)
 	webkit.WaitFor(t, "the second step and its Access group", func() bool {
 		result := read()
-		if !strings.HasSuffix(result.Address, "/wizard/2") || result.Play == nil ||
+		if window.Address() != "https://guide.test/wizard/2" || result.Document != window.DocumentRevision() || result.Play == nil ||
 			result.Play.Expects != 2 || !result.Play.Shown || result.Play.Steps[0] != "passed" {
 			return false
 		}
@@ -846,9 +846,8 @@ func TestTheStudioWindowLoadsItsInterface(t *testing.T) {
 	}
 	waitAddress := func(want string) {
 		t.Helper()
-		webkit.WaitFor(t, "the panel interface to show "+want, func() bool {
-			return window.Address() == want &&
-				host.Left(`return document.getElementById("page-address")?.textContent`) == want
+		webkit.WaitFor(t, "the address bar to show "+want, func() bool {
+			return window.Address() == want && host.AddressBar() == want+"||"
 		})
 	}
 	waitAddress("https://guide.test/settings")
@@ -862,7 +861,7 @@ func TestTheStudioWindowLoadsItsInterface(t *testing.T) {
 	}
 	host.Left(`document.querySelector('header button').click(); return 1`)
 	webkit.WaitFor(t, "Back to Home", func() bool { return host.Left(`return document.activeElement.id`) == "address" && window.Closed() })
-	if got := host.Right(); !strings.HasPrefix(got, "0|Nothing is open|") {
+	if got := host.Right(); !strings.HasPrefix(got, "0|Nothing is open|") || host.AddressBar() != "" {
 		t.Fatalf("right side: %s", got)
 	}
 }
@@ -940,7 +939,7 @@ func checkClose(t *testing.T, whileOpening string) {
 	resume <- host
 	if whileOpening == "" {
 		webkit.WaitFor(t, "work screen", func() bool {
-			return host.Left(`return !!document.querySelector('#page-address')`) == "1"
+			return host.Left(`return !!document.querySelector('#start-a-guide')`) == "1"
 		})
 		if title := host.CommandW(); title != "Back to Home" {
 			t.Fatalf("⌘W with a site open: %s", title)

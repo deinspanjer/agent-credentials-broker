@@ -163,6 +163,7 @@ test('the build output holds no guide studio', () => {
     'studio.playOutline?.detach()',
     'studio.point.start', 'The guide has no reliable way to find that control.', 'studio.pickOutline?.detach()',
     'StudioWindow', 'StudioGuideWindow', 'OpenGuideInStudio',
+    'StudioAddressBar', 'The studio opens only HTTPS addresses, such as https://example.com/settings.',
     'This guide has no steps yet.', 'No guide yet.',
     'The studio leaves this click to you.', 'The studio reads no token.',
     'goGuideRun', 'initWithSource:injectionTime:forMainFrameOnly:inContentWorld:',

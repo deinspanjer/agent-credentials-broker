@@ -49,3 +49,15 @@ func resizeStudio(id uintptr, width int) chan string {
 	C.studio_test_resize(C.uintptr_t(id), C.uint64_t(token), C.int(width))
 	return done
 }
+
+func studioKey(id uintptr, characters string, key uint16, replace bool) chan string {
+	token, done := evalWait()
+	text := C.CString(characters)
+	defer C.free(unsafe.Pointer(text))
+	var selectAll C.int
+	if replace {
+		selectAll = 1
+	}
+	C.studio_test_key(C.uintptr_t(id), C.uint64_t(token), text, C.ushort(key), selectAll)
+	return done
+}
