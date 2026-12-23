@@ -190,9 +190,10 @@ func TestStudioPlayVisualWalk(t *testing.T) {
 	waitPanel("Token name · ready")
 	webkit.PressStripForTest(window)
 	const nextStep = "Step 1 is done. Next is step 2, “Repository access”. Continue on the page."
-	shot("first-done", `The guide can't find "Repository access" on this page.`, nextStep)
-	if strings.Contains(panel(), "Step 1 is done.") || !strings.Contains(panel(), "If this is the right page") {
-		t.Fatal("the panel did not give one next action after the first step passed")
+	shot("first-done", "Step 1 is done. Continue on the page until this step appears.", nextStep)
+	if got := left(`return document.querySelector('.step-advice').innerText`); got != "Step 1 is done. Continue on the page until this step appears." ||
+		!strings.Contains(panel(), `The guide can't find "Repository access" on this page.`) {
+		t.Fatal("the panel did not prioritize continuing over the optional repair")
 	}
 	studioVisualTab(t, host, "Recipe")
 	left(`document.querySelector('.play-mark').scrollIntoView({block: 'center'}); return 1`)
@@ -224,7 +225,7 @@ func TestStudioPlayVisualWalk(t *testing.T) {
 	step.Read["name"].Control.Named = "token_name"
 	step.Fill[0].Control.Named = "token_name"
 	take()
-	waitPanel(`The guide can't find "Repository access" on this page.`)
+	waitPanel("Step 1 is done. Continue on the page until this step appears.")
 	goTo("/play/both")
 	shot("earlier-incomplete", "Step 1 no longer passes on this page.", "0 of 1 set")
 	goTo("/play/access")

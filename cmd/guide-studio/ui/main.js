@@ -97,6 +97,9 @@ async function refresh(collect = false) {
           control.focus({ preventScroll: true });
           control.scrollIntoView({ block: 'nearest' });
           repairFocus = undefined;
+        } else if (!['loading', 'page'].includes(next.page?.state)) {
+          // A repair can pass the step immediately, so there is no row to focus.
+          repairFocus = undefined;
         }
       }
     }

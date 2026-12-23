@@ -377,6 +377,8 @@ code {
 
 .step-repair-row p { margin: 0 0 6px; }
 
+.step-advice:not([hidden]) + .step-repair-row { margin-top: 8px; }
+
 .step-advice .point-controls, .step-repair-row .point-controls { margin-top: 6px; }
 #picker:not([hidden]) { display: inline; }
 #picker button { margin: 4px; }

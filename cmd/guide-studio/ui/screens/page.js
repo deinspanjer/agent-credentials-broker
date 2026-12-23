@@ -287,13 +287,15 @@ export function pageReport(content, actions) {
       headline(lead, `The guide sees “${page.title}” here. Do that on the page${play ? '; the play goes on afterwards' : ''}.`);
     }
     if (canShowOffers) {
+      const continuing = !shown && expected && page.done && !target?.ambiguous && !(target?.found > 1);
+      if (continuing && !selection) headline(lead, `Step ${page.step} is done. Continue on the page until this step appears.`);
       const offers = passedOver.map(part => ({ part, label: part.label, skipped: true }));
       if (target && !target.offRoute) {
         offers.unshift({ part: target, label, skipped: false });
       }
       const earlierIsOpen = shown && (play?.earlier || play?.earlierOpen);
       const first = selection ? offers.find(({ part }) => part.point === selection.point)
-        : earlierIsOpen ? null : offers[0];
+        : earlierIsOpen || lead.childElementCount ? null : offers[0];
       for (const offer of offers) {
         const { part, label, skipped } = offer;
         stepOffer(content, part, label, context, skipped, offer === first ? lead : null);

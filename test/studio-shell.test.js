@@ -340,12 +340,16 @@ test('selection shows the result beside the part and puts selector history in Te
       const next = result.repair ? { ...old, page: shown([{
         ...asWanted, set: false, verdict: 'pending', selector: locator, point: '2.1', repaired: true, repair,
       }]), handoffDiffers: true } : old;
-      const page = await holdPoint(t, {
-        'studio.work': [{ result: old }, { result: next }],
-      });
+      const replies = result.repair
+        ? [old, { ...old, page: { state: 'page', line: 'Reading the repaired step…' } }, next] : [old, next];
+      const page = await holdPoint(t, { 'studio.work': replies.map(result => ({ result })) });
       await page.getByRole('button', { name: 'Select on page', exact: true }).click({ timeout: 2500 });
       await page.waitForFunction(() => typeof window.finishPoint === 'function');
       await page.evaluate(result => window.finishPoint({ result }), result);
+      if (result.repair) {
+        await page.getByText('Reading the repaired step…').waitFor();
+        await page.evaluate(() => window.guidePanel.changed());
+      }
       const message = page.getByRole('listitem').filter({ has: page.getByText('Token name', { exact: true }) });
       await message.getByText(text, { exact: false }).waitFor();
       const box = await message.boundingBox();
@@ -489,6 +493,24 @@ const secondPlay = {
   line: 'The play expects step 2 “Set access”. This page shows it.',
 };
 
+test('a repair that passes a step does not focus its row on a later page read', async t => {
+  const part = { name: 'Choose a name', roles: ['Marker'], found: 1, repaired: true, point: '2.1' };
+  const first = { ...pointWork, steps: guideWork.steps, play: {
+    ...secondPlay, passedOver: [{ step: 1, label: part.name, found: 0, point: '1.3' }],
+  }, page: shown([], 'Set access', 2) };
+  const done = { ...first, play: secondPlay, page: shown([part], part.name, 1, { done: true }) };
+  const reopened = { ...done, page: shown([part], part.name) };
+  const page = await holdPoint(t, { 'studio.work': [first, done, reopened].map(result => ({ result })) });
+  await page.getByRole('button', { name: 'Select on page' }).click();
+  await page.waitForFunction(() => typeof window.finishPoint === 'function');
+  await page.evaluate(point => window.finishPoint({ result: { repair: { point } } }), part.point);
+  await page.getByText('Step 1 is done. Continue on the page until this step appears.').waitFor();
+  await page.evaluate(() => window.guidePanel.changed());
+  const selectAgain = page.getByRole('button', { name: 'Select again' });
+  await selectAgain.waitFor();
+  assert.equal(await selectAgain.evaluate(node => node === document.activeElement), false);
+});
+
 test('selecting a named step uses its own handle, including when it was passed over', async t => {
   const marker = { lookedFor: 'the heading “Choose a name”', found: 0, point: '1.3',
     advice: 'If this is the right page, select the step’s form or heading.' };
@@ -528,6 +550,9 @@ test('selecting a named step uses its own handle, including when it was passed o
         return;
       }
       if (play.marker) await region.getByText(`The guide can't find "${label}" on this page.`, { exact: true }).waitFor();
+      if (state === 'finished-step') {
+        assert.equal(await region.locator('.step-advice').innerText(), 'Step 1 is done. Continue on the page until this step appears.');
+      }
       await pick.waitFor({ timeout: 1500 });
       await noError();
       await studioScreenshot(page, `marker-${state}`);
