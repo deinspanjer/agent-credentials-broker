@@ -386,6 +386,7 @@ export function showWork(screen, work, suggested, actions) {
     await actions.startPlay();
     startPlay.focus({ preventScroll: true });
   });
+  startPlay.title = 'Loads the page where the guide starts.';
   const endPlay = button('End play', async () => {
     await actions.endPlay();
     (endPlay.hidden ? startPlay : endPlay).focus({ preventScroll: true });
@@ -452,9 +453,9 @@ export function showWork(screen, work, suggested, actions) {
     startPlay.classList.toggle('primary', !playing);
     endPlay.hidden = !playing;
     const step = next.page?.state === 'step' && !next.page.done ? next.page.step : next.play?.expects;
-    const introduction = !playing && ['between', 'elsewhere'].includes(next.page?.state);
+    const introduction = !playing && ['between', 'elsewhere', 'interruption'].includes(next.page?.state);
     playHeader.classList.toggle('play-introduction', introduction);
-    playPosition.textContent = introduction ? 'Press Play, then go through the site yourself. The panel shows what needs repair.'
+    playPosition.textContent = introduction ? 'Press Play to load the page where the guide starts and test the steps.'
       : !playing ? '' : step ? `Playing · step ${step} of ${next.steps.length}`
       : next.play.end === 'complete' ? 'Play complete' : next.play.end ? 'At the end of the guide' : 'Playing';
     reportSection.hidden = !next.runs;

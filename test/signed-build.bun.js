@@ -167,7 +167,8 @@ test('the build output holds no guide studio', () => {
     'The studio leaves this click to you.', 'The studio reads no token.',
     'goGuideRun', 'initWithSource:injectionTime:forMainFrameOnly:inContentWorld:',
     'guide.(*Host).NoRelay', 'guide.(*Host).Seen', 'guide.(*Host).TrackPlay', 'webkit.(*GuideWindow).Run',
-    'webkit.(*GuideWindow).Reload', 'guide.(*Host).Reload', 'guide.ParseDraft', 'guidePanel?.changed',
+    'webkit.(*GuideWindow).Reload', 'webkit.(*GuideWindow).LoadOpening',
+    'guide.(*Host).Reload', 'guide.ParseDraft', 'guidePanel?.changed',
   ];
   for (const marker of markers) {
     const label = typeof marker === 'string' ? marker : 'studio HTML';

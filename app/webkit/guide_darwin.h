@@ -26,7 +26,7 @@ void guide_call(uint64_t id, uint64_t seq, const char *body, const char *input);
 
 // Shows a strip state, as JSON, in the strip view.
 void guide_strip(uint64_t id, const char *json);
-void guide_load_opening(uint64_t id, const char *url);
+int guide_load_opening(uint64_t id, const char *url);
 
 typedef enum {
     GuideDocumentCurrent,

@@ -22,6 +22,7 @@ type workWindow struct {
 }
 
 func (w *workWindow) Address() string                                 { return w.address }
+func (w *workWindow) LoadOpening() bool                               { return !w.closed }
 func (w *workWindow) Close()                                          { w.closed = true }
 func (w *workWindow) Closed() bool                                    { return w.closed }
 func (w *workWindow) DocumentRevision() uint64                        { return 1 }

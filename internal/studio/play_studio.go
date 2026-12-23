@@ -373,11 +373,30 @@ func (s library) setPlay(start bool) (any, error) {
 		return nil, errOpenRecipe
 	}
 	<-w.ready
+	if start {
+		s.windows.mu.Lock()
+		open := s.windows.current() == w && !w.closeRequested && w.view.Kind != "site" && w.recipe != nil
+		runs := w.view.Runs
+		s.windows.mu.Unlock()
+		if !open {
+			return nil, errOpenRecipe
+		}
+		if !runs {
+			return nil, app.Error("No step of this guide runs yet.")
+		}
+		// AppKit's Window menu takes workWindows.mu on the main queue.
+		if !w.window.LoadOpening() {
+			return nil, errPageChanged
+		}
+	}
 	s.tools.mu.Lock()
 	s.windows.mu.Lock()
 	if s.windows.current() != w || w.closeRequested || w.view.Kind == "site" || w.recipe == nil {
 		s.windows.mu.Unlock()
 		s.tools.mu.Unlock()
+		if start {
+			return nil, errPageChanged
+		}
 		return nil, errOpenRecipe
 	}
 	if start && !w.view.Runs {

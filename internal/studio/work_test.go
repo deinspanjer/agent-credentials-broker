@@ -26,6 +26,7 @@ type fakeWindow struct {
 	reloadCount   atomic.Int32
 	onRevision    func()
 	onPanelChange func()
+	onOpening     func() bool
 	run           func([]byte, func([]byte, bool))
 }
 
@@ -53,6 +54,13 @@ func (w *fakeWindow) PanelChanged() {
 	if w.onPanelChange != nil {
 		w.onPanelChange()
 	}
+}
+
+func (w *fakeWindow) LoadOpening() bool {
+	if w.onOpening != nil {
+		return w.onOpening()
+	}
+	return !w.Closed()
 }
 
 type workRecorder struct {

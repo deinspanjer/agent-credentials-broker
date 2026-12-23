@@ -44,6 +44,9 @@ func TestStudioRepairVisualWalk(t *testing.T) {
 		if r.URL.Path != "/play/token" {
 			return playVisualPage(w, r)
 		}
+		if _, err := r.Cookie("orchard_session"); err != nil {
+			return playVisualPage(w, r)
+		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		_, _ = w.Write([]byte(`<!doctype html><html lang="en"><title>Orchard</title>
 <style>body{font:16px system-ui;padding:32px}form>label{display:block;margin:12px 0}input{font:inherit}</style>

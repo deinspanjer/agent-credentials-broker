@@ -293,9 +293,8 @@ export function pageReport(content, actions) {
       }
     } else if (!page || ['outside', 'unavailable', 'loading', 'page'].includes(page.state)) {
       headline(lead, page?.line || 'Reading the page…');
-    } else if (page.state === 'interruption') {
-      headline(lead, play ? `The play keeps its place during “${page.title}”.`
-        : `Press Play to follow the guide through “${page.title}”.`);
+    } else if (page.state === 'interruption' && play) {
+      headline(lead, `The play keeps its place during “${page.title}”.`);
     }
     if (canShowOffers && !play?.afterForm) {
       const continuing = !shown && expected && page.done && !target?.ambiguous && !(target?.found > 1);

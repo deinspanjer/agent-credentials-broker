@@ -91,6 +91,12 @@ func (w *GuideWindow) Reload(recipe *guide.Recipe, values guide.Values) {
 
 func (w *GuideWindow) Seen() guide.Seen { return w.host.Seen() }
 
+// LoadOpening starts the opening request in the current site's session.
+func (w *GuideWindow) LoadOpening() bool {
+	address := w.host.OpenAddress()
+	return w.host.OnOrigin(address) && w.loadOpening(address)
+}
+
 func (w *GuideWindow) TrackPlay(playing bool) {
 	w.host.TrackPlay(playing)
 	w.showStrip()
