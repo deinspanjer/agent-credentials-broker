@@ -61,9 +61,12 @@ type Host struct {
 	place   string
 	snap    *snapshot
 	// mismatch is set when the last reply was discarded.
-	mismatch bool
-	run      *fillRun
-	stopped  string // the id of the step that stopped
+	mismatch    bool
+	run         *fillRun
+	stopped     *stoppedFill
+	failedRelay string
+	// observedDone excludes steps the step list only inferred were passed.
+	observedDone []bool
 	// relayed is the id of the step whose next action was relayed. Its
 	// button stays away until the page navigates, so one press is one click.
 	relayed string
@@ -81,19 +84,9 @@ type Host struct {
 }
 
 type pending struct {
-	seq   uint64
-	call  string
-	step  string
-	field string
-}
-
-type fillRun struct {
-	step     string
-	total    int
-	set      int
-	tried    map[string]bool
-	now      *Fill
-	stopping bool
+	seq  uint64
+	call string
+	step string
 }
 
 // NewHost returns the host for a parsed recipe and the app's values.
@@ -109,6 +102,7 @@ func (h *Host) setRecipe(recipe *Recipe) {
 	h.origin = HTTPSOrigin(origin)
 	h.tables = h.buildTables()
 	h.steps = make([]StepView, len(recipe.Steps))
+	h.observedDone = make([]bool, len(recipe.Steps))
 	for i, step := range recipe.Steps {
 		h.steps[i] = StepView{Label: step.Label, Status: StatusOpen, Values: h.stepValues(step)}
 	}
@@ -160,10 +154,8 @@ func (h *Host) navigated(address string, document uint64, loading bool) {
 		h.noteNavigation(document)
 	}
 	h.pending = nil
-	if h.run != nil {
-		h.stopped = h.run.step
-		h.run = nil
-	}
+	h.finishFill(FillStopNavigated)
+	h.failedRelay = ""
 	h.relayed, h.filled = "", false
 	h.address = address
 	h.place = placeLoading
@@ -203,7 +195,6 @@ func (h *Host) call(name string, step *Step, fill *Fill) *Call {
 		input["step"] = step.ID
 	}
 	if fill != nil {
-		p.field = fill.Field
 		input["field"] = fill.Field
 		input["value"], _ = h.fillValue(fill)
 	}
@@ -235,33 +226,28 @@ func (h *Host) Result(seq uint64, output []byte, ok bool) Effect {
 		if discard.Reason != 0 {
 			h.snap, h.mismatch = nil, true
 			h.noteRead(discard)
-			h.stop()
+			h.finishFill(FillStopUnread)
 			return Effect{}
 		}
 		if snap.outside {
 			h.place, h.snap = placeElsewhere, nil
 			h.noteRead(discard)
-			h.stop()
+			h.finishFill(FillStopNavigated)
 			return Effect{}
 		}
 		h.snap, h.mismatch = snap, false
 		h.noteRead(discard)
 		current := h.current()
-		if h.stopped != "" && (current < 0 || h.recipe.Steps[current].ID != h.stopped) {
-			h.stopped = ""
-		}
+		h.noteCompletion()
+		call := h.continueRun(current)
+		h.refreshStop(current)
 		h.updateSteps(current)
-		return Effect{Call: h.continueRun(current)}
+		return Effect{Call: call}
 	case "fill":
-		var reply struct {
-			OK      bool   `json:"ok"`
-			Stopped string `json:"stopped"`
-		}
-		if h.run == nil || !ok || !strict(output, &reply) || !reply.OK {
-			h.stop()
+		if reason := fillResult(output, ok); reason != "" {
+			h.run.failure = reason
 		} else {
-			h.run.set++
-			h.filled = true
+			h.run.applied[h.run.now] = true
 		}
 		return Effect{Call: h.call("read", nil, nil)}
 	case "relay":
@@ -270,9 +256,7 @@ func (h *Host) Result(seq uint64, output []byte, ok bool) Effect {
 			Stopped string `json:"stopped"`
 		}
 		if !ok || !strict(output, &reply) || !reply.OK {
-			// The click did not happen: the step stops with its by-hand
-			// sentence, and Retry starts again from what the page shows.
-			h.relayed, h.stopped = "", p.step
+			h.relayed, h.failedRelay = "", p.step
 		}
 		return Effect{Call: h.call("read", nil, nil)}
 	case "token":
@@ -290,52 +274,6 @@ func (h *Host) Result(seq uint64, output []byte, ok bool) Effect {
 		h.tokenFailed = true
 	}
 	return Effect{}
-}
-
-// stop ends a fill run and marks its step stopped.
-func (h *Host) stop() {
-	if h.run != nil {
-		h.stopped = h.run.step
-		h.run = nil
-	}
-}
-
-// continueRun issues the next fill of a run after a read, or ends the run.
-func (h *Host) continueRun(current int) *Call {
-	run := h.run
-	if run == nil {
-		return nil
-	}
-	if run.stopping {
-		h.stop()
-		return nil
-	}
-	if current < 0 || h.recipe.Steps[current].ID != run.step {
-		h.run = nil // The step is done, or the page moved on.
-		return nil
-	}
-	step := h.recipe.Steps[current]
-	if h.unsupported() {
-		h.stop()
-		return nil
-	}
-	for _, fill := range h.pendingFills(step) {
-		if run.tried[fill.Field] {
-			continue
-		}
-		if _, ok := h.fillValue(fill); !ok {
-			h.stop()
-			return nil
-		}
-		if run.total == 0 {
-			run.total = len(h.pendingFills(step))
-		}
-		run.tried[fill.Field] = true
-		run.now = fill
-		return h.call("fill", step, fill)
-	}
-	h.run = nil
-	return nil
 }
 
 // Press is the strip's one button.
@@ -356,8 +294,8 @@ func (h *Host) Press() Effect {
 		h.run.stopping = true
 		return Effect{}
 	case ButtonFill, ButtonRetry:
-		h.stopped = ""
-		h.run = &fillRun{step: h.recipe.Steps[current].ID, tried: map[string]bool{}}
+		h.stopped, h.failedRelay = nil, ""
+		h.run = &fillRun{step: h.recipe.Steps[current], applied: map[*Fill]bool{}}
 		if h.pending != nil {
 			return Effect{} // The read in flight continues the run.
 		}
@@ -392,7 +330,7 @@ type Outcome struct {
 func (h *Host) End() Outcome {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	h.pending, h.run, h.place = nil, nil, placeLoading
+	h.pending, h.run, h.stopped, h.place = nil, nil, nil, placeLoading
 	token := h.held
 	h.held = nil
 	return Outcome{Token: token, ByHand: h.byHand && token == nil}
@@ -434,6 +372,43 @@ func (h *Host) done(step *Step, readings map[string]reading) bool {
 	return len(step.Done) > 0 && h.allHold(step, step.Done, readings)
 }
 
+func (h *Host) noteCompletion() {
+	if h.unsupported() || len(h.snap.states) > 0 {
+		return
+	}
+	for i, step := range h.recipe.Steps {
+		if readings, shown := h.snap.steps[step.ID]; shown {
+			h.observedDone[i] = h.done(step, readings)
+		}
+	}
+}
+
+// completion is used only when the page has no current step.
+func (h *Host) completion() string {
+	if len(h.snap.steps) == 0 {
+		return textNoStep
+	}
+	if !slices.Contains(h.observedDone, false) {
+		return "Every step of this guide is done."
+	}
+	for i := len(h.recipe.Steps) - 1; i >= 0; i-- {
+		if _, shown := h.snap.steps[h.recipe.Steps[i].ID]; !shown {
+			continue
+		}
+		if i == len(h.recipe.Steps)-1 {
+			return "The guide's last step is done."
+		}
+		for next := i + 1; next < len(h.recipe.Steps); next++ {
+			if !h.observedDone[next] {
+				return "Step " + strconv.Itoa(i+1) + " is done. Next is step " + strconv.Itoa(next+1) +
+					", “" + h.recipe.Steps[next].Label + "”. Continue on the page."
+			}
+		}
+		return "The guide's last step is done."
+	}
+	return textNoStep
+}
+
 func (h *Host) unsupported() bool {
 	return h.snap != nil && !slices.Contains(h.recipe.Languages, h.snap.lang)
 }
@@ -441,17 +416,20 @@ func (h *Host) unsupported() bool {
 // pendingFills returns the step's fills whose reading fails a Done
 // condition, in recipe order.
 func (h *Host) pendingFills(step *Step) []*Fill {
-	readings := h.snap.steps[step.ID]
 	var out []*Fill
 	for _, fill := range step.Fill {
-		for _, c := range step.Done {
-			if c.Reading == fill.Reading && !h.holds(step, c, readings) {
-				out = append(out, fill)
-				break
-			}
+		if h.fillIsOpen(step, fill) {
+			out = append(out, fill)
 		}
 	}
 	return out
+}
+
+func (h *Host) fillIsOpen(step *Step, fill *Fill) bool {
+	readings := h.snap.steps[step.ID]
+	return slices.ContainsFunc(step.Done, func(c *Condition) bool {
+		return c.Reading == fill.Reading && !h.holds(step, c, readings)
+	})
 }
 
 // fillValue returns the value that a fill sets: text, an option label, or
@@ -546,7 +524,7 @@ func (h *Host) updateSteps(current int) {
 		view := StepView{Label: step.Label, Values: h.stepValues(step)}
 		readings, recognized := h.snap.steps[step.ID]
 		switch {
-		case i == current && h.stopped == step.ID:
+		case i == current && (h.stopped != nil || h.failedRelay == step.ID):
 			view.Status = StatusStopped
 			for _, fill := range h.pendingFills(step) {
 				view.Left = append(view.Left, fill.Label)
@@ -573,6 +551,7 @@ type Strip struct {
 	// Items compare the page with the app's values, field by field.
 	Items  []Item `json:"items,omitempty"`
 	Button string `json:"button,omitempty"`
+	Quiet  bool   `json:"quiet,omitempty"`
 	// Busy is set while a fill runs; Done of Total fields are set.
 	Busy  bool `json:"busy,omitempty"`
 	Done  int  `json:"done,omitempty"`
@@ -596,11 +575,10 @@ type Item struct {
 const (
 	textLoading      = "Reading the page…"
 	textOutside      = "The guide runs nothing on this page. It continues when the page returns to "
-	textElsewhere    = "Open the token page. The guide fills nothing on this page."
+	textElsewhere    = "Open the token page."
 	textMismatch     = "The page does not match the guide."
-	textNoStep       = "The page shows no open step of the guide."
+	textNoStep       = "The guide can't find its next step on this page."
 	textPageLanguage = "The guide cannot fill this page in this language"
-	textStopped      = "The page does not match this step."
 	textStopping     = "Stopping…"
 	textDiffers      = "The page differs from the values the guide opened it with."
 	textByHand       = "Finish this step on the page."
@@ -652,6 +630,9 @@ func (h *Host) guideStrip() (Strip, int) {
 	}
 	if h.mismatch {
 		s.Status = textMismatch
+		if h.stopped != nil && h.stopped.cause != nil && h.stopped.cause.Reason == FillStopUnread {
+			s.Status = h.stopped.explanation("The guide")
+		}
 		return s, offerNone
 	}
 	if h.snap == nil {
@@ -687,7 +668,7 @@ func (h *Host) guideStrip() (Strip, int) {
 		}
 	}
 	if current < 0 {
-		s.Status = textNoStep
+		s.Status = h.completion()
 		return s, offer
 	}
 	step := h.recipe.Steps[current]
@@ -696,7 +677,7 @@ func (h *Host) guideStrip() (Strip, int) {
 	s.Items = h.items(step, pendingFills)
 	switch {
 	case h.run != nil:
-		s.Busy, s.Done, s.Total = true, h.run.set, h.run.total
+		s.Busy, s.Done, s.Total = true, h.run.set, len(h.run.open)
 		if h.run.stopping {
 			s.Status = textStopping
 			return s, offer
@@ -706,13 +687,19 @@ func (h *Host) guideStrip() (Strip, int) {
 			if value := h.display(h.run.now); value != "" {
 				s.Status += " to " + value
 			}
-			s.Status += " · " + strconv.Itoa(h.run.set+1) + " of " + strconv.Itoa(h.run.total)
+			if n := h.run.attempt; n <= s.Total {
+				s.Status += " · " + strconv.Itoa(n) + " of " + strconv.Itoa(s.Total)
+			}
 		} else {
 			s.Status = textLoading
 		}
 		s.Button = ButtonStop
-	case h.stopped == step.ID:
-		s.Status, s.ByHand, s.Button = textStopped, step.ByHand, ButtonRetry
+	case h.stopped != nil && len(pendingFills) > 0:
+		s.Quiet = h.studioRepairsFill(h.stopped.cause)
+		s.Status, s.Button = h.stopped.message(len(pendingFills), s.Quiet), ButtonRetry
+	case h.failedRelay == step.ID:
+		s.Status = "The guide couldn't press " + step.Next.Label + "."
+		s.ByHand, s.Button = step.ByHand, ButtonRetry
 	case len(pendingFills) > 0:
 		s.Button = ButtonFill
 		s.Status = strconv.Itoa(len(step.Fill)-len(pendingFills)) + " of " + strconv.Itoa(len(step.Fill)) + " set"

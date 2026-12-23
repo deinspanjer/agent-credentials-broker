@@ -445,6 +445,44 @@ void guide_test_eval_view(WKWebView *view, uint64_t token, NSString *script) {
     }];
 }
 
+void guide_test_snapshot_views(NSView *content, NSArray<WKWebView *> *views, uint64_t token) {
+    NSMutableDictionary<NSValue *, NSImage *> *images = [NSMutableDictionary new];
+    dispatch_group_t pending = dispatch_group_create();
+    for (WKWebView *view in views) {
+        NSValue *frame = [NSValue valueWithRect:[view convertRect:view.bounds toView:content]];
+        dispatch_group_enter(pending);
+        [view takeSnapshotWithConfiguration:nil completionHandler:^(NSImage *image, NSError *error) {
+            if (image) images[frame] = image;
+            dispatch_group_leave(pending);
+        }];
+    }
+    dispatch_group_notify(pending, dispatch_get_main_queue(), ^{
+        NSData *png = nil;
+        if (images.count == views.count) {
+            NSImage *window = [NSImage imageWithSize:content.bounds.size flipped:NO drawingHandler:^BOOL(NSRect rect) {
+                [NSColor.separatorColor setFill];
+                NSRectFill(rect);
+                for (NSValue *frame in images) [images[frame] drawInRect:frame.rectValue];
+                return YES;
+            }];
+            NSBitmapImageRep *bitmap = [NSBitmapImageRep imageRepWithData:window.TIFFRepresentation];
+            png = [bitmap representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
+        }
+        sendString(goGuideEval, token, [png base64EncodedStringWithOptions:0] ?: @"incomplete snapshot");
+    });
+}
+
+void guide_test_snapshot(uint64_t ident, uint64_t token) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        GuideWindow *guide = guideFor(ident);
+        if (!guide.strip || !guide.page) {
+            sendString(goGuideEval, token, @"no guide to snapshot");
+            return;
+        }
+        guide_test_snapshot_views(guide.window.contentView, @[guide.strip, guide.page], token);
+    });
+}
+
 long guide_test_pasteboard(void) {
     return (long)NSPasteboard.generalPasteboard.changeCount;
 }

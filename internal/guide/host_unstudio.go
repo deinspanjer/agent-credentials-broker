@@ -12,3 +12,5 @@ func (*Host) studioOpenAddress() (string, bool) { return "", false }
 func (*Host) studioEmptyStrip() (Strip, bool) { return Strip{}, false }
 
 func (*Host) studioRelayStrip(s Strip, _ int) Strip { return s }
+
+func (*Host) studioRepairsFill(*FillStop) bool { return false }

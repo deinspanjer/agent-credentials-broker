@@ -48,6 +48,7 @@ void guide_test_close_and_check_page(uint64_t id, uint64_t token);
 
 // For tests: simulates a content-process termination for the fixture page.
 void guide_test_terminate_page(uint64_t id, uint64_t token);
+void guide_test_snapshot(uint64_t id, uint64_t token);
 
 #ifdef __OBJC__
 #import <AppKit/AppKit.h>
@@ -82,4 +83,5 @@ WKWebsiteDataStore *guide_data_store(int proxyPort);
 void guide_serve_asset(id<WKURLSchemeTask> task, BOOL (^read)(char *, void **, size_t *, char **));
 GuideWindow *guideFor(uint64_t ident);
 void guide_test_eval_view(WKWebView *view, uint64_t token, NSString *script);
+void guide_test_snapshot_views(NSView *content, NSArray<WKWebView *> *views, uint64_t token);
 #endif

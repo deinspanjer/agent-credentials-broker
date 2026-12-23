@@ -18,6 +18,7 @@ type Seen struct {
 	Steps     map[string]StepSeen
 	Current   int
 	Offers    bool
+	FillStop  *FillStop
 }
 
 type StepSeen struct {
@@ -83,6 +84,10 @@ func (h *Host) Seen() Seen {
 	seen.Lang, seen.Supported = h.snap.lang, !h.unsupported()
 	seen.States = slices.Clone(h.snap.states)
 	seen.Current = h.current()
+	if h.stopped != nil && h.stopped.cause != nil {
+		stop := *h.stopped.cause
+		seen.FillStop = &stop
+	}
 	_, offer := h.guideStrip()
 	seen.Offers = offer == offerNext
 	seen.Steps = make(map[string]StepSeen, len(h.snap.steps))

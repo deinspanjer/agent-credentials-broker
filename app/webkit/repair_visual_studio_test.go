@@ -163,7 +163,7 @@ func TestStudioRepairVisualWalk(t *testing.T) {
 	follow("/settings/tokens")
 	shot("off-routes", "Go on to the page that shows it.", "Open the token page.")
 	follow("/play/token")
-	const noOpenStep = "The page shows no open step"
+	const noOpenStep = "The guide can't find its next step on this page."
 	const tokenStep = "1. Token name|Fill this step"
 	const accessStep = "2. Repository access|Fill this step"
 	shot("missing-part", "Found no field named “missing_name”.", tokenStep)
@@ -223,9 +223,10 @@ func TestStudioRepairVisualWalk(t *testing.T) {
 
 	webkit.PressStripForTest(window)
 	waitPanel("Continue until the next step appears.")
-	shot("marker-finished-closed", "Step 1 “Token name” is done on this page.", noOpenStep)
+	const nextStep = "Step 1 is done. Next is step 2, “Repository access”. Continue on the page."
+	shot("marker-finished-closed", "Step 1 “Token name” is done on this page.", nextStep)
 	openMarker()
-	shot("marker-finished", "Marker: the heading “Choose repository access” · not found.", noOpenStep)
+	shot("marker-finished", "Marker: the heading “Choose repository access” · not found.", nextStep)
 	click("Point at its marker")
 	waitPanel("Click the element on the page")
 	webkit.EvalPage(window, `document.querySelector('#access h2').click(); return 1`)

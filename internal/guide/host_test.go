@@ -218,7 +218,8 @@ func TestAFailedRelayStopsTheStep(t *testing.T) {
 	read := h.Result(relay.Seq, []byte(`{"stopped":"disabled"}`), true).Call
 	h.Result(read.Seq, []byte(generateRead), true)
 	strip := h.Strip()
-	if strip.Button != ButtonRetry || strip.ByHand != "Press Generate token on the page." {
+	if strip.Button != ButtonRetry || strip.ByHand != "Press Generate token on the page." ||
+		strip.Status != "The guide couldn't press Generate token." {
 		t.Fatalf("strip: %+v", strip)
 	}
 	// Retry starts from the page: no field is open, so the button is the

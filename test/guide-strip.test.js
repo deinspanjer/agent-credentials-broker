@@ -69,12 +69,22 @@ test('the strip offers I copied it myself and shows only that a token is held', 
   assert.equal(await page.textContent('#status'), '✓ The app holds the token. Close the window to save it.');
 });
 
-test('a stopped step shows its by-hand sentence and Retry; a state shows no button', async t => {
+test('a failed next action keeps its by-hand sentence; the studio can quiet Retry for a fill', async t => {
   const page = await openStrip(t);
-  await show(page, { number: 3, title: 'Permissions', status: 'The page does not match this step.',
-    byHand: 'Set the open permissions to Read and write on the page.', button: 'Retry' });
-  assert.equal(await page.textContent('#by-hand'), 'Set the open permissions to Read and write on the page.');
+  await show(page, { number: 4, title: 'Generate token', status: "The guide couldn't press Generate token.",
+    byHand: 'Press Generate token on the page.', button: 'Retry' });
+  assert.equal(await page.textContent('#by-hand'), 'Press Generate token on the page.');
   assert.equal(await page.textContent('#button'), 'Retry');
+  const buttonBackground = () => page.$eval('#button', button => getComputedStyle(button).backgroundColor);
+  const primary = await buttonBackground();
+
+  await show(page, { number: 3, title: 'Permissions', status: "The guide couldn't find Issues. Repair it in the panel.",
+    button: 'Retry', quiet: true });
+  assert.equal(await page.isHidden('#by-hand'), true);
+  assert.equal(await buttonBackground(), 'rgba(0, 0, 0, 0)');
+
+  await show(page, { number: 3, title: 'Permissions', status: '0 of 3 set', button: 'Fill this step' });
+  assert.equal(await buttonBackground(), primary);
 
   await show(page, { number: 0, title: 'Sign in', status: 'Sign in on the page.' });
   assert.equal(await page.isHidden('#button'), true);

@@ -21,6 +21,7 @@ window.guideStrip = {
     const button = $('button');
     button.textContent = state.button ?? '';
     button.hidden = !state.button;
+    button.classList.toggle('quiet', state.quiet === true);
     const progress = $('progress');
     progress.hidden = !state.busy;
     progress.max = state.total || 1;

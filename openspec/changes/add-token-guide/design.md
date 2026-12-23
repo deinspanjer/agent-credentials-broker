@@ -67,7 +67,7 @@ The strip's button is always in the same place and changes its label:
 | --- | --- | --- |
 | The step has fields left to fill | **Fill this step** | Sets the step's fields, one at a time, with a count. |
 | A fill is running | **Stop** | Sends no further action. |
-| The step stopped | **Retry** | Starts again from what the page shows. |
+| A fill stopped with fields open, or the guide could not press the next action | **Retry** | Starts again from what the page shows. |
 | The step's fields are done and it has a next action | The page button's label, such as **Generate token**, **Use this token**, **Update**, or **Regenerate** | Relays one click to that page button, or, for **Use this token**, reads the token field once. |
 | The step is an instruction | **Next** | Marks the step done until the page loads again; sends nothing to the page. |
 
@@ -75,7 +75,19 @@ The host acts on what it offered, not on the label that the button shows, so a w
 
 ### A fill acts on exactly one match
 
-A fill or a relayed click acts only when the page shows exactly one control that matches the step's recipe, in the state the recipe expects. With none, several, a disabled control, or a page that changed during the action, the step stops, shows its by-hand sentence and **Retry**, and does not try a looser match. Values come from the host; the strip cannot choose what is typed.
+A fill or a relayed click acts only when the page shows exactly one control that matches the step's recipe, in the state the recipe expects. With none, several, a disabled control, or a page that changed during the action, the step stops and does not try a looser match. Values come from the host; the strip cannot choose what is typed.
+
+### The strip says why a fill stopped and what is left
+
+When fields are still open, the strip reports how many fields this run set, out of those open when it started, why it stopped, and what to do next. It leaves out a zero count unless the user pressed **Stop**, when it says who stopped it. The field list shows what the page currently shows. Only a page reading can confirm a field; the fill's reply alone cannot. If the page does not show the value, the guide stops. When an earlier fill prepares a control for a later fill that shares its check, the later fill can run before that check has to pass.
+
+The host uses fixed text, the field's label and, for a choice, the intended value. It distinguishes no control, several controls, no matching choice, multiple matching choices, a disabled control, an action it could not complete, and a page that changed. It also identifies a missing mapping for an app value without asking the page to choose. The strip stops naming a field failure as soon as the page shows the field set, and clears the fill stop when no fields are open or the step is no longer current. **Retry** reads the page and sets only what is still open.
+
+In the configuration app the recovery sentence names setting the open fields on the page or pressing **Retry**. In the studio, for a missing or ambiguous control, the wrong kind of control, or a menu missing the choice, it says **Repair it in the panel** and shows a quiet **Retry**. The studio's `Seen.FillStop` supplies the current failure's step and field IDs, reason and intended choice label to the panel; the panel need not interpret strip text. A live reload clears the stop and reads again. A failed next action keeps its by-hand sentence preceded by the name of the button the guide couldn't press. Other by-hand instructions, such as sign-in and unsupported languages, still apply.
+
+### The strip distinguishes completion from a page with no recognized step
+
+When a page within the guide's routes shows no step, the strip says it can't find its next step. When the page shows only completed steps, the strip says all steps are done only if the guide has observed each step pass, or says the last step is done if the guide hasn't observed the others. Otherwise it names the completed step and the next one to reach. A step inferred to be passed in the step list doesn't count as observed completion. The guide updates its evidence when a step is seen open again. The studio starts with fresh evidence when it reloads the recipe or the author starts a new play. Off the guide's routes on the provider's site, the strip simply says to open the token page.
 
 While a modal dialog is open, a matcher finds only the elements inside it: a `dialog` shown with `showModal`, or a shown dialog marked `aria-modal`. That is what the user can reach, as a screen reader sees the page. GitHub's **Generate token** opens a confirmation dialog with a **Generate token** of its own, so the page's button and the dialog's stay one match each, and the step of the page and the step of the dialog are recognized in turn. A recipe can still scope a matcher to the dialog with `within`. Scoping by hand alone lost: every matcher of the page would need a scope that excludes each dialog the provider might open. The studio's scrub rules look behind a dialog, so a page captured while one is open loses no personal value.
 
@@ -135,7 +147,7 @@ The GitHub guides are tested the same way, on hand-made pages modelled on GitHub
 
 A hand-made page shows what its author built, not what GitHub serves. So the recipes are also proven on GitHub's live pages, where they are authored (task 4.1): each passes the recipe check with its site's profile, and a test run in the studio on GitHub's live pages passes every step. No test reads a saved GitHub page, and the studio writes no fixtures: a saved provider page proves nothing about the live site.
 
-No canary loads the live page: when GitHub changes a page, a user meets a stopped step with its by-hand sentence, and the fix is a recipe repaired by playing it in the studio, and a new build.
+No canary loads the live page: when GitHub changes a page, a user sees why the guide stopped and how to continue. The fix is a recipe repaired by playing it in the studio, and a new build.
 
 ### Unsupported languages go by hand
 
@@ -143,7 +155,7 @@ Each guide lists the page languages it supports, English first. On a page in ano
 
 ## Risks / Trade-offs
 
-- **GitHub changes its page.** → A step stops with its by-hand sentence; the user finishes by hand. The studio's play names the part that no longer matches, and the repaired recipe ships in a new build, without new fixtures.
+- **GitHub changes its page.** → A fill stops and names the cause and the fields still open; the user can set them on the page or retry. The studio directs the author to the panel when pointing can help, and the repaired recipe ships in a new build, without new fixtures.
 - **In this first version, a recipe change needs a signed build.** → The cost of keeping what the app does on a provider's page a constant of the signed build until `load-outside-recipes` (D22) settles how the app trusts a recipe from outside its bundle.
 - **A by-hand step's Next is the user's word.** → **Next** counts an instruction step as done although the page still shows it, so a user who presses it without following the instruction meets the next step on a page that lacks the instruction's result. The by-hand sentence stays on that page's steps, a reload shows the instruction again, and **Next** never moves the page on or sends anything to it.
 - **A sign-in per guide.** → The cost of keeping no provider session on disk.
