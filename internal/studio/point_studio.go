@@ -321,7 +321,6 @@ func (p *pointSession) next(t *pageTools, refresh bool) {
 	in := pointRequest{pageRequest: pageRequest{Call: "point.next", Origin: p.request.Origin}, Selection: p.request.Selection}
 	if refresh {
 		in.Approved = p.request.Approved
-		in.Name = p.request.Name
 	}
 	data, _ := json.Marshal(in)
 	w.window.Run(CallBody(), data, p.pending.finish)

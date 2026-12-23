@@ -32,6 +32,7 @@ type pointPageReply struct {
 	Candidates    []pointCandidate
 	Choices       []struct{ Candidates []pointCandidate }
 	Blocked       *int
+	Rescan        bool
 }
 
 var pointPersonal = []studio.Personal{{Kind: "login", Value: "example-user", Placeholder: "login-placeholder"}}
@@ -45,14 +46,7 @@ func startPagePointWith(t *testing.T, w *webkit.GuideWindow, input map[string]an
 	t.Helper()
 	input["revision"] = fmt.Sprint(w.DocumentRevision())
 	input["selectionId"] = "test-selection"
-	scan, _ := pointPageResult(t, runPage(t, w, "point.scan", input))
-	approved := make([]bool, len(scan.Choices))
-	for i, choice := range scan.Choices {
-		for _, candidate := range choice.Candidates {
-			approved[i] = approved[i] || candidate.Target && candidate.Count == 1 && !candidate.Ambiguous
-		}
-	}
-	input["approved"] = approved
+	input["approved"] = scanPagePoint(t, w, input)
 	reply := runPage(t, w, "point", input)
 	armed := make(chan string, 1)
 	w.Run(`return String(!!globalThis.guideStudioState?.pick)`, nil, func(data []byte, _ bool) { armed <- string(data) })
@@ -60,6 +54,18 @@ func startPagePointWith(t *testing.T, w *webkit.GuideWindow, input map[string]an
 		t.Fatal("point did not enter pick mode")
 	}
 	return reply
+}
+
+func scanPagePoint(t *testing.T, w *webkit.GuideWindow, input map[string]any) []bool {
+	t.Helper()
+	scan, _ := pointPageResult(t, runPage(t, w, "point.scan", input))
+	approved := make([]bool, len(scan.Choices))
+	for i, choice := range scan.Choices {
+		for _, candidate := range choice.Candidates {
+			approved[i] = approved[i] || candidate.Target && candidate.Count == 1 && !candidate.Ambiguous
+		}
+	}
+	return approved
 }
 
 func pointPageResult(t *testing.T, reply <-chan []byte) (pointPageReply, string) {
@@ -206,6 +212,31 @@ func TestSelectionDropsItsLabelWhenItLearnsAPersonalValue(t *testing.T) {
 	if got != "Use this menu" {
 		t.Fatalf("late collection did not leave a fixed label: %q", got)
 	}
+}
+
+func TestSelectionRescanHidesAnAccountNameBeforeAnotherClick(t *testing.T) {
+	w := pageWindow(t, "/cases/selection")
+	webkit.EvalPage(w, `document.body.insertAdjacentHTML('beforeend','<p id="account-owner">Different name</p>'); return 1`)
+	isolated := selectionOverlays(t, w)
+	input := map[string]any{"jobs": []string{"choose"}, "name": "fixture-new-login",
+		"collect": []guide.Collect{{Kind: "login", Control: &guide.Matcher{CSS: "#account-owner"}}}}
+	pending := startPagePointWith(t, w, input)
+	webkit.EvalPage(w, `document.querySelector('#account-owner').textContent = 'fixture-new-login'; return 1`)
+	if got, _ := pointPageResult(t, pending); !got.Rescan {
+		t.Fatalf("page change did not request a rescan: %+v", got)
+	}
+	approval := scanPagePoint(t, w, input)
+	pending = runPage(t, w, "point.next", map[string]any{"selectionId": "test-selection", "approved": approval, "name": input["name"]})
+	webkit.EvalPage(w, `document.querySelector('#token-expiry button')
+		.dispatchEvent(new MouseEvent('mousemove', {bubbles:true})); return 1`)
+	label := isolated(`return [...fixtureOverlays].filter(([el]) => el.isConnected && el.dataset.guideStudio === 'pick')
+		.map(([, root]) => root.textContent).join('');`)
+	captureprobes.AssertFixtureAbsent(t, "point/rescan-selection-overlay", label)
+	if label != "Use this menu" {
+		t.Fatalf("rescan did not leave a fixed label: %q", label)
+	}
+	pageResult(t, runPage(t, w, "cancel", nil))
+	pointPageResult(t, pending)
 }
 
 func TestSelectionDoesNotMarkAFieldCrowdedPage(t *testing.T) {

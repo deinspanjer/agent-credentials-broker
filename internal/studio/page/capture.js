@@ -45,11 +45,11 @@ async function guideStudioPage(input) {
         revision: input.revision,
         id: input.selectionId,
         resolve,
-        next(update, approvals, name) {
+        next(update, approvals) {
           if (!selection || this.resolve) return { page: 'changed' };
           return new Promise(resolve => {
             this.resolve = resolve;
-            if (update) selection.update(update, approvals, name);
+            if (update) selection.update(update, approvals);
             selection.check(this);
           });
         },
@@ -531,7 +531,9 @@ async function guideStudioPage(input) {
       const reply = point(el, visible);
       return { kind: pointKind(el), mark: pointMarkable(el, job), candidates: reply.candidates ?? [] };
     });
-    state.pointScan = { id: input.selectionId, elements, visible };
+    const name = input.name ?? '';
+    const displayName = name !== '(hidden)' && scrub(name, personal, {}) === name ? name : '';
+    state.pointScan = { id: input.selectionId, elements, visible, displayName };
     return { page: 'ok', choices };
   }
 
@@ -542,6 +544,7 @@ async function guideStudioPage(input) {
     let hint;
     let busy = false;
     let changed = false;
+    let awaitingScan = false;
     let timer;
     let highlighted;
     const observer = new MutationObserver(changes => {
@@ -553,14 +556,16 @@ async function guideStudioPage(input) {
       });
       if (!content) return;
       changed = true;
+      highlighted = null;
+      state.pickOutline?.clear();
       clearTimeout(timer);
       timer = setTimeout(() => {
         if (state.pick?.id === input.selectionId) selection.check(state.pick);
       }, 120);
     });
     // Every label on the provider page uses a fixed kind and a scrubbed recipe name.
-    let recipeName = input.name ?? '';
-    const safeName = () => recipeName !== '(hidden)' && scrub(recipeName, personal, {}) === recipeName ? recipeName : '';
+    let displayName;
+    const safeName = () => !changed && !awaitingScan && scrub(displayName, personal, {}) === displayName ? displayName : '';
     const noTarget = {
       dateOption: 'Not a menu that shows a date field', choose: 'Not a menu or a group of choices',
       check: 'Not a checkbox or a choice', text: 'Not a text field', date: 'Not a date field',
@@ -575,8 +580,9 @@ async function guideStudioPage(input) {
             'disabled', 'readonly', 'href', 'action', 'value', 'aria-label', 'aria-labelledby', 'aria-describedby',
             'aria-haspopup', 'aria-checked', 'aria-hidden', 'aria-disabled'] });
       },
-      update(scan, approvals, name) {
-        if (name !== undefined) recipeName = name;
+      update(scan, approvals) {
+        displayName = scan.displayName;
+        awaitingScan = false;
         entries = new Map(scan.elements.map((el, i) => [el, { usable: approvals[i], index: i }]));
         visible = scan.visible;
         highlighted = null;
@@ -589,6 +595,7 @@ async function guideStudioPage(input) {
       check(pick) {
         if (!changed || !pick.resolve || busy) return;
         changed = false;
+        awaitingScan = true;
         const answer = pick.resolve;
         pick.resolve = null;
         answer({ page: 'ok', rescan: true });
@@ -1395,7 +1402,7 @@ async function guideStudioPage(input) {
     const scan = input.approved ? state.pointScan : null;
     if (input.approved && (scan?.id !== input.selectionId || input.approved.length !== scan.elements.length)) return { page: 'changed' };
     state.pointScan = null;
-    return state.pick.next(scan, input.approved, input.name);
+    return state.pick.next(scan, input.approved);
   }
   const inspectEpoch = state.inspectEpoch;
   if (document.readyState === 'loading') {
