@@ -96,7 +96,7 @@ Names, texts, and shapes are those of design.md. Groups 1 to 3 and 4 to 5 record
 - [x] 6.2 Enumerate controls, prove candidate locators with the guide matcher and the existing Go gates, and resolve selection in two passes. Verify the text and radio name preferences, usable outer ID fallback, generated ID refusal, shared marker jobs, choice groups and dates, field and text readings, buttons and links, forms and headings, and the reserved-form case. Recheck before saving.
 - [x] 6.3 Show marks, the solid hover label, outside and unusable hints, counts outside the viewport, and the more-than-twelve and no-usable-control cases. A refused click keeps selection active without reaching the page. Test late personal values, cancellation, navigation, and that page-visible selection text contains no personal values. Put the transient Escape hint on the page for both selection and marking, with reduced motion and keyboard handling in both panes.
 - [x] 6.4 Use **Select on page** and **Select again** throughout the selection flow and reference. Keep the existing panel layout. Retain reselection for a repaired part while its draft is open, including across **Play again**. Show no speculative label or option check.
-- [ ] 6.5 Run the full gates, get fresh code and UX reviews, and attach signed fixture screenshots comparing each selection state with the accepted mockups and owner amendments.
+- [x] 6.5 Run the full gates, get fresh code and UX reviews, and attach signed fixture screenshots comparing each selection state with the accepted mockups and owner amendments.
 
 ## 7. Show one step in the panel
 
