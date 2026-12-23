@@ -375,7 +375,8 @@ The studio SHALL keep the text, choices, and rows that the author entered into a
 
 #### Scenario: An interruption
 - **WHEN** the page shows the guide's sign-in interruption
-- **THEN** the panel names the sign-in state and shows no marker diagnosis or failure
+- **THEN** the strip names the sign-in state
+- **AND** the panel explains that **Play** loads the opening page, or, during a play, says the play keeps its place during the sign-in; it shows no marker diagnosis or failure
 
 ### Requirement: The panel's report holds no value of the page's fields
 No text field's value, no token, and no address of the current page SHALL reach the panel. A name that the panel takes from the page SHALL be scrubbed in the page and checked with the session's personal values before it reaches the panel, and a name with a finding SHALL be hidden. Nothing of the report SHALL be written to a file.

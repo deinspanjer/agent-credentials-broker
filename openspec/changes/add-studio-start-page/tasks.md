@@ -32,11 +32,11 @@ Names, texts, and rules are those of design.md. Groups 1 and 2 are the first pul
 
 ## 3. Play starts where the recipe starts (second pull request)
 
-- [ ] 3.1 Add the tagged `LoadOpening`, and let **Play** and **Play again** load before the play starts, with the tooltip. Verify with:
+- [x] 3.1 Add the tagged `LoadOpening`, and let **Play** and **Play again** load before the play starts, with the tooltip. Verify with:
   - Go tests on `fakeWindow`: `TestPlayLoadsBeforeItStarts` (one load, no lock held during it, and no reading from before it in the play); `TestPlayAfterTheSiteClosedIsRefused`.
   - A tagged page test, `TestPlayAgainStartsOver`, on `form.json` with a cookie set by the page: from a filled form, from `settings`, and from a page that shows a later step. Each time the server gets one request for the opening address and no other, the cookie is still there, `window.clicks` and `window.submits` are empty, and the play expects the first step with nothing passed or passed over.
   - `TestAPlayWhoseLoadFails`: the page and its document stay, and the play expects the first step and reads the page.
-- [ ] 3.2 Describe it in `docs/reference.md`, and adapt the visual walks to a **Play** that loads. Render the states of the walk that change, check them against `docs/ui-review.md`, fix each finding, and attach the final images.
+- [x] 3.2 Describe it in `docs/reference.md`, and adapt the visual walks to a **Play** that loads. Render the states of the walk that change, check them against `docs/ui-review.md`, fix each finding, and attach the final images.
 
 ## 4. The address bar (third pull request)
 

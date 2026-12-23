@@ -156,6 +156,8 @@ After step 2 the host holds no reading, so `TrackPlay` finds nothing of the old 
 
 If the load fails, the strip says so, and the guide reads the old page again. The play then judges it as it judges any page that the author reaches. A false answer refuses with stage 4's "The page changed. Try again." **Play** gets the tooltip "Loads the page where the guide starts.", because the page now moves when the author presses it.
 
+Before a play, a named sign-in gets the same panel introduction as other pages without a step: "Press Play to load the page where the guide starts and test the steps." The strip describes the sign-in that is there now. During a play the panel says that the play keeps its place during that sign-in.
+
 Alternatives:
 
 - **Start the play, then load.** Lost: the old page's reading reaches the new play first.

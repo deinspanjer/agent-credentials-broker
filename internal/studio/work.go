@@ -71,6 +71,7 @@ type Work struct {
 
 // Window represents one site's session in the studio.
 type Window interface {
+	LoadOpening() bool
 	Run(string, []byte, func([]byte, bool))
 	Reload(*guide.Recipe, guide.Values)
 	PanelChanged()

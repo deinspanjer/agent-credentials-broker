@@ -391,6 +391,86 @@ func formBeforeFilling(recipe string) string {
 	return strings.Replace(recipe, "name={tokenName}&expires_in={expiryDays}", "name=unfinished&expires_in=90", 1)
 }
 
+func TestPlayAgainStartsOver(t *testing.T) {
+	for _, from := range []string{"/tokens/new", "/settings", "/tokens/created"} {
+		t.Run(from, func(t *testing.T) {
+			var loads, otherRequests atomic.Int32
+			window, send, takeIn, recipe := pageReportDraftWithResponse(t, "/tokens/new", "form", time.After, func(w http.ResponseWriter, r *http.Request) bool {
+				w.Header().Set("Cache-Control", "no-store")
+				if r.Method == "GET" && r.URL.Path == "/tokens/new" {
+					loads.Add(1)
+				} else if r.Method != "GET" || r.URL.Path != "/assets/form.js" {
+					otherRequests.Add(1)
+				}
+				return false
+			})
+			win := *window
+			takeIn(formBeforeFilling(recipe))
+			webkit.EvalPage(win, `document.cookie = "play_session=present; Path=/"; return 1`)
+			opened := func(previous uint64) bool {
+				return win.DocumentRevision() != 0 && win.DocumentRevision() != previous &&
+					webkit.EvalPage(win, `return location.pathname + "|" + document.readyState`) == "/tokens/new|complete"
+			}
+			revision := win.DocumentRevision()
+			send(`{"action":"studio.play.start"}`)
+			webkit.WaitFor(t, "the first Play's form", func() bool { return opened(revision) })
+			webkit.EvalPage(win, fmt.Sprintf(`document.getElementById('name').value = %q;
+				document.getElementById('expiry').value = '7'; return 1`, "guide-studio test "+time.Now().Format(time.DateOnly)))
+			webkit.WaitFor(t, "step 1 to pass", func() bool {
+				return bytes.Contains(send(`{"action":"studio.work"}`), []byte(`"steps":["passed",`))
+			})
+			if from != "/tokens/new" {
+				webkit.EvalPage(win, fmt.Sprintf(`location.assign(%q); return 1`, from))
+				webkit.WaitFor(t, from, func() bool {
+					return webkit.EvalPage(win, `return location.pathname + "|" + document.readyState`) == from+"|complete"
+				})
+			}
+			webkit.EvalPage(win, `for (const event of ['click', 'submit']) {
+				document.addEventListener(event, () => sessionStorage.setItem('playEvent', event), true);
+			} return 1`)
+
+			before, other := loads.Load(), otherRequests.Load()
+			revision = win.DocumentRevision()
+			send(`{"action":"studio.play.start"}`)
+			webkit.WaitFor(t, "Play again's new form", func() bool { return opened(revision) })
+			webkit.WaitFor(t, "a fresh play at step 1", func() bool {
+				result := send(`{"action":"studio.work"}`)
+				return bytes.Contains(result, []byte(`"steps":["expected","","","",""]`))
+			})
+			if got, extra := loads.Load()-before, otherRequests.Load()-other; got != 1 || extra != 0 {
+				t.Fatalf("Play again sent %d form requests and %d other requests", got, extra)
+			}
+			if got := webkit.EvalPage(win, `return [document.cookie, sessionStorage.getItem('playEvent'),
+				window.clicks.join(",")].join("|")`); got != "play_session=present||" {
+				t.Fatalf("Play again changed the session or sent page events: %q", got)
+			}
+		})
+	}
+}
+
+func TestAPlayWhoseLoadFails(t *testing.T) {
+	window, send, takeIn, recipe := pageReportDraftWithResponse(t, "/settings", "form", time.After, func(_ http.ResponseWriter, r *http.Request) bool {
+		if r.URL.Path == "/tokens/new" {
+			panic(http.ErrAbortHandler)
+		}
+		return false
+	})
+	win := *window
+	takeIn(recipe)
+	webkit.EvalPage(win, `window.beforePlay = 'retained'; return 1`)
+	send(`{"action":"studio.play.start"}`)
+	webkit.WaitFor(t, "the failed load in the strip", func() bool {
+		return strings.Contains(win.Host().Strip().Status, "The token page didn't open.")
+	})
+	webkit.WaitFor(t, "a fresh play on the retained settings page", func() bool {
+		reply := send(`{"action":"studio.work"}`)
+		return bytes.Contains(reply, []byte(`"expects":1`)) && bytes.Contains(reply, []byte(`"state":"elsewhere"`))
+	})
+	if got := webkit.EvalPage(win, `return location.pathname + "|" + window.beforePlay`); got != "/settings|retained" {
+		t.Fatalf("the failed load did not retain the settings document: %q", got)
+	}
+}
+
 func TestASignInOnTheWayToTheForm(t *testing.T) {
 	for _, next := range []string{"/tokens/new", "/"} {
 		t.Run(next, func(t *testing.T) {
@@ -446,18 +526,27 @@ func TestThePanelAfterAFormWasSent(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			window, send, takeIn, recipe := pageReportDraft(t, "/tokens/new", "form", time.After)
-			broken := strings.Replace(recipe, `"text": "Token created"`, `"text": "Here is your token"`, 1)
+			broken := strings.Replace(formBeforeFilling(recipe), `"text": "Token created"`, `"text": "Here is your token"`, 1)
 			takeIn(broken)
+			revision := window.DocumentRevision()
 			send(`{"action":"studio.play.start"}`)
+			webkit.WaitFor(t, "Play's token form", func() bool {
+				return window.DocumentRevision() != 0 && window.DocumentRevision() != revision &&
+					webkit.EvalPage(window, `return document.readyState`) == "complete"
+			})
 			name, _ := json.Marshal("guide-studio test " + time.Now().Format(time.DateOnly))
 			script := `document.getElementById('name').value = ` + string(name) + `;
 				const expiry = document.getElementById('expiry');
 				expiry.value = '7'; expiry.dispatchEvent(new Event('change'));
 				document.querySelector('[value=selected]').checked = true;`
-			if !openPermissions {
-				script += `for (const field of document.querySelectorAll('[data-permission]')) field.value = 'read';`
+			permissions := "read"
+			if openPermissions {
+				permissions = "none"
 			}
-			webkit.EvalPage(window, script+` return 1`)
+			script += fmt.Sprintf(`for (const field of document.querySelectorAll('[data-permission]')) field.value = %q;`, permissions)
+			if got := webkit.EvalPage(window, script+` return 1`); got != "1" {
+				t.Fatalf("the fixture form was not ready for field edits: %q", got)
+			}
 			type playReport struct {
 				Expects   int
 				AfterForm string

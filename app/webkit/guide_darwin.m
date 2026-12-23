@@ -470,19 +470,22 @@ void guide_close(uint64_t ident) {
     });
 }
 
-void guide_load_opening(uint64_t ident, const char *address) {
+int guide_load_opening(uint64_t ident, const char *address) {
     NSURL *url = [NSURL URLWithString:@(address)];
+    __block BOOL started = NO;
     void (^load)(void) = ^{
         GuideWindow *guide = guideFor(ident);
-        if (guide != nil && !guide.closed && [url.scheme isEqualToString:@"https"]) {
+        if (guide.page != nil && !guide.closed && [url.scheme isEqualToString:@"https"]) {
             [guide loadOpeningPage:url];
+            started = YES;
         }
     };
     if (NSThread.isMainThread) {
         load();
     } else {
-        dispatch_async(dispatch_get_main_queue(), load);
+        dispatch_sync(dispatch_get_main_queue(), load);
     }
+    return started;
 }
 
 void guide_test_loop(void) {

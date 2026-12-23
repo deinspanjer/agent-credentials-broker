@@ -141,9 +141,7 @@ func (w *GuideWindow) apply(effect guide.Effect) {
 		return
 	}
 	if effect.Open {
-		address := C.CString(w.host.OpenAddress())
-		C.guide_load_opening(C.uint64_t(w.id), address)
-		C.free(unsafe.Pointer(address))
+		w.loadOpening(w.host.OpenAddress())
 		return
 	}
 	if call := effect.Call; call != nil {
@@ -154,6 +152,12 @@ func (w *GuideWindow) apply(effect guide.Effect) {
 		C.free(unsafe.Pointer(input))
 	}
 	w.showStrip()
+}
+
+func (w *GuideWindow) loadOpening(address string) bool {
+	text := C.CString(address)
+	defer C.free(unsafe.Pointer(text))
+	return C.guide_load_opening(C.uint64_t(w.id), text) != 0
 }
 
 //export goGuideCanCall

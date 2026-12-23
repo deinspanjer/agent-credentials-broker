@@ -370,9 +370,15 @@ func TestPlayNotifiesThePanelOfAnInterruptionWithoutNavigation(t *testing.T) {
 type queuedPlayWindow struct {
 	*inspectionWindow
 	reads []guide.PlayRead
+	track func(bool)
 }
 
-func (w *queuedPlayWindow) TrackPlay(bool)                       { w.reads = nil }
+func (w *queuedPlayWindow) TrackPlay(playing bool) {
+	w.reads = nil
+	if w.track != nil {
+		w.track(playing)
+	}
+}
 func (w *queuedPlayWindow) Expect(string)                        {}
 func (w *queuedPlayWindow) OfferStepRepair(uint64, string, bool) {}
 
@@ -380,6 +386,61 @@ func (w *queuedPlayWindow) TakePlayReads(uint64) []guide.PlayRead {
 	reads := w.reads
 	w.reads = nil
 	return reads
+}
+
+func TestPlayLoadsBeforeItStarts(t *testing.T) {
+	f := newPageFixture(t)
+	window := &queuedPlayWindow{inspectionWindow: f.window}
+	f.studio.windows.open = func(Work, func()) Window { return window }
+	loads, tracks := 0, 0
+	f.window.onOpening = func() bool {
+		loads++
+		if !f.studio.windows.mu.TryLock() {
+			t.Fatal("Play held the work lock while asking the window to load")
+		}
+		f.studio.windows.mu.Unlock()
+		if !f.studio.tools.mu.TryLock() {
+			t.Fatal("Play held the tools lock while asking the window to load")
+		}
+		f.studio.tools.mu.Unlock()
+		f.change(func(doc *scriptedDocument) {
+			doc.revision = 0
+			doc.seen = guide.Seen{Place: "loading"}
+		})
+		return true
+	}
+	window.track = func(playing bool) {
+		if playing {
+			tracks++
+			if window.DocumentRevision() != 0 || window.Seen().Place != "loading" {
+				t.Error("the play started with a reading from the old document")
+			}
+		}
+	}
+	f.open(t, reportRecipe(t, "form"))
+	if _, err := f.studio.startPlay(nil); err != nil {
+		t.Fatal(err)
+	}
+	if loads != 1 || tracks != 1 {
+		t.Fatalf("Play loaded %d times and started %d times; want one of each", loads, tracks)
+	}
+	if play := currentPlay(t, f); play.Expects != 1 || play.Steps[0] != playExpected {
+		t.Fatalf("the new play didn't expect the first step: %+v", play)
+	}
+}
+
+func TestPlayAfterTheSiteClosedIsRefused(t *testing.T) {
+	f := newPageFixture(t)
+	f.open(t, reportRecipe(t, "form"))
+	f.window.onOpening = func() bool {
+		if _, err := f.studio.windows.closeSite(nil); err != nil {
+			t.Fatal(err)
+		}
+		return true
+	}
+	if _, err := f.studio.startPlay(nil); err != errPageChanged {
+		t.Fatalf("Play after the site closed returned %v, want %v", err, errPageChanged)
+	}
 }
 
 func TestAnObsoleteReadCannotRestoreARemovedStepsPass(t *testing.T) {

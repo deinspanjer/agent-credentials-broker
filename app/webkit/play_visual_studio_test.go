@@ -48,6 +48,7 @@ func studioPlayVisualWalk(t *testing.T, out, mode string) {
 	var host *webkit.TestStudio
 	var window *webkit.GuideWindow
 	var openingResponse atomic.Int32
+	failPlay := make(chan struct{})
 	controls, err := studio.NewControls(clone, filepath.Join(t.TempDir(), "store"), false, time.After, studio.GuideOpener(func(g webkit.StudioGuide) *webkit.GuideWindow {
 		window = host.Open(g, webkit.NewRecorder())
 		return window
@@ -66,6 +67,12 @@ func studioPlayVisualWalk(t *testing.T, out, mode string) {
 				fmt.Fprint(w, `<!doctype html><html lang="en"><h1>Confirm your sign-in</h1>`)
 				return true
 			case 2:
+				panic(http.ErrAbortHandler)
+			case 3:
+				select {
+				case <-failPlay:
+				case <-r.Context().Done():
+				}
 				panic(http.ErrAbortHandler)
 			}
 		}
@@ -170,7 +177,8 @@ func studioPlayVisualWalk(t *testing.T, out, mode string) {
 		studioVisualTab(t, host, "This page")
 	}
 	take()
-	shot("signed-out", "“Sign in to Orchard”", "Sign in to Orchard")
+	const playIntro = "Press Play to load the page where the guide starts and test the steps."
+	shot("signed-out", playIntro, "Sign in to Orchard")
 	checkWalk("signed out before play")
 	click("Play")
 	waitPanel("Playing · step 1 of 2")
@@ -197,10 +205,9 @@ func studioPlayVisualWalk(t *testing.T, out, mode string) {
 		t.Fatal("the off-route disclosure offers pointing")
 	}
 	click("End play")
-	shot("token-list-without-play", "Press Play, then go through the site yourself.", "open it here:")
+	shot("token-list-without-play", playIntro, "open it here:")
 	checkWalk("off the routes without play")
 	click("Play")
-	goTo("/play/token")
 	shot("form", "Token name · ready", "0 of 1 set")
 	goTo("/settings")
 	shot("return-from-settings", between, "Next is step 1, “Token name”, on the token page.")
@@ -217,6 +224,20 @@ func studioPlayVisualWalk(t *testing.T, out, mode string) {
 	openingResponse.Store(0)
 	openFromStrip()
 	shot("form-reopened", "Token name · ready", "0 of 1 set")
+	if out != "" {
+		goTo("/settings")
+		shot("before-play-again", between, "Next is step 1, “Token name”")
+		openingResponse.Store(3)
+		click("Play again")
+		func() {
+			defer close(failPlay)
+			shot("play-loading", "Reading the page…", "Reading the page…")
+		}()
+		shot("play-failed", between, "The token page didn't open.")
+		openingResponse.Store(0)
+		click("Play again")
+		shot("play-retried", "Token name · ready", "0 of 1 set")
+	}
 	webkit.EvalPage(window, `const form = document.querySelector('form'); form.after(form.cloneNode(true)); return 1`)
 	const noStep = "The guide can't find step 1, “Token name”, on this page. Repair it in the panel."
 	shot("ambiguous-marker", "2 places match this step.", noStep)
@@ -237,10 +258,10 @@ func studioPlayVisualWalk(t *testing.T, out, mode string) {
 	shot("missing-step", "The guide can't find “Token name” on this page.", noStep)
 	if out != "" {
 		click("End play")
-		shot("missing-step-without-repair", "Press Play, then go through the site yourself.",
+		shot("missing-step-without-repair", playIntro,
 			"The guide can't find step 1, “Token name”, on this page. Type the token name on the page.")
 		click("Play")
-		waitPanel("Playing · step 1 of 2")
+		waitPanel("Token name · ready")
 	}
 	webkit.EvalPage(window, `document.querySelector('input').name = 'token_name'; return 1`)
 	waitPanel("Token name · ready")
@@ -296,22 +317,26 @@ func studioPlayVisualWalk(t *testing.T, out, mode string) {
 	webkit.PressStripForTest(window)
 	shot("complete", "Every step has passed in this play.", "The guide's last step is done.")
 	click("Play again")
-	shot("restarted", "The guide skipped step 1 “Token name”", "The guide's last step is done.")
+	waitPanel("Playing · step 1 of 2")
+	shot("restarted", "Token name · ready", "1. Token name")
 	click("End play")
 	webkit.WaitFor(t, "End play to restore the Play button and clear progress", func() bool {
 		return left(`return String([...document.querySelectorAll('.play-header button')].some(b => b.textContent === 'Play' && !b.disabled) && !document.querySelector('.play-mark'))`) == "true"
 	})
-	shot("ended", "The field is set correctly.", "The guide's last step is done.")
+	shot("ended", "Token name · ready", "1. Token name")
+	goTo("/play/both")
+	webkit.WaitFor(t, "the advanced form with the access link", func() bool {
+		return webkit.EvalPage(window, `return String(!!document.querySelector('a[href="/play/access"]'))`) == "true"
+	})
+	shot("before-completion", "Token name · ready", "1. Token name")
 	if out != "" {
-		webkit.EvalPage(window, `location.assign('/play/both'); return 1`)
-		shot("before-completion", "Token name · ready", "1. Token name")
 		webkit.PressStripForTest(window)
 		shot("before-last-fill", "Repository access · ready", "2. Repository access")
 		webkit.PressStripForTest(window)
 		shot("every-step-done", "The field is set correctly.", "Every step of this guide is done.")
-		goTo("/play/access")
-		waitPanel("Repository access · ready")
 	}
+	goTo("/play/access")
+	waitPanel("Repository access · ready")
 
 	continueButton := &guide.Matcher{Role: "button", Text: "Continue"}
 	recipe.Steps = append(recipe.Steps, &guide.Step{
@@ -342,10 +367,10 @@ func studioPlayVisualWalk(t *testing.T, out, mode string) {
 		t.Fatalf("the next action's completion check appeared as a second action: %s", panel())
 	}
 	if out != "" {
-		webkit.EvalPage(window, `location.assign('/play/both'); return 1`)
-		shot("new-form", "Token name · ready", "1. Token name")
 		click("Play")
 		waitPanel("Playing · step 1 of 3")
+		goTo("/play/both")
+		shot("new-form", "Token name · ready", "1. Token name")
 		webkit.EvalPage(window, `location.assign('/play/result'); return 1`)
 		shot("after-form", "If this is the page for “Review access”, select that step on this page.", "stay on it.")
 		if !strings.Contains(panel(), "The form may have been sent. The last step on it was “Repository access”.") {

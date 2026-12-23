@@ -25,6 +25,9 @@ func TestPointingAMarkerBringsBackAStepPassedOver(t *testing.T) {
 func testPointingAMarker(t *testing.T, path, fixture, previous, broken, locator string, passedOver bool) {
 	t.Helper()
 	window, send, takeIn, recipe := pageReportDraft(t, path, fixture, time.After)
+	if passedOver {
+		recipe = formBeforeFilling(recipe)
+	}
 	takeIn(strings.Replace(recipe, fmt.Sprintf(`"text": %q`, previous), fmt.Sprintf(`"text": %q`, broken), 1))
 	if reply := send(`{"action":"studio.play.start"}`); !strings.Contains(string(reply), `"play":`) {
 		t.Fatalf("could not start play: %s", reply)
