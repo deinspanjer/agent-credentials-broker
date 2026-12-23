@@ -74,12 +74,13 @@ The guide SHALL decide the current step from what the page shows, and SHALL NOT 
 - **THEN** the strip says to sign in on the page and offers no fill
 
 #### Scenario: The user goes elsewhere
-- **WHEN** the user follows a link to another page of the provider
-- **THEN** the strip says to open the token page and offers no fill
+- **WHEN** the user follows a link from an unfinished token form to the provider's settings, and the next step is on the opening page
+- **THEN** the strip names the next step, offers **Open the token page**, and offers no fill
 
 #### Scenario: The page shows none of the guide's steps
 - **WHEN** a page within the guide's routes shows neither a step nor an interruption
 - **THEN** the strip says it cannot find the next step and does not claim completion
+- **AND** offers navigation or tells the user when to stay as specified below
 
 #### Scenario: The page shows only completed steps
 - **WHEN** the page shows a completed step and no current step
@@ -88,7 +89,7 @@ The guide SHALL decide the current step from what the page shows, and SHALL NOT 
 - **AND** if a later step is open, the strip names the completed step and the next open step and says to continue on the page
 
 ### Requirement: The strip's one button follows the step
-The strip's button SHALL read **Fill this step** while the step has fields left to fill, **Stop** while a fill runs, **Retry** after a stop, **Next** on an instruction step, and the exact label of the page's next action once the step's fields are done. Pressing it with a page action's label SHALL relay one click to that page button, or, for **Use this token**, read the token field once. Before a relayed click that submits a form, the strip SHALL show how the page's values compare with the app's.
+The button SHALL offer **Fill this step** for open fields, **Stop** during a fill, **Retry** after a stop that needs recovery, **Next** on an instruction, or the page's exact next-action label after the fields are set. A page action SHALL relay one click, except **Use this token**, which reads the token once. Before relaying a submit, the strip SHALL compare the page's values with the app's. Where the opening address is offered as a button, it SHALL read **Open the token page**.
 
 #### Scenario: Generate
 - **WHEN** every field matches and the user presses **Generate token** in the strip
@@ -101,6 +102,50 @@ The strip's button SHALL read **Fill this step** while the step has fields left 
 #### Scenario: The same place
 - **WHEN** a fill of the permissions step ends
 - **THEN** the button in the same place reads **Generate token**
+
+### Requirement: The strip opens the token page
+When the page shows no step of the guide and the next step is on the page at the guide's opening address, the strip SHALL offer **Open the token page**, which loads that address in the guide's session and sends nothing else to the page. That holds for the first step, and for a step that the guide has found there. For any other step, the strip SHALL name it and, unless a form may have been sent, what to look for. It SHALL NOT only send the user to a page whose address the guide holds.
+
+#### Scenario: The settings page
+- **WHEN** the token form was open with a field still to set, and the user follows a link to the provider's settings
+- **THEN** the strip names the next step and its button reads **Open the token page**
+- **AND** pressing it loads the form, still signed in, and the page receives no click
+
+#### Scenario: A wizard's second page
+- **WHEN** the user goes to the settings page from a wizard's second page, which has a field still to set and is not at the opening address
+- **THEN** the strip names that step and the fields to look for, and offers no page
+
+#### Scenario: The page is already there
+- **WHEN** the page at the opening address shows none of the guide's steps
+- **THEN** the strip says so, says to do a sign-in first if the page asks for one, and does not offer to open it
+
+#### Scenario: The token page does not open
+- **WHEN** the user presses **Open the token page** without a network connection
+- **THEN** the page that was there stays, and the strip says that the token page didn't open and offers it again in the same way, as a button or as a link
+
+### Requirement: The strip never hurries the user off a page that may matter
+Where the user may have to finish something on the page, the strip SHALL first say when to stay, and SHALL offer **Open the token page** only as a link under that sentence, never in its button's place: before the guide saw a step on the token page since it last loaded it, on another site, and after a form may have been sent. A sent form is one that was submitted or relayed, had no field open or a stopped fill, or is followed by a page of the guide's routes.
+
+#### Scenario: A sign-in that the guide does not name
+- **WHEN** the provider answers the opening address with a page to confirm the sign-in that the recipe does not name
+- **THEN** the strip says to do that first, and offers the link after it
+
+#### Scenario: A page after Generate token
+- **WHEN** the user presses **Generate token** in the strip, and a page follows that the guide does not know, such as a changed page that shows the token once
+- **THEN** the strip says to stay on the page if it shows the new token or asks to confirm something
+- **AND** a second press in the same place of the strip does nothing
+
+#### Scenario: A form sent by hand with other values
+- **WHEN** the user changes a field, presses the page's own **Generate token**, and a page follows that the guide does not know
+- **THEN** the strip says to stay on the page if it shows the new token, and offers the token page only as a link
+
+#### Scenario: A page left too early
+- **WHEN** the user leaves the page with the new token before pressing **Use this token**, and is on the provider's settings page
+- **THEN** the strip offers the token page as a link, to start again with a new form
+
+#### Scenario: A named sign-in page
+- **WHEN** the page shows the sign-in form that the recipe names
+- **THEN** the strip says to sign in on the page, and offers neither the button nor the link
 
 ### Requirement: Next on an instruction step sends nothing to the page
 Pressing **Next** on an instruction step SHALL send nothing to the page and SHALL only count the step as done until the page loads again. A page's own next action that has the label Next SHALL still be relayed as any other next action.
